@@ -82,30 +82,13 @@ The user says something like:
 
 ## 4. Process
 
-### Step 1 — Generate UID
+### Step 1 — Create through native scoping
 
-8-char hex. Verify no collision.
+Run `python3 vault/tools/tropo-scope.py --new design-brief --title "<actual problem>" --author <agent-generation> --as <slug> --json`, adding `--context <existing-uid>` or `--question "<actual question>"` as appropriate. The wrapper calls the native typed minter; use the returned UID/path, never a locally generated ID or hand-appended index row. Read the delivered context before substantive authoring. A returned minted draft survives a retrieval failure: report the failed scope and retry with `--existing <uid>` after correcting retrieval, without minting another draft.
 
-### Step 2 — Validate inputs
+### Step 2 — Complete the actual draft
 
-- Title length ≤ 100 chars
-- Description length ≤ 120 chars
-- Author and owner are present
-- Version follows semantic versioning convention if present
-
-### Step 3 — Apply the template
-
-### Step 4 — Write the file
-
-`vault/files/<uid>.md`
-
-### Step 5 — Append the index record
-
-Type `design-brief`, initial status `draft`.
-
-### Step 6 — Confirm to the user
-
-Report UID, location, version, and initial status.
+Fill the native draft with the required title, description, owner and current source-grounded argument. For an existing draft, run `python3 vault/tools/tropo-scope.py --existing <uid> --as <slug> --json`; this reads its current source body, not the original scaffold. Conversation-only reasoning is not mechanically observable. No scoping receipt is a new lock/build gate.
 
 ---
 

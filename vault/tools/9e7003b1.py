@@ -87,6 +87,9 @@ _TOOLS_DIR = Path(__file__).resolve().parent
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 from lib import pipeline_obligations as _obligations  # noqa: E402
+# F1 step 14b (ruling f015f679b22e §2): one home for which human criteria a
+# signoff answers — both writers resolve targets there, every reader asks it.
+from lib import signoff_targets as _signoff  # noqa: E402
 
 # ---------------------- constants ----------------------
 
@@ -384,12 +387,21 @@ def _compute_step_fingerprint(step_uids: set) -> str:
 _FRONTMATTER_RE = re.compile(r"^---\n(.*?)\n---\n(.*)", re.DOTALL)
 
 
-def read_vault_entry(uid: str) -> dict | None:
-    """Returns dict with 'frontmatter' (parsed yaml) + 'body' (str). None if missing."""
-    path = VAULT_FILES / f"{uid}.md"
-    if not path.is_file():
+def read_vault_entry_at(path: Path) -> dict | None:
+    """Read a governed entry from a path already known to be the right file.
+
+    Split out of `read_vault_entry` so the enumerators below — which walk
+    `VAULT_FILES.glob("*.md")` and therefore ALREADY hold the file — stop
+    inferring a uid from a filename. `path.stem` of `some-slug-f015abcd1234.md`
+    is not a uid, so those walks silently skipped every slug-named record: a
+    slug-named pipeline-run was invisible to `_find_run_for_activation`
+    entirely. The file's own frontmatter carries the real uid; nothing has to
+    be guessed from what it is called.
+    """
+    try:
+        text = path.read_text()
+    except OSError:
         return None
-    text = path.read_text()
     m = _FRONTMATTER_RE.match(text)
     if not m:
         return None
@@ -400,6 +412,85 @@ def read_vault_entry(uid: str) -> dict | None:
     if not isinstance(fm, dict):
         return None
     return {"frontmatter": fm, "body": m.group(2), "path": path}
+
+
+def read_vault_entry(uid: str) -> dict | None:
+    """Find the file that carries `uid`, whatever it is called today.
+
+    WHY THIS STOPPED BEING A BARE PATH JOIN (task f015001cb087, Argus A179's
+    disposition, 2026-09-12). This function used to be
+    `VAULT_FILES / f"{uid}.md"` and nothing else, while `<slug>-<uid>.md` is a
+    documented, supported filename shape in this Studio. It is also the
+    resolver handed to the leg-wait (`release_legs.resolve_leg`), so a
+    slug-named attestation produced `LegRefusal: the leg cites an attestation
+    that does not resolve` — a refusal that is factually wrong about a file
+    sitting on disk, with no hint that a rename would clear it. It fired for
+    real on our own v1.96 and was cleared by renaming two files by hand; the
+    resolver itself was never touched, which is why the record reads as closed
+    and is not.
+
+    IT REUSES `lib.governed_path.resolve_governed_path` RATHER THAN PORTING A
+    FALLBACK. `tropo-lock-release-plan.py` already carries a bare-then-glob
+    resolver and I proposed copying it; Argus's answer was that copying it
+    makes a THIRD reader of "where does a uid live", which is the defect family
+    this whole cycle is spent closing. The helper already validates candidate
+    frontmatter, containment and ambiguity, so there is one implementation and
+    this is a caller of it. Scoped to `home="vault/files"` deliberately: this is
+    not the moment to widen a runtime reader to every governed home.
+
+    Absence stays `None` — callers depend on that and it is not an error.
+    Ambiguity and unsafe resolution become the runtime's own actionable refusal
+    instead of escaping as a stray exception type from a library, because a
+    caller that catches nothing would otherwise show an operator a traceback
+    where a named contract error belongs.
+    """
+    from lib.governed_path import (  # noqa: PLC0415
+        _UID_MAX, _UID_OK, AmbiguousGovernedPath, UnsafeGovernedPath,
+        resolve_governed_path,
+    )
+
+    #: A LOOKUP MISS STAYS A MISS. The helper refuses a non-uid-shaped key as
+    #: UnsafeGovernedPath, which is right for ITS contract — it also builds
+    #: paths for WRITERS, where `../../secret` must never become a filename.
+    #: But this function's historical answer to a key with no file behind it
+    #: was None, and every caller reads that as "no such record". Letting a
+    #: junk key raise would turn misses into crashes in callers that have never
+    #: had to catch anything, which is a bigger behaviour change than the bug
+    #: being fixed.
+    #:
+    #: So the shape test runs FIRST, using the helper's OWN rule rather than a
+    #: second regex of my own — a private import is the lesser evil against
+    #: two definitions of "uid-shaped" drifting apart. A key that is not uid-
+    #: shaped is a miss, exactly as before. What still refuses loudly is the
+    #: pair that are dangerous rather than merely absent: two files claiming
+    #: one uid, and a resolution that escapes its governed home.
+    if not uid or len(str(uid)) > _UID_MAX or not _UID_OK.match(str(uid)):
+        return None
+
+    try:
+        path = resolve_governed_path(uid, VAULT_ROOT, home="vault/files")
+    except AmbiguousGovernedPath as exc:
+        raise ContractError(
+            f"more than one governed file claims uid {uid!r}, so which record "
+            f"was meant cannot be decided here: {exc}. Nothing was read.\n"
+            f"NEXT — resolve the duplicate: exactly one file may declare a "
+            f"given uid in its frontmatter. Read both and recycle or re-mint "
+            f"the wrong one (vault/tools/tropo-recycle.py), never delete it."
+        ) from exc
+    except UnsafeGovernedPath as exc:
+        raise ContractError(
+            f"the path for uid {uid!r} does not resolve safely inside a "
+            f"governed home: {exc}. Nothing was read."
+        ) from exc
+    except ValueError:
+        #: Not a uid at all. The historical behaviour for a junk key was a
+        #: missing file, and callers treat that as "no such record"; raising
+        #: here would turn a lookup miss into a crash.
+        return None
+
+    if path is None:
+        return None
+    return read_vault_entry_at(path)
 
 
 _UID_BEARING_KEYS = frozenset({
@@ -449,14 +540,44 @@ class _NoAliasSafeDumper(yaml.SafeDumper):
         return True
 
 
-def write_vault_entry(uid: str, frontmatter: dict, body: str) -> Path:
-    """Write a vault entry. Overwrites if exists."""
-    path = VAULT_FILES / f"{uid}.md"
+def write_vault_entry(uid: str, frontmatter: dict, body: str, *, atomic: bool = False) -> Path:
+    """Write a vault entry, back to the file that already carries this uid.
+
+    THE DUPLICATE THIS CLOSES (Argus A179, 2026-09-12 — the sharpest part of his
+    disposition and something I had not seen). Making `read_vault_entry` slug-
+    aware without touching this function creates a worse bug than the one it
+    fixes: a read resolves `some-slug-f015abcd1234.md`, the caller updates the
+    frontmatter, and the write lands in a NEW bare `f015abcd1234.md`. Two files,
+    one uid, diverging from that moment — and the next read becomes ambiguous
+    and refuses, which is a self-inflicted version of the very failure this task
+    exists to remove.
+
+    So an UPDATE goes back to the resolved file. Creation is unchanged: a uid
+    with no file yet gets the bare `<uid>.md` name, which is what the minters
+    and the native creation path already expect.
+    """
+    existing = None
+    try:
+        from lib.governed_path import resolve_governed_path  # noqa: PLC0415
+
+        existing = resolve_governed_path(uid, VAULT_ROOT, home="vault/files")
+    except Exception:  # noqa: BLE001
+        #: A resolver problem must never stop a write that would otherwise
+        #: succeed — ambiguity is surfaced by the READ path, which refuses
+        #: loudly. Falling back to the bare name here preserves the historical
+        #: behaviour exactly.
+        existing = None
+    path = existing if existing is not None else VAULT_FILES / f"{uid}.md"
     fm_yaml = yaml.dump(_coerce_uid_fields_to_str(frontmatter),
                         Dumper=_NoAliasSafeDumper,
                         default_flow_style=False, sort_keys=False,
                         allow_unicode=True, width=200)
-    path.write_text(f"---\n{fm_yaml}---\n{body}")
+    content = f"---\n{fm_yaml}---\n{body}"
+    if atomic:
+        from lib import lock_transaction
+        lock_transaction._atomic_write(path, content)
+    else:
+        path.write_text(content)
     return path
 
 
@@ -907,7 +1028,89 @@ def derive_state(events: list[dict]) -> dict:
                 state["era_saw_post_cutover"] = True
         if step:
             state["last_step_event"][step] = ev
+    evidence, diagnostic = _release_close_evidence(events, state)
+    if evidence:
+        from lib.release_close_recognition import apply_closed_evidence
+        apply_closed_evidence(state, evidence)
+    elif any((ev.get("event") or ev.get("type")) == "tropo.release.closed" for ev in events):
+        state["release_close_diagnostic"] = diagnostic
     return state
+
+
+def _release_close_evidence(events: list[dict], state: dict):
+    from lib.release_close_recognition import closed_evidence
+    from lib.release_bindings import declarations_in_source
+
+    publisher = "tropo-publish-release.py"
+    if not any((ev.get("event") or ev.get("type")) == "tropo.release.closed" for ev in events):
+        return None, "no release closure event"
+    try:
+        declarations = declarations_in_source(_TOOLS_DIR / publisher)
+        steps = [str(row["step_uid"]) for row in declarations
+                 if row.get("kind") == "tool"
+                 and row.get("entry") == publisher + ":cmd_fire"]
+        return closed_evidence(events, state, publish_steps=steps,
+                               publisher=publisher, pipeline_uid=RELEASE_PIPELINE_ROOT_UID)
+    except (OSError, ValueError, KeyError, RuntimeError) as exc:
+        return None, "cannot resolve publish binding: " + str(exc)
+
+
+def recognize_release_close(run_folder: Path, *, dry_run: bool = False) -> dict:
+    """Catch the state projection up to an existing publisher close, idempotently.
+
+    No journal or governed record is authored here. A contradiction leaves all
+    bytes untouched and returns a diagnostic; publication has already happened.
+    """
+    from lib.release_close_recognition import IDENTITY_FIELDS, apply_closed_evidence
+
+    path = Path(run_folder) / "run.state.json"
+    result = {"recognized": False, "changed": False, "diagnostic": ""}
+    try:
+        before = path.read_text(encoding="utf-8")
+        current = json.loads(before)
+        if not isinstance(current, dict) or not isinstance(current.get("step_status"), dict):
+            raise ValueError("run state is not a bootstrapped mapping")
+        events = read_events(Path(run_folder))
+        evidence, diagnostic = _release_close_evidence(events, current)
+        if not evidence:
+            result["diagnostic"] = diagnostic
+            return result
+        data = evidence["event"]["data"]
+        for field, key in (("release_pipeline_run_uid", "pipeline_run_uid"),
+                           ("release_activation_uid", "activation_uid")):
+            if data[field] != current.get(key):
+                raise ValueError("closure disagrees with state identity: " + key)
+        if current.get("pipeline_uid") != RELEASE_PIPELINE_ROOT_UID:
+            raise ValueError("state belongs to an unrelated pipeline")
+        run_uid, activation_uid = current["pipeline_run_uid"], current["activation_uid"]
+        pr = read_vault_entry(run_uid) or {}
+        fm = pr.get("frontmatter") or {}
+        if fm.get("status") != "done" or fm.get("pipeline") != current["pipeline_uid"]:
+            raise ValueError("pipeline-run entry does not agree with publisher closure")
+        receipt = _load_and_bind_receipt(data["receipt_sha256"], activation_uid, run_uid)
+        if any(str(receipt.get(field) or "") != str(data[field])
+               for field in (*IDENTITY_FIELDS, "transaction_id")):
+            raise ValueError("publication receipt disagrees with closure identity")
+        updated = json.loads(before)
+        apply_closed_evidence(updated, evidence)
+        updated["eligible_steps"] = []
+        # F1 step 5: a closed release has nothing left to halt on, so the two
+        # optional policy keys leave with the eligible steps.
+        updated.pop("policy_context", None)
+        updated.pop("policy_nodes", None)
+        updated["pause_resumed_pending"] = [step for step in updated.get("pause_resumed_pending", [])
+                                            if step != evidence["step"]]
+        updated["last_event_ts"] = evidence["event"].get("ts") or evidence["event"].get("time")
+        changed = updated != current
+        if changed and not dry_run:
+            temporary = path.with_suffix(".json.tmp")
+            temporary.write_text(json.dumps(updated, indent=2) + "\n", encoding="utf-8")
+            temporary.replace(path)
+        result.update(recognized=True, changed=changed and not dry_run,
+                      would_change=changed, diagnostic=diagnostic, step=evidence["step"])
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, ContractError) as exc:
+        result["diagnostic"] = "release closure not projected: " + str(exc)
+    return result
 
 
 _GOVERNED_TERMINAL_RUN_STATUSES = frozenset({"cancelled", "superseded"})
@@ -968,13 +1171,374 @@ def _get_or_create_run_nonce(run_folder: Path) -> str:
     return os.urandom(16).hex()
 
 
+# ---------------------- F1 step 5: the bound claim policy ----------------------
+#
+# Design r4.1 (agents/talos/.tropo-capsule/workspace/t72/f1/step5-design.md, its
+# §13 amendments binding), authorized by Argus A179 ("PROCEED 5a", 2026-09-12)
+# with four corrections. A release run binds its lock's evaluated claim policy
+# ONCE, at bootstrap, as a `policy_context_bound` row. Every reader here asks
+# that binding, through `release_applicability.bound_policy`, instead of
+# re-deriving the policy from a plan or a ledger that keeps moving after the lock.
+#
+# One status comes out of it, `not_applicable`, and it is DERIVED, never
+# journaled: `_apply_policy_overlay` puts it on a node the binding excludes, once
+# the exclusion is materialized for the active candidate's bytes and the node's
+# own upstream is satisfied. Dev runs, pre-F1 runs and release runs whose binding
+# is absent or unverifiable get no overlay, so their state is exactly what
+# derive_state says.
+
+
+class PolicyView:
+    """A run's bound claim policy, read once per state derivation.
+
+    `context` is release_applicability's PolicyContext: ABSENT, UNVERIFIABLE,
+    DRIFTED or VERIFIED. `applicability` and `selection` exist only for a
+    VERIFIED context and are None everywhere else, which is what keeps every
+    shared rule below exactly what it was before step 5. `raw_step_status` is
+    derive_state's answer before the overlay, kept for the one reader that has to
+    see it: the policy-skip writer's raw-status guard.
+    """
+
+    __slots__ = ("context", "applicability", "selection", "raw_step_status")
+
+    def __init__(self, context, applicability=None, selection=None,
+                 raw_step_status=None):
+        self.context = context
+        self.applicability = applicability
+        self.selection = selection
+        self.raw_step_status = dict(raw_step_status or {})
+
+
+def _policy_drift_recovery(pipeline_run_frontmatter: dict) -> str:
+    """The supported ways out of a DRIFTED binding, as every refusal prints them.
+
+    Argus r4.1: "Report the supported recovery command when DRIFTED is shown", and
+    add no general rebind gesture. The lock refuses a second lock of one plan
+    ("Re-locking is not a retry"), so a policy that really changed leaves through
+    the lock tool's own abandonment transaction, which is pre-ship only and
+    refuses once anything is public. Inputs only a person can supply are named
+    in angle brackets, never invented.
+    """
+    # F1 step 6: the sentence itself lives in `release_applicability.drift_recovery`
+    # so the freeze and fire doors print the same one; this only spells the lock
+    # tool's path from where the engine stands.
+    from lib import release_applicability as _ra  # noqa: PLC0415
+    try:
+        lock_tool = "python3 " + str(
+            (Path(__file__).resolve().parent / "tropo-lock-release-plan.py")
+            .relative_to(Path(VAULT_ROOT).resolve()))
+    except (ValueError, OSError):
+        lock_tool = "python3 tropo-lock-release-plan.py"
+    return _ra.drift_recovery(pipeline_run_frontmatter, lock_tool=lock_tool)
+
+
+def _render_policy_action(activation_uid: str):
+    """node_applicability's (verb, argument) pair, as the command to run.
+
+    The library returns a pair and never argv, because it knows nothing about
+    this CLI; the projection needs a line the walker can hand over as it is.
+    `apply-policy-skip` needs nothing a person must supply and runs under the
+    default --actor (the open question in the step 5a receipt). `apply-skip`
+    (the B1 re-record of an excusal for rebuilt bytes) and `reverify-step`
+    name their --actor (and reverify its --reason) as the exact missing input,
+    never invented (f015f14e32e7 rule 1: the runnable command with known
+    arguments, or the exact missing input).
+    """
+    base = f"{_this_command()} --activation-uid {activation_uid}"
+
+    def render(action) -> str:
+        verb, argument = action
+        if verb == "reverify-step":
+            return (f"{base} reverify-step {argument} --actor <who re-opens it> "
+                    f"--reason '<why the receipt must be re-earned>'")
+        if verb == "apply-skip":
+            #: The re-recorded row is the one the freeze and the publish gate
+            #: read (both filter to the shipping digest), so its attester must
+            #: be a person, named, not the parser's default (B1 v2 recovery
+            #: critic, 2026-09-13). The exact missing input, per rule 1.
+            return f"{base} --actor <who re-records it> apply-skip {argument}"
+        return f"{base} {verb} {argument}"
+    return render
+
+
+def _authorized_skips(events: list[dict], raw_step_status: dict, activation_uid: str,
+                      *, steps=None) -> dict:
+    """Steps a person excused through the ordered, NAMED skip chain, with provenance.
+
+    Returns `{step_uid: {"authorized_by", "authorization_span_id"}}` for each
+    of `steps` (default: the four instrument nodes) whose raw status is
+    `skipped` AND whose chain the obligation resolver accepts (`kind="step"`:
+    an ordered request → authorization → skip chain in this activation's
+    trace) AND whose authorization names who decided. Anything else is not
+    vouched for, and the callers say so.
+
+    F1 step 5a, critic B's B1 (2026-09-12). Design r4.1 §4: every disclosure
+    reads authorized-skip status first. THIS is the one predicate for that
+    fact (Argus r4.1 correction 1: the valid skip chain with its provenance,
+    never a bare label), and both disclosure surfaces read it: `_policy_view`
+    hands it to `node_applicability` for the projection, and
+    `render_completion_report` uses it for `excused_steps`. Before this the
+    projection read nothing and said POLICY_PENDING with a command the writer
+    refuses, and the report read derive_state's `skip_authorizations`, which
+    accepts any authorization row with no ordering and no trace check — two
+    readers of one fact, and on an edited journal they disagreed.
+
+    Costs nothing on a run with no `skipped` step among `steps`: the replay
+    index is built only when one exists.
+    """
+    from lib import release_verify as _rv  # noqa: PLC0415
+
+    status = raw_step_status or {}
+    candidates = list(steps) if steps is not None else list(_rv.INSTRUMENT_NODES.values())
+    skipped = [str(uid) for uid in candidates if str(status.get(str(uid)) or "") == "skipped"]
+    if not skipped:
+        return {}
+    replay = _obligations.build_activation_replay_index(
+        events, get_step_declarations(events), activation_uid)
+    out: dict = {}
+    for uid in skipped:
+        obligation = _obligations.resolve_obligation(
+            kind="step", replay=replay, step_status=status, producer_step=uid)
+        if obligation["disposition"] != _obligations.SATISFIED_BY_SKIP:
+            continue
+        #: The resolver decided; this only carries the provenance it decided on.
+        #: A chain nobody is named on is not `authorized` there (the read-time
+        #: predicate matches `require_ordered_skip_chain`, its own write-time
+        #: gate), so no second check here — two guards where one decides would
+        #: hide a mutation to either.
+        chain = (replay.get("skip_chains") or {}).get(uid) or {}
+        out[uid] = {"authorized_by": str((chain.get("authorization") or {})
+                                         .get("authorized_by") or "").strip(),
+                    "authorization_span_id": str(obligation.get("authorization_span_id") or "")}
+    return out
+
+
+def _policy_view(pipeline_run_frontmatter: dict, events: list[dict],
+                 raw_step_status: dict, activation_uid: str) -> PolicyView:
+    """Read the run's bound policy and, when it VERIFIES, each instrument's answer.
+
+    Pure over its inputs, and it never raises: write_run_state_json runs this
+    after every mutating action, so a refusal here would break every write. A
+    verified binding that still cannot be read as a selection is a contradiction
+    between two readers of one mapping, and it is reported as DRIFTED. An
+    ambiguous candidate stream means no bytes the evidence can be attributed to,
+    the same answer render_completion_report gives, so every instrument is read
+    from no rows. Authorized human excusals are read from the resolver
+    (`_authorized_skips`), so a node a person excused before a rebuild reads
+    STALE with the command that re-records the excusal for the new bytes, and
+    is never handed a command the writer refuses.
+    """
+    from lib import release_applicability as _ra  # noqa: PLC0415
+
+    fm = pipeline_run_frontmatter or {}
+    run_uid = str(fm.get("uid") or "")
+    recovery = _policy_drift_recovery(fm)
+    # F1 step 5a correction 1 (Argus, t75-execution-direction.md; skeptic 147):
+    # the release/dev decision is made against the pipeline the ACTIVATION
+    # declares (the lock wrote it; bootstrap gates on it), with the journal's
+    # own run_created row as the fallback — never against the run entry's
+    # mutable `pipeline` field alone, which an edit could flip to "dev" and so
+    # switch a bound release back to ordinary, unprotected execution. One index
+    # read; a missing entry hands the reader no witness rather than a wrong one.
+    try:
+        _activation_fm = (read_vault_entry(str(activation_uid or "")) or {}).get("frontmatter") or {}
+    except Exception:  # noqa: BLE001 -- this reader never raises
+        _activation_fm = {}
+    declared = _ra.declared_pipeline_uid(_activation_fm, events)
+    context = _ra.bound_policy(
+        events, fm, activation_uid=str(activation_uid or ""), run_uid=run_uid,
+        release_root_uid=RELEASE_PIPELINE_ROOT_UID, recovery=recovery,
+        declared_pipeline_uid=declared or None)
+    if not context.verified:
+        return PolicyView(context, raw_step_status=raw_step_status)
+
+    from lib import release_capsule_contract as _rcc  # noqa: PLC0415
+    from lib import release_package as _pkg  # noqa: PLC0415
+    from lib import release_verify as _rv  # noqa: PLC0415
+
+    try:
+        selection = _rv.selection_from_verified_binding(
+            fm.get(_rcc.RUN_POLICY_BINDING_KEY))
+    except _rv.VerifyRefusal as exc:
+        return PolicyView(
+            _ra.PolicyContext(
+                _ra.CONTEXT_DRIFTED,
+                f"the verified policy binding cannot be read as a selection: {exc}",
+                None, recovery),
+            raw_step_status=raw_step_status)
+    if selection.historical:
+        # A plan with no claims is the fixed historical set, and the lock binds
+        # it too (release_claims: null, with a policy_binding and its digest),
+        # so every release run locked today reads VERIFIED. The design meant
+        # those runs to keep today's eligibility exactly (r4.1 §13.6, where
+        # they were assumed ABSENT). With nothing excluded the overlay can never
+        # act, so the per-node answer is withheld and eligibility stays the
+        # inline rule. Measured: the digest clause otherwise read a verified
+        # full-validation as STALE in test_release_plan_lock_end_to_end, a new
+        # requirement on a run whose policy excludes nothing. Talos T73's
+        # engineering call; the question of extending STALE protection to
+        # historical runs is Argus's and is in the step 5a receipt.
+        return PolicyView(context, None, selection, raw_step_status)
+    try:
+        candidate = str((_pkg.active_candidate(events, run_uid) or {})
+                        .get("candidate_sha256") or "")
+    except _pkg.PackageRefusal:
+        candidate = ""
+    applicability = _rv.node_applicability(
+        selection, events, release_run_uid=run_uid,
+        candidate_sha256=candidate or None, raw_step_status=raw_step_status,
+        authorized_skips=_authorized_skips(events, raw_step_status, activation_uid))
+    return PolicyView(context, applicability, selection, raw_step_status)
+
+
+def _apply_policy_overlay(state: dict, view: PolicyView,
+                          step_declarations: dict[str, dict],
+                          events: list[dict], activation_uid: str) -> dict:
+    """Derive `not_applicable` (design r4.1 §2). Pure: a new state, or the same one.
+
+    A node gets it only when ALL of these hold: its raw status is `declared`; the
+    VERIFIED binding excludes it; its exclusion is materialized for the active
+    candidate (POLICY_SATISFIED); and every dependency is satisfied under the rule
+    eligibility itself uses. That rule is evaluated to a fixpoint, so a chain of
+    excluded nodes settles in order and never ahead of an unrun producer.
+    """
+    if view.applicability is None:
+        return state
+    from lib import release_legs as _legs  # noqa: PLC0415
+    from lib import release_verify as _rv  # noqa: PLC0415
+
+    excluded = set(_rv.omitted_instrument_nodes(view.selection))
+    pending = [node for node, answer in view.applicability.items()
+               if node in excluded and node in step_declarations
+               and answer.state == _rv.NODE_POLICY_SATISFIED
+               and state["step_status"].get(node) == "declared"]
+    # F1 step 5b (design r4.1 §5): the leg nodes, when the VERIFIED binding
+    # requires no leg. No materialization row exists for a leg — the binding
+    # itself is the proof (Argus Q2: "legitimate evidence that these legs are
+    # not required; no fabricated leg artifact") — so the only conditions are
+    # the binding's answer, a declared node, and satisfied upstream, settled in
+    # the same fixpoint as the instruments so the join never opens ahead of an
+    # unrun producer.
+    required_legs, _ = _legs.leg_answer(view.context)
+    pending += [node for node in _legs.waived_leg_nodes(required_legs)
+                if node in step_declarations and node not in pending
+                and state["step_status"].get(node) == "declared"]
+    if not pending:
+        return state
+    overlaid = dict(state)
+    overlaid["step_status"] = dict(state["step_status"])
+    replay = _obligations.build_activation_replay_index(
+        events, step_declarations, activation_uid)
+    moved = True
+    while moved:
+        moved = False
+        for node in pending:
+            if overlaid["step_status"].get(node) != "declared":
+                continue
+            deps = step_declarations[node].get("depends_on_steps") or []
+            if all(_dependency_satisfied(dep, node, overlaid, step_declarations,
+                                         replay, view.applicability)
+                   for dep in deps):
+                overlaid["step_status"][node] = _obligations.NOT_APPLICABLE_STATUS
+                moved = True
+    return overlaid
+
+
+def _overlay_policy(pipeline_run_frontmatter: dict, events: list[dict],
+                    state: dict, activation_uid: str) -> dict:
+    """Apply the policy overlay to a raw state and attach the view it came from.
+
+    THE wrapper every decision-making derivation goes through: load_run,
+    write_run_state_json and terminal-verify's re-derivations (design r4.1 §3).
+    `test_every_derivation_reaches_decisions_through_the_policy_wrapper` holds the
+    line. The view rides on the state as `policy_view`, so an action that loaded
+    the run can refuse on drift and hand eligibility the same applicability
+    without deriving twice. write_run_state_json picks its keys, so the view is
+    never serialized.
+    """
+    view = _policy_view(pipeline_run_frontmatter, events,
+                        state.get("step_status") or {}, activation_uid)
+    overlaid = _apply_policy_overlay(state, view, get_step_declarations(events),
+                                     events, activation_uid)
+    overlaid["policy_view"] = view
+    return overlaid
+
+
+def _derive_policy_state(pipeline_run_frontmatter: dict, events: list[dict],
+                         activation_uid: str) -> dict:
+    """derive_state, then the policy overlay: the state a decision reads."""
+    return _overlay_policy(pipeline_run_frontmatter, events, derive_state(events),
+                           activation_uid)
+
+
+def _policy_applicability(state: dict):
+    """The VERIFIED applicability riding on a loaded state, or None."""
+    return getattr(state.get("policy_view"), "applicability", None)
+
+
+def _refuse_if_policy_drifted(state: dict, action: str) -> None:
+    """DRIFTED refuses forward actions (design r4.1 §2, Q7), and names its way out.
+
+    Bound evidence that no longer matches cannot authorize progress. UNVERIFIABLE
+    never refuses here: that run never bound, nothing advanced under policy, and
+    ordinary behaviour is the right behaviour.
+    """
+    from lib import release_applicability as _ra  # noqa: PLC0415
+
+    context = getattr(state.get("policy_view"), "context", None)
+    if context is not None and context.status == _ra.CONTEXT_DRIFTED:
+        raise ContractError(
+            f"{action} refused: this release run's bound claim policy has drifted — "
+            f"{context.reason}.\n{context.recovery or ''}".rstrip())
+
+
+def _policy_binding_event(pipeline_run_frontmatter: dict, *, activation_uid: str,
+                          run_uid: str, actor: str,
+                          parent_span_id: "str | None") -> "dict | None":
+    """Bootstrap's policy-binding row: `policy_context_bound`, `..._unbound`, or None.
+
+    THE constructor (design r4.1 §1 and §8). Bootstrap appends what this returns,
+    and the AC2 fixture builds its journal through this same function, so a
+    fixture row and a production row cannot come apart. None for a dev run and
+    for a release run with no F1 fields: nothing is written for either.
+    """
+    fm = pipeline_run_frontmatter or {}
+    if str(fm.get("pipeline") or "") != RELEASE_PIPELINE_ROOT_UID:
+        return None
+    from lib import release_applicability as _ra  # noqa: PLC0415
+
+    if not _ra.carries_policy_fields(fm):
+        return None
+    plan_uid = str(fm.get("release_plan_uid") or "").strip()
+    plan = read_vault_entry(plan_uid) if plan_uid else None
+    payload, unbound_reason = _ra.binding_payload(
+        fm, (plan or {}).get("frontmatter") if plan else None,
+        activation_uid=activation_uid, run_uid=run_uid,
+        release_root_uid=RELEASE_PIPELINE_ROOT_UID)
+    return make_event(
+        _ra.POLICY_CONTEXT_BOUND_EVENT if payload else _ra.POLICY_CONTEXT_UNBOUND_EVENT,
+        actor, trace_id=activation_uid, parent_span_id=parent_span_id,
+        data=payload if payload else {"reason": unbound_reason})
+
+
 def write_run_state_json(run_folder: Path, pipeline_run_entry: dict, state: dict, activation_uid: str) -> None:
     """Overwrite run.state.json with current derived state (§6).
 
     Carries forward (or mints, on the first/bootstrap write) the per-run `run_nonce` secret
     used by release_authorization.py's S9 fingerprint binding — see _get_or_create_run_nonce.
+
+    F1 step 5 (design r4.1 §3, point 2): the projection is the policy-overlaid
+    state. Every caller passes derive_state's raw answer, so applying the overlay
+    here reaches all of them. It also carries the two optional keys the walker and
+    every external reader use, `policy_context` and `policy_nodes`; a run with no
+    bound policy gets neither key, and exactly the projection it had before.
     """
+    from lib import release_applicability as _ra  # noqa: PLC0415
+
     fm = pipeline_run_entry
+    events = read_events(run_folder)
+    state = _overlay_policy(fm, events, state, activation_uid)
+    view = state["policy_view"]
     obj = {
         "schema_version": SCHEMA_VERSION,
         "pipeline_run_uid": fm.get("uid"),
@@ -989,9 +1553,10 @@ def write_run_state_json(run_folder: Path, pipeline_run_entry: dict, state: dict
         "pause_resumed_pending": sorted(state.get("pause_resumed_pending", set())),
         "eligible_steps": compute_eligible_steps(
             state,
-            get_step_declarations(read_events(run_folder)),
-            events=read_events(run_folder),
+            get_step_declarations(events),
+            events=events,
             activation_uid=activation_uid,
+            applicability=view.applicability,
         ),
         "last_event_ts": state.get("last_event_ts"),
         "last_segment_path": str(current_jsonl_path(run_folder).relative_to(VAULT_ROOT)),
@@ -999,6 +1564,11 @@ def write_run_state_json(run_folder: Path, pipeline_run_entry: dict, state: dict
         "supersession_reason": fm.get("supersession_reason"),
         "supersedes_activation": fm.get("supersedes_activation"),
     }
+    for key in ("step_evidence", "release_close", "release_close_diagnostic"):
+        if key in state:
+            obj[key] = state[key]
+    obj.update(_ra.policy_projection(view.context, view.applicability,
+                                     _render_policy_action(activation_uid)))
     (run_folder / "run.state.json").write_text(json.dumps(obj, indent=2) + "\n")
 
 
@@ -1038,14 +1608,83 @@ def get_step_declarations(events: list[dict]) -> dict[str, dict]:
     return decls
 
 
+#: The instrument answers that mean "this upstream ran on the bytes this release
+#: ships, or the bound policy excluded it for those bytes" (design r4.1 §2).
+_POLICY_SATISFYING_NODE_STATES = frozenset({"EXECUTED", "POLICY_SATISFIED"})
+
+
+def _dependency_satisfied(dep_uid, consumer_step: str, state: dict,
+                          step_declarations: dict[str, dict], replay,
+                          applicability=None) -> bool:
+    """Is one dependency edge satisfied? THE rule, for eligibility and the overlay alike.
+
+    Factored out of compute_eligible_steps (F1 step 5, design r4.1 §2) so the
+    policy overlay that derives `not_applicable` and the eligibility that starts
+    steps can never disagree about upstream.
+
+    With `applicability=None`, which is every dev run, every pre-F1 run and every
+    release run whose policy is not VERIFIED, this is the inline rule it replaced,
+    exactly (§13.6).
+
+    With a VERIFIED run's applicability, an upstream INSTRUMENT node must also
+    have run on the active candidate's bytes (EXECUTED) or be policy-satisfied for
+    them, so a `verified` earned on retired bytes (STALE) no longer satisfies.
+    Round 3: that digest clause has to live here, or eligibility accepts what the
+    overlay rejects. An authorized human skip still satisfies, through the
+    resolver's ordered skip chain with its authorization provenance, never
+    through a bare EXCUSED label (Argus r4.1 correction 1).
+    """
+    # v1.63 P0 (Argus A93 2026-06-02): a locked run-contract may carry a UID ref
+    # as a YAML int (e.g. 8654900a's dep [37996741]); the string-keyed step_status
+    # + declarations won't resolve it. Coerce here so eligibility is robust to int
+    # refs in any frozen contract. Part of the int-vs-string UID class (d3a58cdf).
+    dep_uid = str(dep_uid)
+    dep_status = state["step_status"].get(dep_uid)
+    dep_decl = step_declarations.get(dep_uid, {})
+    answer = (applicability or {}).get(dep_uid)
+    on_active_bytes = answer is None or answer.state in _POLICY_SATISFYING_NODE_STATES
+    # vc:false + completed remains a terminal satisfaction for eligibility
+    # (auto-receipt race); not a skip outcome.
+    if dep_status == "completed" and not dep_decl.get("verification_class"):
+        return on_active_bytes
+    if replay is not None:
+        obl = _obligations.resolve_obligation(
+            kind="dependency",
+            replay=replay,
+            step_status=state["step_status"],
+            consumer_step=consumer_step,
+            producer_step=dep_uid,
+        )
+        disposition = obl["disposition"]
+        if disposition == _obligations.SATISFIED_BY_SKIP:
+            return True
+        if disposition == _obligations.SATISFIED_BY_POLICY:
+            # Only the overlay produces not_applicable, and only for a VERIFIED run.
+            return applicability is not None
+        if disposition == _obligations.SATISFIED:
+            return on_active_bytes
+        return False
+    # Fallback when no event stream is available (legacy callers).
+    if dep_status == "verified":
+        return on_active_bytes
+    if dep_status == "skipped" and dep_uid in state["skip_authorizations"]:
+        return True
+    return False
+
+
 def compute_eligible_steps(state: dict, step_declarations: dict[str, dict],
                            events: list[dict] | None = None,
-                           activation_uid: str | None = None) -> list[str]:
+                           activation_uid: str | None = None,
+                           applicability=None) -> list[str]:
     """Compute set of step UIDs eligible to start (§7 spec).
 
     Dependency readiness goes through the single obligation resolver
     (d9ca03fd / d7db77d8) when a replay index can be built; the prior
-    inline skip rule remains as the no-events fallback.
+    inline skip rule remains as the no-events fallback. Both live in
+    `_dependency_satisfied`, which the F1 step 5 policy overlay shares.
+
+    `applicability` is a VERIFIED release run's per-instrument answer and None
+    everywhere else; None leaves this exactly the rule it was (design r4.1 §13.6).
     """
     if state.get("run_status") != "active":
         return []
@@ -1060,42 +1699,9 @@ def compute_eligible_steps(state: dict, step_declarations: dict[str, dict],
         if status not in ("declared",):
             continue
         deps = decl.get("depends_on_steps") or []
-        all_deps_satisfied = True
-        for dep_uid in deps:
-            # v1.63 P0 (Argus A93 2026-06-02): a locked run-contract may carry a UID ref
-            # as a YAML int (e.g. 8654900a's dep [37996741]); the string-keyed step_status
-            # + declarations won't resolve it. Coerce here so eligibility is robust to int
-            # refs in any frozen contract. Part of the int-vs-string UID class (d3a58cdf).
-            dep_uid = str(dep_uid)
-            dep_status = state["step_status"].get(dep_uid)
-            dep_decl = step_declarations.get(dep_uid, {})
-            # vc:false + completed remains a terminal satisfaction for eligibility
-            # (auto-receipt race); not a skip outcome.
-            if dep_status == "completed" and not dep_decl.get("verification_class"):
-                continue
-            if replay is not None:
-                obl = _obligations.resolve_obligation(
-                    kind="dependency",
-                    replay=replay,
-                    step_status=state["step_status"],
-                    consumer_step=step_id,
-                    producer_step=dep_uid,
-                )
-                if obl["disposition"] in (
-                    _obligations.SATISFIED,
-                    _obligations.SATISFIED_BY_SKIP,
-                ):
-                    continue
-                all_deps_satisfied = False
-                break
-            # Fallback when no event stream is available (legacy callers).
-            if dep_status == "verified":
-                continue
-            if dep_status == "skipped" and dep_uid in state["skip_authorizations"]:
-                continue
-            all_deps_satisfied = False
-            break
-        if all_deps_satisfied:
+        if all(_dependency_satisfied(dep_uid, step_id, state, step_declarations,
+                                     replay, applicability)
+               for dep_uid in deps):
             eligible.append(step_id)
     return eligible
 
@@ -1247,6 +1853,10 @@ def evaluate_criterion(
     context_uids: dict,
     snapshot: dict,
     run_events: list[dict] | None = None,  # for human_signoff + aggregate dispatch
+    *,
+    owning_step: str | None = None,
+    criterion_index: int | None = None,
+    declarations: dict | None = None,
 ) -> dict:
     """Returns {criterion, verdict, rationale, substrate_state_at_check}.
 
@@ -1265,7 +1875,21 @@ def evaluate_criterion(
         if run_events is None:
             return {"criterion": criterion, "verdict": "error",
                     "rationale": "human: criterion requires run_events context", "substrate_state_at_check": None}
-        subject = criterion.strip()[len("human:"):].strip()
+        #: F1 step 14b (ruling f015f679b22e §2): a criterion's OWNING step and the
+        #: subject a human expression happens to name are distinct facts. A
+        #: caller that knows the owning step and the criterion's position passes
+        #: them, and coverage is then decided by `signoff_targets.covers` — the
+        #: id `<step>#<index>`, the preserved snapshot's digest, a new-format
+        #: answer never read as a legacy scope. A caller that passes nothing
+        #: keeps the pre-14b reading (the subject is the text after `human:`).
+        legacy_subject = criterion.strip()[len("human:"):].strip()
+        subject = owning_step or legacy_subject
+        target_id = None
+        preserved = declarations
+        if owning_step is not None and criterion_index is not None:
+            target_id = _signoff.criterion_id(owning_step, int(criterion_index))
+            if preserved is None:
+                preserved = _signoff.declarations_from_rows(run_events)
         # Find executor of this step (actor who fired step_completed for subject)
         step_executor = None
         for ev in run_events:
@@ -1280,18 +1904,24 @@ def evaluate_criterion(
                 v = data.get("verdict", "")
                 if v not in ("accepted", "pass", "approved"):
                     continue
-                # (i) Step-scope: signoff must be for THIS step (B: scope-less rejected)
-                ev_step = data.get("step") or ev.get("step")
-                if not ev_step:
-                    continue  # scope-less signoff rejected (v1.66 S1 fix B)
-                if ev_step != subject:
-                    continue  # signoff scoped to a different step
+                if target_id is not None:
+                    covered, _why = _signoff.covers(
+                        ev, target_id, preserved, context=_signoff_context(run_events))
+                    if not covered:
+                        continue  # not this criterion: another step, a changed snapshot, or malformed
+                else:
+                    # (i) Step-scope: signoff must be for THIS step (B: scope-less rejected)
+                    ev_step = data.get("step") or ev.get("step")
+                    if not ev_step:
+                        continue  # scope-less signoff rejected (v1.66 S1 fix B)
+                    if ev_step != subject:
+                        continue  # signoff scoped to a different step
                 # (ii) Independence: signer must be a REGISTERED principal (not None)
                 # AND must differ from the executor — both enforced at this chokepoint
                 # (v1.66 S1 consolidated fix; Argus A102 ed04d931 §1)
                 # Trust ONLY ev.actor (engine-stamped author field); never data.signer_principal_uid
                 # (agent-writable — forged stamp exploit, Vela V60 5th skeptic, 2026-06-07)
-                signed_by = ev.get("actor") or data.get("signed_by") or ""
+                signed_by = ev.get("actor") or ""
                 signer_principal_uid = _resolve_principal_uid(signed_by, VAULT_ROOT)
                 if signer_principal_uid is None:
                     continue  # unregistered signer — rejected (closes unregistered-label bypass)
@@ -1430,8 +2060,12 @@ def _evaluate_criteria_with_obligations(
     """
     replay = _obligations.build_activation_replay_index(events, decls, activation_uid)
     results = []
-    for criterion in criteria:
-        raw = evaluate_criterion(criterion, ctx, snapshot, run_events=events)
+    for index, criterion in enumerate(criteria):
+        # F1 step 14b: the owning step and the criterion's position travel with
+        # the evaluation, so a `human:` criterion is answered by id.
+        raw = evaluate_criterion(criterion, ctx, snapshot, run_events=events,
+                                 owning_step=consumer_step, criterion_index=index,
+                                 declarations=decls)
         obl = _obligations.resolve_obligation(
             kind="criterion",
             replay=replay,
@@ -1465,7 +2099,10 @@ def find_pipeline_run_for(activation_uid: str) -> dict | None:
     """
     superseded_fallback = None
     for f in VAULT_FILES.glob("*.md"):
-        entry = read_vault_entry(f.stem)
+        #: The file is already in hand; its frontmatter carries the real uid.
+        #: `f.stem` of a slug-named record is not a uid, so this walk used to
+        #: skip every one of them silently (f015001cb087).
+        entry = read_vault_entry_at(f)
         if entry is None:
             continue
         fm = entry["frontmatter"]
@@ -2160,6 +2797,20 @@ See `run.jsonl` in the run folder for the full event log; `run.state.json` for d
     )
     append_event(run_folder_abs, contract_event)
 
+    # F1 step 5 (design r4.1 §1, Argus Q0): bind the lock's evaluated claim
+    # policy ONCE, here, after the contract and before any step is declared, so
+    # a crash can never leave a declared release run unbound. It copies the
+    # lock's digest-verified answer and evaluates nothing: no second policy
+    # evaluation, no ledger read, because bootstrap cannot be re-run and a
+    # second evaluation could fail for good. A release run that carries F1
+    # fields but cannot bind journals WHY, permanently, and then behaves
+    # ordinarily. Dev runs and pre-F1 release runs write nothing here.
+    _bind_event = _policy_binding_event(
+        pr_frontmatter, activation_uid=activation_uid, run_uid=pipeline_run_uid,
+        actor=activated_by, parent_span_id=contract_event["span_id"])
+    if _bind_event is not None:
+        append_event(run_folder_abs, _bind_event)
+
     for step in steps_locked:
         ev = make_event(
             "step_declared", activated_by,
@@ -2169,10 +2820,9 @@ See `run.jsonl` in the run folder for the full event log; `run.state.json` for d
         )
         append_event(run_folder_abs, ev)
 
-    # Write run.state.json
+    # Write run.state.json (the state writer applies the policy overlay itself)
     events = read_events(run_folder_abs)
-    state = derive_state(events)
-    write_run_state_json(run_folder_abs, pr_frontmatter, state, activation_uid)
+    write_run_state_json(run_folder_abs, pr_frontmatter, derive_state(events), activation_uid)
 
     # C.5 — Stream C auto-emission: tropo.pipeline.bootstrapped (v1.58)
     # Sandbox-aware + fail-loud since 7627b589 -- see _emit_pipeline_event.
@@ -2537,7 +3187,10 @@ def load_run(activation_uid: str, dry_run: bool = False,
     # 0a0a6777 §1: a started run executes ONLY its immutable declaration
     # snapshot. Drift is reported, never healed.
     _report_definition_drift(pr, run_folder, events, activation_uid)
-    state = derive_state(events)
+    # F1 step 5 (design r4.1 §3, point 1): every action reads the policy-overlaid
+    # state, whatever dry_run is, so a loaded action decides on the same
+    # `not_applicable` the projection shows, and carries the policy view with it.
+    state = _derive_policy_state(pr["frontmatter"], events, activation_uid)
     if not dry_run:
         state = _apply_governed_lifecycle(activation, pr, state)
     return activation, pr, run_folder, events, state
@@ -2701,21 +3354,62 @@ def _run_verification_command(command_str: str, cwd: str, timeout: int = 120) ->
     }
 
 
-def action_step_start(activation_uid: str, step_uid: str, actor: str, dry_run: bool = False) -> str:
+def action_step_start(activation_uid: str, step_uid: str, actor: str, dry_run: bool = False,
+                      deliberate: bool = False) -> str:
     activation, pr, run_folder, events, state = load_run(activation_uid, dry_run=dry_run)
+    _refuse_if_policy_drifted(state, "step-start")
     decls = get_step_declarations(events)
     if step_uid not in decls:
         raise ValidationError(f"step {step_uid!r} not in activation contract")
-    eligible = compute_eligible_steps(state, decls, events=events, activation_uid=activation_uid)
-    if step_uid not in eligible:
+    eligible = compute_eligible_steps(state, decls, events=events, activation_uid=activation_uid,
+                                      applicability=_policy_applicability(state))
+    status = state["step_status"].get(step_uid)
+    # F1 step 5, Argus r4.1 recovery boundary: "identify and support the narrow
+    # deliberate-execution path". A node the bound policy made not_applicable may
+    # still be run on purpose. The overlay admits a node only while its RAW status
+    # is declared and only behind satisfied upstream, so this is the same start
+    # eligibility allowed before the exclusion was recorded. The event says it was
+    # deliberate; a later real PASS outranks the policy row and a FAIL becomes a
+    # known failure, through the receipt history both already read.
+    deliberate_start = deliberate and status == _obligations.NOT_APPLICABLE_STATUS
+    if deliberate_start:
+        # Critic A (T73 review, both reproduced): a deliberate start skips
+        # eligibility, so it has to carry the two gates eligibility and the
+        # writer carry. The run must be active, as for every start; and no
+        # package may be frozen, because the freeze closed this release's
+        # evidence set (Argus Q8: candidate invalidation where required).
+        if state.get("run_status") != "active":
+            raise ContractError(
+                f"--deliberate refused: this run is {state.get('run_status')!r}, and "
+                f"a deliberate start needs an active run, as every start does.")
+        from lib import release_package as _pkg_ds  # noqa: PLC0415
+        _run_uid_ds = str((pr.get("frontmatter") or {}).get("uid") or "")
+        if _pkg_ds.active_frozen_payload(events, _run_uid_ds) is not None:
+            raise ContractError(
+                f"--deliberate refused: run {_run_uid_ds} carries an active "
+                f"package_frozen, and the freeze closed this release's evidence set. "
+                f"Supersede the package first (tropo-supersede-release-package.py), "
+                f"start the step, then re-freeze.")
+    if deliberate and not deliberate_start:
         raise ContractError(
-            f"step {step_uid!r} not eligible (status={state['step_status'].get(step_uid)!r}; "
-            f"deps not satisfied or already started)")
+            f"--deliberate applies only to a step that is NOT APPLICABLE under this "
+            f"release's bound claim policy; step {step_uid!r} is {status!r}. Start it "
+            f"without the flag.")
+    if step_uid not in eligible and not deliberate_start:
+        hint = ""
+        if status == _obligations.NOT_APPLICABLE_STATUS:
+            hint = (" It is NOT APPLICABLE under this release's bound claim policy; "
+                    "to run it anyway, on purpose, add --deliberate.")
+        raise ContractError(
+            f"step {step_uid!r} not eligible (status={status!r}; "
+            f"deps not satisfied or already started).{hint}")
     decl = decls[step_uid]
     if dry_run:
         if decl.get("trust_level") == "approval-required" and step_uid not in state.get("pause_resumed_pending", set()):
             return _dry_run_report("step-start", f"would emit pause_started for {step_uid!r} (approval-required)")
-        return _dry_run_report("step-start", f"would emit step_started for {step_uid!r}")
+        return _dry_run_report(
+            "step-start",
+            f"would emit step_started for {step_uid!r}" + (" (deliberate)" if deliberate_start else ""))
     # v1.46.0.1 fix (V48 finding 2026-05-20): approval-required steps gate on
     # pause_resumed_pending. First step-start invocation writes pause_started;
     # after pause_resumed clears the gate, the next step-start fires step_started.
@@ -2728,9 +3422,15 @@ def action_step_start(activation_uid: str, step_uid: str, actor: str, dry_run: b
         write_run_state_json(run_folder, pr["frontmatter"], derive_state(read_events(run_folder)), activation_uid)
         return f"paused:{step_uid}"
     parent = find_event_span(events, "step_declared", step_uid)
+    start_data = {"step_owner_role": decl.get("step_owner_role")}
+    if deliberate_start:
+        start_data["deliberate"] = True
+        start_data["deliberate_basis"] = (
+            "started on purpose although NOT APPLICABLE under the release's bound "
+            "claim policy (F1 step 5, Argus r4.1)")
     ev = make_event("step_started", actor, step=step_uid,
                     trace_id=activation_uid, parent_span_id=parent,
-                    data={"step_owner_role": decl.get("step_owner_role")})
+                    data=start_data)
     append_event(run_folder, ev)
     write_run_state_json(run_folder, pr["frontmatter"], derive_state(read_events(run_folder)), activation_uid)
     return f"started:{step_uid}"
@@ -2756,29 +3456,43 @@ def _release_leg_records(events: list[dict]) -> dict:
 
 
 def _assert_release_legs_settled(activation_uid: str, pr: dict, step_uid: str,
-                                 events: list[dict]) -> None:
-    """Refuse to complete the wait step until both legs have settled.
+                                 events: list[dict], state: dict | None = None) -> dict | None:
+    """Refuse to complete the wait step until every REQUIRED leg has settled.
 
     Only fires for the declared wait step on a RELEASE run, so dev runs and
     every other step are untouched — a gate on a hot path it does not belong to
-    is the cost deb77758 warns about.
+    is the cost deb77758 warns about. Returns what the wait evaluated (the
+    `release_legs` record the step-complete payload carries) or None when it did
+    not fire.
+
+    F1 step 5b (design r4.1 §5): which legs are required is the run's VERIFIED
+    binding's answer, read from the policy view `load_run` already derived —
+    one read, no second derivation — through `release_legs.leg_answer`, the
+    same function the package build asks. A run with no verified binding waits
+    on both legs, exactly as before. DRIFTED never reaches here: step-complete
+    refuses it first (`_refuse_if_policy_drifted`), and `leg_answer` would give
+    a drifted context both legs anyway, never fewer.
     """
     if step_uid != RELEASE_WAIT_STEP_UID:
-        return
+        return None
     if str((pr.get("frontmatter") or {}).get("pipeline") or "") != RELEASE_PIPELINE_ROOT_UID:
-        return
+        return None
 
     from lib import release_legs as _legs
 
     run_uid = str((pr.get("frontmatter") or {}).get("uid") or "")
-    _legs.assert_ready_to_freeze(run_uid, _release_leg_records(events),
-                                 read_vault_entry)
+    context = getattr((state or {}).get("policy_view"), "context", None)
+    required, binding_sha256 = _legs.leg_answer(context)
+    states = _legs.assert_ready_to_freeze(run_uid, _release_leg_records(events),
+                                          read_vault_entry, required=required)
+    return _legs.leg_wait_record(required, states, binding_sha256=binding_sha256)
 
 
 def action_step_complete(activation_uid: str, step_uid: str, artifact_links: list[str], actor: str,
                           natural_verdict: str | None = None, dry_run: bool = False,
                           execution_mode: str = "machine", evidence_ref: str = "") -> str:
     activation, pr, run_folder, events, state = load_run(activation_uid, dry_run=dry_run)
+    _refuse_if_policy_drifted(state, "step-complete")
     if state["step_status"].get(step_uid) != "started":
         raise ContractError(f"step {step_uid!r} not in 'started' status (got {state['step_status'].get(step_uid)!r})")
 
@@ -2790,10 +3504,15 @@ def action_step_complete(activation_uid: str, step_uid: str, artifact_links: lis
     # the very commit that fixed its twin: I wired the trigger belt into the
     # engine and left assert_ready_to_freeze as a library only the tests
     # invoked. A helper nobody calls is not a gate, however well tested.
-    _assert_release_legs_settled(activation_uid, pr, step_uid, events)
+    leg_wait = _assert_release_legs_settled(activation_uid, pr, step_uid, events, state)
 
     parent = find_event_span(events, "step_started", step_uid)
     data: dict = {"artifact_links": artifact_links}
+    if leg_wait is not None:
+        # F1 step 5b: the wait step's completion says which legs it waited on
+        # and names the binding that said so (design §5; Argus Q2: "bind the
+        # actual proof used into both relevant payloads").
+        data["release_legs"] = leg_wait
     decls = get_step_declarations(events)
     decl = decls.get(step_uid, {})
 
@@ -3113,7 +3832,9 @@ def action_reverify_step(activation_uid: str, step_uid: str, actor: str,
     missing. This is that writer.
 
     THE NARROWNESS, which is the whole ruling:
-      * ONLY a step whose status is 'verified'.
+      * ONLY a step whose status is 'verified' — or, since argus-a162 (2026-08-29),
+        'skipped': a skipped instrument step re-entering verification, which is
+        also the repair the B1 projection names for a skip nobody authorized.
       * ONLY an instrument node (the four AC7 instruments; anything else refuses).
       * ONLY when no receipt names the ACTIVE candidate: either the step's
         receipt(s) name candidate(s) that are NOT the active one -- the bytes it
@@ -3304,6 +4025,7 @@ def action_verify_step(activation_uid: str, step_uid: str, actor: str,
     # B4 (v1.62): --verification-data-stdin self-attestation hatch removed. Criteria are
     # always engine-computed against substrate — never accepted as agent-authored prose.
     activation, pr, run_folder, events, state = load_run(activation_uid, dry_run=dry_run)
+    _refuse_if_policy_drifted(state, "verify-step")
     if state["step_status"].get(step_uid) not in ("completed",):
         raise ContractError(f"step {step_uid!r} not in 'completed' status (got {state['step_status'].get(step_uid)!r})")
     decls = get_step_declarations(events)
@@ -3422,7 +4144,21 @@ def action_verify_step(activation_uid: str, step_uid: str, actor: str,
                             _obligations.WAIVED_BY_SKIP,
                         )
                     )
-                    rubric = {"exit_criteria_coverage": passes / total}
+                    # F1 step 5 (design r4.1 §2): a criterion carried by the bound
+                    # claim policy reads `pass` for control flow and is EXCLUDED from
+                    # coverage, because nothing ran and nothing was examined. A step
+                    # whose every criterion is policy-carried has nothing to cover and
+                    # reads 1.0, and the rationale says why rather than hiding it.
+                    policy_carried = sum(
+                        1 for p in per_criterion
+                        if p.get("disposition") == _obligations.SATISFIED_BY_POLICY
+                    )
+                    if policy_carried:
+                        counted = total - policy_carried
+                        rubric = {"exit_criteria_coverage": (
+                            (passes - policy_carried) / counted if counted else 1.0)}
+                    else:
+                        rubric = {"exit_criteria_coverage": passes / total}
                     data = {
                         "verifier_role_resolved": decl.get("step_verifier_role") or "same-as-executor",
                         "verdict": verdict,
@@ -3431,6 +4167,8 @@ def action_verify_step(activation_uid: str, step_uid: str, actor: str,
                         "overall_rationale": (
                             f"{passes}/{total} criteria pass"
                             + (f" ({skip_carried} carried by authorized skip)" if skip_carried else "")
+                            + (f" ({policy_carried} carried by claim policy, not counted "
+                               f"in coverage)" if policy_carried else "")
                         ),
                     }
     if dry_run:
@@ -3494,19 +4232,319 @@ def action_verify_step(activation_uid: str, step_uid: str, actor: str,
     return data.get("verdict", "unknown")
 
 
+def _prior_skip_rows(events, *, instrument: str, digest: str, run_uid: str,
+                     exclude: "dict | None" = None):
+    """Every `skipped` receipt this journal already holds for one instrument,
+    one run and one set of bytes.
+
+    ONE WALK, TWO CALLERS, AND NO THIRD SPELLING OF "which dict is a receipt".
+    This used to be an inline loop inside `_receipt_history_decision` that
+    re-implemented `release_verify._receipt_payloads`' envelope precedence (a
+    bare receipt mapping, or a run.jsonl row carrying one under `data`) and
+    said so in its own comment — a mirror kept honest by hand. It now calls
+    that reader, so the two walks cannot disagree because there is only one.
+    Everything above the precedence is plain field equality on the four fields
+    that make a row about THIS decision; no verdict is interpreted here.
+    """
+    from lib import release_verify as _rv
+    for payload, _row in _rv._receipt_payloads(events):
+        if payload is exclude:
+            continue
+        if str(payload.get("instrument") or "") != instrument:
+            continue
+        if str(payload.get("candidate_sha256") or "") != digest:
+            continue
+        if str(payload.get("release_run_uid") or "") != run_uid:
+            continue
+        if str(payload.get("verdict") or "") != "skipped":
+            continue
+        yield payload
+
+
+def _receipt_history_decision(events: list[dict], receipt: dict) -> tuple:
+    """F1 §2's ONE scan of a run's receipt history. Three rules, one pass.
+
+    §2 puts three separate sentences on the same journal, and they are answered
+    here together rather than at three call sites, because three readers of one
+    fact is the defect this file's own action_complete_workflow comment already
+    files as the studio's recurring class:
+
+      · "Materialize these rows once through the existing receipt writer when
+        preparing freeze; retries reuse matching rows." -> `matching`, the row
+        an idempotent retry must REUSE instead of appending beside.
+      · "preserve any valid existing PASS for an optional instrument and write
+        no policy-skip after it"
+      · "An unresolved FAIL blocks automatic policy exclusion; only a verified
+        cure or the existing explicit human disposition can resolve it."
+        -> `blocker`, both of those, from `blocking_prior_receipt`.
+
+    SCOPED TO `skipped`, AND THAT SCOPE IS LOAD-BEARING. A pass or fail receipt
+    is never suppressed by an earlier agreeing row: action_reverify_step exists
+    precisely so a cured instrument can report again, and --supersedes-duplicate
+    exists so the harness's structurally-necessary second PASS can be written.
+    Applying the matching-row rule to those would make both paths silently write
+    nothing. §2's "retries reuse matching rows" is about materializing exclusion
+    rows, and that is the only verdict this touches.
+
+    THE BLOCKING HALF IS SCOPED TIGHTER STILL, to a claim-policy skip. A human's
+    explicit excusal AFTER a failure is not blocked: §2 names it as one of the
+    two things that can resolve one ("only a verified cure or the existing
+    explicit human disposition"). Only the automatic exclusion is refused.
+
+    `events` is the journal the caller already holds. Deliberately not re-read:
+    the verify path already reads it here and twice more through
+    write_run_state_json, and a fifth full journal read per verify on a long
+    release run is a real cost for a fact already in hand.
+
+    Returns (matching_row_or_None, blocking_row_or_None).
+    """
+    from lib import release_verify as _rv
+    if str(receipt.get("verdict") or "") != "skipped":
+        return None, None
+    instrument = str(receipt.get("instrument") or "")
+    digest = str(receipt.get("candidate_sha256") or "")
+    run_uid = str(receipt.get("release_run_uid") or "")
+    basis = str(receipt.get("skip_basis") or "").strip()
+
+    if basis == _rv.SKIP_BASIS_CLAIM_POLICY:
+        matching = _rv.matching_prior_receipt(events, receipt)
+        blocker = _rv.blocking_prior_receipt(events, instrument, digest,
+                                             release_run_uid=run_uid)
+        #: THE TWO GUARDS USED TO FALL THROUGH EACH OTHER (S4-7).
+        #:
+        #: `blocking_prior_receipt`'s docstring states, as an ASSUMPTION, that a
+        #: standing claim-policy row needs no block because "the policy row is a
+        #: retry `matching_prior_receipt` will reuse". `matching_prior_receipt`
+        #: deliberately keys on plan identity — "a row that differs only in plan
+        #: identity … must not be silently treated as a repeat" — so the two
+        #: disagree in exactly one state: same instrument, same run, same bytes,
+        #: DIFFERENT plan pointer. Neither guard fires, and the writer appends a
+        #: second NOT APPLICABLE row for one decision. Measured: two rows, exit
+        #: 0, and the read side has no duplicate rule for policy rows the way it
+        #: has one for two agreeing passes, so the earlier disclosure is
+        #: silently orphaned and `disclosure_lines` prints only the later plan.
+        #:
+        #: The assumption is now CHECKED rather than stated, here, where both
+        #: answers are already in hand — not by re-deriving either one. If the
+        #: retry check found no match and nothing blocks, a standing policy row
+        #: for these bytes can only be one that differs on plan identity, and
+        #: that is a second decision about one fact, not a retry of it.
+        if matching is None and blocker is None:
+            blocker = next(
+                (row for row in _prior_skip_rows(
+                    events, instrument=instrument, digest=digest,
+                    run_uid=run_uid, exclude=receipt)
+                 if str(row.get("skip_basis") or "").strip()
+                 == _rv.SKIP_BASIS_CLAIM_POLICY),
+                None)
+        return matching, blocker
+
+    #: THE HUMAN EXCUSAL'S HALF, AND WHY IT IS NOT `matching_prior_receipt`.
+    #: That helper answers claim-policy rows ONLY, and refuses the question for
+    #: anything else on purpose (Argus A179, f015477b850b): §6 requires "a
+    #: stronger attempt … for identical bytes/version" to be RETAINED beside the
+    #: earlier one, so an execution receipt has no retry identity and asking for
+    #: one handed back an old-scenario PASS as the retry of a new-scenario PASS.
+    #:
+    #: An authorized excusal is neither an execution nor a policy row: apply-skip
+    #: is idempotent on its step event and §2 materializes one disclosure per
+    #: instrument per digest, so a second apply of the SAME authorized skip must
+    #: add no second row. That rule is answered here rather than in a loop back
+    #: in `_write_skip_excusal_receipt`, which is what makes this the ONE scan —
+    #: and it now discriminates `skip_basis`, which that loop did not. A basis
+    #: blind comparison made a policy NOT APPLICABLE row and a human EXCUSED row
+    #: for the same instrument and the same bytes look like the same fact, so
+    #: whichever landed first suppressed the other; §2 requires both to be
+    #: writable and to keep saying different things.
+    #:
+    #: The run uid is compared too, which the old loop did not do: evidence from
+    #: another release does not transfer, and the reader says so at every gate.
+    #:
+    #: The walk itself is `_prior_skip_rows` — the same one the claim-policy
+    #: branch above uses — so this function holds ONE traversal of the journal
+    #: and not two, and the envelope precedence is read from
+    #: `release_verify._receipt_payloads` rather than mirrored here.
+    for payload in _prior_skip_rows(events, instrument=instrument,
+                                    digest=digest, run_uid=run_uid,
+                                    exclude=receipt):
+        if str(payload.get("skip_basis") or "").strip() != basis:
+            continue
+        return payload, None
+    return None, None
+
+
+def _refuse_on_blocking_receipt(blocker, instrument: str, digest: str) -> None:
+    """§2's blocking facts, refused in ONE place.
+
+    Two of them are §2's own (a standing PASS, an unresolved FAIL) and share one
+    wording; the third is S4-7's standing claim-policy row under a moved plan,
+    worded apart because it names a different next move. All three are spelled
+    HERE, so the rule still has one home and the operator one sentence per
+    state.
+
+    Both `emit_release_verification_receipt` (the door every caller must pass)
+    and `action_apply_policy_skip` (so `--dry-run` diverges from a real run only
+    at the write, per _dry_run_report's own contract) consult
+    `_receipt_history_decision`. If each also spelled its own refusal, the rule
+    would have two homes and the operator two different sentences for the same
+    state — the sibling-drift class action_complete_workflow's comment already
+    files. One helper, two call sites, one message.
+    """
+    if blocker is None:
+        return
+    from lib import release_verify as _rv
+    #: The third blocking fact, added by S4-7 and worded apart because the
+    #: operator's next move is different. A standing PASS or FAIL is about the
+    #: INSTRUMENT's answer; this one is about the PLAN the exclusion derives
+    #: from having moved underneath an exclusion already on the record.
+    if str(blocker.get("skip_basis") or "").strip() == _rv.SKIP_BASIS_CLAIM_POLICY:
+        raise ContractError(
+            f"a claim-policy exclusion for {instrument} against "
+            f"{str(digest)[:12]} is already on this run's record, derived from "
+            f"plan {str(blocker.get('policy_plan_ref') or '(unstated)')} under "
+            f"policy {str(blocker.get('policy_version') or '(unstated)')}. The "
+            f"row being written names a different plan or policy, so it is a "
+            f"SECOND decision about one fact, not the retry §2 lets reuse a "
+            f"matching row. §2 materializes the exclusion once; two NOT "
+            f"APPLICABLE rows for one instrument leave the earlier disclosure "
+            f"orphaned, and no reader downstream would say so. Resolve which "
+            f"lock governs this run before applying the exclusion again.")
+    raise ContractError(
+        f"a claim-policy exclusion for {instrument} cannot be written: this run "
+        f"already holds a {str(blocker.get('verdict') or '')!r} receipt for "
+        f"{instrument} against {str(digest)[:12]} "
+        f"({str(blocker.get('evidence_ref') or '')}). §2: preserve any valid "
+        f"existing PASS for an optional instrument and write no policy-skip "
+        f"after it; an unresolved FAIL blocks automatic policy exclusion, and "
+        f"only a verified cure or the existing explicit human disposition can "
+        f"resolve it.")
+
+
+class _DerivedPolicyRow(dict):
+    """§2's claim-policy row, carrying the fact that a DERIVATION produced it.
+
+    A plain dict of five strings is indistinguishable from five strings a
+    caller typed, and that is the whole defect this type exists to remove
+    (S4-4). §2 puts every claim-policy refusal inside
+    `release_verify.policy_skip_row` — a selected instrument, an instrument the
+    policy may never exclude, a contract that has not earned first-run
+    qualification, a selection that does not survive re-derivation — and then
+    says "callers never hand-append substitutes". Before this, the writer took
+    the five fields as independent primitives, so a careless second caller
+    could assemble a fully-formed NOT APPLICABLE exclusion for an instrument
+    the ledger does not qualify and the writer would accept it: measured, and
+    `validate_receipt` accepted the result, because shape is all it checks.
+
+    The writer now accepts this type and nothing else. Dict semantics are
+    untouched, so the row still compares equal to `policy_skip_row`'s answer
+    and every existing reader treats it as the mapping it is.
+
+    NOT A SECOND CHECKER. This re-derives nothing and reads nothing: it is a
+    stamp applied at the one place the canonical deriver is called. A caller
+    determined to forge one must now name this type in its own source, which is
+    a stated, reviewable act rather than an untyped drive-by.
+    """
+
+
+def _derive_policy_skip_row(*args, **kwargs) -> _DerivedPolicyRow:
+    """THE only way to obtain a row `emit_release_verification_receipt` accepts.
+
+    One line, and it is `release_verify.policy_skip_row` — §2's one constructor,
+    which owns every refusal. This adds no rule of its own; it records that the
+    rule ran.
+    """
+    from lib import release_verify as _rv
+    return _DerivedPolicyRow(_rv.policy_skip_row(*args, **kwargs))
+
+
+#: F1 §6 / step 13: the fields an ADOPTION carries beside the closed receipt schema,
+#: additive exactly as skip_basis and supersedes_duplicate_receipt are. `origin` says
+#: this row attests EARLIER candidate-only execution; the closed fields keep the
+#: ORIGINAL executor and times ("preserving original executor, timestamps,
+#: candidate-only origin and the actual binding actor"); attested_by/attested_at are
+#: the binding actor's mark; attempt_id and candidate_attempt_ref name the retained
+#: artifact and its registered hash so every reader can re-check the same bytes.
+ADOPTION_ORIGIN = "candidate-only"
+ADOPTION_REQUIRED_FIELDS = ("executor", "started_at", "completed_at", "attempt_id",
+                            "evidence_dir", "record_sha256", "execution", "adoption_evidence")
+
+
+def _apply_attestation(receipt: dict, attestation: dict, actor: str, now: str) -> None:
+    """Turn the writer's fresh receipt into an ATTESTATION of earlier execution.
+
+    The receipt keeps its closed schema; what changes is WHOSE execution it records:
+    `executor_or_attester` becomes the original executor and `started_at` /
+    `completed_at` the original times, because §6 forbids rewriting evidence to claim
+    the run existed earlier — and a receipt stamped with the adopter's name and clock
+    would be exactly that rewrite. The binding actor is recorded separately.
+    """
+    if not isinstance(attestation, dict):
+        raise ContractError(f"attestation must be a mapping, got {type(attestation).__name__}")
+    missing = [key for key in ADOPTION_REQUIRED_FIELDS if not str(attestation.get(key) or "").strip()]
+    if missing:
+        raise ContractError(
+            f"an adoption attestation must carry {', '.join(ADOPTION_REQUIRED_FIELDS)}; missing "
+            f"{', '.join(missing)}. §6: the receipt preserves the original executor and timestamps and "
+            f"names the candidate-only origin — an attestation without them is a fresh claim in disguise.")
+    receipt["executor_or_attester"] = str(attestation["executor"]).strip()
+    receipt["started_at"] = str(attestation["started_at"]).strip()
+    receipt["completed_at"] = str(attestation["completed_at"]).strip()
+    receipt["origin"] = ADOPTION_ORIGIN
+    receipt["attested_by"] = str(attestation.get("attested_by") or actor)
+    receipt["attested_at"] = str(attestation.get("attested_at") or now)
+    receipt["attempt_id"] = str(attestation["attempt_id"]).strip()
+    receipt["execution"] = attestation["execution"]
+    receipt["adoption_evidence"] = attestation["adoption_evidence"]
+    receipt["candidate_attempt_ref"] = {
+        "attempt_id": receipt["attempt_id"],
+        "evidence_dir": str(attestation["evidence_dir"]).strip(),
+        "record_sha256": str(attestation["record_sha256"]).strip(),
+    }
+
+
 def emit_release_verification_receipt(run_folder, pr: dict, step_uid: str,
                                       actor: str, verdict: str,
                                       execution_mode: str = "machine",
                                       evidence_ref: str = "",
                                       supersedes_duplicate: bool = False,
                                       duplicate_reason: str = "",
-                                      authorized_by: str = "") -> bool:
+                                      authorized_by: str = "",
+                                      *,
+                                      policy_row: "dict | None" = None,
+                                      scenario_version: str = "",
+                                      attestation: "dict | None" = None) -> bool:
     """Write the one canonical AC7 receipt when a Verify instrument completes.
 
     `verdict="skipped"` + `authorized_by` writes the founder's EXCUSAL for an
     instrument that did not run (action_apply_skip is the only caller of that
     shape). It is still this one writer: a skip is a receipt with a different
     verdict, not a second vocabulary. Mike-ruled 2026-09-09.
+
+    F1 §2 (f01534a55e2b), the second kind of skip: "The runtime writer in
+    9e7003b1.py must accept and validate the optional policy fields and check
+    for a matching prior row before append; callers never hand-append
+    substitutes." `policy_row` is those optional fields, and
+    `_receipt_history_decision` immediately below the candidate binding is that
+    check. Both new parameters are KEYWORD-ONLY AND DEFAULTED, so the three
+    existing call sites (action_step_complete's two branches and
+    action_verify_step) and the excusal path are byte-for-byte unchanged: a
+    receipt with no policy row gains no key, and the emitted dict is the same
+    dict it was.
+
+    The policy fields are never assembled here from parts, AND THE WRITER NOW
+    REFUSES A CALLER THAT ASSEMBLED THEM ELSEWHERE (S4-4). §2 fixes the shape
+    of a claim-policy exclusion and `release_verify.policy_skip_row` is its one
+    constructor — it re-derives the selection, checks §2's qualification clause
+    and composes `evidence_ref`. This used to arrive as five independent string
+    keywords, which made "the constructor's answer" and "five strings somebody
+    typed" the same thing to this function: a forged NOT APPLICABLE exclusion
+    for an unqualified instrument was written and accepted, measured, because
+    `validate_receipt` checks shape and not provenance. `policy_row` must now
+    be a `_DerivedPolicyRow`, which only `_derive_policy_skip_row` produces and
+    which only the canonical deriver can fill. This function owns exactly what
+    it has always owned: the instrument, the run, the active candidate's bytes,
+    the disclosure stamp, validation and the append — and it no longer accepts
+    a policy claim on trust.
 
     A148 addendum 26 item 3: the receipt VOCABULARY existed and nothing in
     production emitted one, so "four instruments passed against this package"
@@ -3529,9 +4567,24 @@ def emit_release_verification_receipt(run_folder, pr: dict, step_uid: str,
     freeze, so the evidence-to-freeze weld is enforced there, where it can
     be true.
 
-    Returns True when a receipt was written.
+    Returns True when a receipt was written, False when nothing applied — which
+    now includes F1 §2's idempotent retry: a matching prior row already records
+    this exact fact, so the journal is left exactly as it was.
     """
     from lib import release_package as _pkg, release_verify as _rv
+
+    #: §2's provenance gate, answered BEFORE any other work: a caller holding a
+    #: hand-assembled policy claim is refused whether or not the rest of the
+    #: preconditions would have passed.
+    if policy_row is not None and not isinstance(policy_row, _DerivedPolicyRow):
+        raise ContractError(
+            f"a claim-policy exclusion was offered as a "
+            f"{type(policy_row).__name__} this writer did not derive. §2: "
+            f"callers never hand-append substitutes — the row comes from "
+            f"`_derive_policy_skip_row` (release_verify.policy_skip_row), which "
+            f"is where the selection is re-derived and §2's qualification "
+            f"clause is checked. Five fields that merely look right are not a "
+            f"policy decision.")
 
     instrument = _rv.instrument_for_node(step_uid)
     if instrument is None:
@@ -3550,6 +4603,23 @@ def emit_release_verification_receipt(run_folder, pr: dict, step_uid: str,
             f"bytes it tested, and there are none yet."
         )
 
+    # Completing the receipt-check node records a genuine gate execution,
+    # not a second execution of the already attested harness scenario.
+    if (instrument == 'release-harness' and attestation is None and not supersedes_duplicate
+            and str(verdict) in ('pass', 'passed') and execution_mode == 'machine'
+            and not evidence_ref and any((e.get('data') or {}).get('origin') == ADOPTION_ORIGIN
+                and (e.get('data') or {}).get('instrument') == instrument
+                and (e.get('data') or {}).get('release_run_uid') == run_uid
+                and (e.get('data') or {}).get('candidate_sha256') == active['candidate_sha256']
+                for e in events)):
+        checker = _load_tool_module('_existing_adoption_gate', 'tropo-check-harness-receipt.py')
+        try:
+            prior = checker.find_harness_receipt(events, run_uid, active['candidate_sha256'])
+            checker.resolve_evidence(prior, read_vault_entry)
+        except checker.HarnessEvidenceRefusal as exc:
+            raise ContractError(f'existing adopted execution cannot be preserved: {exc}') from exc
+        return False
+
     now = now_iso()
     receipt = {
         "receipt_kind": _rv.RECEIPT_KIND,
@@ -3567,7 +4637,58 @@ def emit_release_verification_receipt(run_folder, pr: dict, step_uid: str,
         "started_at": now,
         "completed_at": now,
     }
+    #: F1 §2's optional policy fields, additive exactly as
+    #: release_verify.Receipt.as_dict already spells them: present only on a
+    #: claim-policy exclusion, absent (not empty) on every other receipt, so a
+    #: pre-F1 row's bytes are unchanged.
+    if policy_row is not None and str(policy_row.get("skip_basis") or "").strip():
+        receipt["skip_basis"] = str(policy_row.get("skip_basis") or "").strip()
+        receipt["policy_plan_ref"] = str(policy_row.get("policy_plan_ref") or "").strip()
+        receipt["policy_version"] = str(policy_row.get("policy_version") or "").strip()
+        if str(policy_row.get("excluded_contract_version") or "").strip():
+            receipt["excluded_contract_version"] = str(
+                policy_row.get("excluded_contract_version") or "").strip()
+        if str(policy_row.get("message") or "").strip():
+            receipt["message"] = str(policy_row.get("message"))
+    if str(scenario_version or "").strip():
+        receipt["scenario_version"] = str(scenario_version).strip()
+    #: F1 §6 / step 13: an adoption is this same receipt, attesting earlier
+    #: candidate-only execution. Only action_adopt_candidate_evidence passes one,
+    #: after the complete scenario checker and the independence rules; the writer
+    #: itself only insists the attestation is whole and applies it. A pass receipt
+    #: with no attestation is byte-for-byte what it was.
+    if attestation is not None:
+        if str(verdict) not in ("pass", "passed"):
+            raise ContractError("an adoption attests a PASS; there is no adopted failure or excusal (§6)")
+        _apply_attestation(receipt, attestation, actor, now)
+
+    #: §2's "check for a matching prior row before append", and the two
+    #: precedence rules that share the same scan. ONE pass over the events
+    #: already in hand — see _receipt_history_decision for why all three live
+    #: together and why the scan touches only `skipped`.
+    matching, blocker = _receipt_history_decision(events, receipt)
+    #: THE BLOCKING RULE IS ANSWERED FIRST, and in the same order at the other
+    #: call site (action_apply_policy_skip), because two doors that disagree
+    #: about one state are how one fact comes to have two answers. Neither order
+    #: writes anything; what differs is what the operator is told. A run that
+    #: holds an unresolved FAIL beneath an already-materialized exclusion is a
+    #: state somebody has to see, and "already skipped, nothing appended" hides
+    #: it behind a cheerful no-op.
+    _refuse_on_blocking_receipt(blocker, instrument, str(active["candidate_sha256"]))
+    if matching is not None:
+        return False
     _rv.validate_receipt(receipt)
+    if attestation is not None:
+        checker = _load_tool_module('_adoption_append_check', 'tropo-check-harness-receipt.py')
+        try:
+            standing = checker.find_harness_receipt(events + [{'data': receipt}], run_uid, active['candidate_sha256'])
+            if standing.get('evidence_ref') != receipt['evidence_ref']:
+                raise checker.HarnessEvidenceRefusal('earlier execution cannot replace the current receipt disposition')
+            checker.resolve_evidence(receipt, read_vault_entry)
+        except checker.HarnessEvidenceRefusal as exc:
+            raise ContractError(f'adoption changed before receipt append: {exc}') from exc
+        if _pkg.active_frozen_payload(read_events(run_folder), run_uid) is not None:
+            raise ContractError('package froze before adoption receipt append; preparation retained for recovery')
     append_event(run_folder, make_event(
         _rv.RECEIPT_KIND, actor, step=step_uid,
         data=receipt, trace_id=run_uid))
@@ -3941,6 +5062,24 @@ def action_apply_skip(activation_uid: str, step_uid: str, actor: str, dry_run: b
         auth_span = _obligations.require_ordered_skip_chain(replay, step_uid)
     except ValueError as e:
         raise SkipAuthError(str(e)) from e
+    #: THE FREEZE CLOSES THE EVIDENCE SET (S4-5), here too. This writer was the
+    #: one door that could still move a release run's receipts under a live
+    #: freeze (found by the B1 v2 recovery critic, 2026-09-13, once the
+    #: projection began naming `apply-skip` as the re-record for rebuilt bytes).
+    #: Same reader, same answer as apply-policy-skip's guard; raised before the
+    #: dry-run report so --dry-run refuses where a real run refuses.
+    from lib import release_package as _pkg, release_verify as _rv  # noqa: PLC0415
+    _run_uid = str((pr.get("frontmatter") or {}).get("uid") or "")
+    if str((pr.get("frontmatter") or {}).get("pipeline") or "") == RELEASE_PIPELINE_ROOT_UID:
+        frozen = _pkg.active_frozen_payload(events, _run_uid)
+        if frozen is not None and _rv.instrument_for_node(step_uid) is not None:
+            raise ContractError(
+                f"run {_run_uid} already carries an active package_frozen "
+                f"({str(frozen.get('package_sha256') or '')[:12]}), and the freeze "
+                f"is what closed this release's evidence set. An excusal receipt "
+                f"appended now would disclose a row the freeze never saw. Supersede "
+                f"the package first (tropo-supersede-release-package.py), then "
+                f"apply the skip, then re-freeze.")
     if dry_run:
         return _dry_run_report("apply-skip", f"would emit step_skipped for {step_uid!r}")
     # Idempotent on the step event: a step already skipped under this chain is
@@ -3986,24 +5125,993 @@ def _write_skip_excusal_receipt(run_folder, pr: dict, step_uid: str, actor: str,
                  if e.get("event") == "skip_authorization" and e.get("span_id") == auth_span), None)
     authorized_by = str(((auth or {}).get("data") or {}).get("authorized_by") or "").strip()
     run_uid = str(fm.get("uid") or "")
-    active = _pkg.active_candidate(events, run_uid)
+    try:
+        active = _pkg.active_candidate(events, run_uid)
+    except _pkg.PackageRefusal as exc:
+        #: B1 v3: `_policy_view` and the report catch this same refusal and
+        #: answer "no attributable bytes"; this writer propagated it as a stack
+        #: trace through main() in exactly the state the projection's no-command
+        #: STALE row was written for. A governed line, not an exception.
+        return (f"no excusal receipt for {instrument}: this run's candidate stream "
+                f"does not say which bytes are live ({exc}); resolve that before "
+                f"any receipt can be bound to bytes")
     sha = str((active or {}).get("candidate_sha256") or "")
     if not sha:
         return (f"no excusal receipt for {instrument}: this run has no active "
                 f"candidate yet, and a receipt must name the bytes it excuses")
-    for e in events:
-        d = e.get("data") or {}
-        if (str(d.get("receipt_kind") or "") == _rv.RECEIPT_KIND
-                and d.get("instrument") == instrument
-                and d.get("candidate_sha256") == sha
-                and d.get("verdict") == "skipped"):
-            return f"excusal receipt for {instrument} already bound to {sha[:12]}"
-    emit_release_verification_receipt(
+    #: F1 §2: THE MATCHING-ROW SCAN IS NO LONGER HERE. It used to be this
+    #: function's own loop over `events`, matching on receipt_kind + instrument
+    #: + candidate_sha256 + verdict=='skipped' — which did NOT discriminate
+    #: skip_basis, so a claim-policy NOT APPLICABLE row and this human excusal
+    #: for the same instrument and the same bytes were indistinguishable to it
+    #: and whichever landed first suppressed the other. §2 requires both to be
+    #: writable and to keep saying different things ("Same verdict, opposite
+    #: meanings"). The scan now lives once inside the writer
+    #: (_receipt_history_decision), discriminates the basis, and this caller
+    #: reads its answer off the writer's return value: False means a matching
+    #: row — a human excusal with no policy basis, for this instrument and these
+    #: bytes — was already there. Every other reason the writer returns False
+    #: (non-instrument node, non-release run) is already excluded above.
+    wrote = emit_release_verification_receipt(
         run_folder, pr, step_uid, actor, "skipped", execution_mode="human",
         evidence_ref=f"skip_authorization@{auth_span}", authorized_by=authorized_by)
-    return (f"⚠ EXCUSED, NOT VERIFIED: {instrument} did not run against {sha[:12]}; "
-            f"receipt verdict=skipped, authorized_by={authorized_by}. The freeze and "
-            f"the fire will say so again.")
+    if not wrote:
+        return f"excusal receipt for {instrument} already bound to {sha[:12]}"
+    #: THE WORDING HAS ONE HOME, AND IT IS NOT HERE (S4-9). This used to build
+    #: its own "⚠ EXCUSED, NOT VERIFIED: …" sentence, which opened identically
+    #: to `release_verify.excusal_lines` and then said something different —
+    #: two hand-maintained spellings of one fact in one file, the shape §2's
+    #: "All consumers share this distinction" exists to stop. The sibling
+    #: twenty lines below (action_apply_policy_skip) already builds its row,
+    #: validates it and formats through `_rv.disclosure_lines`; this is the
+    #: same idiom, not a new one.
+    #:
+    #: The row is assembled from the values ALREADY passed to the writer above,
+    #: never re-read from the journal: a second read of the row just appended
+    #: would be a second reader of one fact, and the fields the wording uses
+    #: (instrument, bytes, authority, evidence_ref) are this function's own.
+    #: The stamp is a single `now_iso()` because §2's disclosure timestamp is
+    #: one moment, and `validate_receipt` refuses an interval.
+    stamp = now_iso()
+    excusal = {
+        "receipt_kind": _rv.RECEIPT_KIND,
+        "instrument": instrument,
+        "release_run_uid": run_uid,
+        "candidate_sha256": sha,
+        "verdict": "skipped",
+        "executor_or_attester": actor,
+        "execution_mode": "human",
+        "authorized_by": authorized_by,
+        "evidence_ref": f"skip_authorization@{auth_span}",
+        "started_at": stamp,
+        "completed_at": stamp,
+    }
+    return "\n".join(
+        _rv.excusal_lines({instrument: _rv.validate_receipt(excusal)}))
+
+
+def _current_qualification(vault_root: "Path"):
+    """§3's qualification ledger answer, from the S3 orchestration layer.
+
+    Argus's ruling item 5: "Keep the selector pure; compose evidence
+    resolution/checking in a separate orchestration layer so a policy/table
+    import does not dispatch agents or create a circular policy->checker->policy
+    runtime dependency." That layer is
+    `lib/release_qualification.current_qualification(vault_root)`, which returns
+    a tuple whose first element is the ledger's own answer in one of the three
+    shapes `release_verify.qualified_names` reads (a set of instrument names,
+    `qualification_report(...)`'s record map, or that map after a JSON round
+    trip).
+
+    FAILS CLOSED WHEN THAT LAYER IS ABSENT, and the direction is the whole
+    point. release_verify's own note on the argument records why: "qualified=()
+    is the SAFE default (everything stays required), so a forgotten argument
+    fails closed — that is a deliberate property of T68's design and should be
+    preserved." With no ledger, nothing is qualified, every excludable
+    instrument stays REQUIRED, and `policy_skip_row` refuses every exclusion.
+    An absent ledger can therefore only make this release verify MORE.
+    """
+    try:
+        from lib import release_qualification as _rq
+    except ImportError:
+        return frozenset(), None
+    return _rq.current_qualification(vault_root)
+
+
+def _this_command() -> str:
+    """How an operator actually invokes this tool, computed rather than typed.
+
+    A literal would be one move away from naming a path that does not exist,
+    which is the failure F7 (`f0159f5c5663`) found in the release home: a path
+    baked in as a constant stops describing the tree. Derived from this file's
+    own location under the studio root, so it is right in the primary, in a
+    `.crew` clone and in a customer box; falls back to the bare filename only
+    if the file sits somewhere VAULT_ROOT does not contain.
+    """
+    try:
+        return f"python3 {Path(__file__).resolve().relative_to(Path(VAULT_ROOT).resolve())}"
+    except (ValueError, OSError):
+        return f"python3 {Path(__file__).name}"
+
+
+def _policy_skip_next_lines(name: str, selection, activation_uid: str,
+                            actor: str) -> list:
+    """What the operator does NEXT, in commands they can paste (f015f14e32e7).
+
+    Mike's direction, 2026-09-12: "State what the command did, whether it
+    changed anything, and what to do next ... Never a noun to resolve." Three
+    Haiku readers given this surface cold all answered NO to "could I recover
+    alone", and the success path was the worst of it — it exits 0 and said
+    nothing at all about what to do with the release next.
+
+    DERIVED FROM THE SELECTION ALREADY IN HAND, not from a new reader of the
+    journal. The caller has evaluated `selection`; asking a second reader which
+    rows exist would be the one-fact-two-readers shape §2 spent this cycle
+    removing, and it would let this advisory drift from the writer beside it.
+    That bounds what can be said honestly: which instruments this release
+    requires and which it does not — never a claim about what is already
+    recorded, which only the journal knows.
+    """
+    others = [i for i in selection.excluded if i != name]
+    required = list(selection.selected)
+    lines = ["", "NEXT —"]
+    if others:
+        lines.append(
+            f"  · Not required by this release either: {', '.join(sorted(others))}. "
+            f"If not already recorded, record each one the same way:")
+        lines.extend(
+            f"      {_this_command()} --activation-uid {activation_uid} "
+            f"--actor {actor} apply-policy-skip {other}"
+            for other in sorted(others))
+    if required:
+        lines.append(
+            f"  · This release DOES require {', '.join(sorted(required))}. "
+            f"They cannot be excluded by claim policy — each has to actually "
+            f"run and pass, or a person has to excuse it on the record "
+            f"(authorize-skip), before this release can be frozen.")
+    if not others and not required:
+        lines.append("  · Nothing further is outstanding for this release's "
+                     "instruments.")
+    return lines
+
+
+def _policy_skip_recovery_lines(name: str, activation_uid: str,
+                                actor: str) -> list:
+    """The two ways forward for a refused claim-policy exclusion, as commands.
+
+    WHY THIS LIVES HERE AND NOT IN THE REFUSAL (task f015f14e32e7). The refusal
+    text is `release_verify`'s, and that module has no I/O, no clock and no
+    knowledge of this CLI — a command line written there would be a library
+    guessing at its caller's argv. So the library keeps saying WHY, and this
+    says WHAT TO RUN, the same split `disclosure_lines` already uses.
+
+    WHAT IS DELIBERATELY NOT CLAIMED. There is no single command that runs an
+    instrument for real — no `run-release-harness`, and RELEASING.md documents
+    none. Mike's rule 1 allows exactly two shapes, "the runnable next command
+    with known arguments, or the exact missing input", so the run-it path names
+    the step the result lands on and stops. Inventing a plausible command here
+    would be the fourth item of his direction — manufacturing a pass so a
+    cold-read answers yes — one layer down.
+
+    A Haiku reader given the old wording asked, in as many words, "what does
+    'Run it' mean? What command, and where?" These lines are the answer, and
+    `test_the_output_names_a_next_command_that_actually_runs` executes the ones
+    that are commands rather than trusting that they parse.
+    """
+    from lib import release_verify as _rv  # noqa: PLC0415
+    node = _rv.INSTRUMENT_NODES.get(name, "(unknown node)")
+    cmd = f"{_this_command()} --activation-uid {activation_uid} --actor {actor}"
+    return [
+        "",
+        f"TWO WAYS FORWARD for {name} —",
+        f"  A. Run it for real, then record the result on step {node}:",
+        f"       {cmd} verify-step {node}",
+        f"     Running the instrument itself is its own procedure and is NOT a "
+        f"single command; this studio documents none, so that part is yours to "
+        f"carry out before the command above will have anything to record.",
+        f"  B. Excuse it explicitly — a person decides to ship without it. That "
+        f"is a DIFFERENT record from a policy exclusion: it says someone chose "
+        f"to skip a check this release does need, not that the check was "
+        f"unnecessary. Three commands, in order:",
+        f"       {cmd} skip-request {node} --reason '<why you are skipping it>'",
+        f"       {cmd} authorize-skip {node} --authorized-by '<who decided>'",
+        f"       {cmd} apply-skip {node}",
+    ]
+
+
+def _policy_skip_raw_status_refusal(name: str, step_uid: str, raw_status: str,
+                                    activation_uid: str) -> str:
+    """Why a node with its own history cannot take a claim-policy row, and the way on.
+
+    F1 step 5 (design r4.1 §7 step 7). The guard reads derive_state's RAW status,
+    so this names what the journal says already happened to the node and the
+    existing command that moves it; it adds no new gesture.
+    """
+    cmd = f"{_this_command()} --activation-uid {activation_uid}"
+    head = (f"{name} (step {step_uid}) is {raw_status!r} in this run's journal, so "
+            f"it cannot be recorded as not applicable: its own history already says "
+            f"something, and a policy row beside it would contradict that.")
+    if raw_status == "started":
+        way = (f"If it was started by mistake and its executor never ran, return it "
+               f"to declared, then retry:\n"
+               f"       {cmd} step-redeclare {step_uid} --reason '<why it is wedged>' "
+               f"--failed-invocation '<what was invoked and how it failed>' "
+               f"--actor <who>")
+    elif raw_status == "failed":
+        way = ("A failure stands until it is cured and the instrument re-run, or until "
+               "a person excuses it explicitly (skip-request, authorize-skip, "
+               "apply-skip). A claim-policy exclusion does not erase a failure.")
+    elif raw_status == "skipped":
+        way = ("A person already excused it, and that record stays: an exclusion "
+               "would relabel 'we chose not to look' as 'nobody needed to look'.")
+    elif raw_status == "completed":
+        way = ("It has already completed, so there is nothing to exclude: someone "
+               "looked and finished, and an exclusion would relabel that as 'nobody "
+               "needed to look'. If that completion was on bytes a rebuild retired, "
+               "what a rebuild means for a step that verifies nothing is an open "
+               "ruling (F1 step 5a receipt, critic B's M1); no command here decides it.")
+    else:
+        way = ("It has already passed, so there is nothing to exclude. If that pass "
+               "was on bytes a rebuild retired, re-open it with reverify-step.")
+    return f"{head}\n{way}"
+
+
+def _policy_skip_no_change(name: str, sha: str, run_uid: str, selection,
+                           activation_uid: str, actor: str) -> str:
+    """The retry answer: nothing happened, and that is the correct outcome.
+
+    ONE home for it because there are two call sites — the pre-write history
+    decision and the writer's own idempotency answer — and they must not come
+    to say different things about the same fact.
+
+    The cold-read's complaint was precise: the old text ("§2: retries reuse
+    matching rows; nothing appended") exits 0 like a success, and the reader
+    could not tell whether that was a success, a failure, or a no-op, nor why
+    it was labelled differently from the run before it. So this says the
+    outcome first, in words, and says out loud that re-running is safe —
+    because an operator who cannot tell will run it again.
+    """
+    return "\n".join(
+        [f"already_policy_skipped:{name}@{sha[:12]}",
+         f"NO CHANGE — {name} was ALREADY on the record as excluded from this "
+         f"release. This command added nothing.",
+         f"WHY — the receipt journal of release run {run_uid} (the record of "
+         f"what each check did for this release) already holds a matching "
+         f"exclusion row for {name}, against candidate build {sha[:12]} — the "
+         f"exact bytes this release would ship. Re-running this command is "
+         f"safe and will keep giving this same answer.",
+         f"{name} did not run, and this command did not make it run."]
+        + _policy_skip_next_lines(name, selection, activation_uid, actor))
+
+
+def action_apply_policy_skip(activation_uid: str, instrument: str, actor: str,
+                             dry_run: bool = False) -> str:
+    """F1 §2's claim-policy exclusion — the ONE production door that writes one.
+
+    §2: "Materialize these rows once through the existing receipt writer when
+    preparing freeze", and "callers never hand-append substitutes." Before this
+    there was no CLI verb in this runtime that could produce a policy skip at
+    all, so the only way freeze could have materialized one was by appending a
+    row itself — the substitute §2 forbids. This is that verb.
+
+    IT WRITES THE RECEIPT AND NOTHING ELSE. No `step_skipped`, no
+    `skip_request`, no `skip_authorization`: ruling item 1 is explicit that
+    "Policy applicability is not human excusal, execution, artifact presence or
+    qualification" and "Do not synthesize human skip_request/skip_authorization
+    events." Making an excluded node non-blocking is S5's derived-applicability
+    work on the shared obligation model; a policy row is a DISCLOSURE, and
+    disclosing is all this does.
+
+    Every refusal §2 owns is delegated to `release_verify.policy_skip_row`
+    rather than re-stated here, because §2's own sentence is that callers do not
+    hold this rule: a selected instrument, an instrument claim policy may never
+    exclude, a contract that has not earned first-run qualification, a selection
+    that does not survive re-derivation from its own claims, and the historical
+    fixed set all refuse there, in the words the library already uses. A copy
+    here would be the one-fact-two-readers shape release_verify's own header
+    names. What this function owns is what only it can know: which run, which
+    plan, whose authority, and whether the journal already answers.
+
+    THE AUTHORITY IS READ, NEVER DEFAULTED. §2: `authorized_by` "names the
+    actual authority recorded by the plan's lock; it is never invented from a
+    default string." So it is read from the locked plan's own `locked_by`,
+    reached through the run's `release_plan_uid`, and an absent, empty or
+    unconsumed-template value refuses rather than becoming `actor` or "mike".
+
+    DEV RUNS ARE UNTOUCHED, through the same guards every other release-only
+    path in this file uses: `release_verify.instrument_for_node` must name a
+    real instrument node, and the run's pipeline must be the release root
+    634913c2. A dev run with a step that happens to share an instrument node's
+    uid refuses and writes nothing (ruling item 1: "Do not generalize policy
+    exclusions to dev runs in this cut").
+    """
+    from lib import release_package as _pkg, release_verify as _rv
+
+    activation, pr, run_folder, events, state = load_run(activation_uid, dry_run=dry_run)
+    fm = pr.get("frontmatter") or {}
+
+    name = str(instrument or "").strip()
+    step_uid = _rv.INSTRUMENT_NODES.get(name)
+    if step_uid is None or _rv.instrument_for_node(step_uid) is None:
+        raise ContractError(
+            f"{name!r} is not one of the release instruments "
+            f"({', '.join(_rv.INSTRUMENTS)}). The vocabulary is closed because "
+            f"AC7 counts it.")
+    if str(fm.get("pipeline") or "") != RELEASE_PIPELINE_ROOT_UID:
+        raise ContractError(
+            f"run {str(fm.get('uid') or '')!r} is not a release run (pipeline "
+            f"{str(fm.get('pipeline') or '')!r}, not {RELEASE_PIPELINE_ROOT_UID}). "
+            f"A claim policy exists only for a release; ruling item 1 keeps "
+            f"policy exclusions off dev runs in this cut.")
+
+    run_uid = str(fm.get("uid") or "")
+
+    #: THE FREEZE CLOSES THE EVIDENCE SET (S4-5). Every other production writer
+    #: that can still move a release run's evidence asks
+    #: `release_package.active_frozen_payload` first — tropo-build-release.py
+    #: refuses a new `candidate_built` under a live freeze, and
+    #: tropo-supersede-release-package.py and lib/release_events.py read the
+    #: same answer. This writer was added under F1 §2 with the candidate,
+    #: authority and qualification checks but without this one, so a claim-policy
+    #: exclusion could be appended AFTER the freeze had already counted the
+    #: receipts — disclosing a NOT APPLICABLE row the freeze never saw and the
+    #: frozen payload's own fan-in never hashed.
+    #:
+    #: Routed through the canonical reader rather than a local scan for
+    #: package_frozen, so supersession ordering has one interpretation. Raised
+    #: before the dry-run report, so `--dry-run` refuses exactly where a real run
+    #: refuses (_dry_run_report's own contract: "it should only diverge at the
+    #: write").
+    frozen = _pkg.active_frozen_payload(events, run_uid)
+    if frozen is not None:
+        raise ContractError(
+            f"run {run_uid} already carries an active package_frozen "
+            f"({str(frozen.get('package_sha256') or '')[:12]}), and the freeze "
+            f"is what closed this release's evidence set. A claim-policy "
+            f"exclusion appended now would disclose a row the freeze never saw. "
+            f"Supersede the package first (tropo-supersede-release-package.py), "
+            f"apply the exclusion, then re-freeze.")
+
+    from lib import release_capsule_contract as _rcc  # noqa: PLC0415
+
+    #: AUTHENTICATE THE SNAPSHOT BEFORE DERIVING FROM IT (§2; ruling item 3).
+    #:
+    #: This action is the first production consumer of the locked run snapshot,
+    #: and it re-evaluates the policy from `release_claims` rather than
+    #: replaying the stored `selected_instruments` — on the reasoning that
+    #: stored data can be edited. But `release_claims` is data in the same
+    #: mutable frontmatter and can be edited too, so re-deriving from it closes
+    #: nothing on its own: an editor who lowers the claims gets a NOT APPLICABLE
+    #: row for an instrument the lock SELECTED.
+    #:
+    #: Ruling 3 is explicit that "a mutable run field is not self-authenticating"
+    #: and that readers use the same policy_binding path. S3 built that reader
+    #: and the lock already runs it on its own output; this asks it the same
+    #: question before treating the snapshot as a derivation. Placed before
+    #: selection_for_run and before the dry-run report, so --dry-run refuses
+    #: exactly where a real run refuses.
+    #:
+    #: F1 step 5 (design r4.1 §7, §13.4): that question is now asked once, by
+    #: `release_applicability.bound_policy`, and its answer rides on the loaded
+    #: state. The bound context comes FIRST, and it also decides the authority:
+    #: what the lock recorded AND bootstrap bound, read from the binding, never
+    #: from the plan as it is now. The plan's live status and locked_by move on
+    #: (locked -> active -> build -> done) while this command must keep working,
+    #: because it is the one the walker's pending halt hands the operator (Argus
+    #: Q10: "do not re-read a mutable plan's lifecycle as authority later"). An
+    #: ABSENT context is a release run with no F1 fields; it continues to the
+    #: library, which refuses the historical fixed set in its own words.
+    from lib import release_applicability as _ra  # noqa: PLC0415
+
+    view = state.get("policy_view")
+    context = getattr(view, "context", None) or _ra.PolicyContext(_ra.CONTEXT_ABSENT)
+    if context.status == _ra.CONTEXT_DRIFTED:
+        binding_problems = _rcc.check_run_policy_binding(fm)
+        if binding_problems:
+            #: The pre-step-5 message, word for word (§13.4), now with its way out.
+            raise ContractError(
+                f"run {run_uid} carries a claim policy that does not verify, so its "
+                f"claims are not a locked derivation (ruling 3: a mutable run field "
+                f"is not self-authenticating):\n  " + "\n  ".join(binding_problems)
+                + (f"\n{context.recovery}" if context.recovery else ""))
+        raise ContractError(
+            f"run {run_uid}'s bound claim policy has drifted, so no claim-policy "
+            f"exclusion can be written against it: {context.reason}."
+            + (f"\n{context.recovery}" if context.recovery else ""))
+    if context.status == _ra.CONTEXT_UNVERIFIABLE:
+        raise ContractError(
+            f"run {run_uid} carries claim-policy fields, but its policy never bound "
+            f"at bootstrap: {context.reason}. A claim-policy exclusion names the "
+            f"authority the lock recorded and bootstrap bound (§2; design r4.1 "
+            f"Q10), and this run has none, so it runs with ordinary behaviour: "
+            f"every instrument is required.")
+    binding = context.binding or {}
+    lock_record = binding.get("lock_record") or {}
+
+    qualified = _current_qualification(VAULT_ROOT)[0]
+    try:
+        #: §6's planned-candidate branch: "an existing locked run supplies
+        #: claims". The run frontmatter IS the runtime policy snapshot (ruling
+        #: item 3), and this re-evaluates the policy from its claims rather than
+        #: replaying the stored `selected_instruments` — which is data, and data
+        #: can be edited. The run branch is named directly rather than reached
+        #: through `resolve_selection`, because this caller knows which of the
+        #: two contexts it holds and the dispatcher's whole job is to refuse a
+        #: caller that does not.
+        selection = _rv.selection_for_run(fm, qualified=qualified)
+    except _rv.VerifyRefusal as exc:
+        #: The library said WHY; this adds WHAT TO RUN (f015f14e32e7 rule 1).
+        raise ContractError("\n".join(
+            [str(exc)] + _policy_skip_recovery_lines(
+                name, activation_uid, actor))) from exc
+
+    #: §2's authority: the lock record bootstrap BOUND (design r4.1 §7, Q10).
+    #: binding_payload refused, at bind time, a plan of the wrong type, a status
+    #: outside POST_LOCK_STATUSES, a plan naming another run, and an absent or
+    #: placeholder locked_by, so a VERIFIED binding always carries a real
+    #: authority and nothing here re-reads the plan. An ABSENT run carries none,
+    #: and the library refuses it as the historical fixed set before any
+    #: authority is consulted.
+    plan_uid = str(binding.get("release_plan_uid") or "").strip()
+    authorized_by = str(lock_record.get("locked_by") or "").strip()
+
+    active = _pkg.active_candidate(events, run_uid)
+    sha = str((active or {}).get("candidate_sha256") or "")
+    if not sha:
+        raise ContractError(
+            f"run {run_uid} has no active candidate. A claim-policy exclusion "
+            f"retains the run and candidate digest (§2), and there are no bytes "
+            f"yet for it to name.")
+
+    try:
+        #: THE one constructor. Every §2 refusal listed in the docstring above
+        #: happens inside this call, against the LEDGER's qualification answer
+        #: rather than the selection's own field.
+        row = _derive_policy_skip_row(
+            name, run_uid=run_uid, candidate_sha256=sha, selection=selection,
+            qualified=qualified,
+            #: §2's plan reference, carrying the locked run snapshot that froze
+            #: it: the plan alone cannot say WHICH lock, and ruling item 3 makes
+            #: the run frontmatter the runtime policy snapshot.
+            policy_plan_ref=f"{plan_uid}@run:{run_uid}",
+            evaluator=actor,
+            #: Read from the plan's lock above, never defaulted (§2).
+            authorized_by=authorized_by,
+            #: §2: "evidence_ref is the existing locked snapshot plus policy
+            #: identity". The snapshot half is this; policy_skip_row composes
+            #: the policy identity onto it.
+            evidence_ref=f"run-snapshot:{run_uid}",
+            at=now_iso())
+    except _rv.VerifyRefusal as exc:
+        #: The library said WHY; this adds WHAT TO RUN (f015f14e32e7 rule 1).
+        raise ContractError("\n".join(
+            [str(exc)] + _policy_skip_recovery_lines(
+                name, activation_uid, actor))) from exc
+
+    #: The same scan the writer runs, run here too so that --dry-run fails
+    #: exactly where a real invocation would. _dry_run_report's own contract:
+    #: "Call this ONLY after every validation/eligibility check that would also
+    #: fire on a real run has already passed ... it should only diverge at the
+    #: write." ONE helper, two call sites — not two copies of the rule.
+    matching, blocker = _receipt_history_decision(events, row)
+    _refuse_on_blocking_receipt(blocker, name, sha)
+    if matching is not None:
+        return _policy_skip_no_change(name, sha, run_uid, selection,
+                                      activation_uid, actor)
+    #: THE RAW-STATUS GUARD (design r4.1 §7 step 7, §13.4), after the history
+    #: scan so a retry is still NO CHANGE. It reads derive_state's own answer, not
+    #: the overlay's: a node that has started, failed, been skipped or verified
+    #: already has a history, and "no declared claim required this" written
+    #: beside it would contradict what the journal says happened.
+    raw_status = (getattr(view, "raw_step_status", None) or {}).get(step_uid)
+    #: `completed` joined the set at the B1 fix (T74, 2026-09-12): a vc:false
+    #: instrument that ran and finished took a policy row beside its completion,
+    #: "nobody needed to look" written over "someone looked and finished" — the
+    #: F1 §2 conflation in the opposite direction from B1 (blast-radius critic).
+    if raw_status in ("started", "failed", "skipped", "verified", "completed"):
+        raise ContractError(_policy_skip_raw_status_refusal(
+            name, step_uid, raw_status, activation_uid))
+    if dry_run:
+        return _dry_run_report(
+            "apply-policy-skip",
+            f"would emit a {_rv.SKIP_BASIS_CLAIM_POLICY} exclusion "
+            f"for {name} (node {step_uid}) on run {run_uid} against "
+            f"{sha[:12]}, authorized_by={authorized_by!r}, policy "
+            f"{selection.policy_version}")
+
+    wrote = emit_release_verification_receipt(
+        run_folder, pr, step_uid, actor, "skipped",
+        execution_mode=row["execution_mode"],
+        evidence_ref=row["evidence_ref"],
+        authorized_by=row["authorized_by"],
+        #: §2's policy fields travel as the DERIVED ROW, never as loose
+        #: strings, so the writer can tell this decision from a hand-typed
+        #: imitation of one (S4-4).
+        policy_row=row)
+    if not wrote:
+        return _policy_skip_no_change(name, sha, run_uid, selection,
+                                      activation_uid, actor)
+    write_run_state_json(run_folder, pr["frontmatter"],
+                         derive_state(read_events(run_folder)), activation_uid)
+    #: The disclosure wording comes from release_verify.disclosure_lines, the
+    #: one home §2 requires every reader to print from — never a local string.
+    lines = _rv.disclosure_lines({name: _rv.validate_receipt(row)})
+    return "\n".join(
+        [f"policy_skipped:{name}@{sha[:12]}",
+         f"RECORDED — {name} is now on the record as excluded from this "
+         f"release by claim policy.",
+         f"CHANGED — one row was added to the receipt journal of release run "
+         f"{run_uid}: the record of what each check did for this release. That "
+         f"is the only thing that changed; {name} itself still did not run.",
+         ""]
+        + lines
+        + _policy_skip_next_lines(name, selection, activation_uid, actor))
+
+
+#: F1 step 13: the per-run pointer from an adopted attempt to the governed wrapper minted
+#: for it, so a retry REUSES the validated wrapper instead of minting a second record
+#: about the same evidence (Argus, decision 2: "Reuse a validated wrapper on retry").
+ADOPTION_POINTER_NAME = "candidate-adoption.json"
+HARNESS_AGENT_OWNER = "sa.release-test-harness"
+
+
+def _adoption_pointer(run_folder: Path) -> dict:
+    path = Path(run_folder) / ADOPTION_POINTER_NAME
+    if not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ContractError(f"adoption preparation pointer is unreadable: {path}; preserve it and repair before retry") from exc
+    if not isinstance(data, dict):
+        raise ContractError(f"adoption preparation pointer is not a mapping: {path}")
+    return data
+
+
+def _mint_adoption_wrapper(run_folder: Path, *, run_uid: str, plan_uid: str, candidate_sha256: str,
+                           chosen: dict, record: dict, evidence_dir: Path, record_sha256: str,
+                           executor: str, actor: str, contract_version: str, evidence_snapshot: dict) -> str:
+    """The governed evidence entry the harness-receipt checker resolves — minted once.
+
+    Argus, decision 2: "Use the existing governed evidence-entry type and native
+    minter for the adoption wrapper … It describes earlier execution; it must not
+    manufacture execution by its owner label. Preserve actual original executor and
+    times, actual attester, exact candidate/scenario and artifact references/hashes."
+    So this is a `type: test-run` entry (the harness's own record type, what
+    `tropo-check-harness-receipt.py` requires and what `release_verify`'s evidence
+    identity names for release-harness), minted with the engine's own `mint_uid`
+    and written by `write_vault_entry`. `owner` is the harness class that owns
+    test-run records; `executed_by` is the ORIGINAL executor; `attested_by` is the
+    binding actor; the record's stages, artifacts and hashes are copied in as a
+    description OF the retained evidence, never as a rewrite of it. A retry finds
+    the pointer, checks the entry still describes this exact attempt, and reuses it.
+    """
+    key = f"{str(chosen.get('attempt_id'))}:{record_sha256}"
+    pointer = _adoption_pointer(run_folder)
+    existing = str(pointer.get(key) or "").strip()
+    if not existing:
+        aliases = [prior for prior in pointer if prior != key and prior.endswith(':' + record_sha256)]
+        if aliases:
+            raise ContractError(f'the same retained execution already has preparation {aliases[0]!r}; '
+                                'resume that original attempt identity rather than minting another wrapper')
+    from lib.governed_path import is_governed_uid_shape
+    if existing and not is_governed_uid_shape(existing):
+        raise ContractError('adoption preparation pointer has an invalid reserved UID; repair it before retry')
+    uid = existing or mint_uid(load_existing_uids())
+    now = now_iso()
+    stages = record.get("stages") if isinstance(record.get("stages"), dict) else {}
+    outcome = record.get("outcome") if isinstance(record.get("outcome"), dict) else {}
+    times = record.get("times") if isinstance(record.get("times"), dict) else {}
+    adapter = record.get("adapter") if isinstance(record.get("adapter"), dict) else {}
+    artifacts = record.get("artifacts") if isinstance(record.get("artifacts"), list) else []
+    frontmatter = {
+        "uid": uid,
+        "type": "test-run",
+        "title": (f"Run: three-agent candidate rehearsal ({contract_version}) against candidate "
+                  f"{candidate_sha256[:12]} — PASS (adopted)"),
+        "description": (f"Attestation of candidate-only three-agent evidence adopted into release run "
+                        f"{run_uid}: attempt {chosen.get('attempt_id')} executed by {executor}, "
+                        f"bound by {actor}."),
+        "status": "done",
+        "stage": "done",
+        "state": "active",
+        "verdict": "pass",
+        "owner": HARNESS_AGENT_OWNER,
+        "executed_by": executor,
+        "execution": record["execution"],
+        "adoption_evidence": evidence_snapshot,
+        "operator": f"{adapter.get('class') or '?'} / {adapter.get('model') or '?'} (candidate scenario, adopted)",
+        "release_pipeline_run_uid": run_uid,
+        "release_plan_uid": plan_uid,
+        "package_sha256": candidate_sha256,
+        "scenario_version": contract_version,
+        "harness_mode": "agent-executed candidate-scenario",
+        "origin": ADOPTION_ORIGIN,
+        "attested_by": actor,
+        "attested_at": now,
+        "candidate_attempt_ref": {
+            "attempt_id": str(chosen.get("attempt_id")),
+            "evidence_dir": str(evidence_dir),
+            "record_sha256": record_sha256,
+        },
+        "started_at": str(times.get("started_at") or chosen.get("started_at") or ""),
+        "completed_at": str(times.get("completed_at") or chosen.get("completed_at") or ""),
+        "run_date": str(times.get("started_at") or chosen.get("started_at") or ""),
+        "return_coverage": str(outcome.get("return_coverage") or ""),
+        "journeys": {stage: str((stages.get(stage) or {}).get("verdict") or "") for stage in stages},
+        "evidence_for_instruments": ["release-harness"],
+        "evidence": [str(evidence_dir / str(a.get("path") or "")) for a in artifacts if isinstance(a, dict)],
+        "created": now[:10],
+        "created_by": actor,
+        "modified": now[:10],
+        "modified_by": actor,
+        "schema_version": 2,
+        "governed_by": "8dd772a0",
+    }
+    rows = "\n".join(f"| {stage} | {str((stages.get(stage) or {}).get('verdict') or '')} |" for stage in stages)
+    files = "\n".join(f"- `{a.get('kind')}` {a.get('path')} — sha256 `{a.get('sha256')}`"
+                      for a in artifacts if isinstance(a, dict))
+    body = "\n".join([
+        f"# Run: three-agent candidate rehearsal — adopted attestation",
+        "",
+        "## Run Context",
+        f"- release run `{run_uid}`, plan `{plan_uid}`, candidate `{candidate_sha256}`",
+        f"- scenario `{contract_version}`; attempt `{chosen.get('attempt_id')}`; executor `{executor}`",
+        f"- original execution {frontmatter['started_at']} → {frontmatter['completed_at']}; adopted {now} by `{actor}`",
+        "",
+        "## Execution Summary",
+        "This record ATTESTS candidate-only execution recorded earlier under "
+        f"`{evidence_dir}` (scenario record sha256 `{record_sha256}`). It does not rewrite that evidence "
+        "and does not claim the run existed earlier than it did (F1 §6).",
+        "",
+        "## Assertion Results",
+        "| stage | verdict |",
+        "|---|---|",
+        rows,
+        "",
+        "## Verdict",
+        f"pass — return coverage `{frontmatter['return_coverage']}`",
+        "",
+        "## Findings",
+        "Retained artifacts, with the hashes the checker verified:",
+        files,
+        "",
+    ])
+    entry = read_vault_entry(uid)
+    if entry is not None:
+        old = entry.get('frontmatter') or {}
+        if _resolve_principal_uid(str(old.get('attested_by') or ''), VAULT_ROOT) != _resolve_principal_uid(actor, VAULT_ROOT):
+            raise ContractError(f'prepared adoption wrapper {uid} belongs to a different binding principal; resume with that principal')
+        for field in ('type', 'status', 'stage', 'verdict', 'owner', 'evidence_for_instruments', 'origin', 'release_pipeline_run_uid', 'release_plan_uid', 'package_sha256',
+                      'execution', 'adoption_evidence', 'executed_by', 'scenario_version',
+                      'candidate_attempt_ref', 'started_at', 'completed_at', 'return_coverage'):
+            if old.get(field) != frontmatter.get(field):
+                raise ContractError(f'prepared adoption wrapper {uid} disagrees on {field}; preserve it and repair before retry')
+        return uid
+    if (VAULT_FILES / f'{uid}.md').exists():
+        raise ContractError(f'prepared adoption wrapper {uid} is unreadable; no new identity will be minted')
+    # The existing pointer is a recoverable reservation. A crash before the
+    # wrapper write reuses this UID; a partial wrapper is refused, never replaced.
+    from lib import lock_transaction
+    pointer[key] = uid
+    lock_transaction._atomic_write(Path(run_folder) / ADOPTION_POINTER_NAME,
+                                   json.dumps(pointer, indent=2, sort_keys=True) + "\n")
+    write_vault_entry(uid, frontmatter, body, atomic=True)
+    return uid
+
+
+def action_adopt_candidate_evidence(activation_uid: str, instrument: str, actor: str,
+                                    attempts_path=None, attempt_id=None, dry_run=False) -> str:
+    """Serialize adoption reservation/replay/append with the existing source lock.
+
+    write_vault_entry here performs no index transaction. The existing pointer
+    reserves an identity across interruption; no cross-store atomicity is claimed.
+    """
+    from lib import lock_transaction
+    try:
+        with lock_transaction.exclusive_workspace_lock():
+            return _action_adopt_candidate_evidence(activation_uid, instrument, actor,
+                attempts_path=attempts_path, attempt_id=attempt_id, dry_run=dry_run)
+    except lock_transaction.LockRefusal as exc:
+        raise ContractError(f'adoption busy or unavailable; retry without changing identities: {exc}') from exc
+
+
+def _action_adopt_candidate_evidence(activation_uid: str, instrument: str, actor: str,
+                                    attempts_path: "str | None" = None,
+                                    attempt_id: "str | None" = None,
+                                    dry_run: bool = False) -> str:
+    """F1 §6 / step 13: candidate-only evidence becomes ONE attested run-bound receipt.
+
+    §6: "At adoption, the existing release run binds that exact candidate
+    manifest/digest, checks the now-known claim policy, required return coverage and
+    real-date eligibility and imports only applicable successful candidate evidence
+    whose scenario version and complete underlying artifacts pass the current
+    checker. The canonical writer creates the run-bound receipt once as an
+    attestation to this earlier candidate execution, preserving original executor,
+    timestamps, candidate-only origin and the actual binding actor."
+
+    THE ORDER IS THE CONTRACT, and every refusal names its sentence:
+      1. a release run, release-harness (the one instrument with candidate-only
+         evidence), no active freeze (no evidence moves after the freeze);
+      2. the bound policy VERIFIED and release-harness SELECTED — a policy-excluded
+         instrument is disclosed, never adopted; the required coverage is the
+         binding's `effective_return_mode`, read from the binding, never the caller;
+      3. the run's active candidate — the bytes every attempt must name;
+      4. the per-run discovery manifest (or --attempts), resolved once by the
+         trigger's own loader; the trigger's own selector picks ONE eligible attempt
+         and names every rejected one (§6: none suppressed);
+      5. the retained scenario record passes the COMPLETE checker
+         (`check_scenario_record`): adapter success alone is insufficient (Argus,
+         decision 3), and the record's proved coverage must be the coverage the
+         attempt claims;
+      6. independence: the binding actor is a registered principal, the executor is
+         a registered principal, and they are not the same principal — resolved
+         with the shared helper, never compared as raw labels (decision 2/4);
+      7. history: a matching adoption already on the journal is NO CHANGE (nothing
+         appended, nothing minted); a standing PASS or an unresolved FAIL refuses —
+         "an unresolved FAIL remains unresolved";
+      8. the wrapper: one governed test-run entry, minted once, reused on retry;
+      9. ONE receipt through the one writer, as an attestation.
+    """
+    from lib import release_package as _pkg, release_verify as _rv  # noqa: PLC0415
+    from lib import release_applicability as _ra  # noqa: PLC0415
+    rehearsal = _load_tool_module("_tropo_candidate_rehearsal_for_adoption", "tropo-candidate-rehearsal.py")
+
+    activation, pr, run_folder, events, state = load_run(activation_uid, dry_run=dry_run)
+    fm = pr.get("frontmatter") or {}
+    name = str(instrument or "").strip()
+    if name != "release-harness":
+        raise ContractError(
+            f"adoption is defined for release-harness — the instrument whose evidence a candidate "
+            f"lane produces (F1 §5/§6); {name!r} has no candidate-only evidence to adopt.")
+    step_uid = _rv.INSTRUMENT_NODES[name]
+    if str(fm.get("pipeline") or "") != RELEASE_PIPELINE_ROOT_UID:
+        raise ContractError(
+            f"run {str(fm.get('uid') or '')!r} is not a release run (pipeline "
+            f"{str(fm.get('pipeline') or '')!r}, not {RELEASE_PIPELINE_ROOT_UID}); adoption binds "
+            f"candidate evidence to a RELEASE run.")
+    run_uid = str(fm.get("uid") or "")
+    frozen = _pkg.active_frozen_payload(events, run_uid)
+    if frozen is not None:
+        raise ContractError(
+            f"run {run_uid} already carries an active package_frozen "
+            f"({str(frozen.get('package_sha256') or '')[:12]}); the freeze closed this release's evidence "
+            f"set and no evidence moves after it. Supersede the package first, adopt, then re-freeze.")
+
+    view = state.get("policy_view")
+    context = getattr(view, "context", None) or _ra.PolicyContext(_ra.CONTEXT_ABSENT)
+    if context.status != _ra.CONTEXT_VERIFIED:
+        raise ContractError(
+            f"run {run_uid}'s claim policy reads {context.status}: {context.reason or '(no reason)'}. "
+            f"Adoption reads the required return coverage from a VERIFIED binding and this run has none."
+            + (f"\n{context.recovery}" if getattr(context, 'recovery', '') else ""))
+    binding = context.binding or {}
+    #: The binding row's own keys (release_applicability.binding_payload): `selected`,
+    #: `excluded`, `effective_return_mode`, `release_plan_uid` — the same row 5b's
+    #: leg answer and the policy-skip writer read.
+    selected = [str(x) for x in (binding.get("selected") or [])]
+    if name not in selected:
+        raise ContractError(
+            f"{name} is not SELECTED by run {run_uid}'s bound policy (selected: "
+            f"{', '.join(selected) or 'none'}); a policy-excluded instrument is disclosed by its "
+            f"claim-policy row, never adopted.")
+    required_coverage = str(binding.get("effective_return_mode") or "").strip()
+    if required_coverage not in rehearsal.COVERAGES:
+        raise ContractError(
+            f"the binding's effective_return_mode {required_coverage!r} is not one of "
+            f"{', '.join(rehearsal.COVERAGES)}; adoption cannot tell what return coverage is required.")
+    plan_uid = str(binding.get("release_plan_uid") or "").strip()
+
+    active = _pkg.active_candidate(events, run_uid)
+    sha = str((active or {}).get("candidate_sha256") or "")
+    if not sha:
+        raise ContractError(
+            f"run {run_uid} has no active candidate; adoption binds evidence to the run's bytes and "
+            f"there are none yet.")
+
+    manifest_path = str(attempts_path or (Path(run_folder) / rehearsal.ATTEMPTS_MANIFEST_NAME))
+    try:
+        manifest_bytes = Path(manifest_path).read_bytes()
+        attempts = rehearsal.load_attempts(manifest_path)
+        if Path(manifest_path).read_bytes() != manifest_bytes:
+            raise ContractError("attempt discovery changed while being read; retry")
+    except rehearsal.RehearsalRefusal as exc:
+        raise ContractError(f"{exc.message} {exc.cure}".strip()) from exc
+    except OSError as exc:
+        raise ContractError(f"attempt manifest unavailable: {manifest_path}: {exc}; nothing adopted") from exc
+    if attempt_id:
+        named = [a for a in attempts if isinstance(a, dict) and str(a.get("attempt_id") or "") == attempt_id]
+        if not named:
+            raise ContractError(
+                f"no attempt {attempt_id!r} in {manifest_path} (it names "
+                f"{', '.join(str(a.get('attempt_id')) for a in attempts if isinstance(a, dict)) or 'none'}).")
+        attempts = named
+    contract_version = _rv.contract_version_for(name)
+    chosen, rejected = rehearsal.select_reusable(
+        attempts, candidate_sha256=sha, scenario_version=contract_version,
+        required_coverage=required_coverage)
+    if chosen is None:
+        raise ContractError("\n".join(
+            [f"no eligible candidate-only attempt for {name} on run {run_uid} against {sha[:12]} "
+             f"(scenario {contract_version}, {required_coverage} coverage required); "
+             f"{len(rejected)} attempt(s) considered, each named, none suppressed (§6):"]
+            + [f"  · {row}" for row in rejected]
+            + ["Missing, failed, obsolete or nonmatching evidence runs again through the selected path: "
+               f"python3 vault/tools/tropo-candidate-rehearsal.py evaluate --candidate-sha256 {sha} "
+               f"--release-run {run_uid} --required-coverage {required_coverage}"]))
+
+    evidence_dir = Path(str(chosen.get("evidence_dir") or ""))
+    if not str(chosen.get("evidence_dir") or ""):
+        raise ContractError(
+            f"attempt {chosen.get('attempt_id')!r} names no evidence_dir; adoption reads the retained "
+            f"scenario record, never the manifest's own summary of it.")
+    try:
+        record = rehearsal.load_scenario_record(evidence_dir)
+    except rehearsal.RehearsalRefusal as exc:
+        raise ContractError(f"{exc.message} {exc.cure}".strip()) from exc
+    problems = rehearsal.check_scenario_record(
+        record, evidence_dir, candidate_sha256=sha, scenario_version=contract_version)
+    if problems:
+        raise ContractError("\n".join(
+            [f"attempt {chosen.get('attempt_id')!r}'s scenario record does not pass the complete checker "
+             f"({len(problems)} problem(s)); adapter success alone is insufficient (§5) and nothing is adopted:"]
+            + [f"  - {p}" for p in problems]))
+    proved = str((record.get("outcome") or {}).get("return_coverage") or "")
+    claimed = _rv.RETURN_MODE_COVERAGE.get(str(chosen.get("coverage") or ""), "")
+    if proved != claimed:
+        raise ContractError(
+            f"attempt {chosen.get('attempt_id')!r} claims {chosen.get('coverage')!r} coverage in the manifest "
+            f"but its record proves {proved!r}; the manifest is a reference, the record is the evidence.")
+    record_sha256 = str(chosen.get("record_sha256") or "").strip()
+
+    execution = record.get('execution')
+    if not isinstance(execution, dict) or not execution.get('executor') or not execution.get('executor_principal_uid'):
+        raise ContractError('original scenario execution provenance is unavailable; a discovery label cannot supply it')
+    executor = str(execution['executor'])
+    executor_uid = _resolve_principal_uid(executor, VAULT_ROOT)
+    manifest_executor_uid = _resolve_principal_uid(str(chosen.get('executor') or ''), VAULT_ROOT)
+    actor_uid = _resolve_principal_uid(actor, VAULT_ROOT)
+    if (executor_uid is None or executor_uid != execution['executor_principal_uid']
+            or manifest_executor_uid != executor_uid):
+        raise ContractError('manifest executor disagrees with original canonical execution identity; nothing adopted')
+    if actor_uid is None:
+        raise ContractError(f'{actor!r} is not a registered binding principal')
+    if actor_uid == executor_uid:
+        raise ContractError('self-attestation refused: executor and binding actor resolve to the same principal')
+    checker = _load_tool_module('_adoption_checker', 'tropo-check-harness-receipt.py')
+    try:
+        evidence_snapshot = checker.capture_adoption_evidence(record, evidence_dir)
+    except checker.HarnessEvidenceRefusal as exc:
+        raise ContractError(str(exc)) from exc
+
+    same_bytes = [ev.get("data") or {} for ev in events
+                  if str((ev.get("data") or {}).get("receipt_kind") or "") == _rv.RECEIPT_KIND
+                  and str((ev.get("data") or {}).get("instrument") or "") == name
+                  and str((ev.get("data") or {}).get("release_run_uid") or "") == run_uid
+                  and str((ev.get("data") or {}).get("candidate_sha256") or "") == sha]
+    blocker = _rv.blocking_prior_receipt(events, name, sha, release_run_uid=run_uid)
+    matching = [data for data in same_bytes if
+                data.get('origin') == ADOPTION_ORIGIN and data.get('verdict') == 'pass'
+                and data.get('attempt_id') == chosen.get('attempt_id')
+                and (data.get('candidate_attempt_ref') or {}).get('record_sha256') == record_sha256]
+    if blocker is not None and (not matching or blocker not in matching):
+        raise ContractError(f'{name} has standing or conflicting receipt history; unresolved FAIL remains unresolved; nothing adopted')
+    if matching:
+        try:
+            current = checker.find_harness_receipt(events, run_uid, sha)
+            checker.resolve_evidence(current, read_vault_entry)
+        except checker.HarnessEvidenceRefusal as exc:
+            raise ContractError(f'adoption replay refused: {exc}') from exc
+        pointer = _adoption_pointer(run_folder)
+        key = f"{chosen.get('attempt_id')}:{record_sha256}"
+        if key not in pointer:
+            pointer[key] = current['evidence_ref']
+            from lib import lock_transaction
+            lock_transaction._atomic_write(Path(run_folder) / ADOPTION_POINTER_NAME,
+                json.dumps(pointer, indent=2, sort_keys=True) + '\n')
+        elif pointer[key] != current['evidence_ref']:
+            raise ContractError('adoption replay pointer is inconsistent with the canonical receipt; repair the preserved preparation')
+        # A prior receipt append can outlive an interrupted derived projection.
+        # Replay repairs that projection without another wrapper or receipt.
+        write_run_state_json(run_folder, pr['frontmatter'], derive_state(events), activation_uid)
+        return (f'already_adopted:{name}@{sha[:12]}\nNO CHANGE — validated original wrapper, receipt and evidence; nothing added')
+
+    #: QUALIFICATION, after every rule the operator can act on has spoken (Argus, 720:
+    #: "an empty structural error list must not authorize adoption"). The verifier
+    #: answers last so a self-attestation, a standing FAIL or other bytes are named as
+    #: themselves; today it names its own unavailability, and a dry run refuses here too.
+    unqualified = rehearsal.verify_scenario_evidence(
+        record, evidence_dir, candidate_sha256=sha, scenario_version=contract_version)
+    if unqualified:
+        raise ContractError("\n".join(
+            [f"attempt {chosen.get('attempt_id')!r} does not QUALIFY as release-harness evidence; nothing is "
+             f"adopted and nothing is minted:"]
+            + [f"  - {p}" for p in unqualified]))
+
+    def unchanged():
+        if Path(manifest_path).read_bytes() != manifest_bytes:
+            raise ContractError("attempt discovery changed before adoption append; retry")
+        if hashlib.sha256((evidence_dir / rehearsal.SCENARIO_RECORD_NAME).read_bytes()).hexdigest() != record_sha256:
+            raise ContractError('scenario record changed before adoption append; nothing attested')
+        if checker.capture_adoption_evidence(record, evidence_dir) != evidence_snapshot:
+            raise ContractError('consumed candidate evidence changed before adoption append; nothing attested')
+        latest = read_events(run_folder)
+        current_fm = (read_vault_entry(run_uid) or {}).get('frontmatter') or {}
+        current_activation = (read_vault_entry(activation_uid) or {}).get('frontmatter') or {}
+        current_policy = _ra.bound_policy(latest, current_fm, activation_uid=activation_uid,
+            run_uid=run_uid, release_root_uid=RELEASE_PIPELINE_ROOT_UID,
+            declared_pipeline_uid=_ra.declared_pipeline_uid(current_activation, latest) or None)
+        if current_policy.status != _ra.CONTEXT_VERIFIED or current_policy.binding != binding:
+            raise ContractError('bound release policy changed before adoption append; retry against the original lock')
+        if _pkg.active_frozen_payload(latest, run_uid) is not None:
+            raise ContractError('package froze before adoption append; nothing attested')
+        candidate = _pkg.active_candidate(latest, run_uid) or {}
+        if candidate.get('candidate_sha256') != sha:
+            raise ContractError('candidate changed before adoption append; nothing attested')
+        if latest != events:
+            raise ContractError('run changed before adoption append; retry against current history')
+    unchanged()
+
+    if dry_run:
+        return _dry_run_report(
+            "adopt-candidate-evidence",
+            f"would mint (or reuse) the governed test-run wrapper for attempt {chosen.get('attempt_id')} "
+            f"({record_sha256[:12]}) and write ONE release-harness PASS attestation on run {run_uid} against "
+            f"{sha[:12]}: executor {executor}, original times {chosen.get('started_at')} → "
+            f"{chosen.get('completed_at')}, coverage {proved}, attested by {actor}")
+
+    wrapper_uid = _mint_adoption_wrapper(
+        run_folder, run_uid=run_uid, plan_uid=plan_uid, candidate_sha256=sha, chosen=chosen,
+        record=record, evidence_dir=evidence_dir, record_sha256=record_sha256, executor=executor,
+        actor=actor, contract_version=contract_version, evidence_snapshot=evidence_snapshot)
+    unchanged()
+    wrapper_fm = (read_vault_entry(wrapper_uid) or {}).get("frontmatter") or {}
+    times = record.get("times") if isinstance(record.get("times"), dict) else {}
+    wrote = emit_release_verification_receipt(
+        run_folder, pr, step_uid, actor, "pass",
+        execution_mode="agent", evidence_ref=wrapper_uid, scenario_version=contract_version,
+        attestation={
+            "executor": executor,
+            "execution": execution,
+            "adoption_evidence": evidence_snapshot,
+            "attested_at": wrapper_fm.get("attested_at"),
+            "attested_by": wrapper_fm.get("attested_by"),
+            "started_at": str(times.get("started_at") or chosen.get("started_at") or ""),
+            "completed_at": str(times.get("completed_at") or chosen.get("completed_at") or ""),
+            "attempt_id": str(chosen.get("attempt_id")),
+            "evidence_dir": str(evidence_dir),
+            "record_sha256": record_sha256,
+        })
+    if not wrote:
+        raise ContractError(
+            f"the receipt writer wrote nothing for a fresh adoption of attempt {chosen.get('attempt_id')!r}; "
+            f"the journal was left as it was and the wrapper {wrapper_uid} stands for reuse.")
+    write_run_state_json(run_folder, pr["frontmatter"],
+                         derive_state(read_events(run_folder)), activation_uid)
+    return "\n".join(
+        [f"adopted:{name}@{sha[:12]}",
+         f"RECORDED — candidate-only attempt {chosen.get('attempt_id')} is now release evidence for {name} "
+         f"on run {run_uid}, as an ATTESTATION: executor {executor}, executed "
+         f"{times.get('started_at') or chosen.get('started_at')} → {times.get('completed_at') or chosen.get('completed_at')}, "
+         f"coverage {proved}, bound by {actor}.",
+         f"CHANGED — one governed test-run record {wrapper_uid} (minted or reused) and one row in the receipt "
+         f"journal of release run {run_uid}. The original evidence under {evidence_dir} was not rewritten.",
+         f"NEXT — the harness gate verifies it as usual: python3 vault/tools/tropo-check-harness-receipt.py "
+         f"--activation-uid {activation_uid}"])
+
+
+def _signoff_context(events, pr=None, run_folder=None):
+    """Resolve a signoff reader's context from the run, never from the answer."""
+    if pr is None:
+        seeds = [e for e in events if e.get("event") == "run_created"]
+        if len(seeds) == 1:
+            uid = str((seeds[0].get("data") or {}).get("pipeline_run_uid") or "")
+            if uid:
+                pr = read_vault_entry(uid)
+    fm = (pr or {}).get("frontmatter") or {}
+    if run_folder is None and fm:
+        run_folder = run_folder_for(fm)
+    return _signoff.current_context(events, run_folder=run_folder, run_frontmatter=fm)
 
 
 def _step_has_pending_human_criterion(step_uid: str, decl: dict, events: list[dict]) -> bool:
@@ -4017,17 +6125,20 @@ def _step_has_pending_human_criterion(step_uid: str, decl: dict, events: list[di
     criteria = decl.get("exit_criteria") or []
     if not any(c.strip().startswith("human:") for c in criteria):
         return False
-    # Already satisfied if a valid scoped human_signoff exists for this step
-    for ev in events:
-        if ev.get("event") != "human_signoff":
-            continue
-        data = ev.get("data") or {}
-        if data.get("verdict") not in ("accepted", "pass", "approved"):
-            continue
-        ev_step = data.get("step") or ev.get("step")
-        if ev_step == step_uid:
-            return False
-    return True
+    # F1 step 14b: satisfied only when EVERY human criterion of the step is
+    # covered by an accepted signoff, by id against the preserved snapshot
+    # (`signoff_targets.covers`): a legacy step-scoped signoff still covers the
+    # step it names; a new-format answer covers exactly what it lists.
+    def _accepted(ev: dict) -> bool:
+        return (ev.get("data") or {}).get("verdict") in ("accepted", "pass", "approved")
+
+    preserved = dict(get_step_declarations(events))
+    preserved[step_uid] = criteria
+    for cid in _signoff.human_criteria(preserved, step_uid):
+        if _signoff.covering_event(events, cid, preserved, accept=_accepted,
+                                  context=_signoff_context(events)) is None:
+            return True
+    return False
 
 
 def action_pause(activation_uid: str, reason: str, actor: str,
@@ -4067,8 +6178,73 @@ def action_pause(activation_uid: str, reason: str, actor: str,
     return "paused"
 
 
+def _signoff_data(pr: dict, events: list[dict], decls: dict, primary_step: str, *,
+                  verdict: str, signed_by: str, signer_principal_uid: str | None,
+                  satisfies_criteria: list[str] | None, notes: str | None = None,
+                  state: dict | None = None, activation_uid: str | None = None,
+                  run_folder: Path | None = None, paused_primary: bool = False) -> dict:
+    """The `human_signoff` payload BOTH writers append (F1 step 14b, ruling §2).
+
+    Targets are resolved against the run's PRESERVED declarations through the
+    one helper (`signoff_targets.resolve_targets`): the ids named with
+    --satisfies-criteria, else every human criterion of the primary step. A
+    step that declares no human criterion (an approval-required step gated by
+    trust_level alone) keeps the pre-14b payload exactly, so existing
+    general/dev signoff behaviour is preserved. One answer for more than one
+    criterion is the founder-answer path and requires a registered HUMAN
+    principal. On a release run the answer binds the active candidate's bytes
+    and the run's declaration digest, so every reader can refuse an answer about
+    other bytes or an edited snapshot. A refusal appends nothing.
+    """
+    legacy = {"verdict": verdict, "step": primary_step, "signed_by": signed_by,
+              "signer_principal_uid": signer_principal_uid}
+    if notes is not None:
+        legacy["notes"] = notes
+    if satisfies_criteria is not None and (
+            not satisfies_criteria or any(not str(t).strip() for t in satisfies_criteria)):
+        raise ContractError("signoff targets contain an empty criterion; nothing recorded")
+    targets = [str(t).strip() for t in (satisfies_criteria or [])]
+    if not targets:
+        targets = list(_signoff.human_criteria(decls, primary_step))
+        if not targets:
+            return legacy
+    try:
+        resolved = _signoff.resolve_targets(targets, decls, primary_step=primary_step)
+    except _signoff.SignoffTargetRefusal as exc:
+        raise ContractError(f"signoff targets refused: {exc}") from exc
+    if resolved.is_fanout and _get_principal_class(signer_principal_uid, VAULT_ROOT) != "human":
+        raise ContractError(
+            f"one answer for {len(resolved.criteria)} criteria ({', '.join(resolved.criteria)}) "
+            f"is the founder-answer path and requires a registered HUMAN principal; "
+            f"{signed_by!r} is not one (ruling f015f679b22e §2)")
+    state = state if state is not None else derive_state(events)
+    _refuse_if_policy_drifted(state, "signoff")
+    active_state = dict(state, run_status="active")  # pause suspends execution, not the offered decision
+    eligible = compute_eligible_steps(
+        active_state, decls, events=events, activation_uid=activation_uid,
+        applicability=_policy_applicability(state))
+    for step in set(resolved.steps):
+        offered = ((paused_primary and step == primary_step)
+                   or step in eligible
+                   or (state.get("step_status", {}).get(step) == "completed"
+                       and _step_has_pending_human_criterion(step, decls[step], events)))
+        if not offered:
+            raise ContractError(f"signoff target {step} is not currently offered or eligible; nothing recorded")
+    fm = pr.get("frontmatter") or {}
+    context = _signoff_context(events, pr, run_folder)
+    if context.get("is_release") and context.get("error"):
+        raise ContractError("signoff binding refused: " + context["error"])
+    if context.get("is_release") and activation_uid != context.get("release_activation_uid"):
+        raise ContractError("signoff activation disagrees with the current run")
+    return _signoff.signoff_payload(
+        resolved, verdict=verdict, signed_by=signed_by,
+        signer_principal_uid=signer_principal_uid, primary_step=primary_step,
+        declaration_digest=str(fm.get("declaration_digest") or "") or None,
+        candidate_sha256=context.get("candidate_sha256"), context=context, notes=notes)
+
+
 def action_resume(activation_uid: str, confirmation_granted_by: str | None, actor: str,
-                   dry_run: bool = False) -> str:
+                   dry_run: bool = False, satisfies_criteria: list[str] | None = None) -> str:
     activation, pr, run_folder, events, state = load_run(activation_uid, dry_run=dry_run)
     if state["run_status"] != "paused":
         raise ContractError(f"run status is {state['run_status']!r}, not paused")
@@ -4101,6 +6277,8 @@ def action_resume(activation_uid: str, confirmation_granted_by: str | None, acto
             paused_decl.get("trust_level") == "approval-required" or
             _step_has_pending_human_criterion(paused_step, paused_decl, events)
         )
+        if satisfies_criteria is not None and not needs_signoff:
+            raise ContractError("--satisfies-criteria requires a currently offered paused human decision; nothing recorded")
         if needs_signoff:
             if not confirmation_granted_by:
                 raise ContractError(
@@ -4136,12 +6314,17 @@ def action_resume(activation_uid: str, confirmation_granted_by: str | None, acto
             signoff_ev = make_event("human_signoff", confirmation_granted_by,
                                     step=paused_step,
                                     trace_id=activation_uid, parent_span_id=parent,
-                                    data={"verdict": "accepted",
-                                          "step": paused_step,
-                                          "signed_by": confirmation_granted_by,
-                                          "signer_principal_uid": granter_uid})
+                                    data=_signoff_data(
+                                        pr, events, decls, paused_step,
+                                        verdict="accepted", signed_by=confirmation_granted_by,
+                                        signer_principal_uid=granter_uid,
+                                        satisfies_criteria=satisfies_criteria, state=state,
+                                        activation_uid=activation_uid, run_folder=run_folder,
+                                        paused_primary=True))
             if not dry_run:
                 append_event(run_folder, signoff_ev)
+    if satisfies_criteria is not None and not paused_step:
+        raise ContractError("--satisfies-criteria requires a step-scoped pause; nothing recorded")
     data: dict = {}
     if confirmation_granted_by:
         data["confirmation_granted_by"] = confirmation_granted_by
@@ -4351,6 +6534,7 @@ def action_terminal_verify(activation_uid: str, actor: str, dry_run: bool = Fals
     replay = _obligations.build_activation_replay_index(events, decls, activation_uid)
     gaps = []
     skip_carried = []
+    policy_carried = []
     recomputed = []
     ctx = build_run_context_uids(pr, activation_uid)
     for step_id in decls:
@@ -4364,12 +6548,20 @@ def action_terminal_verify(activation_uid: str, actor: str, dry_run: bool = Fals
         if obl["disposition"] in (
             _obligations.SATISFIED,
             _obligations.SATISFIED_BY_SKIP,
+            _obligations.SATISFIED_BY_POLICY,
         ):
             if obl["disposition"] == _obligations.SATISFIED_BY_SKIP:
                 skip_carried.append({
                     "step_id": step_id,
                     "disposition": obl["disposition"],
                     "authorization_span_id": obl.get("authorization_span_id"),
+                })
+            elif obl["disposition"] == _obligations.SATISFIED_BY_POLICY:
+                # F1 step 5 (design r4.1 §13.6): nothing ran and nobody excused
+                # it; the bound claim policy made the step not applicable.
+                policy_carried.append({
+                    "step_id": step_id,
+                    "disposition": obl["disposition"],
                 })
             continue
         # d7db77d8: revalidate already-complete runs instead of returning early.
@@ -4427,7 +6619,7 @@ def action_terminal_verify(activation_uid: str, actor: str, dry_run: bool = Fals
                         )
                         append_event(run_folder, receipt)
                         events.append(receipt)
-                        state = derive_state(events)
+                        state = _derive_policy_state(pr["frontmatter"], events, activation_uid)
                     continue
         gaps.append({
             "step_id": step_id,
@@ -4437,7 +6629,7 @@ def action_terminal_verify(activation_uid: str, actor: str, dry_run: bool = Fals
         })
     # Refresh state after any append-only revalidation receipts.
     if not dry_run and recomputed:
-        state = derive_state(read_events(run_folder))
+        state = _derive_policy_state(pr["frontmatter"], read_events(run_folder), activation_uid)
         write_run_state_json(run_folder, pr["frontmatter"], state, activation_uid)
     verdict = "complete" if not gaps else "incomplete_gaps"
     data = {
@@ -4449,6 +6641,8 @@ def action_terminal_verify(activation_uid: str, actor: str, dry_run: bool = Fals
             "step_completion_coverage": (len(decls) - len(gaps)) / max(len(decls), 1),
         },
     }
+    if policy_carried:
+        data["policy_carried"] = policy_carried
     # AC3: a passing terminal verdict binds to one unchanged tested tree, and the
     # binding is checked BEFORE anything is written. A refusal must leave the run
     # exactly as it found it.
@@ -4560,7 +6754,8 @@ def _write_close_journal(activation_uid: str, tested_sha: str, actor: str) -> Pa
 
 
 def action_human_signoff(activation_uid: str, verdict: str, notes: str, actor: str,
-                          step_uid: str | None = None) -> str:
+                          step_uid: str | None = None,
+                          satisfies_criteria: list[str] | None = None) -> str:
     """Record a human signoff on a pipeline run.
 
     v1.66 S1 full verifier-independence (Argus A102 ed04d931 §A/B/C/D):
@@ -4628,8 +6823,12 @@ def action_human_signoff(activation_uid: str, verdict: str, notes: str, actor: s
     ev = make_event("human_signoff", actor,
                     step=step_uid,
                     trace_id=activation_uid, parent_span_id=parent,
-                    data={"signed_by": actor, "signer_principal_uid": signer_uid,
-                          "verdict": verdict, "notes": notes, "step": step_uid})
+                    data=_signoff_data(pr, events, get_step_declarations(events), step_uid,
+                                       verdict=verdict, signed_by=actor,
+                                       signer_principal_uid=signer_uid,
+                                       satisfies_criteria=satisfies_criteria, notes=notes,
+                                       state=state, activation_uid=activation_uid,
+                                       run_folder=run_folder))
     append_event(run_folder, ev)
     write_run_state_json(run_folder, pr["frontmatter"], derive_state(read_events(run_folder)), activation_uid)
     return f"signoff:{verdict}"
@@ -5028,7 +7227,8 @@ def action_trigger_step(
     declarations = get_step_declarations(parent_events)
     eligible = compute_eligible_steps(
         parent_state, declarations, events=parent_events,
-        activation_uid=activation_uid)
+        activation_uid=activation_uid,
+        applicability=_policy_applicability(parent_state))
     if step_uid not in declarations:
         raise ValidationError(f"step {step_uid!r} not in activation contract")
     if step_uid not in eligible:
@@ -5357,6 +7557,7 @@ def _governed_completion_report_uid(activation_uid: str) -> str:
 def ensure_releasable_dev_closure(
     activation: dict, dev_spec_uid: str | None, actor: str,
     run_folder: Path, events: list[dict], *, dry_run: bool = False,
+    release_run_uid: str = "",
 ) -> dict:
     """The fan-in weld: done dev-spec + governed report + typed evidence.
 
@@ -5370,6 +7571,11 @@ def ensure_releasable_dev_closure(
     crash between them leaves a spec that is still `locked` — refused by fan-in,
     and recoverable by retry — rather than a `done` spec pointing at a report
     that does not exist, which reads as fannable and is not.
+
+    `release_run_uid` is passed straight through to `render_completion_report`,
+    which needs it to bind release-verification-receipts to the bytes this run
+    actually ships (S4-2). Every caller holds the pipeline-run entry, so it is
+    threaded rather than re-resolved here.
     """
     activation_uid = str(activation["frontmatter"].get("uid") or "")
     if not dev_spec_uid:
@@ -5426,7 +7632,18 @@ def ensure_releasable_dev_closure(
             "created_by": actor,
             "modified": TODAY,
             "modified_by": SCRIPT_NAME,
-        }, render_completion_report(activation_uid, run_folder, events))
+        }, render_completion_report(activation_uid, run_folder, events,
+                                    release_run_uid=release_run_uid,
+                                    #: A179 item 3 / design r4.1 §4: this caller
+                                    #: wants the STRING for the governed entry's
+                                    #: body. Its incidental write re-rendered
+                                    #: completion-report.md over the one
+                                    #: action_complete_workflow had just written
+                                    #: — and this call is handed no policy_state,
+                                    #: so on a release run the file on disk lost
+                                    #: the policy sections. The writer is the
+                                    #: terminal; this is a pure preview.
+                                    write=False))
 
     spec_fm["status"] = "done"
     spec_fm["completion_report_uid"] = report_uid
@@ -5750,12 +7967,16 @@ def action_converge_dev_closure(activation_uid: str, actor: str,
     run_folder = run_folder_for(run["frontmatter"])
     events = read_events(run_folder) if run_folder and run_folder.is_dir() else []
     return ensure_releasable_dev_closure(
-        activation, dev_spec_uid, actor, run_folder, events, dry_run=dry_run)
+        activation, dev_spec_uid, actor, run_folder, events, dry_run=dry_run,
+        release_run_uid=str(run["frontmatter"].get("uid") or ""))
 
 
 def _find_run_for_activation(activation_uid: str) -> dict | None:
     for path in sorted(VAULT_FILES.glob("*.md")):
-        entry = read_vault_entry(path.stem)
+        #: Path-based: a slug-named pipeline-run was invisible here entirely,
+        #: so an activation whose run carried a readable filename found no run
+        #: at all (f015001cb087).
+        entry = read_vault_entry_at(path)
         if entry is None:
             continue
         fm = entry["frontmatter"]
@@ -6061,7 +8282,7 @@ def _all_release_plan_entries() -> list:
             continue
         if "type: release-plan" not in text:
             continue
-        entry = read_vault_entry(path.stem)
+        entry = read_vault_entry_at(path)
         if entry is not None:
             out.append(entry)
     return out
@@ -6228,12 +8449,26 @@ def action_close_release(activation_uid: str, actor: str, receipt_sha256: str,
         perform()
         journal = _closure.record_step(VAULT_ROOT, journal, name, verify=verify)
 
+    runner_close = recognize_release_close(run_folder)
+    if not runner_close["recognized"]:
+        print("[WARN] " + runner_close["diagnostic"], file=sys.stderr)
     return {"run": run_uid, "closed": closed, "receipt_sha256": receipt_sha256,
-            "transaction_id": transaction_id, "journal_state": journal.state}
+            "transaction_id": transaction_id, "journal_state": journal.state,
+            "runner_close": runner_close}
 
 
 def action_complete_workflow(activation_uid: str, actor: str, dry_run: bool = False) -> str:
     activation, pr, run_folder, events, state = load_run(activation_uid, dry_run=dry_run)
+
+    # F1 step 5 (design r4.1 §2, Q7): a drifted binding cannot authorize the
+    # close. Reported in this action's parseable BLOCKED form (E1, v1.53), not as
+    # a ContractError, because build-release greps for "BLOCKED:".
+    try:
+        _refuse_if_policy_drifted(state, "complete-workflow")
+    except ContractError as exc:
+        print(f"BLOCKED: {exc}", file=sys.stderr)
+        print(f"BLOCKED: {exc}")
+        sys.exit(5)
 
     # B3 (v1.62): assert every step carries a real verification_receipt before workflow_complete.
     # (A94 2026-06-02, 5th sibling-drift fix): a step is terminal if verified OR a skip that
@@ -6243,11 +8478,27 @@ def action_complete_workflow(activation_uid: str, actor: str, dry_run: bool = Fa
     # sibling-drift class (rebuild-ledger / action_verify_step / compute_eligible_steps / int-vs-string
     # / this) -> filed for Talos's shared-helper sweep at d3a58cdf.
     decls = get_step_declarations(events)
-    skip_auths = state.get("skip_authorizations", {})
+    #: THE ONE PREDICATE for an authorized skip (F1 step 5a B1, T74): the
+    #: resolver's ordered, named chain through `_authorized_skips`, the same
+    #: answer the projection and the completion report read. This gate used to
+    #: read derive_state's `skip_authorizations`, which accepts any authorization
+    #: row with no ordering, no trace check and no name — so after the other two
+    #: readers moved, this GATE was the loosest of three readers of one fact, and
+    #: the comment above claiming "TIGHTER" had become false. Measured on all
+    #: 200 real runs: the stricter predicate flips no real chain.
+    _status_map = state.get("step_status", {})
+    skip_auths = _authorized_skips(
+        events, _status_map, activation_uid,
+        steps=[uid for uid, st in _status_map.items() if st == "skipped"])
     unverified = [
-        uid for uid, status in state.get("step_status", {}).items()
+        uid for uid, status in _status_map.items()
         if uid in decls
-        and not (status == "verified" or (status == "skipped" and uid in skip_auths))
+        and not (status == "verified" or (status == "skipped" and uid in skip_auths)
+                 # F1 step 5 (design r4.1 Q4, minimal B3): the derived status the
+                 # policy overlay gives a node the bound claim policy excluded,
+                 # materialized and behind satisfied upstream. Only a VERIFIED
+                 # release run can carry it; no dev run ever does.
+                 or status == _obligations.NOT_APPLICABLE_STATUS)
     ]
     if unverified:
         print(f"BLOCKED: assert_all_steps_verified — steps not yet verified: {unverified} (v1.62 B3)",
@@ -6354,7 +8605,8 @@ def action_complete_workflow(activation_uid: str, actor: str, dry_run: bool = Fa
                 activation_uid, _dev_spec_uid,
                 str(pr["frontmatter"].get("uid") or ""), run_folder)
         _releasable = ensure_releasable_dev_closure(
-            activation, _dev_spec_uid, actor, run_folder, events, dry_run=True)
+            activation, _dev_spec_uid, actor, run_folder, events, dry_run=True,
+            release_run_uid=str(pr["frontmatter"].get("uid") or ""))
     except ValidationError as refusal:
         # Same shape as every other close gate: a parseable BLOCKED line and a
         # non-zero exit, because build-release greps for the prefix and a raised
@@ -6369,7 +8621,8 @@ def action_complete_workflow(activation_uid: str, actor: str, dry_run: bool = Fa
     # and changed nothing, and those are different outcomes for the caller.
     if not dry_run and str(pr["frontmatter"].get("status") or "") == "complete":
         converged = ensure_releasable_dev_closure(
-            activation, _dev_spec_uid, actor, run_folder, events)
+            activation, _dev_spec_uid, actor, run_folder, events,
+            release_run_uid=str(pr["frontmatter"].get("uid") or ""))
         print(f"  [converged] terminal bundle already present or completed: "
               f"{converged}", file=sys.stderr)
         return "workflow_complete (converged)"
@@ -6424,7 +8677,13 @@ def action_complete_workflow(activation_uid: str, actor: str, dry_run: bool = Fa
     write_run_state_json(run_folder, fm, derive_state(read_events(run_folder)), activation_uid)
 
     # B7 (v1.62): render completion report from run.jsonl
-    _report = render_completion_report(activation_uid, run_folder, events)
+    #: The run identity `load_run` resolved, not the activation's — it is what
+    #: binds the release receipts to the bytes this run ships (S4-2).
+    _release_run_uid = str(fm.get("uid") or "")
+    _report = render_completion_report(activation_uid, run_folder, events,
+                                       release_run_uid=_release_run_uid,
+                                       policy_state=_derive_policy_state(
+                                           fm, events, activation_uid))
     print(f"  [completion-report] written to {run_folder}/completion-report.md", file=sys.stderr)
 
     # B6 (v1.62): close-out hook — auto-mark completed work items done
@@ -6435,7 +8694,8 @@ def action_complete_workflow(activation_uid: str, actor: str, dry_run: bool = Fa
 
     # The releasable bundle (a54b9889 C0): report first, then the dev-spec flip.
     _welded = ensure_releasable_dev_closure(
-        activation, dev_spec_uid, actor, run_folder, events)
+        activation, dev_spec_uid, actor, run_folder, events,
+        release_run_uid=_release_run_uid)
     if _welded.get("dev_spec_uid"):
         print(f"  [fan-in] dev-spec {_welded['dev_spec_uid']} done; report "
               f"{_welded['completion_report_uid']}; evidence "
@@ -6449,7 +8709,134 @@ def action_complete_workflow(activation_uid: str, actor: str, dry_run: bool = Fa
     return "workflow_complete"
 
 
-def render_completion_report(activation_uid: str, run_folder: Path, events: list[dict]) -> str:
+def _receipt_disclosure_lines(payloads: list[dict]) -> list[str]:
+    """F1 §2's one grouped NOT APPLICABLE / NOT RUN disclosure, in the one home.
+
+    §2: "Print one grouped NOT APPLICABLE / NOT RUN disclosure at freeze,
+    carrying the same data through fire and final reporting", and "All consumers
+    share this distinction: runtime receipt writer, freeze, publisher/promote,
+    shadow ship, harness checker, progress/status and reporting." This file is
+    the "final reporting" consumer, and the two wordings are NOT spelled here:
+    `release_verify.disclosure_lines` is the one home, so the report, the freeze
+    and the fire cannot come to say different things about the same row.
+
+    THE ONE RULE APPLIED HERE is §2's precedence: "A prior explicit skip remains
+    explicitly excused unless superseded by real passing execution", so a policy
+    row that lands after a human's excusal is later but not stronger and does
+    not displace it. That rule's authority is `resolve_receipt_set`, which
+    enforces it for the freeze and the fire; it is mirrored here, on the
+    library's own `is_policy_excluded` / `is_explicitly_excused` predicates,
+    because a completion report must not REFUSE the way a gate does — and every
+    call into `resolve_receipt_set` can refuse (missing instrument, failing
+    verdict, mode rule), which would leave a run with a real failure unable to
+    render a report at all.
+    """
+    from lib import release_verify as _rv
+    history: dict = {}
+    for payload in payloads:
+        try:
+            receipt = _rv.validate_receipt(payload)
+        except Exception:
+            #: An unreadable row cannot be ranked against readable ones. It is
+            #: not silently green either — it has no disclosure line, and the
+            #: gates still refuse it where refusing is the operator's next move.
+            continue
+        history.setdefault(receipt.instrument, []).append(receipt)
+    winners: dict = {}
+    for instrument, rows in history.items():
+        rows.sort(key=lambda r: str(r.completed_at or ""))
+        winner = rows[-1]
+        if winner.is_policy_excluded:
+            excusals = [r for r in rows[:-1] if r.is_explicitly_excused]
+            if excusals:
+                winner = excusals[-1]
+        winners[instrument] = winner
+    return _rv.disclosure_lines(winners)
+
+
+def _criterion_truth(criteria: list, per_criterion: list) -> tuple:
+    """Per-criterion truth for a run with a BOUND claim policy (A179 item 3).
+
+    Returns `(coverage_text, criterion_lines, carried)`.
+
+    Argus A179: "The report still prints plain checkmarks and Coverage:100% for
+    policy-carried criteria ... Render NOT APPLICABLE / NOT RUN per criterion,
+    zero examined criteria as coverage N/A, and keep policy satisfaction
+    separate from execution." Measured on the fixture before this: a step whose
+    one criterion was carried by the bound policy rendered
+
+        - Criteria declared: 1  Coverage: 100%
+          ✓ `triggered_test_spec.uid populated` → pass
+
+    — the same two glyphs a criterion that was actually examined and actually
+    passed prints. Nothing ran.
+
+    THREE DISPOSITIONS, THREE LINES. A per_criterion row whose disposition is
+    `satisfied_by_policy` reads NOT APPLICABLE: it is `pass` for control flow
+    (`criterion_result_from_obligation`) and that verdict is deliberately not
+    shown here, because control flow is not examination. A DECLARED criterion
+    with no row at all reads NOT RUN — today it rendered as nothing, so a step
+    verified by a `verification_command` silently dropped every criterion it
+    declared. Everything else is examined, and keeps its ✓/✗ and its verdict.
+
+    COVERAGE IS A FRACTION OF EXAMINED CRITERIA, never of declared ones, and a
+    policy-carried criterion is in neither the numerator nor the denominator.
+    With nothing examined there is no fraction to print, so the line says N/A
+    and how many the policy carried, rather than the 1.0 that
+    `rubric_scores.exit_criteria_coverage` still stores for compatibility
+    (`action_verify_step` :8083-8086; other readers of that field are
+    unchanged, and this function reads none of it).
+
+    Rows that name no declared criterion — `verification_command: …`,
+    `evidence_ref: …` — are examined and render after the declared ones.
+    """
+    pending = list(per_criterion)
+    rendered: list[dict] = []
+    for criterion in criteria:
+        match = None
+        for row in pending:
+            if (row.get("criterion") or row.get("expression")) == criterion:
+                match = row
+                break
+        if match is None:
+            rendered.append({"expression": criterion, "kind": "not_run"})
+            continue
+        pending.remove(match)
+        rendered.append({"expression": criterion, "row": match})
+    for row in pending:
+        rendered.append({"expression": row.get("expression")
+                         or row.get("criterion", "?"), "row": row})
+
+    lines = []
+    examined = 0
+    passes = 0
+    carried = 0
+    for item in rendered:
+        expr = item["expression"]
+        row = item.get("row")
+        if row is None:
+            lines.append(f"  ? `{expr}` → NOT RUN")
+            continue
+        if row.get("disposition") == _obligations.SATISFIED_BY_POLICY:
+            carried += 1
+            lines.append(f"  — `{expr}` → NOT APPLICABLE (claim policy)")
+            continue
+        verdict = row.get("verdict", "?")
+        examined += 1
+        if verdict == "pass":
+            passes += 1
+        lines.append(f"  {'✓' if verdict == 'pass' else '✗'} `{expr}` → {verdict}")
+
+    coverage_text = (f"Coverage: {passes}/{examined}" if examined else
+                     f"Coverage: N/A (0 examined; {carried} carried by claim policy)")
+    return coverage_text, lines, carried
+
+
+def render_completion_report(activation_uid: str, run_folder: Path,
+                             events: list[dict], *,
+                             release_run_uid: str = "",
+                             policy_state: "dict | None" = None,
+                             write: bool = True) -> str:
     """B7 (v1.62): Render a per-step completion report from run.jsonl.
 
     Produces a human-readable summary of:
@@ -6459,11 +8846,45 @@ def render_completion_report(activation_uid: str, run_folder: Path, events: list
 
     Per completion-report.capsule schema (v1.62 Lane A).
     Called at workflow_complete and renderable on-demand.
+
+    `release_run_uid` IS THE RUN THIS REPORT IS ABOUT, and without it no
+    release-verification-receipt is read (S4-2). This function acquired a
+    consumer of those receipts without acquiring the binding they carry: every
+    other reader of the row type asks whether the bytes it names are the bytes
+    about to ship — `resolve_receipt_set` asks it as a refusal,
+    `blocking_prior_receipt` as a non-refusing filter, and the row's own
+    producer resolves the live digest through `release_package.active_candidate`
+    before it writes. This one treated "a row exists in this journal" as "a row
+    describes this release". Because `candidate_invalidated` + `candidate_built`
+    is the SUPPORTED response to changed source, a journal legitimately
+    accumulates receipts for retired bytes, and they were read as current:
+    measured, a NOT APPLICABLE row for candidate A flipped a run shipping
+    candidate B from FAIL to PASS, while `resolve_receipt_set` on the same
+    evidence refused outright. The caller holds the run identity `load_run`
+    resolved; the default drops every release receipt, which is the conservative
+    direction — nodes read Unverified and Overall reads FAIL.
+
+    `write=False` IS A PURE PREVIEW (design r4.1 §4, case 7; A179 item 3): the
+    report string is returned and NOTHING is written — not completion-report.md,
+    not anything else under the run folder or the studio root. It is the same
+    contract the dry-run verbs hold, measured the same way, by `tree_hash` over
+    every file under the scratch root. `ensure_releasable_dev_closure` takes it:
+    that caller wants the STRING, for the body of the governed completion-report
+    entry it mints, and its incidental write landed a SECOND render over the one
+    `action_complete_workflow` had just written — a render that is handed no
+    `policy_state`, so on a release run the file on disk lost the Claim Policy
+    section and the policy-truthful criterion lines the terminal had produced.
+    `action_complete_workflow` keeps `write=True`; it is the writer.
     """
+    from lib import release_package as _pkg_report, release_verify as _rv_report
+
     decls: dict[str, dict] = {}
     step_status: dict[str, str] = {}
     step_artifacts: dict[str, list] = {}
     step_verdicts: dict[str, dict] = {}
+    #: F1 §2's "final reporting" consumer. Collected in the same pass; ranked
+    #: and worded by _receipt_disclosure_lines below.
+    release_receipts: list[tuple] = []
 
     for ev in events:
         et = ev.get("event") or ev.get("type", "")
@@ -6491,8 +8912,124 @@ def render_completion_report(activation_uid: str, run_folder: Path, events: list
         elif et == "verification_receipt" and step:
             step_status[step] = "verified"
             step_verdicts[step] = data
+        elif et == _rv_report.RECEIPT_KIND and step:
+            #: KEYED ON THE INSTRUMENT'S OWN NODE, NOT ON THE ENVELOPE (S4-6).
+            #: `release_verify` resolves instrument identity from the payload's
+            #: `instrument` everywhere it reads these rows; this branch keyed on
+            #: the envelope's `step`, a second convention, so a row whose
+            #: envelope pointed at an unrelated declared node marked THAT node
+            #: not-applicable — measured. Today's single writer derives both
+            #: from one step_uid and they cannot disagree; a row where they do
+            #: is not evidence about any node this report can trust, so it is
+            #: dropped rather than attributed to either.
+            node = _rv_report.INSTRUMENT_NODES.get(str(data.get("instrument") or ""))
+            if node and node == step:
+                release_receipts.append((node, data))
         elif et == "step_failed" and step:
             step_status[step] = "failed"
+
+    #: S4-2 — WHICH OF THESE ROWS ARE ABOUT THE BYTES THIS RELEASE SHIPS.
+    #: Resolved ONCE, here, through `release_package.active_candidate` — the
+    #: same canonical reader the producer of these rows already calls before it
+    #: writes, and the same one the freeze uses — so producer and report agree
+    #: about which bytes are live by construction rather than by two
+    #: implementations happening to match. No candidate-lifecycle rule is
+    #: restated: invalidation ordering and the two-live-candidates refusal stay
+    #: inside that reader.
+    #:
+    #: One filter at the one collection point serves all three consumers below
+    #: (the classification loop, the per-step line, and
+    #: `_receipt_disclosure_lines`), so no third mirror of the precedence rule
+    #: is created — each keeps its one rule and simply receives a narrower list.
+    #:
+    #: `PackageRefusal` is caught SPECIFICALLY, never bare `Exception`: an
+    #: ambiguous candidate stream means the evidence set does not say which
+    #: bytes it describes, which is "no attributable bytes", while a bare catch
+    #: would swallow a real defect. A completion report must not refuse the way
+    #: a gate does, so the answer is an empty set and a FAIL, not an exception.
+    live_candidate = ""
+    if release_run_uid:
+        try:
+            live_candidate = str(
+                (_pkg_report.active_candidate(events, release_run_uid)
+                 or {}).get("candidate_sha256") or "")
+        except _pkg_report.PackageRefusal:
+            live_candidate = ""
+    release_receipts = [
+        (node, data) for node, data in release_receipts
+        if live_candidate
+        and str(data.get("candidate_sha256") or "") == live_candidate
+        and str(data.get("release_run_uid") or "") == release_run_uid
+    ]
+
+    #: F1 §2 — THE TWO KINDS OF SKIP, TOLD APART. Before this the renderer had
+    #: no branch for release-verification-receipt at all (it keys on the
+    #: dev-pipeline's generic `verification_receipt` name), so a claim-policy
+    #: exclusion and a founder's excusal both rendered as a step that never
+    #: reported: status "declared", verdict "—", counted Unverified. Same line
+    #: for "no declared claim required this" and "a human chose not to look",
+    #: which is the one conflation §2 exists to prevent.
+    #:
+    #: Only `skipped` rows are read here. A pass or fail release receipt is
+    #: already accounted for by the generic receipt the same transaction writes,
+    #: and re-grading it from a second source would be a second reader of one
+    #: fact.
+    policy_excluded_steps: set = set()
+    excused_steps: set = set()
+    #: B1 v3: the receipt scan answers "which excusals name the bytes this
+    #: release ships"; under a bound context WHO excused a step is the
+    #: resolver's answer alone (below), and these two sets are compared so the
+    #: report can say an excusal stands but is not yet recorded for these bytes.
+    excused_on_bytes: set = set()
+    excused_unrecorded: set = set()
+    unauthorized_skips: set = set()
+    for node, payload in release_receipts:
+        if str(payload.get("verdict") or "") != "skipped":
+            continue
+        if str(payload.get("skip_basis") or "").strip() == _rv_report.SKIP_BASIS_CLAIM_POLICY:
+            policy_excluded_steps.add(node)
+        else:
+            excused_on_bytes.add(node)
+    excused_steps |= excused_on_bytes
+    #: §2's precedence, the same one _receipt_disclosure_lines applies: "A prior
+    #: explicit skip remains explicitly excused unless superseded by real
+    #: passing execution." A policy row beside a human excusal for the same node
+    #: does not relabel "we chose not to look" as "nobody needed to look".
+    #: F1 step 5 (design r4.1 §3, point 4): a caller holding the policy-overlaid
+    #: state hands it in, and the report reads the ONE derived status rather than
+    #: inferring applicability from receipts on its own — so a node with a
+    #: policy row whose upstream is still unsatisfied reads declared here too.
+    #: Authorized skip is read first (§4: "the report and every disclosure check
+    #: authorized-skip status first"), so a human excusal whose receipt named
+    #: bytes a rebuild retired still reads EXCUSED. With no policy_state (every
+    #: caller before step 5, and every dev-closure report) nothing here changes.
+    _bound_status = getattr(getattr((policy_state or {}).get("policy_view"), "context", None),
+                            "status", "ABSENT")
+    if policy_state is not None and _bound_status != "ABSENT":
+        # Only for a run with a claim policy (critic A, T73): a dev or pre-F1
+        # run's report keeps its old wording exactly.
+        _overlaid = policy_state.get("step_status") or {}
+        #: The ONE predicate for an authorized skip (F1 step 5a, critic B's B1):
+        #: the resolver's ordered, named chain through `_authorized_skips`, the
+        #: same answer the projection reads. This used to test membership in
+        #: derive_state's `skip_authorizations`, which accepts any authorization
+        #: row with no ordering and no trace check, so on an edited journal this
+        #: report said "excused (authorized)" while the projection said BLOCKED.
+        #: v3: the resolver's answer REPLACES the receipt seed here rather than
+        #: joining it — a planted excusal row with no chain behind it must not
+        #: read excused (the projection now reads it BLOCKED), and an excusal
+        #: whose receipt names retired bytes is still excused but is said to be
+        #: not yet recorded for these bytes, which is what the projection's
+        #: STALE row says in its own words.
+        _skipped = {uid for uid, st in _overlaid.items() if st == "skipped"}
+        _authorized = set(_authorized_skips(
+            events, _overlaid, activation_uid, steps=sorted(_skipped)))
+        excused_steps = set(_authorized)
+        excused_unrecorded = _authorized - excused_on_bytes
+        unauthorized_skips = _skipped - _authorized
+        policy_excluded_steps = {uid for uid, st in _overlaid.items()
+                                 if st == _obligations.NOT_APPLICABLE_STATUS}
+    policy_excluded_steps -= excused_steps
 
     lines = [
         f"# Completion Report — Activation {activation_uid}",
@@ -6506,6 +9043,14 @@ def render_completion_report(activation_uid: str, run_folder: Path, events: list
     pass_count = 0
     fail_count = 0
     unverified_count = 0
+    not_applicable_count = 0
+    #: A179 item 3. Per-criterion truth is rendered ONLY for a run with a bound
+    #: claim policy — the same `_bound_status != "ABSENT"` gate the excusal
+    #: resolution above uses. A dev run and every pre-F1 run take the old branch
+    #: unchanged, so their reports stay byte-identical
+    #: (`test_derive_state_receipt_parity.py`, AC2 case 3).
+    _criterion_truth_on = policy_state is not None and _bound_status != "ABSENT"
+    policy_carried_criteria = 0
 
     for step_uid, decl in decls.items():
         status = step_status.get(step_uid, "declared")
@@ -6517,7 +9062,32 @@ def render_completion_report(activation_uid: str, run_folder: Path, events: list
         rubric = verdict_data.get("rubric_scores", {})
         coverage = rubric.get("exit_criteria_coverage", 0.0)
 
-        if verdict == "pass":
+        #: F1 §2, the two kinds, each read from the release receipt rather than
+        #: from the absence of one. NOT APPLICABLE leaves `unverified` because
+        #: no declared claim required the instrument — it is not a hole in the
+        #: evidence. EXCUSED stays counted Unverified exactly as it is today,
+        #: because §2 says its verdict on these bytes is unknown and that is the
+        #: line which has to keep reading uncomfortably.
+        if step_uid in policy_excluded_steps:
+            not_applicable_count += 1
+            status = "not-applicable"
+            verdict = "skipped (claim policy)"
+            marker = "—"
+        elif step_uid in excused_steps:
+            unverified_count += 1
+            status = "excused"
+            verdict = ("skipped (authorized; not yet recorded for these bytes)"
+                       if step_uid in excused_unrecorded else "skipped (authorized)")
+            marker = "⚠"
+        elif step_uid in unauthorized_skips:
+            #: B1 v3, bound contexts only: the journal says skipped and the
+            #: resolver vouches for nobody. Saying "declared" here (the fold has
+            #: no step_skipped branch) asserted the step was never touched.
+            unverified_count += 1
+            status = "skipped (unauthorized)"
+            verdict = "— no ordered, named authorization in this run's journal"
+            marker = "⚠"
+        elif verdict == "pass":
             pass_count += 1
             marker = "✓"
         elif verdict in ("fail", "error"):
@@ -6539,18 +9109,55 @@ def render_completion_report(activation_uid: str, run_folder: Path, events: list
 
         lines.append(f"### {marker} {step_uid} — {status} / {verdict}")
         lines.append(f"- Owner: {decl.get('step_owner_role', '—')}")
-        lines.append(f"- Criteria declared: {len(criteria)}  Coverage: {coverage:.0%}")
-        if artifacts:
-            lines.append(f"- Artifacts: {', '.join(str(a) for a in artifacts)}")
-        if per_criterion:
-            for c in per_criterion:
-                c_verdict = c.get("verdict", "?")
-                c_expr = c.get("expression") or c.get("criterion", "?")
-                c_marker = "✓" if c_verdict == "pass" else "✗"
-                lines.append(f"  {c_marker} `{c_expr}` → {c_verdict}")
-        elif not criteria:
-            lines.append("  *(no exit_criteria declared — hollow step)*")
+        if _criterion_truth_on:
+            #: A179 item 3: EXAMINED/CARRIED/NOT RUN, told apart, and a coverage
+            #: line that is a fraction of what was examined or else says N/A.
+            #: `rubric_scores.exit_criteria_coverage` is left exactly as the
+            #: verifier wrote it, for its other readers; it is not read here.
+            _cov_text, _crit_lines, _carried = _criterion_truth(criteria, per_criterion)
+            policy_carried_criteria += _carried
+            lines.append(f"- Criteria declared: {len(criteria)}  {_cov_text}")
+            if artifacts:
+                lines.append(f"- Artifacts: {', '.join(str(a) for a in artifacts)}")
+            if _crit_lines:
+                lines += _crit_lines
+            elif not criteria:
+                lines.append("  *(no exit_criteria declared — hollow step)*")
+        else:
+            lines.append(f"- Criteria declared: {len(criteria)}  Coverage: {coverage:.0%}")
+            if artifacts:
+                lines.append(f"- Artifacts: {', '.join(str(a) for a in artifacts)}")
+            if per_criterion:
+                for c in per_criterion:
+                    c_verdict = c.get("verdict", "?")
+                    c_expr = c.get("expression") or c.get("criterion", "?")
+                    c_marker = "✓" if c_verdict == "pass" else "✗"
+                    lines.append(f"  {c_marker} `{c_expr}` → {c_verdict}")
+            elif not criteria:
+                lines.append("  *(no exit_criteria declared — hollow step)*")
         lines.append("")
+
+    #: F1 §2's grouped disclosure, carried into final reporting in the same
+    #: wording the freeze and the fire print. Rendered only when there is
+    #: something to disclose, so a release with nothing skipped is byte-for-byte
+    #: the report it was.
+    disclosure = _receipt_disclosure_lines([data for _node, data in release_receipts])
+    if disclosure:
+        lines += ["## Instrument Disclosures", ""] + disclosure + [""]
+
+    #: F1 step 5: a release run whose bound policy is UNVERIFIABLE or DRIFTED says
+    #: so, with the reason, wherever it is shown (design r4.1 §2). Rendered only
+    #: then, so every other report is byte-for-byte what it was.
+    _policy_context = getattr((policy_state or {}).get("policy_view"), "context", None)
+    if _policy_context is not None:
+        from lib import release_applicability as _ra_report  # noqa: PLC0415
+        if _policy_context.status in (_ra_report.CONTEXT_UNVERIFIABLE,
+                                      _ra_report.CONTEXT_DRIFTED):
+            lines += ["## Claim Policy", "",
+                      f"- {_policy_context.status}: {_policy_context.reason}"]
+            if _policy_context.recovery:
+                lines.append(f"- {_policy_context.recovery}")
+            lines.append("")
 
     lines += [
         "## Summary",
@@ -6559,14 +9166,24 @@ def render_completion_report(activation_uid: str, run_folder: Path, events: list
         f"- Passed: {pass_count}",
         f"- Failed: {fail_count}",
         f"- Unverified: {unverified_count}",
-        f"- Overall: {'PASS' if fail_count == 0 and unverified_count == 0 else 'FAIL'}",
     ]
+    if not_applicable_count:
+        lines.append(f"- Not applicable (claim policy): {not_applicable_count}")
+    #: A179 item 3: the step count and the CRITERION count are different facts —
+    #: a step can be executed and verified while one of its criteria was carried
+    #: by the policy. Rendered only when there is one, so every report that has
+    #: none is the report it was.
+    if policy_carried_criteria:
+        lines.append(f"- Criteria carried by claim policy: {policy_carried_criteria}")
+    lines.append(
+        f"- Overall: {'PASS' if fail_count == 0 and unverified_count == 0 else 'FAIL'}")
 
     report = "\n".join(lines)
 
-    # Write to run folder for persistence
-    report_path = run_folder / "completion-report.md"
-    report_path.write_text(report, encoding="utf-8")
+    # Write to run folder for persistence — unless this is a pure preview.
+    if write:
+        report_path = run_folder / "completion-report.md"
+        report_path.write_text(report, encoding="utf-8")
 
     return report
 
@@ -6575,7 +9192,8 @@ def action_resume_from_log(activation_uid: str) -> dict:
     activation, pr, run_folder, events, state = load_run(
         activation_uid, inspection=True)
     decls = get_step_declarations(events)
-    eligible = compute_eligible_steps(state, decls, events=events, activation_uid=activation_uid)
+    eligible = compute_eligible_steps(state, decls, events=events, activation_uid=activation_uid,
+                                      applicability=_policy_applicability(state))
     return {
         "pipeline_run_uid": pr["frontmatter"].get("uid"),
         "current_step": state.get("current_step"),
@@ -6679,7 +9297,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--contract-input", help="YAML/JSON file with skips_authorized_upfront / additional_steps_added / "
                                  "trust_overrides / human_instructions / supersedes_activation / supersession_reason")
 
-    sub.add_parser("step-start").add_argument("step_uid")
+    ss = sub.add_parser("step-start")
+    ss.add_argument("step_uid")
+    ss.add_argument("--deliberate", action="store_true",
+                    help="start a step that is NOT APPLICABLE under the release's bound "
+                         "claim policy, on purpose; recorded on the event (F1 step 5)")
 
     sc = sub.add_parser("step-complete")
     sc.add_argument("step_uid")
@@ -6785,6 +9407,36 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("apply-skip").add_argument("step_uid")
 
+    # F1 §2 (f01534a55e2b): the claim-policy exclusion's one production door.
+    # Beside apply-skip because they are siblings in vocabulary and opposites in
+    # meaning: apply-skip records that a SELECTED instrument was excused by a
+    # human, this records that no declared claim required the instrument at all.
+    # It takes an INSTRUMENT NAME, not a step uid: the exclusion is an answer
+    # about an instrument's claim, and release_verify owns the name -> node map.
+    aps = sub.add_parser(
+        "apply-policy-skip",
+        help="record F1's claim-policy NOT APPLICABLE exclusion for one "
+             "instrument, derived from this run's locked claims")
+    aps.add_argument("instrument",
+                     help="release instrument name (release-harness, "
+                          "external-test or cold-walk); only these three can be "
+                          "claim-excluded")
+
+    # F1 §6 / step 13: candidate-only evidence becomes ONE attested run-bound receipt,
+    # through the same one receipt writer. Beside apply-policy-skip because both are
+    # rows the writer materializes about an instrument that did not run HERE.
+    ace = sub.add_parser(
+        "adopt-candidate-evidence",
+        help="adopt one eligible candidate-only rehearsal attempt as this run's "
+             "release-harness PASS, as an attestation preserving the original "
+             "executor and times (F1 §6)")
+    ace.add_argument("instrument", help="release instrument name; adoption is defined for release-harness")
+    ace.add_argument("--attempts", default=None,
+                     help="discovery manifest of retained attempts (default: the run's "
+                          "candidate-attempts.json)")
+    ace.add_argument("--attempt-id", default=None,
+                     help="consider only this attempt; otherwise the strongest eligible one is selected")
+
     pa = sub.add_parser("pause")
     pa.add_argument("--reason", default="explicit-pause")
     pa.add_argument("--step", default=None,
@@ -6792,6 +9444,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     rs = sub.add_parser("resume")
     rs.add_argument("--confirmation-granted-by", default=None)
+    rs.add_argument("--satisfies-criteria", default=None,
+                    help="F1 step 14b: the human criteria this ONE answer covers, as "
+                         "<step_uid>#<index> (comma or space separated), resolved against "
+                         "the run's preserved declarations; default: every human criterion "
+                         "of the paused step. More than one requires a registered human "
+                         "principal; a public-fire criterion never shares an answer.")
 
     tv = sub.add_parser("terminal-verify")
     tv.add_argument("--tested-sha", default=None,
@@ -6865,7 +9523,8 @@ def main() -> int:
                                        args.dry_run)
             print(result if not args.json else json.dumps({"pipeline_run_uid": result}))
         elif action == "step-start":
-            result = action_step_start(args.activation_uid, args.step_uid, actor, dry_run=args.dry_run)
+            result = action_step_start(args.activation_uid, args.step_uid, actor, dry_run=args.dry_run,
+                                       deliberate=getattr(args, "deliberate", False))
             print(result if not args.json else json.dumps({"result": result}))
         elif action == "step-complete":
             links = [s.strip() for s in args.artifact_links.split(",") if s.strip()]
@@ -6914,13 +9573,25 @@ def main() -> int:
         elif action == "apply-skip":
             result = action_apply_skip(args.activation_uid, args.step_uid, actor, dry_run=args.dry_run)
             print(result if not args.json else json.dumps({"result": result}))
+        elif action == "apply-policy-skip":
+            result = action_apply_policy_skip(args.activation_uid, args.instrument,
+                                              actor, dry_run=args.dry_run)
+            print(result if not args.json else json.dumps({"result": result}))
+        elif action == "adopt-candidate-evidence":
+            result = action_adopt_candidate_evidence(
+                args.activation_uid, args.instrument, actor,
+                attempts_path=args.attempts, attempt_id=args.attempt_id, dry_run=args.dry_run)
+            print(result if not args.json else json.dumps({"result": result}))
         elif action == "pause":
             result = action_pause(args.activation_uid, args.reason, actor,
                                   getattr(args, "step", None), dry_run=args.dry_run)
             print(result if not args.json else json.dumps({"result": result}))
         elif action == "resume":
-            result = action_resume(args.activation_uid, args.confirmation_granted_by, actor,
-                                    dry_run=args.dry_run)
+            result = action_resume(
+                args.activation_uid, args.confirmation_granted_by, actor,
+                dry_run=args.dry_run,
+                satisfies_criteria=(args.satisfies_criteria.split(",")
+                                    if args.satisfies_criteria is not None else None))
             print(result if not args.json else json.dumps({"result": result}))
         elif action == "terminal-verify":
             result = action_terminal_verify(args.activation_uid, actor,

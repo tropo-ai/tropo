@@ -139,7 +139,11 @@ class _Box:
         # templates corpus, which ships by recursive-ship-all and has no folder row.
         cls.unruled_plant = 'vault/templates/PLANTED_UNRULED_nobody_ruled_me.md'
 
-        for rel in list(cls.plants.values()) + [cls.unruled_plant]:
+        # This untagged tool ships by the wholesale folder rule. Its removal
+        # must trip the actual completeness assertion, not a second local check.
+        cls.ship_plant = 'vault/tools/PLANTED_SHIP_wholesale.py'
+
+        for rel in list(cls.plants.values()) + [cls.unruled_plant, cls.ship_plant]:
             p = cls.studio / rel
             p.parent.mkdir(parents=True, exist_ok=True)
             if not p.exists():
@@ -642,8 +646,8 @@ class PositiveCensus(BoxCase):
                 if f.endswith(('.pyc', '.pyo')):
                     continue
                 rel = os.path.relpath(os.path.join(root, f), src)
-                if rel.startswith('PLANTED_'):
-                    continue  # the fixture's own DENY/UNRULED plants
+                if 'vault/tools/' + rel in _Box.plants.values():
+                    continue  # only the fixture's explicitly DENY-ruled plants
                 out.append(rel)
         return sorted(out)
 
@@ -652,19 +656,35 @@ class PositiveCensus(BoxCase):
         floor must go red, naming it. Otherwise the relation asserts nothing."""
         builder = _Box.builder
         expected = self._expected_vault_tools(builder)
-        victim = expected[0]
-        victim_path = _Box.build_dir / 'vault' / 'tools' / victim
+        victim = Path(_Box.ship_plant).name
+        self.assertIn(victim, expected,
+                      'the floor must include a new, untagged wholesale tool')
+        victim_path = _Box.build_dir / _Box.ship_plant
         self.assertTrue(victim_path.exists(), 'fixture sanity: victim must be in the box')
         backup = victim_path.read_bytes()
         try:
             victim_path.unlink()
-            missing = [rel for rel in expected
-                       if not (_Box.build_dir / 'vault' / 'tools' / rel).exists()]
-            self.assertIn(victim, missing,
-                          'the floor did not notice a rule-included file removed from '
-                          'the box — it cannot change verdict, so it proves nothing')
+            with self.assertRaisesRegex(AssertionError, victim):
+                self.test_completeness_floor_is_derived_from_the_builds_own_rules()
         finally:
             victim_path.write_bytes(backup)
+        self.test_completeness_floor_is_derived_from_the_builds_own_rules()
+
+    def test_explicit_tool_rules_ship_the_tools_and_their_portable_callers(self):
+        resolver = build_resolver(str(_Box.studio))
+        for name in ('tropo-check-memory-freshness.py', 'tropo-render-backlog-board.py'):
+            rel = 'vault/tools/' + name
+            with self.subTest(tool=name):
+                decision = resolver.resolve(rel)
+                self.assertEqual(decision.verdict, SHIP_AS_IS)
+                self.assertEqual(decision.grain, 'file')
+                self.assertTrue(self.in_box(rel), f'explicitly shipping tool absent: {rel}')
+        for name in ('test_memory_freshness_f015.py', 'test_backlog_board_portable.py'):
+            with self.subTest(caller=name):
+                proc = subprocess.run(
+                    [sys.executable, str(self.box('vault/tools/tests/' + name))],
+                    cwd=str(_Box.build_dir), capture_output=True, text=True, timeout=60)
+                self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
 
     def test_must_be_present_set_is_in_the_box(self):
         """A box missing any of these is not a studio. Asserted by path.

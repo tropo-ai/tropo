@@ -19,9 +19,9 @@ history_companion: 63bf7487
 tier: os
 author: argus-a84
 created: 2026-05-26
-modified: 2026-09-05
+modified: "2026-09-10"
 created_by: argus-a84
-modified_by: argus-a171
+modified_by: "argus-a177"
 status: locked
 locked_by: mike-maziarz
 locked_at: 2026-06-14
@@ -55,6 +55,7 @@ tags:
   - argus-a84-formalized
 subsystem_hub:
   - 8dd772a0
+s5_uid_rule_sweep_2026_09_05: "Bounded S5 UID guidance amendment under locked spec f0152efa4cd6, implementing Mike's 2026-09-05 ruling to use the uid as minted / per core check 1. By argus-a177, 2026-09-10. Capsule versions, locks, enums, lifecycle declarations, histories and templates preserved. Prior modification attribution: {'modified': '2026-09-05', 'modified_by': 'argus-a171'}."
 ---
 
 # events — Capsule Definition v1.10 (LOCKED)
@@ -118,7 +119,7 @@ Two extensions present on every event regardless of type:
 
 | Field | Required | Purpose |
 |---|---|---|
-| `source_uid` | yes | Canonical UID of the event emitter. Three valid categories: (a) **PARTY UID** for agent-emitted events — the agent's `type:principal` messaging-axis UID, stable across all generations (examples: `e97ac0ae` Vela, `cdf9b3ad` Argus, `34cf0f1c` Talos; per Rule 4 the agent-root / charter / soul / status-card / activation-entry UIDs are NEVER source identifiers). (b) **Tool UID** for tool-emitted events — the canonical tool entry's 8-hex UID per tool.capsule single-file truth at `vault/tools/<uid>.{py\|md\|json}`. (c) **Principal UID** for human-emitted events. **No prefixed-string convention.** All source identifiers resolve as vault graph citizens via `vault/00-index.jsonl` lookup. |
+| `source_uid` | yes | Canonical UID of the event emitter. Three valid categories: (a) **PARTY UID** for agent-emitted events — the agent's `type:principal` messaging-axis UID, stable across all generations (examples: `e97ac0ae` Vela, `cdf9b3ad` Argus, `34cf0f1c` Talos; per Rule 4 the agent-root / charter / soul / status-card / activation-entry UIDs are NEVER source identifiers). (b) **Tool UID** for tool-emitted events — the canonical tool entry's UID, per core check 1 and tool.capsule single-file truth at `vault/tools/<uid>.{py\|md\|json}`. (c) **Principal UID** for human-emitted events. **No prefixed-string convention.** All source identifiers resolve as vault graph citizens via `vault/00-index.jsonl` lookup. |
 | `lifecycle` | yes | Enum: `evergreen` (preserve indefinitely; included in default projections) OR `ephemeral` (excluded from default projections; retained in log for audit). Lifecycle is a query filter, NOT a deletion trigger (per Decision C). |
 
 ### Per-Type Required Tropo Extensions (per Decision H)
@@ -238,7 +239,7 @@ Every governed-substrate write auto-emits an event as a side-effect of the subst
 ```yaml
 type: tropo.substrate.created
 data:
-  uid: "<8-hex UID>"
+  uid: "<uid>"
   vault_type: "<entry type: note / design-brief / capsule-definition / activation / pipeline-run / etc.>"
   vault_path: "vault/files/<uid>.md"   # OR kernel substrate path
 required_extensions: [vault_refs (single-element array containing uid)]
@@ -249,7 +250,7 @@ required_extensions: [vault_refs (single-element array containing uid)]
 ```yaml
 type: tropo.substrate.modified
 data:
-  uid: "<8-hex UID>"
+  uid: "<uid>"
   vault_path: "vault/files/<uid>.md"   # OR kernel substrate path
   fields_changed: ["<field name>", ...]   # optional; populated when known
 required_extensions: [vault_refs]
@@ -260,7 +261,7 @@ required_extensions: [vault_refs]
 ```yaml
 type: tropo.substrate.recycled
 data:
-  uid: "<8-hex UID>"
+  uid: "<uid>"
   reason: "<short rationale>"
 required_extensions: [vault_refs]
 ```
@@ -283,7 +284,7 @@ required_extensions: [lifecycle (evergreen — archival is a durable record)]
 ```yaml
 type: tropo.substrate.inboxed
 data:
-  uid: "<8-hex UID>"
+  uid: "<uid>"
   inbox_uid: "<project UID of the inbox>"   # e.g., 0a1a36fe for dev-pipeline 01-inbox
 required_extensions: [vault_refs, recipients (one-element array containing inbox_uid)]
 ```
@@ -308,7 +309,7 @@ type: tropo.agent.activated
 data:
   agent: "argus"
   generation: "A84"
-  activation_uid: "<8-hex>"
+  activation_uid: "<uid>"
   predecessor: "A83"
   model: "claude-opus-4-7"
 required_extensions: [vault_refs (single-element array containing activation_uid)]
@@ -321,9 +322,9 @@ type: tropo.agent.retired
 data:
   agent: "argus"
   generation: "A84"
-  activation_uid: "<8-hex>"
+  activation_uid: "<uid>"
   closure_reason: "<enum from activation.capsule>"
-  transfer_uid: "<8-hex of living-transfer; optional>"
+  transfer_uid: "<uid of living-transfer; optional>"
 required_extensions: [vault_refs]
 ```
 
@@ -360,7 +361,7 @@ required_extensions: [correlationid (ties to subsequent sub_agent events)]
 type: tropo.release.shipped
 data:
   version: "v1.54.0"
-  release_uid: "<8-hex>"
+  release_uid: "<uid>"
   pristine_streak: 61
   validator_state: {passed: 45, failed: 0, warnings: 348}
 required_extensions: [vault_refs, severity (info)]
@@ -372,7 +373,7 @@ required_extensions: [vault_refs, severity (info)]
 type: tropo.release.published
 data:
   version: "v1.85.0"
-  release_uid: "<8-hex>"
+  release_uid: "<uid>"
   tag: "v1.85.0"
   staged_sha: "<40-hex git sha>"
   fired_by: "mike-maziarz"
@@ -385,12 +386,12 @@ required_extensions: [vault_refs, severity (info)]
 ```yaml
 type: tropo.release.scope_locked
 data:
-  saga_id: "release:<8-hex>"
-  release_plan_uid: "<8-hex>"
-  activation_uid: "<8-hex>"
-  activation_root_uid: "<8-hex>"
-  pipeline_run_uid: "<8-hex>"
-  release_entry_uid: "<8-hex>"
+  saga_id: "release:<uid>"
+  release_plan_uid: "<uid>"
+  activation_uid: "<uid>"
+  activation_root_uid: "<uid>"
+  pipeline_run_uid: "<uid>"
+  release_entry_uid: "<uid>"
 required_extensions: [vault_refs, severity (info)]
 ```
 
@@ -405,11 +406,11 @@ consent/egress, or learning surface.
 ```yaml
 type: tropo.distill.usage.recorded
 lifecycle: evergreen
-subject: "<8-hex task UID; exactly equals data.task_uid>"
+subject: "<task UID; exactly equals data.task_uid>"
 segment: "<internally attested unique most-restricted segment>"
 data:
-  task_uid: "<8-hex task UID>"
-  viewer_principal_uid: "<8-hex role/writer principal UID>"
+  task_uid: "<task UID>"
+  viewer_principal_uid: "<role/writer principal UID>"
   index_as_of: "<non-empty opaque snapshot token>"
   operation: "distill"
   used_chunk_uids: ["<stable ranked chunk UID>", "..."]
@@ -456,10 +457,10 @@ data:
   cycle: "v1.59.0"   # version string
   title: "<cycle title>"
   block: "<Block 5 cycle 5 of 7 OR Block 6 cycle X of Y>"
-  brief_uid: "<8-hex cycle brief UID>"
-  dev_spec_uid: "<8-hex dev-spec UID>"
-  activation_entry_uid: "<8-hex activation entry UID>"
-  pipeline_run_uid: "<8-hex pipeline-run UID>"
+  brief_uid: "<cycle brief UID>"
+  dev_spec_uid: "<dev-spec UID>"
+  activation_entry_uid: "<activation entry UID>"
+  pipeline_run_uid: "<pipeline-run UID>"
   candidates_count: "<int>"   # optional; substrate items absorbed
   total_estimate: "<wall-clock string e.g. 14-18h; 1.5-day arc>"
   composes_with: ["<source-substrate UID descriptions>"]   # optional
@@ -806,7 +807,7 @@ In addition to core checks, the events.capsule §8 declares the following valida
 
 ### Universal extension checks (per Decision H)
 
-6. **`check_event_source_uid_mandatory`** — `source_uid` field present + non-empty + 8-hex + resolves to a valid emitter: a `type:principal` PARTY UID (agents + humans) OR a tool UID (tool-emitted events). FAIL severity (Rule 2 enforcement). NOTE (v1.4): historical events carry agent-root `source_uid`s (pre-v1.63); Check 6 accepts any resolvable 8-hex emitter so the append-only log does not retro-fail — the agent-root drift is caught going-forward by Check 22 (WARN), not by failing history.
+6. **`check_event_source_uid_mandatory`** — `source_uid` field present + non-empty + the uid as minted + resolves to a valid emitter: a `type:principal` PARTY UID (agents + humans) OR a tool UID (tool-emitted events). FAIL severity (Rule 2 enforcement). NOTE (v1.4): historical events carry agent-root `source_uid`s (pre-v1.63); Check 6 accepts any resolvable emitter UID per core check 1 so the append-only log does not retro-fail — the agent-root drift is caught going-forward by Check 22 (WARN), not by failing history.
 7. **`check_event_lifecycle_mandatory`** — `lifecycle` field present + value ∈ {`evergreen`, `ephemeral`}. FAIL severity (Rule 3 enforcement).
 8. **`check_event_source_uid_not_charter`** — `source_uid` value is NOT a charter UID / soul UID / status card UID / activation entry UID for the agent (catches the common drift class where authors use the wrong UID flavor). WARN at v1.0; ERROR ratchet v1.1+.
 22. **`check_no_agent_emit_from_root_uid` (v1.4 NEW; Check 22 per spec [81e52840](../../vault/files/81e52840.md); checks 18–21 reserved by sibling v1.66 cluster specs)** — for any agent-source messaging/broadcast event (`tropo.message.sent` / `tropo.message.replied` / `tropo.message.acked` / `tropo.broadcast.crew` whose `source` is an agent path), `source_uid` MUST be a registered PARTY UID, NOT an agent-root UID. **WARN at v1.4; ERROR ratchet with the v1.66 messaging cluster.** The Disciplinary→Structural send-side enforcement — the wrong-axis emit (the Talos-invisible-queue, ~205 historical instances at 05ab4861) becomes catch-on-write. Implemented in `.tropo/scripts/lib/event_validators.py`; the emit-event tool (`ca90f098`) ALSO rejects wrong-axis agent emits at write-time (defense in depth — prevention at the tool + detection at the validator).

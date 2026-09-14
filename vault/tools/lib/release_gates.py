@@ -35,10 +35,12 @@ __all__ = [
     "PHASES",
     "PREFLIGHT_EVIDENCE_FILENAME",
     "INPUT_FIRST_AVAILABLE",
+    "REQUIREMENTS_TABLE_FIELDS",
     "ReleaseGateError",
     "Gate",
     "GateOutcome",
     "GateRegistry",
+    "evidence_row",
     "first_evaluable_phase",
     "phase_index",
     "write_evidence",
@@ -201,6 +203,25 @@ class Gate:
     #: its subject can change underneath it (remote identity, provider state).
     mandatory_revalidation_phase: Optional[str] = None
     description: str = ""
+    #: F1 §4 (f01534a55e2b): the three columns the driver's requirements view
+    #: needs and the registry could not previously supply. They default to ""
+    #: on the dataclass and are REQUIRED AT REGISTRATION
+    #: (:meth:`GateRegistry.register`) rather than at construction, which is the
+    #: same asymmetry the phase rule already uses: a Gate object is a value, a
+    #: REGISTERED gate is a promise to a release driver, and the promise is what
+    #: must be complete. A registered gate missing one of these renders an empty
+    #: cell in the table §4 says must replace the handwritten one, and an empty
+    #: cure cell is exactly the compiler loop the contract exists to end — the
+    #: driver learns the cure by tripping the guard again.
+    #:
+    #: harm: the one-sentence irreversible harm this guard prevents.
+    harm: str = ""
+    #: result_meaning: what each verdict/exit means FOR THE DRIVER, including
+    #: what a SKIPPED row means, because "skipped" reads as "fine" and is not.
+    result_meaning: str = ""
+    #: cure: the exact next action, specific enough to perform without reading
+    #: this file.
+    cure: str = ""
 
     def __post_init__(self) -> None:
         if not self.gate_id:
@@ -271,6 +292,12 @@ class GateOutcome:
         return None
 
 
+#: F1 §4: the three fields a registered gate owes the requirements view, in the
+#: order the table renders them. Declared once here so the renderer, the
+#: registration check and the evidence row cannot disagree about the set.
+REQUIREMENTS_TABLE_FIELDS: Tuple[str, ...] = ("harm", "result_meaning", "cure")
+
+
 class GateRegistry:
     """The roster, and the only thing that decides when a gate runs."""
 
@@ -282,6 +309,28 @@ class GateRegistry:
             raise ReleaseGateError(
                 "gate %r is already registered; two implementations of one gate "
                 "is how the wrong one stays wired" % gate.gate_id
+            )
+        # F1 §4 (f01534a55e2b): registration is where the requirements view is
+        # earned. The same shape as the roster symmetry checks in
+        # tropo-release-preflight.py — a missing half is refused here rather
+        # than discovered later as a blank cell in the table a release driver
+        # is reading INSTEAD of tripping the guard. The older preflight task
+        # (f0158b5e17e0) names the alternative in one sentence: "I debugged my
+        # C code by compiling it."
+        blank = [
+            name for name in REQUIREMENTS_TABLE_FIELDS
+            if not str(getattr(gate, name, "") or "").strip()
+        ]
+        if blank:
+            raise ReleaseGateError(
+                "gate %r cannot register: %s %s empty. Every registered gate is "
+                "a row in the generated requirements table (F1 §4), and a row "
+                "with an empty cell sends the driver back to learning the rule "
+                "by tripping it. Declare harm (the irreversible thing this "
+                "prevents), result_meaning (what each verdict means for the "
+                "driver, SKIPPED included) and cure (the exact next action)."
+                % (gate.gate_id, ", ".join(blank),
+                   "is" if len(blank) == 1 else "are")
             )
         self._gates[gate.gate_id] = gate
         return gate
@@ -368,6 +417,43 @@ class GateRegistry:
         return outcomes
 
 
+def evidence_row(
+    gate: Gate, outcome: GateOutcome, *, tree_commit: Optional[str] = None
+) -> Dict[str, Any]:
+    """ONE row shape for one Gate/GateOutcome pair. The only row builder.
+
+    F1 §4 (f01534a55e2b). Before this there were two: :func:`write_evidence`
+    built a preflight.jsonl row carrying first_evaluable_phase /
+    mandatory_revalidation_phase / required_inputs and NO description, while
+    tropo-build-release.py's `step_10_9_candidate_gates` independently built a
+    pre-seal-claims.json row carrying description and none of those three. Two
+    readers of one fact, already disagreeing before F1 added a field to it —
+    this studio's named costliest defect family, one update away from a third
+    divergence the moment `cure` landed in only one of them.
+
+    So the row is built HERE, beside the dataclass whose fields it names, and
+    both writers call this. A caller that needs its own keys adds them to the
+    returned dict (write_evidence adds `phase` and `ts`); it does not re-derive
+    the gate's own facts.
+    """
+    row: Dict[str, Any] = {
+        "gate_id": outcome.gate_id,
+        "verdict": outcome.verdict,
+        "refusal_class": gate.refusal_class,
+        "failure_kind": outcome.failure_kind,
+        "first_evaluable_phase": gate.first_evaluable_phase,
+        "mandatory_revalidation_phase": gate.mandatory_revalidation_phase,
+        "required_inputs": list(gate.required_inputs),
+        "description": gate.description,
+        "detail": outcome.detail,
+        "evidence": outcome.evidence,
+        "tree_commit": tree_commit or None,
+    }
+    for name in REQUIREMENTS_TABLE_FIELDS:
+        row[name] = getattr(gate, name)
+    return row
+
+
 def write_evidence(
     run_dir: Path, phase: str, outcomes: Sequence[GateOutcome], registry: GateRegistry,
     tree_commit: Optional[str] = None,
@@ -397,26 +483,8 @@ def write_evidence(
     with path.open("a", encoding="utf-8") as handle:
         for outcome in outcomes:
             gate = registry.get(outcome.gate_id)
-            handle.write(
-                json.dumps(
-                    {
-                        "phase": phase,
-                        "gate_id": outcome.gate_id,
-                        "verdict": outcome.verdict,
-                        "refusal_class": gate.refusal_class,
-                        "failure_kind": outcome.failure_kind,
-                        "first_evaluable_phase": gate.first_evaluable_phase,
-                        "mandatory_revalidation_phase": (
-                            gate.mandatory_revalidation_phase
-                        ),
-                        "required_inputs": list(gate.required_inputs),
-                        "detail": outcome.detail,
-                        "evidence": outcome.evidence,
-                        "tree_commit": tree_commit or None,
-                        "ts": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                    },
-                    sort_keys=True,
-                )
-                + "\n"
-            )
+            row = evidence_row(gate, outcome, tree_commit=tree_commit)
+            row["phase"] = phase
+            row["ts"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            handle.write(json.dumps(row, sort_keys=True) + "\n")
     return path

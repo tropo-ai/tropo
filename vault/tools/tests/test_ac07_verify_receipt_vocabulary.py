@@ -30,7 +30,7 @@ def receipt(instrument, **over):
         "receipt_kind": rv.RECEIPT_KIND,
         "instrument": instrument,
         "release_run_uid": RUN,
-        "package_sha256": DIGEST,
+        "candidate_sha256": DIGEST,
         "verdict": "pass",
         "executor_or_attester": "talos-t40",
         "execution_mode": "machine",
@@ -80,7 +80,7 @@ class OneShapeForEveryInstrument(unittest.TestCase):
 
     def test_a_malformed_digest_is_refused(self):
         with self.assertRaises(rv.VerifyRefusal):
-            rv.validate_receipt(receipt("full-validator", package_sha256="deadbeef"))
+            rv.validate_receipt(receipt("full-validator", candidate_sha256="deadbeef"))
 
 
 class TheBundleIsOneDigestOrNothing(unittest.TestCase):
@@ -111,7 +111,7 @@ class TheBundleIsOneDigestOrNothing(unittest.TestCase):
     def test_a_receipt_for_other_bytes_refuses(self):
         with self.assertRaises(rv.VerifyRefusal) as caught:
             rv.assert_ready_to_publish(
-                full_set(**{"full-validator": {"package_sha256": "b" * 64}}),
+                full_set(**{"full-validator": {"candidate_sha256": "b" * 64}}),
                 RUN, DIGEST)
         self.assertIn("not this artefact", str(caught.exception))
 
@@ -126,7 +126,7 @@ class TheBundleIsOneDigestOrNothing(unittest.TestCase):
         doubled = full_set() + [receipt("cold-walk")]
         with self.assertRaises(rv.VerifyRefusal) as caught:
             rv.assert_ready_to_publish(doubled, RUN, DIGEST)
-        self.assertIn("even when they agree", str(caught.exception))
+        self.assertIn("agreeing duplicates refuse", str(caught.exception))
 
     def test_an_empty_set_refuses_rather_than_vacuously_passing(self):
         with self.assertRaises(rv.VerifyRefusal):
@@ -164,9 +164,15 @@ class TheEmitterActuallyProducesReceipts(unittest.TestCase):
                                 "pipeline": self.engine.RELEASE_PIPELINE_ROOT_UID}}
 
     def _freeze(self, digest=DIGEST):
+        # v1.91 S2: the receipt writer binds to the ACTIVE CANDIDATE
+        # (tropo.release.candidate_built / candidate_sha256), not to the
+        # later package_frozen event. Repaired 2026-09-11 (talos-t69) after the
+        # fixture kept the pre-rename shape and every emitter test errored
+        # before its own assertion ran.
         self.engine.append_event(self.run_dir, self.engine.make_event(
-            "tropo.release.package_frozen", "a1b8c2d4",
-            data={"package_sha256": digest}, trace_id="a1b2c3d4"))
+            "tropo.release.candidate_built", "a1b8c2d4",
+            data={"candidate_sha256": digest, "release_run_uid": "a1b2c3d4"},
+            trace_id="a1b2c3d4"))
 
     def _receipts(self):
         return [e for e in self.engine.read_events(self.run_dir)
@@ -182,7 +188,7 @@ class TheEmitterActuallyProducesReceipts(unittest.TestCase):
         self.assertEqual(len(receipts), 1)
         parsed = rv.validate_receipt(receipts[0]["data"])
         self.assertEqual(parsed.instrument, "cold-walk")
-        self.assertEqual(parsed.package_sha256, DIGEST)
+        self.assertEqual(parsed.candidate_sha256, DIGEST)
         self.assertEqual(parsed.execution_mode, "human")
 
     def test_a_non_instrument_step_writes_nothing(self):
@@ -204,7 +210,7 @@ class TheEmitterActuallyProducesReceipts(unittest.TestCase):
         with self.assertRaises(Exception) as caught:
             self.engine.emit_release_verification_receipt(
                 self.run_dir, self._release_run(), "4262d5fa", "talos", "pass")
-        self.assertIn("no frozen package", str(caught.exception))
+        self.assertIn("no active candidate", str(caught.exception))
 
     def test_a_failing_verdict_is_recorded_as_fail_not_dropped(self):
         self._freeze()

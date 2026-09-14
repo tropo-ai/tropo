@@ -21,6 +21,7 @@ from __future__ import annotations
 import sys
 import json
 import re
+import hashlib
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
@@ -57,6 +58,32 @@ LOCKED_TASK_REQUEST_CONTROLS = MappingProxyType(
         ),
     }
 )
+
+STAGE_C_JSON_FORMAT = "stage-c-spans/1"
+_STAGE_C_SCHEMA_JSON = json.dumps({
+    "type":"object", "properties":{"spans":{"type":"array","items":{
+        "type":"object", "properties":{"uid":{"type":"string"},"span_text":{"type":"string"}},
+        "required":["uid","span_text"], "additionalProperties":False}}},
+    "required":["spans"], "additionalProperties":False},sort_keys=True,separators=(",",":"))
+STAGE_C_SCHEMA_SHA256 = hashlib.sha256(_STAGE_C_SCHEMA_JSON.encode()).hexdigest()
+
+
+def locked_output_config(task: str, response_format: Optional[str]):
+    """One code-owned schema, detached on each call; no caller schema objects."""
+    if response_format is None:
+        return None
+    if task != "distill" or response_format != STAGE_C_JSON_FORMAT:
+        raise ValueError("unsupported locked response format")
+    return {"format":{"type":"json_schema","schema":json.loads(_STAGE_C_SCHEMA_JSON)}}
+
+
+def response_format_from_request(task: str, value: dict):
+    if "output_config" not in value:
+        return None
+    expected=locked_output_config(task,STAGE_C_JSON_FORMAT)
+    if json.dumps(value["output_config"],sort_keys=True,separators=(",",":"),allow_nan=False) != json.dumps(expected,sort_keys=True,separators=(",",":")):
+        raise ValueError("structured output configuration differs from the fixed schema")
+    return STAGE_C_JSON_FORMAT
 
 _DEFAULT_MODEL = "claude-haiku-4-5"
 _DEFAULT_MAX_TOKENS = 1024
@@ -135,6 +162,7 @@ class LockedLLMResponse:
     text: str
     model: str
     usage: dict[str, object]
+    stop_reason: Optional[str] = None
 
 
 def serialize_locked_request(
@@ -143,6 +171,7 @@ def serialize_locked_request(
     *,
     max_tokens: int,
     system: Optional[str] = None,
+    response_format: Optional[str] = None,
 ) -> bytes:
     """Return the exact canonical preflight projection for one locked request."""
     if task not in LOCKED_TASK_MODELS:
@@ -162,6 +191,9 @@ def serialize_locked_request(
     }
     if system is not None:
         projection["system"] = system
+    output_config=locked_output_config(task,response_format)
+    if output_config is not None:
+        projection["output_config"]=output_config
     try:
         return json.dumps(
             projection,
@@ -187,6 +219,9 @@ def validate_locked_request_body(task: str, value: object) -> bytes:
         "messages",
         *request_controls,
     }
+    response_format=response_format_from_request(task,value)
+    if response_format is not None:
+        required.add("output_config")
     if set(value) not in (required, required | {"system"}):
         raise ValueError("locked request body schema is not closed")
     for field, expected in request_controls.items():
@@ -197,6 +232,7 @@ def validate_locked_request_body(task: str, value: object) -> bytes:
         value.get("messages"),
         max_tokens=value.get("max_tokens"),
         system=value.get("system"),
+        response_format=response_format,
     )
     try:
         expected = json.loads(rendered.decode("utf-8"))
@@ -296,7 +332,7 @@ def call(
         import anthropic
     except ImportError:
         raise RuntimeError(
-            "anthropic package not installed. Run: pip install anthropic"
+            f"anthropic package not installed. Install: {sdk_install_command()}"
         )
 
     import os
@@ -336,6 +372,7 @@ def call_locked(
     max_tokens: int,
     system: Optional[str] = None,
     metering_context: MeteringContext,
+    response_format: Optional[str] = None,
 ) -> LockedLLMResponse:
     """Call one closed Distiller route and return its exact model/usage receipt."""
     if task not in LOCKED_TASK_MODELS:
@@ -354,12 +391,13 @@ def call_locked(
         messages,
         max_tokens=max_tokens,
         system=system,
+        response_format=response_format,
     )
     try:
         import anthropic
     except ImportError as exc:
         raise RuntimeError(
-            "anthropic package not installed. Run: pip install anthropic"
+            f"anthropic package not installed. Install: {sdk_install_command()}"
         ) from exc
 
     kwargs: dict[str, object] = {
@@ -371,6 +409,9 @@ def call_locked(
     }
     if system is not None:
         kwargs["system"] = system
+    output_config=locked_output_config(task,response_format)
+    if output_config is not None:
+        kwargs["output_config"]=output_config
     try:
         client = anthropic.Anthropic(
             api_key=metering_context.virtual_key,
@@ -409,12 +450,80 @@ def call_locked(
         text=block.text,
         model=response_model,
         usage=usage,
+        stop_reason=getattr(response,"stop_reason",None),
     )
 
 
 def model_for(task: str) -> str:
     """Return the resolved model name for a task — useful for logging."""
     return TASK_MODELS.get(task, _DEFAULT_MODEL)
+
+
+# -- the SDK is optional (f0159f2838d4, A179 2026-09-12) ----------------------
+# `anthropic` is declared OPTIONAL in requirements.txt: core Studio operation
+# never needs it, and an operation that does must say so before it runs. The
+# declaration is read by tropo-preflight.py, which is loaded here by path (as
+# tropo-validate.py and tropo-rebuild-index.py already do) so the package name,
+# the install command and the wording have one reader, not two.
+
+_SDK_DIST = "anthropic"
+_SDK_FALLBACK_INSTALL = "python3 -m pip install --user anthropic"
+_PREFLIGHT_CACHE: list = []
+
+
+def _preflight_module():
+    if not _PREFLIGHT_CACHE:
+        import importlib.util
+
+        path = Path(__file__).resolve().parents[1] / "tropo-preflight.py"
+        spec = importlib.util.spec_from_file_location("_tropo_preflight_for_llm", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _PREFLIGHT_CACHE.append(module)
+    return _PREFLIGHT_CACHE[0]
+
+
+def sdk_install_command() -> str:
+    """The install command requirements.txt declares for the SDK."""
+    try:
+        preflight = _preflight_module()
+        declared = preflight.parse_optional(
+            preflight.studio_root() / "requirements.txt"
+        )
+    except Exception:
+        return _SDK_FALLBACK_INSTALL
+    for entry in declared:
+        if entry["dist"].lower() == _SDK_DIST:
+            return entry["install"]
+    return _SDK_FALLBACK_INSTALL
+
+
+def sdk_unavailable_reason(function: str) -> Optional[str]:
+    """Say why `function` cannot run when the SDK is absent, or return None.
+
+    Call it BEFORE a selected Anthropic-backed operation does anything. It checks
+    package presence only: it does not import the SDK, read a credential, or
+    touch the network, so None proves neither a key nor a reachable provider.
+    An SDK already in sys.modules (including a test double) counts as present.
+    """
+    if sys.modules.get(_SDK_DIST) is not None:
+        return None
+    try:
+        return _preflight_module().optional_unavailable_message(_SDK_DIST, function)
+    except Exception:
+        import importlib.util
+
+        try:
+            present = importlib.util.find_spec(_SDK_DIST) is not None
+        except (ImportError, ValueError):
+            present = False
+        if present:
+            return None
+        return (
+            f"{function} is unavailable: it needs the optional package "
+            f"'{_SDK_DIST}', which is not installed on this machine. "
+            f"Install: {_SDK_FALLBACK_INSTALL}  -- nothing was attempted."
+        )
 
 
 __all__ = [

@@ -5,9 +5,9 @@ reliable." The measurement behind this file: the release machinery is 21,051
 lines, of which 1,598 read the world. tropo-ship.py is 167 lines and answers
 the only question the fire needs answered, from artifacts that already exist.
 
-Every arm below is a MUTATION of the real v1.95.0 run journal: the fixture is
-the thing that actually happened, and each control removes exactly one fact and
-asserts the verdict flips. A control that cannot flip proves nothing, which is
+Every arm below uses the shape of the v1.95.0 journal and candidate bytes
+created inside the fixture. Each control removes exactly one fact and asserts
+the verdict flips; no sibling release artifact is required. A control that cannot flip proves nothing, which is
 the rule this studio has been re-learning all year.
 """
 
@@ -24,10 +24,24 @@ from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS))
-from lib import tropo_roots  # noqa: E402  (after sys.path)
 SHIP = TOOLS / "tropo-ship.py"
-DIGEST = "97c2aa1d4e48bb6b1192580cf89522597f9e3ea26dbfd5c70146ff9ff09ef334"
+CANDIDATE_BYTES = b"isolated release candidate used by the ship decision tests"
+DIGEST = hashlib.sha256(CANDIDATE_BYTES).hexdigest()
 RUN_UID = "f015af4a6a0a"
+
+
+def _receipt(name, verdict="pass", *, completed_at, **extra):
+    """A receipt in the shape the real writer produces (release_verify.RECEIPT_FIELDS).
+    Since F1 step 7 the shadow reads receipt history through the shared resolver,
+    which refuses a row missing any field rather than defaulting a verdict — and
+    which orders history by `completed_at`, so each control stamps its own."""
+    row = {"receipt_kind": "release-verification-receipt", "instrument": name,
+           "release_run_uid": RUN_UID, "candidate_sha256": DIGEST, "verdict": verdict,
+           "executor_or_attester": "metis-g123", "execution_mode": "machine",
+           "evidence_ref": f"evidence/{name}", "started_at": completed_at,
+           "completed_at": completed_at}
+    row.update(extra)
+    return row
 
 
 def _rows():
@@ -44,31 +58,25 @@ def _rows():
                      "actor": "metis-g123", "data": {}})
         rows.append({"event": "release-verification-receipt",
                      "ts": f"2026-09-06T17:0{i}:01Z", "actor": "metis-g123",
-                     "data": {"receipt_kind": "release-verification-receipt",
-                              "instrument": name, "release_run_uid": RUN_UID,
-                              "candidate_sha256": DIGEST, "verdict": "pass"}})
+                     "data": _receipt(name, completed_at=f"2026-09-06T17:0{i}:01Z")})
+    #: F1 step 14b (ruling f015f679b22e §2): the go this judge wants is the
+    #: PUBLIC-FIRE decision, the terminal leaf 3dd817cb — never a test or
+    #: encounter acceptance such as the cold-walk. The real v1.95 journal's fire
+    #: answer was written by `resume` on that step; this row is that shape.
     rows.append({"event": "human_signoff", "ts": "2026-09-07T01:46:34Z",
-                 "actor": "mike-maziarz", "step": "c6b61fb9",
-                 "data": {"verdict": "accepted", "signed_by": "mike-maziarz"}})
+                 "actor": "mike-maziarz", "step": "3dd817cb",
+                 "data": {"verdict": "accepted", "signed_by": "mike-maziarz", "step": "3dd817cb"}})
     return rows
 
 
 class ShipDecision(unittest.TestCase):
     def setUp(self):
-        self.tmp = Path(tempfile.mkdtemp(prefix="ship-"))
-        self.zip = self.tmp / "tropo-os-v1.95.0.zip"
-        # bytes whose sha256 IS the digest the journal names: build the fixture
-        # around the real artifact when it is present, else skip the hash arm.
-        # Derived, never hard-coded. An absolute machine path in the shipped
-        # tool corpus is precisely what build-no-absolute-paths refuses, and
-        # this line WAS that refusal: metis-g124 hit it on 2026-09-07 running
-        # the gate unattended against the tree, with the leak already on main.
-        # TROPO_TEST_RELEASE_ZIP overrides for a checkout whose releases dir
-        # resolves elsewhere (see the clone-depth defect, task f0159f5c5663);
-        # absent either way the hash arm skips exactly as it always did.
-        override = os.environ.get("TROPO_TEST_RELEASE_ZIP")
-        self.real = (Path(override) if override else
-                     tropo_roots.RELEASES_DIR / "v1.95.0" / "dist" / "tropo-os-v1.95.0.zip")
+        temporary = tempfile.TemporaryDirectory(prefix="ship-")
+        self.addCleanup(temporary.cleanup)
+        self.tmp = Path(temporary.name)
+        self.zip = self.tmp / "fixture-candidate.zip"
+        self.zip.write_bytes(CANDIDATE_BYTES)
+        self.real = self.zip
 
     def run_ship(self, rows, candidate=None):
         run_dir = Path(tempfile.mkdtemp(prefix="run-", dir=self.tmp))
@@ -78,12 +86,11 @@ class ShipDecision(unittest.TestCase):
         out = subprocess.run(
             [sys.executable, str(SHIP), "--run-dir", str(run_dir),
              "--candidate", str(cand)],
-            capture_output=True, text=True)
+            capture_output=True, text=True, cwd=self.tmp,
+            env={k: v for k, v in os.environ.items() if not k.startswith("GIT_")})
         return out.returncode, (out.stdout + out.stderr).strip()
 
     def test_go_when_all_three_facts_hold(self):
-        if not self.real.is_file():
-            self.skipTest("the real v1.95.0 artifact is not on this machine")
         rc, out = self.run_ship(_rows())
         self.assertEqual(rc, 0, out)
         self.assertIn("GO", out)
@@ -97,28 +104,59 @@ class ShipDecision(unittest.TestCase):
         self.assertIn("cold-walk", out)
         self.assertIn("no receipt", out)
 
+    def test_go_with_a_signed_excusal_and_it_is_said_loudly(self):
+        """Mike-ruled 2026-09-09: an authorized skip is a receipt with verdict
+        skipped and authorized_by; the shadow says GO and names the excusal.
+        Mutation partner below: strip the signature and it is a NO.
+
+        The excusal REPLACES release-harness's pass rather than following it:
+        under the shared precedence (F1 step 7) an excusal written after a pass
+        has no meaning and refuses, which is its own control elsewhere."""
+        rows = [r for r in _rows()
+                if (r.get("data") or {}).get("instrument") != "release-harness"]
+        rows.append({"event": "release-verification-receipt",
+                     "ts": "2026-09-06T18:00:00Z", "actor": "user",
+                     "data": _receipt("release-harness", "skipped", completed_at="2026-09-06T18:00:00Z",
+                                      authorized_by="mike-maziarz", executor_or_attester="mike-maziarz",
+                                      evidence_ref="skip_authorization@auth1")})
+        rc, out = self.run_ship(rows)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("GO", out)
+        self.assertIn("EXCUSED", out)
+        self.assertIn("release-harness", out)
+        self.assertIn("mike-maziarz", out)
+        self.assertNotIn("release-harness, external-test", out.split("pass on it")[0]
+                         if "pass on it" in out else "")
+
+    def test_no_when_a_skipped_receipt_nobody_signed(self):
+        rows = [r for r in _rows()
+                if (r.get("data") or {}).get("instrument") != "release-harness"]
+        rows.append({"event": "release-verification-receipt",
+                     "ts": "2026-09-06T18:00:00Z", "actor": "user",
+                     "data": _receipt("release-harness", "skipped", completed_at="2026-09-06T18:00:00Z",
+                                      executor_or_attester="mike-maziarz",
+                                      evidence_ref="skip_authorization@auth1")})
+        rc, out = self.run_ship(rows)
+        self.assertEqual(rc, 1)
+        self.assertIn("authorized_by", out)
+        self.assertIn("release-harness", out)
+
     def test_no_when_the_latest_receipt_failed(self):
         rows = _rows()
         rows.append({"event": "release-verification-receipt",
                      "ts": "2026-09-06T18:00:00Z", "actor": "metis-g123",
-                     "data": {"receipt_kind": "release-verification-receipt",
-                              "instrument": "cold-walk", "release_run_uid": RUN_UID,
-                              "candidate_sha256": DIGEST, "verdict": "fail"}})
+                     "data": _receipt("cold-walk", "fail", completed_at="2026-09-06T18:00:01Z")})
         rc, out = self.run_ship(rows)
         self.assertEqual(rc, 1)
-        self.assertIn("'fail'", out)
+        self.assertIn("cold-walk reported a failing verdict", out)
 
     def test_a_later_pass_governs_an_earlier_fail(self):
         """The v1.90 lesson: re-running an instrument after a cure is the only
         way a failed one ever passes."""
-        if not self.real.is_file():
-            self.skipTest("the real v1.95.0 artifact is not on this machine")
         rows = _rows()
         fail = {"event": "release-verification-receipt", "ts": "2026-09-06T16:59:00Z",
                 "actor": "metis-g123",
-                "data": {"receipt_kind": "release-verification-receipt",
-                         "instrument": "cold-walk", "release_run_uid": RUN_UID,
-                         "candidate_sha256": DIGEST, "verdict": "fail"}}
+                "data": _receipt("cold-walk", "fail", completed_at="2026-09-06T16:59:01Z")}
         rows.insert(1, fail)
         rc, out = self.run_ship(rows)
         self.assertEqual(rc, 0, out)
@@ -133,8 +171,8 @@ class ShipDecision(unittest.TestCase):
         """The independence check: an agent cannot sign off on its own run."""
         rows = [r for r in _rows() if r.get("event") != "human_signoff"]
         rows.append({"event": "human_signoff", "ts": "2026-09-07T01:46:34Z",
-                     "actor": "metis-g123", "step": "c6b61fb9",
-                     "data": {"verdict": "accepted"}})
+                     "actor": "metis-g123", "step": "3dd817cb",
+                     "data": {"verdict": "accepted", "step": "3dd817cb"}})
         rc, out = self.run_ship(rows)
         self.assertEqual(rc, 1)
         self.assertIn("did not drive", out)

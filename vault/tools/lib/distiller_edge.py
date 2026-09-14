@@ -162,7 +162,7 @@ class DistillModelAdapter:
             policy_resolver=self._policy_resolver,
         )
         if isinstance(result, metered_model.ModelRefusal):
-            raise RuntimeError(f"distill model refused: {result.code}")
+            raise RuntimeError(f"distill model refused: {result.code}: {result.message}")
         if not isinstance(result, metered_model.MeteredModelResult):
             raise RuntimeError("distill model returned the wrong result type")
         try:
@@ -217,6 +217,126 @@ class Chunk:
     why: "OrientedItem"
     freshness: str
     reorder_note: Optional[str] = None
+
+
+SOURCE_CHUNK_VERSION = "orient-source-span/1"
+
+
+@dataclass(frozen=True)
+class SourceChunk:
+    """Exact current-source evidence; separate from the legacy Chunk contract."""
+    chunk_id: str
+    source_uid: str
+    source_namespace: str
+    revision_sha256: str
+    domain: str
+    domain_sha256: str
+    span_anchor: str
+    char_start: int
+    char_end: int
+    text: str
+    context_window: dict
+    verified_span: dict
+    anchor_version: str = SOURCE_CHUNK_VERSION
+
+    def as_dict(self):
+        from dataclasses import asdict
+        return asdict(self)
+
+
+def source_chunk_id(*, source_uid, source_namespace, revision_sha256,
+                    domain, domain_sha256, span_anchor, char_start, char_end):
+    """Stable source/revision/domain/coordinate identity; no request/rank/tier."""
+    import hashlib
+    if not is_governed_uid_shape(source_uid):
+        raise ValueError("source UID must have a governed shape")
+    if not isinstance(source_namespace, str) or not source_namespace.strip():
+        raise ValueError("source namespace is unavailable")
+    if domain not in {"raw-post-frontmatter", "extracted-text"}:
+        raise ValueError("unknown source span domain")
+    for value in (revision_sha256, domain_sha256):
+        if not isinstance(value,str) or len(value)!=64 or any(c not in '0123456789abcdef' for c in value):
+            raise ValueError("source revision/domain hash is invalid")
+    if type(char_start) is not int or type(char_end) is not int or not 0 <= char_start < char_end:
+        raise ValueError("source coordinates must identify nonempty text")
+    identity = dict(source_uid=source_uid, source_namespace=source_namespace,
+                    revision_sha256=revision_sha256, domain=domain, domain_sha256=domain_sha256,
+                    span_anchor=span_anchor, char_start=char_start, char_end=char_end,
+                    anchor_version=SOURCE_CHUNK_VERSION)
+    return "chunk:" + hashlib.sha256(json.dumps(identity, sort_keys=True,
+        separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def source_bound_chunks(*, source_uid, source_namespace, revision_sha256, domain, body_bytes):
+    """Reuse section anchors and the guard's sentence/size rules on one capture.
+
+    Global sentence coordinates disambiguate repeated source text. The guard
+    validates each exact source window locally; coordinates/context are lifted
+    back into the original full domain, never found by searching for its text.
+    Returns chunks and explicit omissions (oversized sentences/empty source).
+    """
+    import hashlib
+    from lib import distiller_content as content, span_guard
+    body = body_bytes.decode("utf-8")
+    located = content.chunk_body(source_uid, body, with_coordinates=True)
+    sentences = span_guard._sentence_spans(body)
+    domain_hash = hashlib.sha256(body_bytes).hexdigest()
+    chunks, omitted = [], []
+    whole_anchor = None
+    first = 0
+    while first < len(sentences):
+        start, end = sentences[first]
+        if len(body[start:end].encode("utf-8")) > span_guard.MAX_SPAN_BYTES:
+            omitted.append({"source_uid": source_uid, "code": "SPAN_BYTE_BOUND",
+                            "char_start": start, "char_end": end})
+            first += 1
+            continue
+        last = first
+        containing = next((span for span in located if span.char_start <= start < span.char_end), None)
+        if containing is None:
+            raise ValueError("canonical source anchor is unavailable")
+        while last + 1 < len(sentences) and last - first + 1 < span_guard.MAX_SPAN_SENTENCES:
+            candidate_end = sentences[last + 1][1]
+            if candidate_end > containing.char_end:
+                break
+            if len(body[start:candidate_end].encode("utf-8")) > span_guard.MAX_SPAN_BYTES:
+                break
+            last += 1
+            end = candidate_end
+        guarded = span_guard.guard_span(uid=source_uid, model_span_text=body[start:end],
+                                       source_bytes=body[start:end].encode("utf-8"))
+        if guarded.locator.char_start != 0 or guarded.locator.char_end != end-start:
+            raise ValueError("source window did not preserve exact sentence boundaries")
+        # Preserve harmless source-edge whitespace when it fits the same byte
+        # bound, including the legacy one-small-body packet text shape.
+        left = 0 if first == 0 else start
+        right = len(body) if last == len(sentences)-1 else end
+        if len(body[left:right].encode("utf-8")) > span_guard.MAX_SPAN_BYTES:
+            left, right = start, end
+        anchor = containing.span_anchor.canonical()
+        if end > containing.char_end:
+            # A source sentence can itself cross a Markdown heading. Do not
+            # mislabel that window as belonging wholly to its first section.
+            if whole_anchor is None:
+                whole_anchor = content.chunk_body(source_uid, body,
+                    max_chunk_bytes=max(1,len(body_bytes)))[0].span_anchor.canonical()
+            anchor = whole_anchor
+        context = {
+            "preceding": body[sentences[first-1][0]:sentences[first-1][1]] if first else "",
+            "following": body[sentences[last+1][0]:sentences[last+1][1]] if last+1 < len(sentences) else "",
+            "preceding_span": list(sentences[first-1]) if first else None,
+            "following_span": list(sentences[last+1]) if last+1 < len(sentences) else None,
+        }
+        identity = source_chunk_id(source_uid=source_uid, source_namespace=source_namespace,
+            revision_sha256=revision_sha256, domain=domain, domain_sha256=domain_hash,
+            span_anchor=anchor, char_start=left, char_end=right)
+        chunks.append(SourceChunk(identity, source_uid, source_namespace, revision_sha256,
+            domain, domain_hash, anchor, left, right, body[left:right], context,
+            {"text": guarded.span_text, "char_start": start, "char_end": end}))
+        first = last + 1
+    if not sentences:
+        omitted.append({"source_uid": source_uid, "code": "EMPTY_SOURCE"})
+    return tuple(chunks), tuple(omitted)
 
 
 @dataclass(frozen=True)
@@ -451,6 +571,10 @@ __all__ = [
     "DistillModelAdapter",
     "DISTILL_MAX_TOKENS",
     "Chunk",
+    "SourceChunk",
+    "SOURCE_CHUNK_VERSION",
+    "source_chunk_id",
+    "source_bound_chunks",
     "ShownCircle",
     "Distillation",
     "Orientation",

@@ -54,17 +54,19 @@ GEN = CC_FIXTURES.GEN
 
 class SnapshotFixtureCase(unittest.TestCase):
     def setUp(self) -> None:
+        clean = patch.dict(os.environ, CC_FIXTURES.fixture_env(), clear=True)
+        clean.start()
+        self.addCleanup(clean.stop)
         self.fx = ContinueFixture()
         self.addCleanup(self.fx.close)
 
     def snapshot_path(self) -> Path:
-        return (self.fx.root / "agents" / SLUG / ".tropo-capsule"
-                / "workspace" / "precompact-snapshot.json")
+        return CC_FIXTURES.CC.journal_path(self.fx.root, SLUG, GEN).parent / "precompact-snapshot.json"
 
     def run_snapshot(self, *extra: str) -> tuple:
         buf = io.StringIO()
         with redirect_stdout(buf):
-            rc = PCS.main(["--agent", SLUG, "--studio", str(self.fx.root), *extra])
+            rc = PCS.main(["--agent", SLUG, "--generation", GEN, "--studio", str(self.fx.root), *extra])
         return rc, buf.getvalue()
 
 
@@ -158,14 +160,13 @@ class AgentSlugDefaultsToResidentFlag(SnapshotFixtureCase):
         (flags_dir / "resident.json").write_text(
             json.dumps({"agent": agent, "generation": GEN}), encoding="utf-8")
 
-    def test_omitting_agent_resolves_from_resident_json(self) -> None:
+    def test_omitting_agent_never_resolves_from_resident_json(self) -> None:
         self._write_resident(SLUG)
         buf = io.StringIO()
         with redirect_stdout(buf):
             rc = PCS.main(["--studio", str(self.fx.root), "--trigger", "manual"])
         self.assertEqual(rc, 0)
-        body = json.loads(self.snapshot_path().read_text(encoding="utf-8"))
-        self.assertEqual(body["agent"], SLUG)
+        self.assertFalse(self.snapshot_path().exists())
 
     def test_explicit_agent_flag_wins_over_resident_json(self) -> None:
         self._write_resident("someone-else")
@@ -254,6 +255,13 @@ class MainReadsTriggerFromHookStdinEndToEnd(SnapshotFixtureCase):
     in isolation."""
 
     def _closed_pipe_with(self, payload: dict):
+        payload.update(session_id='snapshot-session', cwd=str(self.fx.root), hook_event_name='PreCompact')
+        PCS.targets.boot_reads.observe('session-start', dict(session_id='snapshot-session',
+            cwd=str(self.fx.root), hook_event_name='SessionStart'), self.fx.root)
+        with patch.dict(os.environ, {'TROPO_BOOT_READ_SESSION_ID': 'snapshot-session',
+                'TROPO_BOOT_READ_ROOT': str(self.fx.root), 'TROPO_BOOT_READ_HARNESS': 'claude'}):
+            PCS.targets.bind(self.fx.root, SLUG, GEN,
+                CC_FIXTURES.CC.find_activation_run(self.fx.root, SLUG, GEN)['path'])
         r_fd, w_fd = os.pipe()
         with os.fdopen(w_fd, "w") as w:
             w.write(json.dumps(payload))
@@ -261,12 +269,24 @@ class MainReadsTriggerFromHookStdinEndToEnd(SnapshotFixtureCase):
         self.addCleanup(stdin.close)
         return stdin
 
+    def test_legacy_primary_binding_needs_no_work_root(self) -> None:
+        stdin = self._closed_pipe_with({'trigger': 'auto'})
+        rows = PCS.targets.rows(PCS.targets.boot_reads.receipt_path(self.fx.root, 'snapshot-session'))
+        bound = next(r for r in rows if r['kind'] == 'generation_binding')
+        self.assertNotIn('work_root', bound)
+        with redirect_stdout(io.StringIO()), patch('sys.stdin', stdin):
+            rc = PCS.main(['--studio', str(self.fx.root), '--json'])
+        self.assertEqual(rc, 0)
+        body = json.loads(self.snapshot_path().read_text())
+        self.assertEqual(body['generation'], GEN)
+        self.assertEqual(body['run_identity_hash'], bound['run_identity_hash'])
+
     def test_stdin_trigger_reaches_the_written_snapshot(self) -> None:
         stdin = self._closed_pipe_with(
             {"trigger": "auto", "session_id": "s1", "hook_event_name": "PreCompact"})
         buf = io.StringIO()
         with redirect_stdout(buf), patch("sys.stdin", stdin):
-            rc = PCS.main(["--agent", SLUG, "--studio", str(self.fx.root)])
+            rc = PCS.main(["--agent", SLUG, "--generation", GEN, "--studio", str(self.fx.root)])
         self.assertEqual(rc, 0)
         body = json.loads(self.snapshot_path().read_text(encoding="utf-8"))
         self.assertEqual(body["trigger"], "auto")
@@ -275,7 +295,7 @@ class MainReadsTriggerFromHookStdinEndToEnd(SnapshotFixtureCase):
         stdin = self._closed_pipe_with({"trigger": "auto"})
         buf = io.StringIO()
         with redirect_stdout(buf), patch("sys.stdin", stdin):
-            rc = PCS.main(["--agent", SLUG, "--studio", str(self.fx.root),
+            rc = PCS.main(["--agent", SLUG, "--generation", GEN, "--studio", str(self.fx.root),
                             "--trigger", "manual"])
         self.assertEqual(rc, 0)
         body = json.loads(self.snapshot_path().read_text(encoding="utf-8"))
@@ -353,14 +373,22 @@ class MainAlwaysExitsZero(unittest.TestCase):
     """The tool's own stated contract: whatever goes wrong internally, main()
     must never be the reason a PreCompact hook sees a blocking exit code."""
 
+    def setUp(self) -> None:
+        # Reach the intended internal-failure boundary, not an inherited live session.
+        clean = patch.dict(os.environ, CC_FIXTURES.fixture_env(), clear=True)
+        clean.start()
+        self.addCleanup(clean.stop)
+
     def test_an_internal_exception_in_build_snapshot_still_exits_zero(self) -> None:
-        with patch.object(PCS, "build_snapshot", side_effect=RuntimeError("boom")):
+        fx = ContinueFixture()
+        self.addCleanup(fx.close)
+        with patch.object(PCS, 'build_snapshot', side_effect=RuntimeError('boom')) as invoked:
             buf = io.StringIO()
-            with redirect_stdout(io.StringIO()), \
-                 patch("sys.stderr", buf):
-                rc = PCS.main(["--agent", "talos", "--studio", str(ROOT)])
+            with redirect_stdout(io.StringIO()), patch('sys.stderr', buf):
+                rc = PCS.main(['--agent', SLUG, '--generation', GEN, '--studio', str(fx.root)])
         self.assertEqual(rc, 0)
-        self.assertIn("degraded", buf.getvalue())
+        invoked.assert_called_once()
+        self.assertIn('boom', buf.getvalue())
 
     def test_a_systemexit_from_studio_root_resolution_still_exits_zero(self) -> None:
         """resolve_studio_root raises a bare SystemExit (not Exception) when

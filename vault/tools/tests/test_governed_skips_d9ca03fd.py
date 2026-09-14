@@ -217,6 +217,96 @@ class GovernedSkipsObligationUnit(unittest.TestCase):
         )
         self.assertEqual(obl["disposition"], ob.UNAUTHORIZED_SKIP)
 
+    def test_an_ordered_chain_nobody_is_named_on_is_not_authorized(self):
+        """F1 step 5a B1 fix (talos-t74, 2026-09-12). `require_ordered_skip_chain`
+        refuses to APPLY a skip whose authorization names nobody; the read-time
+        `authorized` flag accepted one, so an edited journal could satisfy a
+        dependency the writer would never have written. One predicate now: an
+        ordered chain with an empty `authorized_by` is UNAUTHORIZED_SKIP for
+        step, dependency and criterion alike, and the same chain with a name is
+        SATISFIED_BY_SKIP.
+
+        Mutation: drop `and named` from the chain's `authorized` flag.
+        """
+        #: Run alone, this class cannot import `lib`: only GovernedSkipsHistoricalReplay
+        #: (alphabetically first, and skipped when the historical run is absent)
+        #: puts a tools path on sys.path, through _load_engine. The whole-module run
+        #: passes by that order alone. Named at the B1 fix; this case does not rely
+        #: on it.
+        if str(TOOLS) not in sys.path:
+            sys.path.insert(0, str(TOOLS))
+        from lib import pipeline_obligations as ob
+
+        decls = {TEST_TRIGGER: {"exit_criteria": ["triggered_test_spec.uid exists"]}}
+
+        def chain(authorized_by):
+            return [
+                {"event": "skip_request", "step": TEST_TRIGGER, "trace_id": "act00001",
+                 "span_id": "req1",
+                 "data": {"step_id": TEST_TRIGGER, "requested_by": "user", "reason": "x"}},
+                {"event": "skip_authorization", "step": TEST_TRIGGER, "trace_id": "act00001",
+                 "span_id": "auth1", "parent_span_id": "req1",
+                 "data": {"step_id": TEST_TRIGGER, "authorized_by": authorized_by,
+                          "conditions": ""}},
+                {"event": "step_skipped", "step": TEST_TRIGGER, "trace_id": "act00001",
+                 "span_id": "skip1", "parent_span_id": "auth1",
+                 "data": {"disposition": "skip_with_authorization",
+                          "skip_authorization_span_id": "auth1"}},
+            ]
+
+        status = {TEST_TRIGGER: "skipped"}
+        for authorized_by, expected in (("", ob.UNAUTHORIZED_SKIP), ("   ", ob.UNAUTHORIZED_SKIP),
+                                        ("mike", ob.SATISFIED_BY_SKIP)):
+            replay = ob.build_activation_replay_index(chain(authorized_by), decls, "act00001")
+            with self.subTest(authorized_by=authorized_by, kind="step"):
+                obl = ob.resolve_obligation(kind="step", replay=replay, step_status=status,
+                                            producer_step=TEST_TRIGGER)
+                self.assertEqual(obl["disposition"], expected)
+            with self.subTest(authorized_by=authorized_by, kind="dependency"):
+                obl = ob.resolve_obligation(kind="dependency", replay=replay, step_status=status,
+                                            consumer_step=TERMINAL_STEP, producer_step=TEST_TRIGGER)
+                self.assertEqual(obl["disposition"], expected)
+            with self.subTest(authorized_by=authorized_by, kind="apply-time gate agrees"):
+                if expected == ob.SATISFIED_BY_SKIP:
+                    self.assertEqual(ob.require_ordered_skip_chain(replay, TEST_TRIGGER), "auth1")
+                else:
+                    with self.assertRaises(ValueError):
+                        ob.require_ordered_skip_chain(replay, TEST_TRIGGER)
+
+    def test_a_later_request_does_not_orphan_a_standing_authorization(self):
+        """B1 v3 (the v2 recovery critic). The index kept only the LAST request
+        per step and ordered the authorization against it, so one extra
+        `skip-request` after an ordered request → authorization → skip chain
+        retroactively read the chain as unordered, in an append-only journal. An
+        authorization is ordered when it parents ANY request for its step.
+
+        Mutation: order the authorization against the last request span only.
+        """
+        if str(TOOLS) not in sys.path:
+            sys.path.insert(0, str(TOOLS))
+        from lib import pipeline_obligations as ob
+
+        decls = {TEST_TRIGGER: {"exit_criteria": ["triggered_test_spec.uid exists"]}}
+        events = [
+            {"event": "skip_request", "step": TEST_TRIGGER, "trace_id": "act00001",
+             "span_id": "req1", "data": {"step_id": TEST_TRIGGER, "requested_by": "user", "reason": "x"}},
+            {"event": "skip_authorization", "step": TEST_TRIGGER, "trace_id": "act00001",
+             "span_id": "auth1", "parent_span_id": "req1",
+             "data": {"step_id": TEST_TRIGGER, "authorized_by": "mike", "conditions": ""}},
+            {"event": "step_skipped", "step": TEST_TRIGGER, "trace_id": "act00001",
+             "span_id": "skip1", "parent_span_id": "auth1",
+             "data": {"disposition": "skip_with_authorization", "skip_authorization_span_id": "auth1"}},
+            {"event": "skip_request", "step": TEST_TRIGGER, "trace_id": "act00001",
+             "span_id": "req2", "data": {"step_id": TEST_TRIGGER, "requested_by": "user",
+                                         "reason": "asked again"}},
+        ]
+        replay = ob.build_activation_replay_index(events, decls, "act00001")
+        self.assertTrue(replay["skip_chains"][TEST_TRIGGER]["authorized"])
+        obl = ob.resolve_obligation(kind="step", replay=replay,
+                                    step_status={TEST_TRIGGER: "skipped"}, producer_step=TEST_TRIGGER)
+        self.assertEqual(obl["disposition"], ob.SATISFIED_BY_SKIP)
+        self.assertEqual(ob.require_ordered_skip_chain(replay, TEST_TRIGGER), "auth1")
+
 
 @unittest.skipUnless(HIST_RUN.is_dir(), "historical run 635b62b7 not present")
 class GovernedSkipsHistoricalReplay(unittest.TestCase):

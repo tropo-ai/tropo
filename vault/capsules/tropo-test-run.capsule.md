@@ -8,9 +8,9 @@ supersedes_version: '1.0'
 tier: os
 author: vela
 created: 2026-04-20
-modified: 2026-06-09
+modified: "2026-09-10"
 created_by: vela-v32
-modified_by: argus-a105
+modified_by: "argus-a177"
 status: locked
 locked_by: vela-v32
 locked_at: 2026-04-20
@@ -29,6 +29,7 @@ aligned_with: e02c52b1
 composes_with: e02c52b1
 subsystem_hub:
   - 8dd772a0
+s5_uid_rule_sweep_2026_09_05: "Bounded S5 UID guidance amendment under locked spec f0152efa4cd6, implementing Mike's 2026-09-05 ruling to use the uid as minted / per core check 1. By argus-a177, 2026-09-10. Capsule versions, locks, enums, lifecycle declarations, histories and templates preserved. Prior modification attribution: {'modified': '2026-06-09', 'modified_by': 'argus-a105'}."
 ---
 
 # test-run — Capsule Definition v1.1 (LOCKED)
@@ -191,7 +192,7 @@ In addition to core checks:
 
 ### Procedures
 
-- **Opening a run.** Generate a UID via `openssl rand -hex 4` (or any random-hex source). Author a record at `vault/files/<uid>.md` with `type: test-run`, `stage: pending`, `scenario: "<test-scenario uid>"` (quoted), `release: "<release uid>"` (quoted). Both `scenario:` and `release:` are required and must resolve.
+- **Opening a run.** Generate a UID via `python3 vault/tools/tropo-mint-id.py --kind file`; use the uid as minted. Author a record at `vault/files/<uid>.md` with `type: test-run`, `stage: pending`, `scenario: "<test-scenario uid>"` (quoted), `release: "<release uid>"` (quoted). Both `scenario:` and `release:` are required and must resolve.
 - **Executing.** Flip `stage: pending → running` when the operator begins. Append intermediate evidence as needed (assertions partially complete, mid-run findings).
 - **Closing.** When verdict is determined, set `verdict:` (`pass | fail | partial | skip | blocked`) and flip `stage: running → done`. From this point the body is immutable; only `state:` may flip later (for supersession).
 - **Superseding via re-run.** A re-run of the same (scenario, release) pair lands as a new `test-run` at `state: active`. Flip the prior run's `state: active → archived`. The most-recent active run is the canonical verdict.

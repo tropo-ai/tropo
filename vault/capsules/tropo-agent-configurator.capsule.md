@@ -7,9 +7,9 @@ version: 2.2
 tier: os
 author: tropo
 created: 2026-04-17
-modified: 2026-04-27
+modified: "2026-09-10"
 created_by: argus-a27
-modified_by: argus-a37
+modified_by: "argus-a177"
 status: locked
 supersedes_version: '2.1'
 schema_version: 2
@@ -18,6 +18,7 @@ governed_by: e6d373bc
 aligned_with: e6c3f410
 subsystem_hub:
   - 99ed55fd
+s5_uid_rule_sweep_2026_09_05: "Bounded S5 UID guidance amendment under locked spec f0152efa4cd6, implementing Mike's 2026-09-05 ruling to use the uid as minted / per core check 1. By argus-a177, 2026-09-10. Capsule versions, locks, enums, lifecycle declarations, histories and templates preserved. Prior modification attribution: {'modified': '2026-04-27', 'modified_by': 'argus-a37'}."
 ---
 
 # agent-configurator — Capsule Definition v2.1
@@ -186,7 +187,7 @@ They do NOT live in:
 
 When a new agent-configurator is written (new agent or new version of an existing agent):
 
-1. **Generate the UID.** Use the core UID primitive (8-hex random, verified unique against the vault index). For Argo vault authoring, this is `scripts/generate-uid` or equivalent; agents writing directly must ensure the UID does not collide.
+1. **Generate the UID.** Run `python3 vault/tools/tropo-mint-id.py --kind file` and use the uid as minted; the governed primitive checks uniqueness before issuing it.
 2. **Update [`.tropo-studio/registries/agent-registry.yaml`](../../.tropo-studio/registries/agent-registry.yaml)** with the new agent's UID, path, class, and identity per the matched-primitives topology ([adac1f10](../../vault/files/adac1f10.md)) — agent-configurators are governed identity records per [ADR-032 (e6c3f410)](../../vault/files/e6c3f410.md).
 3. **Run `python3 vault/tools/tropo-rebuild-vault.py --apply`** to propagate any vault entries into `vault/00-index.jsonl`. Note: agent-configurators live at `agents/<name>/<name>-activation.md`, discoverable via folder listing — the agent's identity record in `agent-registry.yaml` is the canonical lookup surface.
 4. **Dispatch cold-boot verification** (see §Validation) before marking `state: active`.

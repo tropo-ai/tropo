@@ -166,6 +166,16 @@ class TemplateLeg:
            same-day cases in this vault -- a hand-authored runbook and a Python
            script -- were false positives). Enforcement begins strictly after.
         """
+        # R1 release-plan first companion: historical plans carry inherited
+        # 2.5 stamps although the actual type was only at 1.8. A numeric floor
+        # alone would apply today's scaffold to those pre-template records.
+        # Their creation date is the existing immutable boundary; same-day
+        # records still use the version floor below. Scope this compatibility
+        # branch to release-plan so revised templates of other types retain
+        # their existing version-first semantics.
+        if (self.capsule_type == "release-plan" and self.enforced_from
+                and created and str(created) < self.enforced_from):
+            return True
         floor = _semver_tuple(self.enforced_from_version)
         instance_version = _semver_tuple(capsule_version)
         if floor is not None and instance_version is not None:
@@ -1027,28 +1037,33 @@ def scannable_instance_text(
     instance of this cycle's family: an instrument answering confidently about
     a subject -- markdown code spans -- it cannot see.
 
-    Fenced blocks and the §Template leg remain scoped to the template-bearing
-    types only. Widening those two as well was considered and deliberately
-    NOT done: every known false positive this fix exists for sits in an inline
-    span, none in a fence, so fence-widening isn't needed to clear them, and
-    `test_no_other_type_gains_the_exemption` is a deliberate, named regression
-    guard asserting a `note`'s FENCED tokens still red -- unlike inline spans, a
-    fenced block is often the entire payload of a non-template file (an example
-    config, a worked scaffold in a how-to), so exempting fences everywhere would
-    plausibly hide real unfilled instances, not just documentation. Narrowest
-    cut on the axis that's actually proven: inline spans, universally; fences,
-    unchanged. Flagged to Argus for confirmation rather than assumed.
+    Closed fenced blocks are blanked in EVERY type too, since task
+    f0153f767778 (v1.97, board row C4). Until then fences were blanked only for
+    the template-bearing types: Argus A155 ruled on 2026-08-23 "Inline is prose,
+    a fence is a scaffold", because every known false positive then sat in an
+    inline span and none in a fence. The founder's v1.96 acceptance round
+    produced the first two that sit in fences, in an ordinary `document` and a
+    `project` (Po's Finding 8b, Darin's Finding 14): a token or REQUIRED
+    placeholder quoted inside a code sample drew MISSING/INCOMPLETE, and the
+    substrate could not document its own token grammar. A fence is code, and
+    code is quoted, never filled. What that costs: an unfilled token that sits
+    inside a fence of a non-template file no longer reds. What it does not
+    cost: a token in ordinary uncoded prose still reds in every type, and an
+    unclosed fence still grants nothing (ANY_FENCE_RE matches closed fences
+    only).
 
-    For a `capsule-definition` this also excludes the entry's own §Template leg
-    and its fenced blocks. Those tokens are the CONTRACT, not an unfilled
+    The §Template leg stays scoped to the template-bearing types. For a
+    `capsule-definition` the entry's own §Template leg is excluded as well as
+    its fenced blocks. Those tokens are the CONTRACT, not an unfilled
     instance: scanning them reported every capsule as incompletely minted,
     which was 228 of the shipped box's 235 health-check failures and 238
     identical findings studio-side across the same 14 UIDs (metis-g105
     diagnosis, punch-list 51dc85ef item 1, 2026-08-08).
 
     What still reds, and must: a token or REQUIRED placeholder in ordinary prose
-    outside an inline span (any type), or in a capsule-definition's own prose
-    outside both the template leg and any fence. The exclusion is by REGION,
+    outside every inline span and closed fence (any type), or in a
+    capsule-definition's own prose outside the template leg as well. The
+    exclusion is by REGION,
     never by type alone — a type-wide skip would have been shorter and would
     have made the check unable to fail for the exact files it exists to check.
     """
@@ -1063,19 +1078,20 @@ def scannable_instance_text(
     for span in list(INLINE_CODE_RE.finditer(text)):
         text = _blank(text, span.start(), span.end())
 
-    if entry_type not in _TEMPLATE_BEARING_TYPES:
-        return text
-
-    # Fences next, and the order relative to the §Template heading search below
-    # is load-bearing. A scaffold is markdown inside a fence, so it contains its
-    # own headings -- `# <!-- REQUIRED: title -->` is the first line of most of
-    # them. Looking for the end of the §Template section before blanking fences
-    # finds one of THOSE headings and ends the section on its opening line,
-    # leaving the whole scaffold in scope. Measured while building this:
-    # fences-second dropped 169 of 238 studio findings and left 69 across 13
-    # capsules; fences-first drops all 238.
+    # Closed fences next, in every type, unconditionally (f0153f767778). For a
+    # capsule-definition the order relative to the §Template heading search
+    # below is load-bearing. A scaffold is markdown inside a fence, so it
+    # contains its own headings -- `# <!-- REQUIRED: title -->` is the first
+    # line of most of them. Looking for the end of the §Template section before
+    # blanking fences finds one of THOSE headings and ends the section on its
+    # opening line, leaving the whole scaffold in scope. Measured while building
+    # this: fences-second dropped 169 of 238 studio findings and left 69 across
+    # 13 capsules; fences-first drops all 238.
     for fence in list(ANY_FENCE_RE.finditer(text)):
         text = _blank(text, fence.start(), fence.end())
+
+    if entry_type not in _TEMPLATE_BEARING_TYPES:
+        return text
 
     # Then the §Template leg itself: from its heading to the next heading at the
     # same level or higher, or end of file. Read against the fence-blanked text,

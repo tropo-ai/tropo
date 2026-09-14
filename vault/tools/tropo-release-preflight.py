@@ -51,7 +51,7 @@ import importlib.util
 import re
 import sys
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 TOOLS = Path(__file__).resolve().parent
 if str(TOOLS) not in sys.path:
@@ -70,6 +70,8 @@ from lib.release_gates import (  # noqa: E402
     GateOutcome,
     GateRegistry,
     ReleaseGateError,
+    evidence_row,
+    first_evaluable_phase,
     write_evidence,
 )
 
@@ -514,6 +516,103 @@ def _lock_target_release_current(context: Dict[str, Any]) -> GateOutcome:
         "lock-target-release-current", failures, "target releases")
 
 
+# ---------------------------------------------------------------------------
+# F1 §4 (f01534a55e2b): the three columns the requirements table needs and the
+# roster rows never carried — harm, result meaning, cure.
+#
+# WHY A PARALLEL DICT AND NOT THREE MORE TUPLE SLOTS. This file already keeps
+# exactly one such table per roster (GOVERNANCE_VERIFIERS, BUILD_GUARD_VERIFIERS)
+# and symmetry-checks it both ways at registration: a fact for a gate no roster
+# names is the second list forming, and a roster row with no facts is a blank
+# cell in the driver's table. Widening the tuples instead would have rewritten
+# every unpack site of three rosters, including the publisher's, to carry data
+# only the renderer reads. Same discipline, same two refusals, smaller blast.
+#
+# `description` is NOT reinterpreted as harm. The existing descriptions mix
+# harm with the history that earned the row, which is why they are good prose
+# and a bad column; `harm` is the one irreversible sentence, and the history
+# stays where a reader of the code wants it.
+# ---------------------------------------------------------------------------
+
+GOVERNANCE_GATE_FACTS = {
+    "lock-plan-record": {
+        "harm": "A release is built, frozen and fired with no locked plan "
+                "record, so stage and fire cannot resolve an activation and the "
+                "public artifact has no governing decision behind it.",
+        "result_meaning": "REFUSED: no plan record, or its status is not a plan "
+                          "state — the lock cannot proceed (CLI exit 2; the "
+                          "build exits 3 at Step 0.4). OPERATIONAL-ERROR: the "
+                          "plan could not be READ, which is not a verdict about "
+                          "it. SKIPPED: no --plan-uid was given, so nothing was "
+                          "judged — not a pass.",
+        "cure": "Create or lock the release-plan record and give the preflight "
+                "its uid: `--plan-uid <uid>`; the plan's `status:` must be one "
+                "of lib/release_capsule_contract.PLAN_STATUSES.",
+    },
+    "lock-ratchet-targets": {
+        "harm": "The plan locks with no declared ratchet targets, so the build "
+                "refuses late for a declaration that was knowable before any "
+                "work started (v1.91 lost a build to exactly this).",
+        "result_meaning": "REFUSED: ratchet_targets is undeclared or declared "
+                          "empty. SKIPPED: no plan was supplied — the "
+                          "declaration was never looked at.",
+        "cure": "Declare `ratchet_targets:` on the release plan with the "
+                "targets this release ratchets; an empty list is a declaration "
+                "that nothing ratchets and must be deliberate.",
+    },
+    "lock-members-terminal": {
+        "harm": "A plan locks over fan-in members that are still open, so the "
+                "package asserts a completed run and every receipt binds to "
+                "bytes containing work nobody closed.",
+        "result_meaning": "REFUSED: at least one fan-in member is not `done`, "
+                          "and every non-terminal member is named in the "
+                          "detail. SKIPPED: the fan-in manifest or member "
+                          "states were absent, so no member was judged.",
+        "cure": "Settle each named member to its terminal done state (or remove "
+                "it from the fan-in), then re-run this phase.",
+    },
+    "lock-criteria-readable": {
+        "harm": "A dev-spec locks carrying acceptance criteria the lock gesture "
+                "cannot see, so the release's Definition of Done is a claim no "
+                "reader can check afterwards.",
+        "result_meaning": "REFUSED: a fan-in dev-spec carries no "
+                          "acceptance_criteria in FRONTMATTER (body criteria do "
+                          "not count — that is the whole defect). SKIPPED: no "
+                          "fan-in manifest or governed index was supplied.",
+        "cure": "Move each named spec's acceptance criteria into frontmatter "
+                "`acceptance_criteria:` and rebuild the index "
+                "(vault/tools/tropo-rebuild-vault.py).",
+    },
+    "lock-verify-commands-runnable": {
+        "harm": "A spec locks with a verify command naming a target that does "
+                "not exist, so a criterion nobody can ever run is closed as "
+                "verified and the plan's Definition of Done becomes a false "
+                "claim at fire.",
+        "result_meaning": "REFUSED: a verify command names a path or a "
+                          "`python3 -m unittest` id that does not resolve in "
+                          "this tree; each is named. PASS with detail: manual "
+                          "criteria and `<placeholder>` tokens were skipped by "
+                          "declaration and are listed rather than silently "
+                          "counted as checked.",
+        "cure": "Fix the named command on the named criterion so its path or "
+                "test id resolves in this tree, or declare the criterion "
+                "`method: manual` if it is genuinely a human step.",
+    },
+    "lock-target-release-current": {
+        "harm": "A fan-in member targets a release that already shipped, so "
+                "work is locked against a version that can never carry it and "
+                "nothing reports the orphan (six specs sat that way, oldest 47 "
+                "days).",
+        "result_meaning": "REFUSED: a member's target_release is a version "
+                          "already `status: shipped`, named with the member. "
+                          "OPERATIONAL-ERROR: no governed index or no version "
+                          "being cut, so the comparison could not be made.",
+        "cure": "Retarget each named member to this release (or a future one) "
+                "and rebuild the index, then re-run this phase.",
+    },
+}
+
+
 GOVERNANCE_VERIFIERS = {
     "lock-plan-record": _lock_plan_record,
     "lock-ratchet-targets": _lock_ratchet_targets,
@@ -524,9 +623,35 @@ GOVERNANCE_VERIFIERS = {
 }
 
 
+def _table_facts(facts: Dict[str, Any], roster_ids, roster_name: str, gate_id: str):
+    """The harm/result-meaning/cure triple for one roster row, or refuse.
+
+    F1 §4, in the same shape as the verifier symmetry checks above and for the
+    same reason: a fact table that drifts from its roster is the second list the
+    contract forbids. Checked BOTH ways — a fact for a gate no roster names is
+    refused here, a roster row with no facts is refused at its first lookup.
+    """
+    stray = sorted(set(facts) - set(roster_ids))
+    if stray:
+        raise ReleaseGateError(
+            "requirements-table fact(s) supplied for gate(s) not on %s: %s — add "
+            "the row there; that roster is the only list" % (roster_name, ", ".join(stray))
+        )
+    row = facts.get(gate_id)
+    if not row:
+        raise ReleaseGateError(
+            "no harm/result_meaning/cure declared for %s gate %r. Every "
+            "registered gate is a row in the generated requirements table "
+            "(F1 §4); a row with no cure sends the driver back to learning the "
+            "rule by tripping the guard." % (roster_name, gate_id)
+        )
+    return row
+
+
 def register_governance_gates(registry: GateRegistry) -> GateRegistry:
     """Bind the lock-static roster. Same one-list discipline as the fire roster."""
-    stray = sorted(set(GOVERNANCE_VERIFIERS) - {r[0] for r in LOCK_STATIC_GOVERNANCE_ROSTER})
+    roster_ids = [r[0] for r in LOCK_STATIC_GOVERNANCE_ROSTER]
+    stray = sorted(set(GOVERNANCE_VERIFIERS) - set(roster_ids))
     if stray:
         raise ReleaseGateError(
             "verifier(s) for gate(s) not on LOCK_STATIC_GOVERNANCE_ROSTER: %s"
@@ -536,6 +661,8 @@ def register_governance_gates(registry: GateRegistry) -> GateRegistry:
         verifier = GOVERNANCE_VERIFIERS.get(gate_id)
         if verifier is None:
             raise ReleaseGateError("no verifier for governance gate %r" % gate_id)
+        facts = _table_facts(GOVERNANCE_GATE_FACTS, roster_ids,
+                             "LOCK_STATIC_GOVERNANCE_ROSTER", gate_id)
         registry.register(
             Gate(
                 gate_id=gate_id,
@@ -543,9 +670,133 @@ def register_governance_gates(registry: GateRegistry) -> GateRegistry:
                 required_inputs=tuple(inputs),
                 verifier=verifier,
                 description=description,
+                harm=facts["harm"],
+                result_meaning=facts["result_meaning"],
+                cure=facts["cure"],
             )
         )
     return registry
+
+
+#: F1 §4 facts for PRE_OUTWARD_FIRE_ROSTER. Every harm here is the same class —
+#: the act after this boundary is public and cannot be recalled — so each row
+#: says what specifically goes out wrong, not "the fire fails". The result
+#: meaning always carries the same third sentence: these gates CANNOT be
+#: certified from a scratch preflight, because the staged world they read does
+#: not exist yet, and §4 requires them shown as later checks rather than passed.
+PRE_OUTWARD_FIRE_GATE_FACTS = {
+    "fire-staged-state": {
+        "harm": "The fire publishes from a stale staged clone, so the bytes that "
+                "go public are not the bytes the release verified.",
+        "result_meaning": "REFUSED: the staged clone is absent or its HEAD is not "
+                          "the staged sha (cmd_fire STALE-STAGE, exit 7). LATER "
+                          "CHECK before staging: this gate has no staged world to "
+                          "read, which is not a pass.",
+        "cure": "Re-stage: `python3 vault/tools/tropo-publish-release.py stage "
+                "--version <v>`, then re-run the publisher's preflight.",
+    },
+    "fire-remote-identity": {
+        "harm": "A release is pushed to a remote that is not the pinned release "
+                "remote — an irreversible publication to the wrong place.",
+        "result_meaning": "REFUSED: the remote is not the pinned one, or the "
+                          "staged clone's origin disagrees (cmd_fire exits 3/7). "
+                          "LATER CHECK before staging.",
+        "cure": "Repoint the staged clone's origin at the pinned release remote "
+                "and re-stage; never edit the pin to match the clone.",
+    },
+    "fire-transport": {
+        "harm": "The fire blocks on an interactive credential prompt mid-push "
+                "(v1.90: 'Username for https://github.com', 120s, AFTER the "
+                "confirm), leaving a half-published release.",
+        "result_meaning": "REFUSED: `git ls-remote` could not reach the pinned "
+                          "remote non-interactively. OPERATIONAL-ERROR: the probe "
+                          "itself could not run. LATER CHECK before staging.",
+        "cure": "Configure a non-interactive credential for the release remote "
+                "(gh auth / credential helper) and re-probe before confirming.",
+    },
+    "fire-receipt-set": {
+        "harm": "A package is published whose four-instrument receipt set is not "
+                "bound to the frozen bytes, so the public artifact carries "
+                "evidence about a different package.",
+        "result_meaning": "REFUSED: the receipt set does not resolve against the "
+                          "frozen package, or the activation names no "
+                          "release_entry_uid (cmd_fire exit 6). LATER CHECK "
+                          "before the freeze exists.",
+        "cure": "Re-run the missing instrument against the frozen digest, or take "
+                "the existing explicit skip/disposition path; never re-freeze to "
+                "match stale evidence.",
+    },
+    "fire-authorization": {
+        "harm": "A public release is fired with no verified human authorization "
+                "behind it — the one act in this system nobody can take back.",
+        "result_meaning": "REFUSED: the release-authorization key does not verify "
+                          "with human signoff, or CHANGELOG.md carries no "
+                          "[version] entry (cmd_fire exit 4). LATER CHECK before "
+                          "the authorization is minted.",
+        "cure": "Obtain the release authorization through the signoff writer and "
+                "promote [Unreleased] -> [<version>] in CHANGELOG.md BEFORE the "
+                "build, not after the freeze.",
+    },
+    "fire-package-asset": {
+        "harm": "A release object is created with no zip attached, or one whose "
+                "sealed briefing names another version — a published release "
+                "customers cannot download or can download wrongly.",
+        "result_meaning": "REFUSED: the zip is missing from dist/ or its sealed "
+                          "briefing notes do not name this version (cmd_fire "
+                          "exits 9/11). LATER CHECK before the package is frozen.",
+        "cure": "Rebuild or restore the frozen zip at dist/ for this version and "
+                "re-run the publisher's preflight.",
+    },
+    "fire-release-entry": {
+        "harm": "The shipped flip and the update manifest have no type:release "
+                "entry to write against, so customers' update path points at a "
+                "release that does not exist in the vault.",
+        "result_meaning": "REFUSED: no type:release entry for this version "
+                          "(cmd_fire exit 11). LATER CHECK before staging.",
+        "cure": "Create the release entry for this version and rebuild the index, "
+                "then re-run the publisher's preflight.",
+    },
+    "fire-gh-auth": {
+        "harm": "`gh release create` refuses mid-fire, after earlier outward steps "
+                "have already happened, leaving a partially published release.",
+        "result_meaning": "REFUSED: `gh auth status` is not green for the release "
+                          "host (cmd_fire exit 10). LATER CHECK: this preflight "
+                          "holds no provider credentials.",
+        "cure": "`gh auth login` for the release host, then re-run the publisher's "
+                "preflight.",
+    },
+    "fire-supabase-credentials": {
+        "harm": "The zip and update-manifest upload refuses after the GitHub "
+                "release is already public, so the announced release cannot be "
+                "downloaded.",
+        "result_meaning": "REFUSED: the Supabase URL/secret do not resolve from "
+                          "env or tropo-app/.env.local (cmd_fire exit 11). LATER "
+                          "CHECK: this preflight holds no provider credentials.",
+        "cure": "Export the Supabase URL and service secret (or populate "
+                "tropo-app/.env.local) and re-run the publisher's preflight.",
+    },
+    "fire-badge-target": {
+        "harm": "The website badge push hangs on an interactive prompt after the "
+                "release is already public.",
+        "result_meaning": "REFUSED: the badge deploy remote did not answer a "
+                          "read-only `git ls-remote` without prompting. LATER "
+                          "CHECK before staging.",
+        "cure": "Configure non-interactive credentials for the badge deploy "
+                "remote, or disable the badge adapter for this fire deliberately.",
+    },
+    "fire-scorecard-inputs": {
+        "harm": "The release goes public and its journal can never close: with no "
+                "orchestrator_invoked event the scorecard is invalid, completion "
+                "is never observed, and the only remedy left is re-firing a live "
+                "release (v1.92.0 is public in exactly that state).",
+        "result_meaning": "REFUSED: the run journal carries no "
+                          "tropo.release.orchestrator_invoked, so the saga cannot "
+                          "close after the fire. LATER CHECK: this preflight does "
+                          "not hold the fire authorization that names the run.",
+        "cure": "Drive the release through the runtime orchestrator so the event "
+                "is recorded, rather than invoking the step tools directly.",
+    },
+}
 
 
 def register_pre_outward_fire_gates(
@@ -571,6 +822,8 @@ def register_pre_outward_fire_gates(
             raise ReleaseGateError(
                 "no verifier supplied for pre-outward-fire gate %r" % gate_id
             )
+        facts = _table_facts(PRE_OUTWARD_FIRE_GATE_FACTS, sorted(roster_ids),
+                             "PRE_OUTWARD_FIRE_ROSTER", gate_id)
         registry.register(
             Gate(
                 gate_id=gate_id,
@@ -578,6 +831,9 @@ def register_pre_outward_fire_gates(
                 required_inputs=tuple(inputs),
                 verifier=verifier,
                 description=description,
+                harm=facts["harm"],
+                result_meaning=facts["result_meaning"],
+                cure=facts["cure"],
             )
         )
     return registry
@@ -872,6 +1128,205 @@ def _build_memory_surfaces(context: Dict[str, Any]) -> GateOutcome:
                              "both memory-sovereignty surfaces ship and carry the rule")
 
 
+#: F1 §4 facts for BUILD_GUARD_ROSTER. The result meanings are NOT uniform
+#: prose: the two build steps that run these phases disagree today on what a
+#: SKIPPED row means (step_0_4_lock_static_gates treats it as ok at :3461,
+#: step_10_9_candidate_gates treats it as not-ok at :3525), and §4 settles it —
+#: "Missing inputs produce named untested rows and a non-green preflight, not
+#: skipped-green". So every row below says what SKIPPED means for the driver,
+#: because "skipped" is the word a reader mistakes for "fine".
+BUILD_GUARD_FACTS = {
+    "build-score-formula-doctrine": {
+        "harm": "The shipped memory curator reads a doctrine file that is not in "
+                "the box, so every Studio built from this release scores memory "
+                "against nothing and the build reports the file copied.",
+        "result_meaning": "REFUSED: the doctrine file is absent or empty in the "
+                          "box; the seal is refused (build exit 12). SKIPPED: no "
+                          "box was handed to this gate — the file was never "
+                          "looked for, which is not a pass.",
+        "cure": "Run step_7_2_seed_score_formula_doctrine AFTER "
+                "step_7_create_vault_skeleton (it rmtree's .tropo-studio/), then "
+                "rebuild the box.",
+    },
+    "build-mission-brief-slot": {
+        "harm": "Argo's real crew brief ships verbatim as every customer "
+                "Studio's own mission. A publication of someone else's "
+                "confidential brief cannot be recalled.",
+        "result_meaning": "REFUSED: the shipped mission-brief is absent or is not "
+                          "the generic <FILL: …> template; the seal is refused. "
+                          "SKIPPED: no box — the slot was never read.",
+        "cure": "Re-seed the slot from vault/templates/root-docs/"
+                "mission-brief.template.md (step_7_1_seed_mission_brief_slot) and "
+                "rebuild; never hand-edit the box.",
+    },
+    "build-shipped-surfaces": {
+        "harm": "A box ships missing 00-tropo-nav or a declared workspace "
+                "folder — a quiet hole every stranger opens on their first day, "
+                "in bytes already downloaded.",
+        "result_meaning": "REFUSED: every missing surface AND an empty nav are "
+                          "named together, never one at a time. SKIPPED: no box "
+                          "was supplied.",
+        "cure": "Rebuild: step_9b_regenerate_tropo_nav and the skeleton step own "
+                "these surfaces. A hand-created empty folder satisfies the check "
+                "and not the customer.",
+    },
+    "build-no-stale-system-dir": {
+        "harm": "A box ships on neither the pre- nor post-ADR-045 layout, so it "
+                "cannot apply its own updates and every customer on it is "
+                "stranded at the version they installed.",
+        "result_meaning": "REFUSED: system/ is present or vault/updates/ is "
+                          "absent. SKIPPED: no box was supplied.",
+        "cure": "Rebuild from a tree on the One Home layout; do not delete "
+                "system/ from the box by hand, because the source that produced "
+                "it is what ships next time.",
+    },
+    "build-no-studio-identity": {
+        "harm": "Every customer who unzips the box begins life as the SAME "
+                "Studio, and their uids collide at the first federation. Not "
+                "recallable once downloaded.",
+        "result_meaning": "REFUSED: a .tropo/studio-identity.md or a vault-entity "
+                          "row is in the box; both are named. SKIPPED: no box was "
+                          "supplied, so identity leakage was never checked.",
+        "cure": "Run step_10_sanitize_argo_identity and rebuild; a box is "
+                "identity-free by construction, so a manual delete hides the "
+                "builder defect rather than fixing it.",
+    },
+    "build-shadow-substitutions": {
+        "harm": "A SHADOW-designated source is withheld with no twin shipped in "
+                "its place, so the box has a hole where a document was promised.",
+        "result_meaning": "REFUSED: a designated pair is unfulfilled, named by "
+                          "pair. PASS with 'no SHADOW designations' means the "
+                          "manifest declares none — a real pass, not a skip. "
+                          "SKIPPED: source tree or box absent.",
+        "cure": "Author the twin for each named SHADOW designation, or withdraw "
+                "the designation in the ship-artifact manifest, then rebuild.",
+    },
+    "build-release-harness": {
+        "harm": "A box that fails its own mechanical regression is frozen and "
+                "every downstream receipt attests that digest, so the evidence "
+                "set certifies a package known to be broken.",
+        "result_meaning": "REFUSED: .tropo/scripts/test-harness-check.py failed "
+                          "inside the box; the tail of its output is the "
+                          "evidence. OPERATIONAL-ERROR: the harness could not "
+                          "run at all. SKIPPED: source tree or box absent.",
+        "cure": "Run the harness against the box, fix the named failure IN THE "
+                "SOURCE TREE, and rebuild — patching the box leaves the defect "
+                "in the next release.",
+    },
+    "build-box-self-test": {
+        "harm": "A box whose own shipped test surface fails inside itself is "
+                "frozen and green-lit, so the first thing a customer runs is the "
+                "thing that was already red.",
+        "result_meaning": "REFUSED: the shipped tropo-test.py --quick ran RED on "
+                          "an initialized disposable copy (the artifact itself is "
+                          "never touched). SKIPPED: no box was supplied.",
+        "cure": "Read the RED test names in the evidence tail, fix them in the "
+                "source tree, rebuild. A box ships without its index by design, "
+                "so 'NOT INITIALIZED' is a fixture defect, not a product one.",
+    },
+    "build-box-registry-rows": {
+        "harm": "The box ships an empty subsystem registry, so regeneration "
+                "never landed and the release is incomplete in a way the "
+                "manifest still calls complete.",
+        "result_meaning": "REFUSED: subsystem-registry.jsonl in the box carries "
+                          "no rows. SKIPPED: no box was supplied.",
+        "cure": "Re-run the registry regeneration step in the source tree and "
+                "rebuild the box.",
+    },
+    "build-doc-currency": {
+        "harm": "A reader following a link in a shipped playbook is stranded "
+                "inside a box that certified itself complete.",
+        "result_meaning": "REFUSED: every shipped instruction reference that does "
+                          "not resolve inside the box is named with its file. "
+                          "SKIPPED: source tree or box absent.",
+        "cure": "Fix each named reference in the source document (or ship the "
+                "file it names) and rebuild; the box is not the place to edit.",
+    },
+    "build-no-shell-instructions": {
+        "harm": "A shipped concierge instruction is a bare shell command "
+                "presented as prose, so a first-day reader is told to paste "
+                "something instead of clicking what the product renders.",
+        "result_meaning": "REFUSED: each offending shipped instruction is named. "
+                          "SKIPPED: no box was supplied.",
+        "cure": "Rewrite the named instruction to render a clickable link, else "
+                "an absolute path — never `open <path>` — and rebuild.",
+    },
+    "build-changelog-names-version": {
+        "harm": "The shipped CHANGELOG has no entry for the version in the box, "
+                "so the artifact a customer downloads cannot say what changed in "
+                "it.",
+        "result_meaning": "REFUSED: no `## [<version>]` entry in the box's "
+                          "CHANGELOG.md for the version being cut. SKIPPED: no "
+                          "box, or no version string reached the context — the "
+                          "v1.95 candidate #1 case, where '' was compared "
+                          "against `## []`.",
+        "cure": "Promote [Unreleased] -> [<version>] in the SOURCE CHANGELOG.md "
+                "before the build, then rebuild; a post-freeze promotion voids "
+                "every instrument receipt.",
+    },
+    "build-memory-surfaces": {
+        "harm": "An agent created by this box learns to pin memory in a "
+                "harness-private store, so its work does not survive the harness "
+                "and OP-14's portability promise is false on the shipped bytes.",
+        "result_meaning": "REFUSED: a boot-routed memory-sovereignty surface is "
+                          "missing from the box or does not carry the rule; each "
+                          "is named. SKIPPED: no box was supplied.",
+        "cure": "Restore the named surface in the source tree with the memory "
+                "rule intact (tropo-memory.capsule declares the set) and rebuild.",
+    },
+    "build-covenant-floor": {
+        "harm": "An update built from this tree overwrites files a customer "
+                "authored. Their work is gone and no version of it exists "
+                "anywhere.",
+        "result_meaning": "REFUSED: the gauntlet did not catch its planted "
+                          "violation, or the real run showed user-file churn; the "
+                          "output tail is the evidence. OPERATIONAL-ERROR: the "
+                          "floor test could not run. SKIPPED: no source tree.",
+        "cure": "Read the gauntlet output, fix the update classifier that let the "
+                "planted violation through, and re-run the floor test before "
+                "building.",
+    },
+    "build-overwrite-guard": {
+        "harm": "An unconditional rmtree hands prior working content in the "
+                "release output directory to deletion — the V36 2026-04-30 "
+                "scenario, content outside git.",
+        "result_meaning": "REFUSED: a build/testing directory for this version "
+                          "exists and disagrees with it or carries no version.md "
+                          "stamp. PASS under --force: the deliberate overwrite, "
+                          "recorded. OPERATIONAL-ERROR: the roots seam did not "
+                          "supply releases_root.",
+        "cure": "Move or delete the named stale directory yourself after reading "
+                "it, or pass --force deliberately when the overwrite is what you "
+                "intend.",
+    },
+    "build-no-absolute-paths": {
+        "harm": "Shipped tools carry one maintainer's machine paths into every "
+                "customer's Studio (v1.90 came one paste from public with three), "
+                "while the box's own test-report certified their absence.",
+        "result_meaning": "REFUSED: every offending file:line outside the "
+                          "allowlist is named in one report. SKIPPED: no source "
+                          "tree was supplied.",
+        "cure": "Replace each named absolute path with a resolved root "
+                "(lib/tropo_roots.py), or add the file to the declared allowlist "
+                "if it is genuinely maintainer-only.",
+    },
+    "build-activation-key": {
+        "harm": "A box built standalone is believed to have passed pipeline "
+                "gates that never ran, so its lineage cannot be reconstructed "
+                "and its receipts attest a process that did not happen.",
+        "result_meaning": "REFUSED: no valid Pipeline Activation Key for this "
+                          "activation and no attested-build fallback for this "
+                          "version. SKIPPED: no --activation-uid was given, so "
+                          "nothing was verified — the build treats that as a "
+                          "REFUSAL (it passes '' rather than None), and this "
+                          "preflight reports it as a named untested row.",
+        "cure": "Drive the release through the pipeline runtime so the key is "
+                "minted at produce-release-folder, then pass "
+                "--activation-uid <uid>.",
+    },
+}
+
+
 BUILD_GUARD_VERIFIERS = {
     "build-score-formula-doctrine": _build_score_formula_doctrine,
     "build-mission-brief-slot": _build_mission_brief_slot,
@@ -895,7 +1350,8 @@ BUILD_GUARD_VERIFIERS = {
 
 def register_build_gates(registry: GateRegistry) -> GateRegistry:
     """Bind the build-guard roster. Same one-list discipline as the other two."""
-    stray = sorted(set(BUILD_GUARD_VERIFIERS) - {r[0] for r in BUILD_GUARD_ROSTER})
+    roster_ids = [r[0] for r in BUILD_GUARD_ROSTER]
+    stray = sorted(set(BUILD_GUARD_VERIFIERS) - set(roster_ids))
     if stray:
         raise ReleaseGateError(
             "verifier(s) for gate(s) not on BUILD_GUARD_ROSTER: %s" % ", ".join(stray)
@@ -904,6 +1360,8 @@ def register_build_gates(registry: GateRegistry) -> GateRegistry:
         verifier = BUILD_GUARD_VERIFIERS.get(gate_id)
         if verifier is None:
             raise ReleaseGateError("no verifier for build guard %r" % gate_id)
+        facts = _table_facts(BUILD_GUARD_FACTS, roster_ids,
+                             "BUILD_GUARD_ROSTER", gate_id)
         registry.register(
             Gate(
                 gate_id=gate_id,
@@ -911,6 +1369,9 @@ def register_build_gates(registry: GateRegistry) -> GateRegistry:
                 required_inputs=tuple(inputs),
                 verifier=verifier,
                 description=description,
+                harm=facts["harm"],
+                result_meaning=facts["result_meaning"],
+                cure=facts["cure"],
             )
         )
     return registry
@@ -925,6 +1386,10 @@ def build_registry(fire_verifiers: Optional[Dict[str, Any]] = None) -> GateRegis
     # v1.95 Spine B: the build's guards, at the boundary the registry computes
     # for each (candidate for box readers, lock-static for tree readers).
     register_build_gates(registry)
+    # The fourth Gate construction site in this file, and the one the F1 plan's
+    # own enumeration missed: it is inline here rather than on a roster, so a
+    # sweep that edits the three register_* functions leaves it behind. It
+    # carries its requirements-table facts inline for the same reason.
     registry.register(
         Gate(
             gate_id="ship-python-floor",
@@ -935,6 +1400,23 @@ def build_registry(fire_verifiers: Optional[Dict[str, Any]] = None) -> GateRegis
                 "PEP-604 annotations in shipped tools without postponed "
                 "annotations or a declared 3.10+ floor"
             ),
+            harm=(
+                "Shipped tools crash on the oldest interpreter a Studio "
+                "presents, so a customer on Python 3.9 unzips a box whose "
+                "tools cannot start — discovered by them, after download."
+            ),
+            result_meaning=(
+                "REFUSED: at least one shipped tool would not run on Python "
+                "3.9; the count and the first 20 findings are the evidence. "
+                "OPERATIONAL-ERROR: the validator could not be loaded, which "
+                "is not a verdict about the corpus. SKIPPED: no source tree or "
+                "no shipped tool corpus was supplied, so nothing was scanned."
+            ),
+            cure=(
+                "Add `from __future__ import annotations` to each named tool, "
+                "or rewrite the PEP-604 annotation, or raise the declared "
+                "interpreter floor deliberately."
+            ),
         )
     )
     # S3 AC1 (176a8995): the pre-outward-fire roster, when the publisher
@@ -944,14 +1426,234 @@ def build_registry(fire_verifiers: Optional[Dict[str, Any]] = None) -> GateRegis
     return registry
 
 
+# --------------------------------------------------------------------------- #
+# F1 §4 — ONE requirements view, rendered from code                            #
+# --------------------------------------------------------------------------- #
+
+#: F1 §4: "F6 is shown as separately unbuilt, not a phantom passing guard."
+#: The contract's Scope Boundaries exclude F6's prose-claims scanner, and the
+#: honest rendering of an excluded check is a named row saying so. Absent, it
+#: reads as covered by something; passed, it is a lie.
+UNBUILT_CHECKS = (
+    {
+        "id": "prose-claims-scanner",
+        "owner": "F6 (out of scope for F1, contract Scope Boundaries)",
+        "harm": "Two v1.94 candidates were sealed and retired for "
+                "stranger-facing claims no guard reads at all (task "
+                "f015239b1d33). Nothing in this table catches that class.",
+        "cure": "Read the stranger-facing prose yourself before the seal; F1 "
+                "does not check it and must not be read as though it does.",
+    },
+)
+
+#: Verdict words the table uses for rows that are NOT gate outcomes, kept
+#: distinct from release_gates.VERDICT_* so a reader can never mistake a row
+#: about coverage for a row about a result.
+ROW_REGISTERED = "REGISTERED"
+ROW_LATER_CHECK = "LATER CHECK"
+ROW_UNBUILT = "SEPARATELY UNBUILT"
+
+
+def _wrap(label: str, text: str, width: int = 96) -> List[str]:
+    """One labelled field, wrapped, as table lines. Never truncated: a cure cut
+    off at the column width is a cure the driver cannot perform."""
+    import textwrap
+    body = " ".join(str(text or "").split())
+    if not body:
+        body = "(none declared)"
+    lines = textwrap.wrap(body, width=width) or [body]
+    out = ["      %-16s %s" % (label + ":", lines[0])]
+    out.extend("      %-16s %s" % ("", line) for line in lines[1:])
+    return out
+
+
+def render_requirements_table(registry: GateRegistry, *, selection=None) -> List[str]:
+    """The release machinery's requirements, as one readable view, from code.
+
+    F1 §4: "Derive a readable requirements table from each registered guard:
+    stable ID, phase, required inputs, harm, verifier, result/exit meaning and
+    cure. Render the table from code for the driver; do not maintain a second
+    handwritten guard list." The older task this folds in (f0158b5e17e0) states
+    the same rule as an asymmetry test: "A guard in the code that is not in the
+    document is a defect; a row in the document with no guard is a defect." The
+    only way to make that unfalsifiable is to have no document — so the table is
+    the registry, read out loud.
+
+    Three kinds of row, each named rather than absent:
+
+    * REGISTERED — a gate in this registry, with the phase the registry
+      COMPUTED for it (never the phase it asked for).
+    * LATER CHECK — a roster row that cannot register in this mode. The
+      pre-outward-fire roster registers only when the publisher hands in the
+      verifiers that read its staged world, so from a scratch preflight these
+      eleven gates have nothing to read. §4: "The preflight cannot certify
+      unavailable remote fire facts before staging; show those rows as later
+      checks, never as passed." Omitting them entirely is the other failure —
+      a driver counts the rows and believes that is the whole set.
+    * SEPARATELY UNBUILT — F6's prose-claims scanner (:data:`UNBUILT_CHECKS`).
+
+    `selection` (an evaluated `release_verify.ClaimSelection`) appends the
+    INSTRUMENT half through `release_verify.requirement_lines`, so the guard
+    half and the instrument half are one view rather than two documents a
+    driver has to reconcile. Without it the table says so, rather than implying
+    the guards are everything this release owes.
+    """
+    lines: List[str] = []
+    lines.append("=" * 100)
+    lines.append("RELEASE REQUIREMENTS — a REFERENCE CATALOGUE, not a result")
+    lines.append("=" * 100)
+    #: IT MUST SAY WHAT IT IS BEFORE IT SAYS ANYTHING ELSE (task f015f14e32e7,
+    #: Mike's rule 4, 2026-09-12). A Haiku reader given 400 lines of gates,
+    #: harms and cures answered "I CANNOT TELL" to whether it had succeeded —
+    #: the only one of the three F1 surfaces to fail that question outright.
+    #: Nothing here is a verdict: no gate has run, nothing has passed, nothing
+    #: has failed. Read cold, a long table of checks looks exactly like a
+    #: report ABOUT checks, and the rule is explicit that the cure is to name
+    #: itself as reference material rather than to manufacture a pass so a cold
+    #: read answers yes.
+    lines.append("")
+    lines.append("NO CHECKS HAVE RUN. This is the list of what the release "
+                 "machinery WOULD check, generated from the live gate registry "
+                 "so it cannot drift from the code. Nothing below has passed or "
+                 "failed, and no verdict about any release exists on this page.")
+    lines.append("")
+    lines.append("To get real results, run the gates against a boundary:")
+    lines.append("    python3 vault/tools/tropo-release-preflight.py --phase all "
+                 "--vault . --plan-uid <the release plan> "
+                 "--activation-uid <the release activation>")
+    lines.append("  Without --plan-uid only the gates needing no plan can fire; "
+                 "the rest report skipped-inputs-absent, which is not a pass "
+                 "either.")
+    lines.append("")
+    lines.append("(Generated from the registry per dev-spec f01534a55e2b §4 — "
+                 "there is deliberately no second, handwritten list.)")
+
+    gates = registry.all_gates()
+    registered_ids = {gate.gate_id for gate in gates}
+    #: Hoisted: the roster's own id list, which _table_facts checks the fact
+    #: table against both ways. Derived once here rather than per phase.
+    _roster_ids = sorted(row[0] for row in PRE_OUTWARD_FIRE_ROSTER)
+    by_phase: Dict[str, List[Gate]] = {}
+    for gate in gates:
+        by_phase.setdefault(gate.first_evaluable_phase, []).append(gate)
+
+    for phase in PHASES:
+        phase_gates = by_phase.get(phase, [])
+        roster_only = [
+            row for row in PRE_OUTWARD_FIRE_ROSTER
+            if row[0] not in registered_ids
+            and first_evaluable_phase(tuple(row[2])) == phase
+        ]
+        lines.append("")
+        lines.append("── phase %s — %d gate(s), %d later check(s) ──"
+                     % (phase, len(phase_gates), len(roster_only)))
+        if not phase_gates and not roster_only:
+            # An empty boundary SAYS it is empty, for the reason --list already
+            # says it: printing nothing is ambiguous between "no gates here"
+            # and "the listing broke", and three boundaries stood empty for
+            # months behind exactly that blank.
+            lines.append("  (0 gates registered at %s — nothing in this table "
+                         "checks this boundary)" % phase)
+            continue
+        for gate in phase_gates:
+            lines.append("")
+            lines.append("  [%s] %s   (%s)"
+                         % (ROW_REGISTERED, gate.gate_id, gate.refusal_class))
+            lines.extend(_wrap("inputs", ", ".join(gate.required_inputs) or "(none)"))
+            lines.extend(_wrap("verifier", getattr(gate.verifier, "__name__",
+                                                   repr(gate.verifier))))
+            if gate.mandatory_revalidation_phase:
+                lines.extend(_wrap("revalidates at", gate.mandatory_revalidation_phase))
+            lines.extend(_wrap("harm", gate.harm))
+            lines.extend(_wrap("result meaning", gate.result_meaning))
+            lines.extend(_wrap("cure", gate.cure))
+        for gate_id, refusal_class, inputs, _description in roster_only:
+            #: The canonical reader, not a tolerant lookup. `_table_facts` is
+            #: the both-ways symmetry guard, but it was reached ONLY from
+            #: register_pre_outward_fire_gates — which build_registry skips
+            #: whenever fire_verifiers is None, i.e. in exactly the mode that
+            #: RENDERS this table. So a roster row with no facts entry refused
+            #: at registration and rendered "(none declared)" here, exiting 0.
+            #: One fact, two readers, and the lenient one was the one the
+            #: operator sees.
+            facts = _table_facts(PRE_OUTWARD_FIRE_GATE_FACTS, _roster_ids,
+                                 "PRE_OUTWARD_FIRE_ROSTER", gate_id)
+            lines.append("")
+            lines.append("  [%s] %s   (%s)" % (ROW_LATER_CHECK, gate_id, refusal_class))
+            lines.extend(_wrap("inputs", ", ".join(inputs) or "(none)"))
+            lines.extend(_wrap("verifier", "supplied by tropo-publish-release.py "
+                                           "against its staged world"))
+            #: Subscript, not .get: _table_facts guarantees the row exists,
+            #: and a tolerant accessor here is what re-opens the hole.
+            lines.extend(_wrap("harm", facts["harm"]))
+            lines.extend(_wrap("result meaning", facts["result_meaning"]))
+            lines.extend(_wrap("cure", facts["cure"]))
+            lines.extend(_wrap("runs at", "the fire boundary — NOT certified by "
+                                          "this preflight and NOT passed: "
+                                          "python3 vault/tools/tropo-publish-release.py "
+                                          "preflight --version <v> --activation-uid <uid>"))
+
+    lines.append("")
+    lines.append("── separately unbuilt ──")
+    for row in UNBUILT_CHECKS:
+        lines.append("")
+        lines.append("  [%s] %s   (owner: %s)" % (ROW_UNBUILT, row["id"], row["owner"]))
+        lines.extend(_wrap("harm", row["harm"]))
+        lines.extend(_wrap("result meaning", "No guard evaluates this. It is "
+                                             "neither passed nor skipped — it "
+                                             "does not exist yet."))
+        lines.extend(_wrap("cure", row["cure"]))
+
+    lines.append("")
+    lines.append("── instruments (the other half of what this release owes) ──")
+    if selection is None:
+        #: The old text told the operator to "pass a plan/run" and named an
+        #: internal function as the thing that would render them — a noun to
+        #: resolve and a function no operator can call. Rule 1: the runnable
+        #: command, or the exact missing input.
+        lines.append("  NOT SHOWN — this catalogue was generated without a "
+                     "release plan, so the instrument half is missing from it. "
+                     "The instruments are NOT satisfied; they are simply not "
+                     "listed here.")
+        lines.append("  To see them, generate the catalogue against a plan:")
+        lines.append("      python3 vault/tools/tropo-release-preflight.py "
+                     "--requirements --vault . --plan-uid <the release plan>")
+    else:
+        from lib import release_verify as _release_verify
+        lines.extend("  " + line for line in
+                     _release_verify.requirement_lines(selection))
+
+    lines.append("")
+    lines.append("%d registered gate(s), %d later check(s), %d separately unbuilt."
+                 % (len(gates),
+                    len([r for r in PRE_OUTWARD_FIRE_ROSTER
+                         if r[0] not in registered_ids]),
+                    len(UNBUILT_CHECKS)))
+    #: Repeated at the bottom because the reader who most needs it is the one
+    #: who scrolled 400 lines and arrived here with a count in front of them.
+    #: A count of checks at the end of a long table reads like a score.
+    lines.append("None of the above ran. These are counts of what EXISTS to be "
+                 "checked, not results.")
+    return lines
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(
         description="Run the release gates for one truthful boundary."
     )
-    parser.add_argument("--phase", required=True,
+    parser.add_argument("--phase", default=None,
                         choices=list(PHASES) + ["all"],
                         help="a boundary, or 'all' to report every boundary in "
-                             "one pass")
+                             "one pass. Required unless --requirements.")
+    parser.add_argument(
+        "--requirements", action="store_true",
+        help="print the generated requirements table — every registered guard "
+             "with its phase, inputs, harm, verifier, result meaning and cure, "
+             "plus the fire-boundary rows as later checks and F6 as separately "
+             "unbuilt — and exit. F1 §4: this is the ONE requirements view; a "
+             "handwritten table anywhere else is the second list the contract "
+             "forbids, so RELEASING.md and the freeze view read THIS output.",
+    )
     parser.add_argument(
         "--vault", default=".", help="vault root (default: current directory)"
     )
@@ -985,7 +1687,55 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
 
     vault = Path(args.vault).resolve()
-    registry = build_registry()
+    #: S9-11: registration refuses through ReleaseGateError — a roster row
+    #: missing its facts, a fact for a gate no roster names, a duplicate id.
+    #: Unwrapped, that reached the operator as a bare traceback while the tool
+    #: has an exit class for exactly this. Same handler shape, same prefix and
+    #: same code as the one on the execution path below; placed here because
+    #: --requirements, --list and --phase all run after this line.
+    try:
+        registry = build_registry()
+    except ReleaseGateError as exc:
+        print("[MISUSE] %s" % exc, file=sys.stderr)
+        return EXIT_MISUSE
+
+    if args.requirements:
+        # F1 §4. The selection is passed only when the caller named a plan: a
+        # requirements view that INVENTED a claim policy in order to fill the
+        # instrument half would be exactly the second, disagreeing list this
+        # function exists to remove.
+        selection = None
+        if args.plan_uid:
+            try:
+                from lib import release_verify as _release_verify
+                plan = gate_inputs.build_context(
+                    vault, args.plan_uid, version_string=args.version_string,
+                ).get("release_plan")
+                if isinstance(plan, dict):
+                    selection = _release_verify.selection_for_plan(plan)
+            except Exception as exc:  # noqa: BLE001 — a view, never a verdict
+                print("[WARN] claim selection could not be evaluated for "
+                      "--plan-uid %s (%s: %s); the instrument rows are omitted "
+                      "rather than guessed."
+                      % (args.plan_uid, type(exc).__name__, exc), file=sys.stderr)
+        #: The render refuses through the SAME class as registration, now that
+        #: the roster/facts symmetry guard is reached from here too (S9-3).
+        #: Without this arm the very hole S9-3 closed would reappear as a bare
+        #: traceback instead of the tool's own misuse class — a fix whose
+        #: failure mode is a crash is only half a fix.
+        try:
+            rendered = list(render_requirements_table(registry, selection=selection))
+        except ReleaseGateError as exc:
+            print("[MISUSE] %s" % exc, file=sys.stderr)
+            return EXIT_MISUSE
+        for line in rendered:
+            print(line)
+        return EXIT_OK
+
+    if args.phase is None:
+        print("[MISUSE] --phase is required unless --requirements is given.",
+              file=sys.stderr)
+        return EXIT_MISUSE
 
     if args.list:
         listed = registry.gates_for_phase(args.phase)
@@ -1030,6 +1780,7 @@ def main(argv=None) -> int:
 
     phases = list(PHASES) if args.phase == "all" else [args.phase]
     outcomes = []
+    phase_of: Dict[str, str] = {}
     final_incomplete = False
     try:
         for phase in phases:
@@ -1052,6 +1803,11 @@ def main(argv=None) -> int:
                         "--version <version> --activation-uid <activation>.",
                         file=sys.stderr,
                     )
+            for outcome in phase_outcomes:
+                #: First boundary a gate answered at. Phases run in dependency
+                #: order, so this is what lets the summary below order the
+                #: blockers truthfully instead of guessing at dependencies.
+                phase_of.setdefault(outcome.gate_id, phase)
             outcomes.extend(phase_outcomes)
     except ReleaseGateError as exc:
         print("[MISUSE] %s" % exc, file=sys.stderr)
@@ -1069,9 +1825,82 @@ def main(argv=None) -> int:
             % (len(unreached), ", ".join(g.gate_id for g in unreached))
         )
 
-    if any(o.verdict == VERDICT_REFUSED for o in outcomes):
+    #: THE SUMMARY, AND WHY THERE NOW IS ONE (task f015f14e32e7, Mike's rule 3,
+    #: 2026-09-12). Until here this command printed one line per gate and then
+    #: returned an exit code, with no summary at all. A Haiku reader given that
+    #: output could not say whether it had succeeded, and named the reason
+    #: exactly: the failures arrive mixed together in registry order, with no
+    #: priority and no sequence, and the bootstrap error that makes the other
+    #: rows uninterpretable was buried at the very end.
+    #:
+    #: The ordering is honest rather than clever. Phases run in dependency
+    #: order and `phase_of` records the boundary each gate answered at, so
+    #: listing blockers in phase order IS listing them in the order they have
+    #: to be fixed — an earlier boundary genuinely blocks a later one. No
+    #: dependency graph is invented, because none exists to read.
+    cures = {gate.gate_id: gate.cure for gate in registry.all_gates()}
+    refused = [o for o in outcomes if o.verdict == VERDICT_REFUSED]
+    errored = [o for o in outcomes if o.verdict == VERDICT_ERROR]
+    skipped = [o for o in outcomes if o.verdict == VERDICT_SKIPPED]
+    passed = [o for o in outcomes if o.verdict == VERDICT_PASS]
+
+    print("")
+    print("=" * 78)
+    blocking = refused + errored
+    if blocking:
+        print("RESULT — NOT READY. %d check(s) must be resolved before this "
+              "boundary is clear." % len(blocking))
+    elif skipped or final_incomplete:
+        print("RESULT — NOTHING REFUSED, but not everything ran. Checks that "
+              "did not run have NOT passed.")
+    else:
+        print("RESULT — CLEAR. Every check that ran, passed.")
+    print("  %d passed · %d refused · %d errored · %d could not run"
+          % (len(passed), len(refused), len(errored), len(skipped)))
+
+    if blocking:
+        print("")
+        print("FIX THESE IN ORDER — each sits at an earlier boundary than the "
+              "one below it, so a later one may resolve itself once an earlier "
+              "one is fixed:")
+        for n, outcome in enumerate(blocking, 1):
+            print("")
+            print("  %d. %s   [boundary: %s]"
+                  % (n, outcome.gate_id, phase_of.get(outcome.gate_id, "unknown")))
+            print("     what happened: %s" % (outcome.detail or "(no detail given)"))
+            cure = cures.get(outcome.gate_id)
+            print("     what to do:    %s" % (cure or
+                  "no cure is declared for this gate — read its entry in "
+                  "`--requirements` and report the missing cure."))
+
+    if skipped:
+        print("")
+        print("DID NOT RUN — these are NOT passes; nothing was verified:")
+        for outcome in skipped:
+            print("  · %s [%s] — %s"
+                  % (outcome.gate_id, phase_of.get(outcome.gate_id, "unknown"),
+                     outcome.detail or "(no detail given)"))
+
+    print("")
+    if blocking:
+        print("NEXT — fix number 1 above, then re-run this exact command. The "
+              "list is re-derived each run, so it will shrink as you go.")
+    elif skipped:
+        print("NEXT — supply what the skipped checks need (each line above says "
+              "what was missing), then re-run this exact command.")
+    else:
+        print("NEXT — this boundary is clear; continue with the release "
+              "procedure in RELEASING.md.")
+    print("  The full catalogue of every check, with harms and cures: "
+          "python3 vault/tools/tropo-release-preflight.py --requirements --vault .")
+    print("  Exit codes: %d clear · %d something refused · %d could not run or "
+          "errored · %d this command was called wrongly"
+          % (EXIT_OK, EXIT_REFUSED, EXIT_OPERATIONAL, EXIT_MISUSE))
+    print("=" * 78)
+
+    if refused:
         return EXIT_REFUSED
-    if any(o.verdict == VERDICT_ERROR for o in outcomes):
+    if errored:
         return EXIT_OPERATIONAL
     if final_incomplete:
         return EXIT_OPERATIONAL

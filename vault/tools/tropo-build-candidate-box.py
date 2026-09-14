@@ -28,8 +28,8 @@ domain_tags:
 trigger_description: "Reach for this when someone who did not build the code needs to walk a real box — a cold walk, a gate verification, or reproducing a customer-path defect. It is NOT the release builder: it cannot publish and produces no receipt. For an actual release, drive pipeline-runtime.py, which mints the activation key build-release requires."
 created: 2026-08-13
 created_by: talos-t41
-modified: 2026-08-13
-modified_by: talos-t41
+modified: 2026-09-13
+modified_by: talos-t78
 governed_by: d5e1b4a3
 member_of:
   - 8dd772a0
@@ -75,6 +75,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -84,6 +85,12 @@ TOOL_UID = "40b6cfd6"
 ROOT = Path(__file__).resolve().parents[2]
 TOOLS = ROOT / "vault" / "tools"
 MANIFEST_NAME = "CANDIDATE-BOX-MANIFEST.json"
+#: F1 step 14a: the exact sealed archive a release build may reuse UNCHANGED,
+#: beside the tree manifest. Its identity is the hash of its ZIP bytes — the
+#: same digest domain `stage6_freeze_package` reads (`hash_final_zip`) — never
+#: the per-file tree fold above it, which cannot be equated with a ZIP hash
+#: (Argus, steps 13/14 decisions).
+ARCHIVE_NAME = "candidate-box.zip"
 
 
 def run(args: list, cwd: Path, timeout: int = 1800) -> subprocess.CompletedProcess:
@@ -97,12 +104,21 @@ def run(args: list, cwd: Path, timeout: int = 1800) -> subprocess.CompletedProce
 
 
 def source_commit(explicit: str | None) -> str:
-    if explicit:
-        return explicit
-    proc = run(["git", "rev-parse", "HEAD"], ROOT)
-    if proc.returncode != 0:
-        raise SystemExit("cannot resolve HEAD; pass --commit explicitly")
-    return proc.stdout.strip()
+    """The exact commit the box is built from — always a resolved SHA, never a ref name.
+
+    `--commit HEAD` used to be recorded literally as `source_commit: HEAD`, which binds
+    the box to no tree at all: the first real run of the step 14a reuse integration was
+    refused by the tree predicate as "box was built at HEAD, the tree is at 6fb4991b8".
+    Provenance a later reader can compare is a SHA, so an explicit ref is resolved the
+    same way the default is, and a ref that does not name a commit refuses.
+    """
+    ref = (explicit or "HEAD").strip()
+    proc = run(["git", "rev-parse", "--verify", f"{ref}^{{commit}}"], ROOT)
+    sha = proc.stdout.strip()
+    if proc.returncode != 0 or not re.fullmatch(r"[0-9a-f]{40}", sha):
+        raise SystemExit(
+            f"cannot resolve {ref!r} to a commit in {ROOT}: {(proc.stderr or '').strip()[:200]}")
+    return sha
 
 
 def materialize(commit: str, into: Path) -> None:
@@ -189,8 +205,42 @@ def box_declared_version(box: Path) -> str:
     return version_file.read_text(encoding="utf-8").strip().lstrip("v")
 
 
+#: S9-7 — THE DELTA, DECLARED ONCE, because the seam's docstrings asserted an
+#: equality no code establishes. The build sequence lives in two hand-maintained
+#: places (tropo-build-release.main and emit_box below). The preflight was
+#: correctly wired to reuse the second rather than grow a third, but nothing
+#: said by HOW MUCH the second differs from the first, so a future emitter added
+#: to main() alone would enlarge the divergence silently.
+#:
+#: Grouped by why each is absent:
+#:   GATES the preflight runs itself, through the registry rather than inline —
+#:     step_0_4, step_0_5, step_3c, step_10b, step_10_6, step_10_9
+#:   NEVER IN THIS LANE — the version bump, the release output directory, and
+#:     the seal/upload: step_1, step_2, step_11
+#:   CONTENT DELTA, i.e. the preflight's box is genuinely STALER than the
+#:     release box here, and a driver reading a PASS should know it:
+#:     step_3a (catalogs unregenerated), step_3h (briefing notes unstamped),
+#:     step_8 and step_8b (the box carries the SOURCE version)
+#:
+#: NOT a delta: phase0, which emit_box performs inline below.
+RELEASE_ONLY_STEPS = (
+    "step_0_4", "step_0_5", "step_3c", "step_10b", "step_10_6", "step_10_9",
+    "step_1", "step_2", "step_11",
+    "step_3a", "step_3h", "step_8", "step_8b",
+)
+
+#: The four above that change what the box CONTAINS, as opposed to gates the
+#: preflight runs elsewhere or steps that cannot apply in this lane.
+CONTENT_AFFECTING_RELEASE_ONLY_STEPS = ("step_3a", "step_3h", "step_8", "step_8b")
+
+
 def emit_box(builder, box: Path) -> dict:
-    """The same emitters, in the same order, as a real build."""
+    """Every emitter the release build runs, in the same order, MINUS
+    `RELEASE_ONLY_STEPS`.
+
+    It used to say "the same emitters, in the same order, as a real build",
+    unqualified, which is not true and was never checked.
+    """
     root_uid = builder.read_manifest_root_uid(builder.SHIP_ARTIFACT_CAPSULE_PATH)
     entries = builder.load_manifest_entries(builder.INDEX_PATH, root_uid)
     builder.build_from_manifest(str(box), entries)
@@ -275,6 +325,18 @@ def emit_box(builder, box: Path) -> dict:
     # below exactly as in a release box.
     builder.step_9b_regenerate_tropo_nav(str(box))
     builder.step_9b2_render_studio_map(str(box))
+    # 9b3 (the release board rendered inside the box, R1 §6) belongs here for the
+    # same reason 9b2 does: the release build runs it before sanitize and before
+    # the final manifest, so a candidate without it is not the box a walker is
+    # being asked to walk. Added 2026-09-11 [talos-t68] in the same change that
+    # added the step to tropo-build-release.py -- the build sequence lives in two
+    # places, this hand-maintained mirror and the release builder's main(), and
+    # updating only one is this studio's named costliest defect family (one fact,
+    # two readers, one updated). It would also have invalidated its own
+    # verification silently: §6 says "verify it on a newly built pristine box",
+    # and the pristine box is built HERE, so the board would simply have been
+    # absent and the absence read as a product defect rather than a builder one.
+    builder.step_9b3_render_release_board(str(box))
     # The three artifacts the release build GENERATES rather than copies:
     # vault/vendor-refs-manifest.json (9c, before sanitize), MANIFEST.md (9,
     # after the purge so it cannot list files the freeze removed) and
@@ -333,6 +395,36 @@ def emit_box(builder, box: Path) -> dict:
     }
 
 
+def assemble_for_preflight(builder, box: Path) -> dict:
+    """THE assembler, named as a seam so a second caller cannot grow a copy.
+
+    F1 §4 gives `tropo-build-release.py --preflight` a scratch assembly, and
+    the honest way to assemble a candidate is the way this tool already does
+    it. The alternative — a third hand-written enumeration of
+    `step_3_copy_kernel` / `step_3b` / `step_4` / `step_7*` / `step_9*` /
+    `step_10*` inside the preflight branch — is the defect family the comment
+    at the top of :func:`emit_box` names as this studio's costliest, and it has
+    already happened twice (the release builder's ``main()`` and this mirror).
+    Two copies cost this studio most of six releases; three would be worse in
+    the specific way that matters here, because the preflight's whole promise
+    is that what it judges is what the build will produce.
+
+    So the preflight calls THIS, and a structural test asserts it calls nothing
+    else. `builder` is a loaded tropo-build-release module rooted at the source
+    tree being judged — for the scratch preflight that is the build tool
+    itself, which is why the box reflects the WORKING TREE (dirt included) and
+    the summary row must state the dirty paths rather than imply a clean one.
+
+    WHAT THIS IS NOT: the box the release build produces. It differs by exactly
+    `RELEASE_ONLY_STEPS`, and four of those change box CONTENT
+    (`CONTENT_AFFECTING_RELEASE_ONLY_STEPS`), so a PASS here is a pass on a box
+    that is genuinely staler than the release box. That delta is declared in
+    one place above rather than implied by silence; most of it must stay open,
+    and the point is that it is stated.
+    """
+    return emit_box(builder, box)
+
+
 # Every shipped file that stamps its own build time. They are real shipped bytes
 # and belong in the package identity; they also make that identity differ between
 # two builds of the SAME commit, which would silently retire this tool's
@@ -385,6 +477,67 @@ def digest_tree(box: Path) -> tuple:
     content = _fold({k: v for k, v in files.items()
                      if k not in SELF_TIMESTAMPED_ARTIFACTS})
     return files, _fold(files), content
+
+
+def digest_archive(archive: Path) -> tuple:
+    """`digest_tree`, read from a sealed archive's members instead of a directory.
+
+    F1 step 14a (Argus's pre-handoff review, finding 1): an archive whose bytes hash
+    to the recorded `archive_sha256` proves only that the archive is unchanged — not
+    that it CONTAINS the box its manifest describes. This is the same per-file
+    digest, the same fold and the same exclusions as `digest_tree`, computed from the
+    bytes the archive actually carries, so "the archive is the tree" is one
+    definition asked twice (at the seal, and again at reuse) rather than two.
+    Directory entries are not files and are skipped, as rglob's directories are. A
+    member whose name is absolute, empty-segmented or steps outside the box (`.`,
+    `..`) is refused rather than folded: a tree cannot contain it, and an archive that
+    does is not a box.
+
+    THE INVENTORY IS THE COMPLETE MEMBER SET (Argus's follow-up, review 161). A ZIP
+    may carry two members with one name; a dictionary keeps the last, and the first —
+    bytes a reader could unpack — would go unseen, so a duplicate name refuses before
+    any mapping is built. And nothing is skipped by name: `digest_tree` leaves the
+    manifest out of a BOX because the manifest lives beside the box, not in it, so a
+    manifest inside an ARCHIVE is an extra member, counted and then refused against
+    the manifest's inventory like any other file that should not be there.
+    """
+    import zipfile  # noqa: PLC0415
+
+    files = {}
+    members = 0
+    with zipfile.ZipFile(archive) as zf:
+        for info in zf.infolist():
+            if info.is_dir():
+                continue
+            name = info.filename
+            parts = name.split("/")
+            if name.startswith("/") or "" in parts or "." in parts or ".." in parts:
+                raise ValueError(f"archive member {name!r} is not a path inside the box")
+            if name in files:
+                raise ValueError(f"archive member {name!r} appears more than once; two members with one "
+                                 f"name are two files a reader could unpack and one the inventory would show")
+            files[name] = hashlib.sha256(zf.read(info)).hexdigest()
+            members += 1
+    if members != len(files):  # unreachable by construction; kept as the stated invariant
+        raise ValueError(f"the archive holds {members} file members but {len(files)} distinct names")
+    content = _fold({k: v for k, v in files.items()
+                     if k not in SELF_TIMESTAMPED_ARTIFACTS})
+    return files, _fold(files), content
+
+
+def describe_tree_difference(expected: dict, actual: dict, limit: int = 3) -> str:
+    """One line naming how two per-file digest maps differ: missing, extra, changed."""
+    missing = sorted(set(expected) - set(actual))
+    extra = sorted(set(actual) - set(expected))
+    changed = sorted(k for k in set(expected) & set(actual) if expected[k] != actual[k])
+
+    def part(label: str, names: list) -> str:
+        shown = ", ".join(names[:limit]) + ("…" if len(names) > limit else "")
+        return f"{len(names)} {label}: {shown}"
+
+    parts = [part(label, names) for label, names in
+             (("missing", missing), ("extra", extra), ("changed", changed)) if names]
+    return "; ".join(parts) or "no member differs"
 
 
 def verify_portable_surfaces(box: Path) -> dict:
@@ -449,6 +602,149 @@ def contract_checks(box: Path, studio: Path) -> dict:
     }
 
 
+def seal_archive(out: Path) -> dict:
+    """Seal `out/box` into `out/candidate-box.zip` and bind its identity into the manifest.
+
+    F1 step 14a (Argus, steps 13/14 decisions: "retain the exact sealed archive
+    plus its exact tree manifest, and reuse that archive unchanged when
+    eligible"). Sealed ONCE, by the builder, straight after the manifest is
+    written — nothing touches the box between the two — and refused if the
+    box on disk no longer folds to the manifest's own tree digest, so an
+    archive can never be sealed over a tree its manifest does not describe.
+    Records `archive_name`, `archive_sha256` (ZIP bytes, `hash_final_zip`) and
+    `archive_sealed_at` in the manifest; the tree digest is left as the tool
+    computed it.
+
+    NOTHING SEALS A SECOND TIME (Argus A180, defect f01550956a98). Sealing again
+    would re-zip and re-bind a NEW archive identity, so a later reader could not
+    tell the build's archive from a re-seal. The candidate lane therefore runs its
+    report-only gates on a scratch copy and calls `verify_sealed` — read-only —
+    rather than this. The lane used to re-seal after gates had written
+    test-report.md into the canonical box, and this function's refusal ("the box
+    changed after its manifest was written") was correct every time.
+
+    THE SEAL IS VALIDATED BEFORE IT IS RECORDED (Argus's pre-handoff review,
+    finding 1). Checking the box before archiving leaves a window — a file that
+    changes while make_archive walks the tree is archived changed and restored
+    afterwards, and the box still folds to its manifest. So after archiving, the
+    archive's own members are digested (`digest_archive`) and must equal the
+    manifest's per-file inventory exactly: every file, no extra member, every
+    digest. Anything else removes the archive and refuses; nothing is bound.
+    """
+    import shutil  # noqa: PLC0415
+    from datetime import datetime, timezone  # noqa: PLC0415
+
+    if str(TOOLS) not in sys.path:
+        sys.path.insert(0, str(TOOLS))
+    from lib import release_package  # noqa: PLC0415
+
+    out = Path(out).resolve()
+    manifest_path = out / MANIFEST_NAME
+    box = out / "box"
+    if not manifest_path.is_file():
+        raise SystemExit(f"REFUSED: no {MANIFEST_NAME} at {out}; nothing to seal")
+    if not box.is_dir():
+        raise SystemExit(f"REFUSED: no box/ at {out}; nothing to seal")
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    _files, package_sha, _content = digest_tree(box)
+    recorded = str(manifest.get("package_sha256") or "")
+    if package_sha != recorded:
+        raise SystemExit(
+            f"REFUSED: the box at {box} folds to {package_sha[:12]} but its manifest records "
+            f"{recorded[:12] or '(none)'}; the box changed after its manifest was written. "
+            f"Rebuild the candidate rather than sealing an archive the manifest does not describe.")
+    archive = out / ARCHIVE_NAME
+    if archive.exists():
+        archive.unlink()
+    made = shutil.make_archive(str(out / ARCHIVE_NAME[:-4]), "zip", str(box))
+    if Path(made) != archive:
+        Path(made).replace(archive)
+    members, _archive_fold, _archive_content = digest_archive(archive)
+    if members != _files:
+        difference = describe_tree_difference(_files, members)
+        archive.unlink()
+        raise SystemExit(
+            f"REFUSED: the archive sealed from {box} does not contain the tree its manifest describes "
+            f"({difference}); the box changed while it was being archived. Nothing was sealed and "
+            f"nothing was bound; rebuild the candidate.")
+    archive_sha = release_package.hash_final_zip(archive)
+    manifest["archive_name"] = ARCHIVE_NAME
+    manifest["archive_sha256"] = archive_sha
+    manifest["archive_sealed_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return {"archive": str(archive), "archive_sha256": archive_sha, "package_sha256": package_sha,
+            "members": len(members)}
+
+
+def verify_sealed(out: Path) -> dict:
+    """READ-ONLY: prove `out` is still exactly the candidate its builder sealed.
+
+    Argus A180 (defect f01550956a98): the reusable identity is the archive the
+    builder produced and sealed, with its exact manifest, never modified after
+    sealing. This is the lane's replacement for its second seal. It writes
+    nothing — no archive, no manifest field, no timestamp — and it never blesses
+    a change by re-recording a digest. Every check is against what the manifest
+    ALREADY records:
+
+      * the manifest binds an archive identity (`archive_name`, `archive_sha256`);
+      * the archive is there and its ZIP bytes hash to `archive_sha256`;
+      * the archive's members are exactly the manifest's per-file inventory
+        (every file, no extra member, every digest) and fold to `package_sha256`;
+      * the box directory beside it is exactly that same inventory and fold, so a
+        report, bytecode or edit that landed in the canonical box after the
+        manifest is named.
+
+    Any failure raises SystemExit("REFUSED: …") naming the difference.
+    """
+    if str(TOOLS) not in sys.path:
+        sys.path.insert(0, str(TOOLS))
+    from lib import release_package  # noqa: PLC0415
+
+    out = Path(out).resolve()
+    manifest_path = out / MANIFEST_NAME
+    box = out / "box"
+    if not manifest_path.is_file():
+        raise SystemExit(f"REFUSED: no {MANIFEST_NAME} at {out}; nothing to verify")
+    if not box.is_dir():
+        raise SystemExit(f"REFUSED: no box/ at {out}; nothing to verify")
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    expected = manifest.get("files") if isinstance(manifest.get("files"), dict) else None
+    recorded_tree = str(manifest.get("package_sha256") or "")
+    archive_name = str(manifest.get("archive_name") or "").strip()
+    recorded_archive = str(manifest.get("archive_sha256") or "").strip()
+    if expected is None or not recorded_tree:
+        raise SystemExit(f"REFUSED: the manifest at {manifest_path} records no per-file inventory "
+                         f"or tree digest; there is nothing to verify the candidate against")
+    if not archive_name or not recorded_archive:
+        raise SystemExit(f"REFUSED: the manifest at {manifest_path} binds no sealed archive identity "
+                         f"(archive_name/archive_sha256); the builder did not seal this candidate")
+    archive = out / archive_name
+    if not archive.is_file():
+        raise SystemExit(f"REFUSED: the sealed archive {archive} named by the manifest is not there")
+    actual_archive = release_package.hash_final_zip(archive)
+    if actual_archive != recorded_archive:
+        raise SystemExit(
+            f"REFUSED: the sealed archive hashes to {actual_archive[:12]} but the manifest records "
+            f"{recorded_archive[:12]}; the archive changed after it was sealed")
+    try:
+        members, archive_fold, _archive_content = digest_archive(archive)
+    except Exception as exc:  # noqa: BLE001 — unreadable is a refusal, never a pass
+        raise SystemExit(f"REFUSED: the sealed archive {archive.name} cannot be read as a box "
+                         f"({type(exc).__name__}: {exc})")
+    if members != expected or archive_fold != recorded_tree:
+        raise SystemExit(
+            f"REFUSED: the sealed archive {archive.name} does not contain the tree its manifest "
+            f"describes ({describe_tree_difference(expected, members)})")
+    files, tree_fold, _content = digest_tree(box)
+    if files != expected or tree_fold != recorded_tree:
+        raise SystemExit(
+            f"REFUSED: the box at {box} is not the tree its manifest describes "
+            f"({describe_tree_difference(expected, files)}); the box changed after its manifest "
+            f"was written. The sealed candidate is not re-sealed to match it.")
+    return {"archive": str(archive), "archive_sha256": recorded_archive,
+            "package_sha256": recorded_tree, "members": len(members)}
+
+
 def main(argv: list | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=(
@@ -456,11 +752,37 @@ def main(argv: list | None = None) -> int:
             "Never publishes, locks, or produces a release."
         )
     )
-    parser.add_argument("--out", required=True, help="output directory (must not exist)")
+    parser.add_argument("--seal-archive", default=None, metavar="OUT_DIR",
+                        help="F1 step 14a: seal OUT_DIR/box into OUT_DIR/candidate-box.zip and bind "
+                             "its ZIP hash into the manifest as archive_sha256. --out already seals; "
+                             "never use this on a candidate that was sealed (it re-binds a new identity). "
+                             "Nothing else is done.")
+    parser.add_argument("--verify-sealed", default=None, metavar="OUT_DIR",
+                        help="READ-ONLY: refuse unless OUT_DIR's archive, archive members and box/ are "
+                             "exactly what its manifest records. Writes nothing.")
+    parser.add_argument("--out", required=False, default=None, help="output directory (must not exist)")
     parser.add_argument("--commit", default=None, help="source commit (default: HEAD)")
     parser.add_argument("--keep-source", action="store_true",
                         help="retain the extracted source tree beside the box")
     args = parser.parse_args(argv)
+
+    if args.seal_archive:
+        sealed = seal_archive(Path(args.seal_archive))
+        print(f"  archive:      {sealed['archive']}")
+        print(f"  archive_sha:  {sealed['archive_sha256']}  (ZIP bytes — the identity a release may reuse unchanged)")
+        print(f"  tree_sha:     {sealed['package_sha256']}  (per-file fold; not the same domain)")
+        print(f"  members:      {sealed['members']}  (every archive member digested; the inventory is the manifest's)")
+        return 0
+    if args.verify_sealed:
+        verified = verify_sealed(Path(args.verify_sealed))
+        print("  VERIFIED (read-only; nothing was written): the candidate is exactly what its builder sealed")
+        print(f"  archive:      {verified['archive']}")
+        print(f"  archive_sha:  {verified['archive_sha256']}  (ZIP bytes, as the manifest recorded at the seal)")
+        print(f"  tree_sha:     {verified['package_sha256']}  (archive members and box/ both fold to it)")
+        print(f"  members:      {verified['members']}  (the manifest's inventory exactly)")
+        return 0
+    if not args.out:
+        parser.error("--out is required to build a candidate box (or use --seal-archive OUT_DIR)")
 
     out = Path(args.out).resolve()
     if "releases" in out.parts:
@@ -522,9 +844,16 @@ def main(argv: list | None = None) -> int:
     (box.parent / MANIFEST_NAME).write_text(
         json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
+    # F1 step 14a: every candidate is sealed here, at once, and only here —
+    # locally and in the lane alike. Nothing may touch box/, the archive or the
+    # manifest afterwards: the lane runs its report-only gates on a scratch copy
+    # and checks this seal with --verify-sealed, which is read-only (Argus A180,
+    # defect f01550956a98). A report a release must ship is not added after this.
+    sealed = seal_archive(out)
 
     print()
     print(f"  box:          {box}")
+    print(f"  archive:      {sealed['archive']}  archive_sha {sealed['archive_sha256'][:12]}… (ZIP bytes)")
     print(f"  files:        {len(files)}")
     print(f"  package_sha:  {package_sha}  (every shipped byte)")
     print(f"  content_sha:  {content_sha}  (minus {len(SELF_TIMESTAMPED_ARTIFACTS)} self-timestamped artifacts)")

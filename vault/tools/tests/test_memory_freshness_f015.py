@@ -8,6 +8,7 @@ not ceremonies, precisely so a skipped ceremony hides nothing.
 """
 
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -56,6 +57,41 @@ def run_tool(root: Path, *extra):
 
 
 class FreshnessGateTests(unittest.TestCase):
+    def test_default_discovers_current_and_legacy_memory_surfaces(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_studio(Path(tmp), born_gens=["D1", "D2", "D3", "D4"], folded_at="D1")
+            home = root / "agents" / SLUG
+            home.rename(root / "agents" / "cedar")
+            shutil.copytree(root / "agents" / "cedar", root / "agents" / "birch")
+            memory = root / "agents" / "birch" / ".tropo-capsule" / "memory"
+            (memory / "agent-memory.md").rename(memory / "memory.md")
+            (root / "agents" / "empty" / ".tropo-capsule").mkdir(parents=True)
+            proc = subprocess.run(
+                [sys.executable, str(TOOL), "--studio", str(root), "--json"],
+                capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+            data = json.loads(proc.stdout)
+            self.assertEqual([row["agent"] for row in data["rows"]], ["birch", "cedar"])
+            self.assertEqual(data["stale_count"], 2)
+            self.assertTrue(data["rows"][0]["surface"].endswith("/memory.md"))
+            self.assertTrue(data["rows"][1]["surface"].endswith("/agent-memory.md"))
+
+    def test_empty_studio_has_no_invented_roster(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "vault").mkdir()
+            proc = subprocess.run(
+                [sys.executable, str(TOOL), "--studio", str(root), "--json"],
+                capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            self.assertEqual(json.loads(proc.stdout), {"rows": [], "stale_count": 0})
+            proc = subprocess.run(
+                [sys.executable, str(TOOL), "--studio", str(root), "--agent", "cedar", "--json"],
+                capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            row = json.loads(proc.stdout)["rows"][0]
+            self.assertEqual((row["agent"], row["verdict"]), ("cedar", "no-capsule"))
+
     def test_claimed_genesis_counts_as_one_generation(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = make_studio(Path(tmp), born_gens=["D1", "D1", "D2", "D3"], folded_at="D1")

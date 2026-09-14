@@ -1,0 +1,11 @@
+{
+  "canonical": "{\"members\":[{\"breakdown\":{\"connectivity\":1.0,\"decay\":0.0,\"layer\":0.55,\"relation\":1.0,\"state\":1.0},\"contributions\":{\"connectivity\":0.2,\"decay\":-0.0,\"layer\":0.2475,\"relation\":0.35,\"state\":0.45},\"score\":1.2475,\"uid\":\"f015aaa00002\"},{\"breakdown\":{\"connectivity\":0.0,\"decay\":0.0,\"layer\":0.55,\"relation\":1.0,\"state\":1.0},\"contributions\":{\"connectivity\":0.0,\"decay\":-0.0,\"layer\":0.2475,\"relation\":0.35,\"state\":0.45},\"score\":1.0475,\"uid\":\"f015aaa00003\"},{\"breakdown\":{\"connectivity\":0.0,\"decay\":0.0,\"layer\":0.55,\"relation\":0.15,\"state\":1.0},\"contributions\":{\"connectivity\":0.0,\"decay\":-0.0,\"layer\":0.2475,\"relation\":0.0525,\"state\":0.45},\"score\":0.75,\"uid\":\"f015aaa00004\"}],\"task\":\"f015aaa00001\",\"tilt\":\"state\",\"weights\":{\"connectivity\":0.2,\"decay\":-0.15,\"layer\":0.45,\"relation\":0.35,\"state\":0.45}}",
+  "weights": {
+    "layer": 0.45,
+    "state": 0.44999999999999996,
+    "connectivity": 0.2,
+    "decay": -0.15,
+    "relation": 0.35
+  },
+  "body_relation": 1.0
+}

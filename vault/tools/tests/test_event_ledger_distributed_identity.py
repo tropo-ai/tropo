@@ -69,7 +69,7 @@ def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def _write_cutover_marker(root: Path) -> None:
+def _write_cutover_marker(root: Path, baseline: str = "0" * 40) -> None:
     legacy = root / "vault" / "events" / "00-events.jsonl"
     files = root / "vault" / "files"
     legacy_rows = [
@@ -90,7 +90,9 @@ def _write_cutover_marker(root: Path) -> None:
         "legacy_epoch_sha256": _sha256(legacy),
         "legacy_physical_rows": len(legacy_rows),
         "legacy_unique_events": len(legacy_rows),
-        "baseline_main_commit": "0" * 40,
+        # Forty zeros is the plain-files baseline; a Git fixture must pass its
+        # real commit (f0153aece0df refuses all-zero in a Git Studio).
+        "baseline_main_commit": baseline,
     }
     (root / ".tropo" / "event-streams-v2.enabled").write_text(
         json.dumps(marker, separators=(",", ":")) + "\n",
@@ -298,10 +300,16 @@ print(json.dumps(event))
                 event_identity.streams_enabled(root)
 
             _write_cutover_marker(root)
-            (root / "vault" / "files" / "de9ac53c.md").write_text(
-                "tampered\n", encoding="utf-8"
-            )
+            audit = root / "vault" / "files" / "de9ac53c.md"
+            # Tampered body, identity intact: the pinned hash catches it.
+            audit.write_text("---\nuid: de9ac53c\n---\ntampered\n", encoding="utf-8")
             with self.assertRaisesRegex(RuntimeError, "evidence hash mismatch"):
+                event_identity.streams_enabled(root)
+            # Tampered identity: evidence resolves through canonical frontmatter
+            # handling (f0153aece0df), so a record that no longer declares its
+            # uid is missing evidence, and still refuses.
+            audit.write_text("tampered\n", encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "cutover evidence is missing/nonregular"):
                 event_identity.streams_enabled(root)
 
     def test_cutover_evidence_uses_clean_filtered_head_bytes(self) -> None:
@@ -353,6 +361,8 @@ print(json.dumps(event))
                 cwd=root,
                 check=True,
             )
+            # A Git Studio's marker binds a real commit, never forty zeros.
+            _write_cutover_marker(root, baseline=_git(root, "rev-parse", "HEAD").stdout.strip())
 
             evidence = root / "vault" / "files" / "f15a9b85.md"
             evidence.write_bytes(
@@ -401,6 +411,54 @@ print(json.dumps(event))
             )
             with self.assertRaisesRegex(RuntimeError, "canonical working-tree drift"):
                 event_identity.streams_enabled(root)
+
+    def _prepare_customer_studio(self, root: Path) -> list[str]:
+        """A customer Studio: its own evidence (readable + bare names), no Argo uids."""
+        events = root / "vault" / "events"
+        events.mkdir(parents=True)
+        (events / "00-events.jsonl").write_text(
+            json.dumps(_legacy_event(), separators=(",", ":")) + "\n", encoding="utf-8"
+        )
+        files = root / "vault" / "files"
+        files.mkdir(parents=True)
+        uids = ["c0ffee00aa11", "5eed1234", "ab12cd34ef56"]
+        names = ["customer-dev-c0ffee00aa11.md", "5eed1234.md", "customer-audit-ab12cd34ef56.md"]
+        for uid, name in zip(uids, names):
+            (files / name).write_text(f"---\nuid: {uid}\n---\nown evidence\n", encoding="utf-8")
+        return uids
+
+    def test_mint_cutover_marker_from_own_evidence(self) -> None:
+        """f0150510495f: a Studio's own evidence, not Argo's literals, verifies."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            uids = self._prepare_customer_studio(root)
+            marker = event_identity.mint_cutover_marker(
+                root, evidence_uids=uids, enabled_by="fixture"
+            )
+            self.assertEqual(event_identity.load_cutover_marker(root), marker)
+            self.assertEqual(marker["legacy_unique_events"], 1)
+            with self.assertRaisesRegex(RuntimeError, "already exists"):
+                event_identity.mint_cutover_marker(root, evidence_uids=uids, enabled_by="again")
+            (root / "vault" / "files" / "5eed1234.md").write_text(
+                "---\nuid: 5eed1234\n---\nedited\n", encoding="utf-8"
+            )
+            with self.assertRaisesRegex(RuntimeError, "evidence hash mismatch"):
+                event_identity.load_cutover_marker(root)
+
+    def test_mint_cutover_marker_in_a_studio_without_git(self) -> None:
+        """No .git: the forty-zero baseline and plain hashing load; Git refuses zero."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            uids = self._prepare_customer_studio(root)
+            self.assertFalse((root / ".git").exists())
+            marker = event_identity.mint_cutover_marker(
+                root, evidence_uids=uids, enabled_by="fixture"
+            )
+            self.assertEqual(marker["baseline_main_commit"], "0" * 40)
+            self.assertTrue(event_identity.streams_enabled(root))
+            _git(root, "init", "-b", "main")
+            with self.assertRaisesRegex(RuntimeError, "all-zero"):
+                event_identity.load_cutover_marker(root)
 
     def test_stale_branch_refuses_legacy_emit_when_main_has_cut_over(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

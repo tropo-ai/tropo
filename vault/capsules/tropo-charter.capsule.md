@@ -11,9 +11,9 @@ v1_0_1_anchor: 'R4 cold-boot synthetic-persona absorption (sa.cold-boot-195 by a
 tier: os
 author: argus
 created: 2026-05-17
-modified: 2026-06-07
+modified: "2026-09-10"
 created_by: argus-a69
-modified_by: argus-a103
+modified_by: "argus-a177"
 status: locked
 locked_by: argus-a69
 locked_at: 2026-05-17
@@ -58,6 +58,7 @@ extraction_scope: ship
 subsystem_hub:
   - 99ed55fd
   - 8dd772a0
+s5_uid_rule_sweep_2026_09_05: "Bounded S5 UID guidance amendment under locked spec f0152efa4cd6, implementing Mike's 2026-09-05 ruling to use the uid as minted / per core check 1. By argus-a177, 2026-09-10. Capsule versions, locks, enums, lifecycle declarations, histories and templates preserved. Prior modification attribution: {'modified': '2026-06-07', 'modified_by': 'argus-a103'}."
 ---
 
 # charter — Capsule Definition v1.0
@@ -70,7 +71,7 @@ subsystem_hub:
 
 A **charter** is the load-bearing identity substrate for a charter-bearing agent. Every executive agent (Argus, Vela, Metis, Talos, Cosmo, Orpheus, Silas, Tropo) and every director-class agent (d.pm, d.ops, d.curator, etc.) boots into a charter that declares WHO they are, WHAT they govern, and HOW they boot.
 
-**On-disk path convention.** Charter files live at `vault/files/<uid>.md` (8-hex UID assigned at commission per §2 uid row). The activation file at `agents/<agent-name>/<agent-name>-activation.md` is a thin pointer that resolves the charter UID via its frontmatter (`charter_uid:`). R4 P2-2 absorption: path convention previously implicit.
+**On-disk path convention.** Charter files live at `vault/files/<uid>.md` (the uid as minted at commission per §2 uid row). The activation file at `agents/<agent-name>/<agent-name>-activation.md` is a thin pointer that resolves the charter UID via its frontmatter (`charter_uid:`). R4 P2-2 absorption: path convention previously implicit.
 
 The charter is distinct from:
 - **Activation entries** (per activation.capsule v1.0.3) — the per-generation boot records
@@ -88,7 +89,7 @@ A file is a valid charter if + only if its frontmatter declares all of these fie
 
 | Field | Type | Semantics |
 |---|---|---|
-| `uid` | 8-hex string | Stable identifier; unique across vault. Author-assigned at commission (any 8-hex value); verify uniqueness via `grep <uid> vault/00-index.jsonl` before commit. R4 P1-3 absorption: convention previously implicit. |
+| `uid` | string (per core check 1) | Stable identifier; unique across vault. Mint at commission with `python3 vault/tools/tropo-mint-id.py --kind file` and use its output. R4 P1-3 absorption: convention previously implicit. |
 | `type` | literal `"charter"` | Distinguishes charters from other governed substrate |
 | `agent_name` | string | The agent's name (lowercase; e.g., "argus", "vela", "d.pm") |
 | `agent_class` | enum | One of: `executive`, `director`. Sa.* agents use session-agent.capsule (`type: session-agent`), not this capsule. |

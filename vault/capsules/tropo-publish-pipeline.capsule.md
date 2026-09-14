@@ -14,9 +14,9 @@ state: active
 owner: argus
 author: argus-a78
 created: 2026-05-22
-modified: 2026-05-24
+modified: "2026-09-10"
 created_by: argus-a78
-modified_by: metis-g60
+modified_by: "argus-a177"
 schema_version: 2
 extraction_scope: ship
 governed_by: 8dd772a0
@@ -47,6 +47,7 @@ example_definitions:
   - e0a3d9c7
 subsystem_hub:
   - 76bab75f
+s5_uid_rule_sweep_2026_09_05: "Bounded S5 UID guidance amendment under locked spec f0152efa4cd6, implementing Mike's 2026-09-05 ruling to use the uid as minted / per core check 1. By argus-a177, 2026-09-10. Capsule versions, locks, enums, lifecycle declarations, histories and templates preserved. Prior modification attribution: {'modified': '2026-05-24', 'modified_by': 'metis-g60'}."
 ---
 
 # publish.pipeline.capsule v1.3 — Typed Primitive for Lightweight Extract-and-Publish Pipelines
@@ -97,7 +98,7 @@ A publish.pipeline.md definition lives at `vault/files/<uid>.md` with `type: pub
 
 | Field | Type | Purpose |
 |---|---|---|
-| `uid` | 8-hex string | Standard vault entry UID |
+| `uid` | string (per core check 1) | Standard vault entry UID |
 | `type` | literal `"publish-pipeline"` | Type discriminator |
 | `title` | string | Human-readable name |
 | `source` | UID string | Project UID OR manifest_root UID (where source files live) |
@@ -354,7 +355,7 @@ Sequencing is load-bearing: step 4 must complete BEFORE step 5 fires so Vercel r
 ### check_ship_artifact_required_fields  ✅ SHIPPED v1.49.0.2
 
 **Scope:** every vault entry with `type: ship-artifact`
-**Validates:** required fields for ALL: `kind` (must be `file` or `folder`) + `target` (must be array shape per v1.3+); required for kind=file additionally: `canonical_source` + `parent` (8-hex UID; coerced to string for shape check since YAML auto-parses unquoted 8-hex as int)
+**Validates:** required fields for ALL: `kind` (must be `file` or `folder`) + `target` (must be array shape per v1.3+); required for kind=file additionally: `canonical_source` + `parent` (UID per core check 1; coerced to string for shape check since YAML auto-parses unquoted hexadecimal UIDs as numbers)
 **Severity:** WARN at v1.49.0.2 → ERROR ratchet at v1.50.0+
 **Closes:** Fire 1 class of c5a7e391 §13.2 KGAE retrospective (KGAE wrapper was missing `kind: file` so publish.py extract_manifest_root silently dropped it)
 **Shape discipline:** folder-class wrappers (e.g., category roots like 4938b65a Articles) are exempt from canonical_source + parent checks — they ARE the parent

@@ -22,6 +22,8 @@ Before the build there is the release plan, and its member list fills itself: lo
 
 Before handing the founder the lock line, run `python3 vault/tools/tropo-lock-release-plan.py --release-plan-uid <plan> --check`: it names every unmet precondition at once and writes nothing; the lock line is not handed over on a red check.
 
+Which gates and instruments a release owes is not a fixed list; it follows from the plan's declared claims. Read it from the generated table: `python3 vault/tools/tropo-release-preflight.py --requirements --vault . --plan-uid <plan>`. That page is a reference catalogue built from the live gate registry, and nothing on it has run; without `--plan-uid` it leaves out the instrument half and says so. What a run actually checked is its frozen policy, and the result views of that policy are the freeze's grouped disclosure and `python3 vault/tools/tropo-ship.py --run-dir <run folder> --candidate <zip> --json`.
+
 
 ### 1. Build — private
 
@@ -33,7 +35,7 @@ The build produces the release folder and zip locally. It uploads nothing. Its p
 
 ### 1.5 Verify — before you sign
 
-The pipeline's external-test step verifies the build before signoff. Verify the right things: the build is **not byte-reproducible**. It embeds wall-clock timestamps (in the manifest, `version.md`, and build provenance) and packages the zip with file modification times, so two builds of identical source produce **different** zip and manifest digests. A release's recorded `sha256` values are therefore **fixity** digests — they prove the integrity of that one artifact **on the host that built it**. They are not reproducible by rebuilding elsewhere, and "reproduce the recorded digest" is not a valid cross-machine acceptance check.
+When this release's selection includes external-test (the generated table under The flow says whether it does), the pipeline's external-test step verifies the build before signoff. Verify the right things: the build is **not byte-reproducible**. It embeds wall-clock timestamps (in the manifest, `version.md`, and build provenance) and packages the zip with file modification times, so two builds of identical source produce **different** zip and manifest digests. A release's recorded `sha256` values are therefore **fixity** digests — they prove the integrity of that one artifact **on the host that built it**. They are not reproducible by rebuilding elsewhere, and "reproduce the recorded digest" is not a valid cross-machine acceptance check.
 
 To verify a build — especially one you did not produce yourself (another machine, a teammate's clone) — check three things, never the digest-across-machines:
 

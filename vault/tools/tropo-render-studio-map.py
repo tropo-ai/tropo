@@ -14,8 +14,9 @@ v1.95 Spine A AC8 (f015de6b3a18) — the Map ships as a HUMAN surface, so the
 render grew three inputs and two modes beyond the Map itself:
 
   * an inline SVG of the subsystems and their homes, GENERATED from the nine
-    subsystem hub projects that are members of `tropo-subsystems` in
-    vault/00-index.jsonl — never hand-drawn, so a tenth hub draws itself;
+    subsystem hub projects that declare membership in `tropo-subsystems`
+    (read from the governed files since f015bd6183c8, never from
+    vault/00-index.jsonl) — never hand-drawn, so a tenth hub draws itself;
   * a Resources section rendered from ONE declared file
     (vault/templates/root-docs/studio-map-resources.md) — add a resource
     there, never here; a missing file REFUSES rather than omitting silently;
@@ -24,10 +25,26 @@ render grew three inputs and two modes beyond the Map itself:
   * `--box`, which renders for a shipped box: no overlay (a box has no
     customer studio yet) and no absolute path from the building machine.
 
-The staleness fingerprint covers EVERY input the render reads — the Map, the
-resources file, and the subsystem list — so editing any one of them makes
---check-stale fail. The Map's own body-sha256 comment is kept verbatim
+The staleness fingerprint covers EVERY committed input the render reads — the
+Map, the resources file, and the subsystem list — so editing any one of them
+makes --check-stale fail. The Map's own body-sha256 comment is kept verbatim
 because tropo-validate.py's Check 37 reads it.
+
+f015bd6183c8 (2026-09-12, Argus A179's ruling) — the subsystems, the per-hub
+counts and the capsule rows are ONE in-memory projection of the governed
+source files (build_projection), read through tropo-rebuild-index.py's own
+collectors and parsers. The render and the fingerprint consume that same
+projection; vault/00-index.jsonl, a per-machine gitignored product, is read
+only by the labelled live overlay. So the same tree renders the same bytes on
+every machine, with or without an index, and --check-stale says STALE only
+when a committed source changed what the render says. The indexer's Source-1
+read (collect_vault_files_records) and its source-precedence dedup
+(dedupe_by_source_precedence) are called, not copied. Reading through the
+indexer makes its imports this tool's imports: PyYAML (requirements.txt) and
+the vault/tools siblings it loads. A missing one REFUSES; so does a vault/files
+record the parser rejects. Each render and --check-stale walks every governed
+file: about 12 s on this studio's 6,365 records (measured 2026-09-12), where
+the index read took about 0.13 s.
 
 v1.95 A5 (task f0151b4347af, 2026-09-05) — the render grew five DERIVED
 sections and a richer picture. Mike's commission, verbatim: "give orpheus a
@@ -42,9 +59,10 @@ The rule that binds every addition: nothing about the nine is written here;
 every rich section is derived at render time from a source the render reads
 and fingerprints —
 
-  * the nine subsystems, with live counts per hub (index `subsystem_hub`
-    tags) and the last release that touched each (the subsystem registry);
-  * the governed types (every capsule-definition row of the index);
+  * the nine subsystems, with counts per hub (the governed files'
+    `subsystem_hub` tags) and the last release that touched each (the
+    subsystem registry);
+  * the governed types (every capsule-definition record of the governed files);
   * the rules that bind (TROPO-CONTROL.md's OS invariants and the boot
     digest's Operating Principle titles, parsed, never pasted);
   * where the work is (.tropo/version.md; the crew brief's operating table
@@ -56,11 +74,22 @@ from __future__ import annotations
 import argparse
 import hashlib
 import html
+import importlib.util
 import json
 import posixpath
 import re
 import sys
 from pathlib import Path
+
+#: This tool runs from the source tree AND from inside a built box (step_9b2
+#: invokes the box's own copy), so it locates `lib` relative to itself rather
+#: than to any studio root. vault/tools ships wholesale, so the box copy
+#: resolves the same way the source copy does.
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from lib import index_surfaces  # noqa: E402
+from lib.governed_path import is_governed_uid_shape  # noqa: E402
 
 SOURCE_REL = Path("docs") / "tropo-studio-map.md"
 OUTPUT_REL = Path("boards") / "po" / "studio-map.html"
@@ -142,7 +171,9 @@ def studio_identity(root: Path) -> "dict[str, str] | None":
     time, so the first thing a new owner sees is their own studio's name.
     Returns None when the manifest is absent (a pre-genesis box, a fixture
     directory) -- the render then carries no header and never fails, because
-    a render that refuses on a missing optional is a dead box on first boot."""
+    a render that refuses on a missing optional is a dead box on first boot.
+    When present it is a fingerprint input (fingerprint_inputs), so genesis
+    makes a shipped render stale and the re-render names the studio."""
     path = Path(root) / IDENTITY_REL
     if not path.is_file():
         return None
@@ -264,7 +295,37 @@ def _inline(text: str, source_dir: str, output_dir: str) -> str:
     def _link(m: "re.Match[str]") -> str:
         href = html.unescape(m.group(2))
         if not _box_target_exists(href, source_dir):
-            return f'<span class="unshipped" title="not in this box">{m.group(1)}</span>'
+            #: A link whose TARGET is not in this box but whose LABEL is a bare uid
+            #: puts the authoring studio's uid into a stranger's Studio Map. The
+            #: span already says "not in this box"; the uid adds nothing a reader
+            #: of that box can use, because the record it names is not there.
+            #:
+            #: Found 2026-09-11 by argus-a178's independent R1 box walk, which
+            #: failed on exactly this: `f0150d09d5a7` (Argo's roadmap) surviving at
+            #: two places in a shipped boards/po/studio-map.html. Argo's roadmap
+            #: FILE was correctly absent — this was the reference, not the record.
+            #:
+            #: Fixed in the projection rather than in docs/tropo-studio-map.md so
+            #: the authoring studio keeps its own working links, and so the class
+            #: is closed for every future citation rather than these two.
+            label = m.group(1)
+            resolved = label
+            for _i, _code in enumerate(stashed):
+                resolved = resolved.replace(f"\x00CODE{_i}\x00", _code)
+            #: The SHARED predicate, not a local hex literal. The first version
+            #: of this hardcoded `[0-9a-f]{8}|f015[0-9a-f]{8}`, which hid legacy
+            #: 8-hex and f015-minted uids but EXPOSED a valid 12-hex composite
+            #: with any other prefix — reopening the uid-portability class the
+            #: studio had already closed, in the same edit that closed a leak.
+            #: Caught by argus-a178's prefix probe during R1 acceptance
+            #: (f01512345678 and a legacy uid hidden, abcd12345678 exposed, all
+            #: three accepted by this predicate). governed_path's own docstring
+            #: draws the line this call sits on: admission, not extraction — a
+            #: label already in hand, asked whether it IS a governed uid.
+            if is_governed_uid_shape(resolved.strip()):
+                return ('<span class="unshipped" title="not in this box">'
+                        'a record not in this box</span>')
+            return f'<span class="unshipped" title="not in this box">{label}</span>'
         return (
             f'<a href="{html.escape(_rewrite_href(href, source_dir, output_dir), quote=True)}">'
             f"{m.group(1)}</a>"
@@ -387,73 +448,193 @@ def read_index(root: Path) -> "list[dict]":
     return rows
 
 
-def _frontmatter_value(path: Path, keys: "tuple[str, ...]") -> "str | None":
-    """The first of `keys` declared in a governed file's frontmatter, or None.
-    Inline `# comments` after the value are stripped; quotes are stripped."""
-    if not path.is_file():
-        return None
-    front, _body = _split_frontmatter(path.read_text(encoding="utf-8", errors="replace"))
-    for key in keys:
-        m = re.search(rf"^{re.escape(key)}:\s*(.+?)\s*$", front, re.MULTILINE)
-        if not m:
-            continue
-        value = m.group(1).split("#", 1)[0].strip().strip("'\"").strip()
-        if value:
-            return value
-    return None
+# ---------------------------------------------------------------------------
+# f015bd6183c8 (2026-09-12) — the stable sections are a PROJECTION of the
+# governed source files, never a read of vault/00-index.jsonl.
+#
+# The index is a per-machine, gitignored product. Two clones of one tree carry
+# different indexes (a stale row, an --only freshen, no index at all), so a
+# render that read it gave every clone its own bytes and its own fingerprint:
+# the render test dirtied the committed file on every machine, and a committed
+# render said "1 tools" under a fingerprint that called it fresh. Argus A179's
+# ruling (agents/argus/.tropo-capsule/workspace/a179/lifecycle-fix/
+# t72-unblock-response.md): read the governed sources through the indexer's OWN
+# collectors and parsers, build ONE deterministic projection in memory, and pass
+# that same projection to the render and to the fingerprint. No index file is
+# read or written, no rebuilding CLI runs, no parser is copied, and nothing
+# consults git: "committed sources" means the governed files that travel with
+# the tree, so a box with no .git renders exactly what a clone renders.
+# ---------------------------------------------------------------------------
+
+#: The indexer, found next to this file the same way `lib` is, so the box's
+#: copy of this tool reads through the box's copy of the indexer. TOOLS_DIR is
+#: a module attribute so a test can point it at an indexer that cannot load.
+TOOLS_DIR = Path(__file__).resolve().parent
+INDEXER_FILENAME = "tropo-rebuild-index.py"
+
+#: What every projection-derived fingerprint label carries after its `@`.
+PROJECTION_LABEL = "governed-sources"
+
+#: rebuild_index()'s local sources after Source 1, in ITS order (Sources 2-12).
+#: Source 1 (vault/files/*.md) and the source-precedence dedup are the indexer's
+#: own functions (collect_vault_files_records, dedupe_by_source_precedence),
+#: called here, never copied. This sequence alone stays a list, because
+#: rebuild_index() calls each collector by name, with the genesis bootstrap
+#: between Source 1 and Source 2 and a count printed per source; the drift guard
+#: below pins it. Three things a full rebuild adds are deliberately NOT
+#: composed here, and none can reach a stable section:
+#:   * the genesis pair: minted only by an --apply rebuild, and an entity, never
+#:     a subsystem hub, a counted type or a capsule;
+#:   * the local archive cache: it only skips ARCHIVED sources, which the
+#:     current surface (the one the index served this render) drops anyway;
+#:   * mounted-vault shards: another vault's files, pinned per machine in
+#:     .tropo-studio/compose.lock -- not sources that travel with this tree.
+#: tests/test_studio_map_projection_f015bd6183c8.py reads rebuild_index() and
+#: fails if its collector sequence and this tuple part ways.
+SOURCE_COLLECTORS = (
+    "collect_studio_root_records",
+    "collect_docs_records",
+    "collect_capsule_records",
+    "collect_agents_records",
+    "collect_tropo_kernel_records",
+    "collect_vault_tools_records",
+    "collect_vault_actions_records",
+    "collect_vault_session_agents_records",
+    "collect_vault_agents_records",
+    "collect_vault_playbooks_records",
+    "collect_vault_skills_records",
+    "collect_studio_memory_records",
+    "collect_agent_memory_records",
+)
+
+_INDEXER = None
 
 
-def read_subsystems(root: Path) -> "list[dict[str, str]]":
-    """The subsystem list, READ FROM THE INDEX at render time: the projects
-    that declare membership in the tropo-subsystems root. Sorted by title so
-    the render — and the fingerprint over it — is deterministic.
+def _indexer():
+    """The indexer module, loaded once per process by path. Importing it runs
+    no rebuild and writes nothing; only its pure readers are called. Loading it
+    brings the indexer's own imports, PyYAML among them (requirements.txt, a
+    core dependency), so a missing one REFUSES and names the module rather than
+    escaping main() as a traceback."""
+    global _INDEXER
+    if _INDEXER is None:
+        path = Path(TOOLS_DIR) / INDEXER_FILENAME
+        spec = importlib.util.spec_from_file_location("tropo_render_studio_map_indexer", path)
+        if not path.is_file() or spec is None or spec.loader is None:
+            raise RenderInputError(
+                f"the indexer's collectors are not beside this tool ({INDEXER_FILENAME}); "
+                "the subsystem, count and capsule sections are read through them"
+            )
+        module = importlib.util.module_from_spec(spec)
+        try:
+            spec.loader.exec_module(module)
+        except ImportError as exc:
+            raise RenderInputError(
+                f"the indexer ({INDEXER_FILENAME}) cannot load, because it needs the "
+                f"module {exc.name or exc!s} ({exc}); the subsystem, count and capsule "
+                "sections are read through it. Install the core requirements "
+                "(requirements.txt) and render again"
+            ) from exc
+        _INDEXER = module
+    return _INDEXER
 
-    The home folder is read from the HUB FILE's frontmatter first (the
-    governed source; v1.95 A5, measured by Metis G121: a full index rebuild
-    does not project `subsystem_home`, so a row-only read ships a collapsed
-    picture), then from the row, then the contract's fallback."""
+
+def governed_records(root: Path) -> "list[dict]":
+    """Every CURRENT governed record in the tree at `root`, derived the way a
+    full index rebuild derives it: the indexer's own collectors and parsers
+    (markdown frontmatter, a tool's Python docstring, a tool's JSON
+    tropo_metadata), its own Source-1 read of vault/files/, its own
+    source-precedence dedup, its archive predicate. Reads files only; never an
+    index, never git.
+
+    A vault/files/ file the parser rejects REFUSES the render. The indexer
+    withholds its derivation proof on a parse failure too, and the parser
+    swallows its own errors: with a sibling it loads missing, every file fails
+    and a render that counted around them would draw no subsystems at all and
+    then check FRESH against itself (f015bd6183c8 review, measured)."""
+    indexer = _indexer()
+    root = Path(root)
+    parse_failures: "list[str]" = []
+    records, _discovered, _skipped = indexer.collect_vault_files_records(root, None, parse_failures)
+    if parse_failures:
+        named = ", ".join(line.strip().replace("parse failed: ", "") for line in parse_failures[:5])
+        more = f" and {len(parse_failures) - 5} more" if len(parse_failures) > 5 else ""
+        raise RenderInputError(
+            f"{len(parse_failures)} vault/files record(s) did not parse ({named}{more}); "
+            "a render that counted around them could drop a subsystem hub, a counted "
+            "record or a capsule without saying so. Fix the file, or the indexer's "
+            f"install beside this tool ({INDEXER_FILENAME} and its siblings), and render again"
+        )
+    for name in SOURCE_COLLECTORS:
+        records.extend(getattr(indexer, name)(root, None))
+    try:
+        deduped, _dup_log = indexer.dedupe_by_source_precedence(records)
+    except indexer.CrossDocumentUidCollision as exc:
+        raise RenderInputError(str(exc)) from exc
+    current, _archived = index_surfaces.partition_records(deduped)
+    return current
+
+
+def subsystems_of(records: "list[dict]") -> "list[dict[str, str]]":
+    """The projects that declare membership in the tropo-subsystems root,
+    sorted by title so the render — and the fingerprint over it — is
+    deterministic. The home is the hub FILE's own `subsystem_home` (the record
+    IS the file now, so there is no stale row left to lose a tie-break to;
+    Metis G121's 2026-09-05 measurement is why the file always won), else the
+    contract's fallback."""
     subs: "list[dict[str, str]]" = []
-    for row in read_index(root):
+    for row in records:
         if row.get("type") != "project":
             continue
         if SUBSYSTEMS_ROOT_UID not in (row.get("member_of") or []):
             continue
-        path = str(row.get("path") or f"vault/files/{row.get('uid')}.md")
-        # File first, and ABSENT is the only reason to look at the row. The
-        # first cut used DEFAULT_HOME as the absent sentinel, so a hub that
-        # legitimately declares `vault/` (which IS the default) fell through to
-        # the index row -- and on a clone whose row was written by --only before
-        # the hub was re-homed, that row is stale (Metis G121 measured it
-        # 2026-09-05: Tropo Work rendered in the apps band from a row that
-        # said boards/ while its file said vault/). The file is the source; the
-        # row is a fallback for the key's absence, never a tie-breaker.
-        declared = _frontmatter_value(Path(root) / path, HOME_KEYS)
-        if declared is None or not str(declared).strip():
-            declared = None
-            for key in HOME_KEYS:
-                value = row.get(key)
-                if isinstance(value, str) and value.strip():
-                    declared = value.strip()
-                    break
-        home = str(declared).strip() if declared else DEFAULT_HOME
+        uid = str(row.get("uid", ""))
+        home = DEFAULT_HOME
+        for key in HOME_KEYS:
+            value = row.get(key)
+            if isinstance(value, str) and value.strip():
+                home = value.strip()
+                break
         subs.append(
             {
-                "uid": str(row.get("uid", "")),
-                "title": str(row.get("title", "")) or str(row.get("uid", "")),
+                "uid": uid,
+                "title": str(row.get("title", "")) or uid,
                 "home": home if home.endswith("/") else home + "/",
-                "path": path,
+                "path": str(row.get("path") or f"vault/files/{uid}.md"),
             }
         )
     subs.sort(key=lambda s: (s["title"], s["uid"]))
     return subs
 
 
+def read_subsystems(root: Path) -> "list[dict[str, str]]":
+    """The subsystem list of the tree at `root`, from its governed files."""
+    return subsystems_of(governed_records(root))
+
+
+def build_projection(root: Path) -> "dict":
+    """The ONE in-memory projection the stable sections render from and the
+    fingerprint hashes: the subsystem hubs (uid, title, home, path), the
+    per-hub counts (hub_counts), and the capsule rows (capsule_rows). Relative
+    paths, stable order, the same bytes for the same tree on every machine,
+    whatever state that machine's index is in."""
+    records = governed_records(root)
+    subsystems = subsystems_of(records)
+    return {
+        "subsystems": subsystems,
+        "counts": hub_counts(records, subsystems),
+        "capsules": capsule_rows(records),
+    }
+
+
 def subsystems_fingerprint(subsystems: "list[dict[str, str]]") -> str:
-    """Hash of the sorted (uid, title, home) list — the render's third input.
-    A hub added, renamed, dropped, or re-homed moves this hash and the render
-    goes stale (home joined the hash at v1.95 A5: it is now read from the hub
-    file, so a hub moving band must be visible to --check-stale)."""
-    payload = "\n".join(f"{s['uid']}\t{s['title']}\t{s.get('home', '')}" for s in subsystems) + "\n"
+    """Hash of the sorted (uid, title, home, path) list. A hub added, renamed,
+    dropped, re-homed or moved to another file moves this hash and the render
+    goes stale (home joined at v1.95 A5; path at f015bd6183c8, because the box
+    links to it and a moved hub file is a changed link)."""
+    payload = "\n".join(
+        f"{s['uid']}\t{s['title']}\t{s.get('home', '')}\t{s.get('path', '')}" for s in subsystems
+    ) + "\n"
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
@@ -595,13 +776,13 @@ def svg_studio_visual(
             out.append("</a>")
     out.append("</svg>")
     counts_note = (
-        "; the counts are the index's own subsystem_hub tags, read at render" if counts else ""
+        "; the counts are the governed files' own subsystem_hub tags, read at render" if counts else ""
     )
     return (
         '<figure class="studio-viz-wrap">\n'
         + "\n".join(out)
         + '\n<figcaption class="viz-caption">Generated from the '
-        f"{len(subsystems)} subsystem hubs in this studio's index — each box links to its hub{counts_note}."
+        f"{len(subsystems)} subsystem hubs this studio's governed files declare — each box links to its hub{counts_note}."
         "</figcaption>\n</figure>\n"
     )
 
@@ -737,6 +918,9 @@ def overlay_html(
         return ""
     return (
         '<section class="this-studio">\n<h2>This studio</h2>\n'
+        '<p class="derived-caption"><em>live state, read from this studio\'s index and '
+        "folders at render; not part of the render fingerprint, so this section is the one "
+        "part of the page two machines may render differently</em></p>\n"
         + "\n".join(parts)
         + "\n</section>\n"
     )
@@ -761,9 +945,11 @@ def _hubs_of(row: dict) -> "list[str]":
 
 
 def hub_counts(rows: "list[dict]", subsystems: "list[dict[str, str]]") -> "dict[str, dict[str, int]]":
-    """Per hub uid, how many index rows of each COUNT_TYPES type declare that
-    hub in their `subsystem_hub` frontmatter. The index is the source; the
-    catalogs are its render, so this is the same count the catalogs show."""
+    """Per hub uid, how many governed records of each COUNT_TYPES type declare
+    that hub in their `subsystem_hub` frontmatter. `rows` are governed_records()
+    (the same inclusion a full index rebuild applies: current records only,
+    source-precedence deduped, typed by the indexer's collectors), so this is
+    the count a freshly rebuilt index would give on any machine."""
     counts: "dict[str, dict[str, int]]" = {s["uid"]: {t: 0 for t in COUNT_TYPES} for s in subsystems}
     for row in rows:
         kind = row.get("type")
@@ -805,9 +991,9 @@ def registry_last_release(root: Path) -> "dict[str, str]":
 
 
 def capsule_rows(rows: "list[dict]") -> "list[dict]":
-    """Every capsule-definition row of the index: the governed types that
-    exist, with the subsystem each declares. Sorted by title so the render and
-    its fingerprint are deterministic."""
+    """Every capsule-definition record of `rows` (governed_records()): the
+    governed types that exist, with the subsystem each declares. Sorted by
+    title so the render and its fingerprint are deterministic."""
     out: "list[dict]" = []
     for row in rows:
         if row.get("type") != "capsule-definition":
@@ -1033,9 +1219,10 @@ def subsystems_html(
             + f'<td>{esc(last_release.get(sub["uid"], "none recorded"))}</td></tr>'
         )
     sources = (
-        f"vault/00-index.jsonl (the {len(subsystems)} hubs and every row's subsystem_hub tag"
+        f"the governed source files, read with the indexer's own collectors (the {len(subsystems)} "
+        "hubs, each hub's home, and every file's subsystem_hub tag"
         + ("; a shipped box counts only what it ships" if box else "")
-        + "), each hub's own frontmatter (its home), "
+        + "), "
         f"{REGISTRY_REL.as_posix()} (the last release that touched each)"
         + (f", and {L1_ENTRY_REL.as_posix()} section 5 (what each owns)" if owns_map else "")
     )
@@ -1091,7 +1278,7 @@ def types_html(
     return (
         '<section class="map-derived map-types">\n<h2>The governed types</h2>\n'
         + _caption(
-            f"the {len(capsules)} capsule-definition rows of vault/00-index.jsonl; a capsule "
+            f"the {len(capsules)} capsule-definition records in the governed source files; a capsule "
             "declares its subsystem in its own frontmatter"
             + ("; the definition of a capsule is the Review's section 3.1" if intro else "")
         )
@@ -1208,18 +1395,20 @@ def figures_html(figs: "list[dict]", root: "Path | None", output_dir: str) -> st
 
 def derived_sections_html(
     root: Path,
-    rows: "list[dict]",
-    subsystems: "list[dict[str, str]]",
-    counts: "dict[str, dict[str, int]]",
+    projection: "dict",
     output_dir: str,
     box: bool,
 ) -> "dict[str, str]":
     """Every derived section's HTML, keyed by name, so render() can place them
-    around the Map body in reading order."""
+    around the Map body in reading order. The subsystems and types sections
+    render from `projection` (build_projection), the same object the
+    fingerprint hashes."""
+    subsystems = projection["subsystems"]
+    counts = projection["counts"] if subsystems else {}
     return {
         "figures": figures_html(review_figures(root), root, output_dir),
         "subsystems": subsystems_html(subsystems, counts, registry_last_release(root), l1_owns(root), output_dir, box),
-        "types": types_html(capsule_rows(rows), subsystems, output_dir, review_capsule_line(root), root),
+        "types": types_html(projection["capsules"], subsystems, output_dir, review_capsule_line(root), root),
         "rules": rules_html(kernel_invariants(root), operating_principles(root), root, output_dir),
         "work": work_html(studio_version(root), crew_active_table(root), box, output_dir),
     }
@@ -1228,7 +1417,7 @@ def derived_sections_html(
 def fingerprint_inputs(
     source_path: Path,
     resources_path: "Path | None",
-    subsystems: "list[dict[str, str]] | None",
+    projection: "dict | None",
     root: "Path | None" = None,
 ) -> "list[tuple[str, str]]":
     """(label, sha256) for every input this render reads, in a fixed order.
@@ -1236,29 +1425,33 @@ def fingerprint_inputs(
     being the whole answer the moment the render gained two more sources.
 
     v1.95 A5: with `root`, the derived sections' sources join the list. File
-    inputs hash their body (one changed character flips them); index-derived
-    inputs hash the rows the render actually shows, the same shape the
-    subsystems entry already has. An absent source contributes no entry, the
-    same way it renders no section. The crew brief is live state and is NOT
-    here, for the reason the overlay gives."""
+    inputs hash their body (one changed character flips them). An absent
+    source contributes no entry, the same way it renders no section. The crew
+    brief is live state and is NOT here, for the reason the overlay gives.
+
+    f015bd6183c8: the subsystems, hub-counts and capsules entries hash
+    `projection` (build_projection) — the very object the render shows — so
+    they move exactly when a governed source changes what those sections say,
+    and never because this machine's vault/00-index.jsonl differs from
+    another's. The index is not an input to anything fingerprinted here."""
     inputs = [(SOURCE_REL.as_posix(), body_sha256(source_path))]
     if resources_path is not None:
         inputs.append((RESOURCES_REL.as_posix(), body_sha256(Path(resources_path))))
-    if subsystems is not None:
+    if projection is not None:
+        subsystems = projection["subsystems"]
         inputs.append(
             (
-                f"subsystems@{INDEX_REL.as_posix()}[{len(subsystems)}]",
+                f"subsystems@{PROJECTION_LABEL}[{len(subsystems)}]",
                 subsystems_fingerprint(subsystems),
             )
         )
+        if subsystems:
+            inputs.append((f"hub-counts@{PROJECTION_LABEL}", _hash_rows(projection["counts"])))
+        caps = projection["capsules"]
+        if caps:
+            inputs.append((f"capsules@{PROJECTION_LABEL}[{len(caps)}]", _hash_rows(caps)))
     if root is not None:
         root = Path(root)
-        rows = read_index(root)
-        if subsystems:
-            inputs.append((f"hub-counts@{INDEX_REL.as_posix()}", _hash_rows(hub_counts(rows, subsystems))))
-        caps = capsule_rows(rows)
-        if caps:
-            inputs.append((f"capsules@{INDEX_REL.as_posix()}[{len(caps)}]", _hash_rows(caps)))
         for rel in (REGISTRY_REL, CONTROL_REL, DIGEST_REL, VERSION_REL):
             path = root / rel
             if path.is_file():
@@ -1272,6 +1465,15 @@ def fingerprint_inputs(
         owns = l1_owns(root)
         if owns:
             inputs.append((f"eca73d77-s5@{L1_ENTRY_REL.as_posix()}", _hash_rows(owns)))
+        # The header names the studio from its identity manifest, so the
+        # manifest is an input too. A box ships none and renders the neutral
+        # header; genesis mints one on the customer's machine, and this entry is
+        # what turns first boot's --check-stale STALE so the re-render names the
+        # new studio (ruling s3). Before f015bd6183c8 only the box's missing
+        # index forced that re-render, by accident (f015bd6183c8 fix pass).
+        identity = studio_identity(root)
+        if identity:
+            inputs.append((f"studio-identity@{IDENTITY_REL.as_posix()}", _hash_rows(identity)))
     return inputs
 
 
@@ -1311,15 +1513,17 @@ def _render(
     header_html = (
         studio_header_html(studio_identity(root), box=box) if root is not None else ""
     )
-    subsystems = read_subsystems(root) if root is not None else None
+    # ONE projection, computed once, handed to the visual, the derived
+    # sections and the fingerprint alike (f015bd6183c8).
+    projection = build_projection(Path(root)) if root is not None else None
+    subsystems = projection["subsystems"] if projection is not None else None
     resources_path = (Path(root) / RESOURCES_REL) if root is not None else None
-    rows = read_index(root) if root is not None else []
-    counts = hub_counts(rows, subsystems) if subsystems else {}
+    counts = projection["counts"] if (projection is not None and subsystems) else {}
     visual_html = svg_studio_visual(subsystems, output_dir, counts or None) if subsystems else ""
     section_html = resources_html(resources_path, output_dir) if resources_path else ""
     derived = (
-        derived_sections_html(Path(root), rows, subsystems or [], counts, output_dir, box)
-        if root is not None
+        derived_sections_html(Path(root), projection, output_dir, box)
+        if root is not None and projection is not None
         else {}
     )
     overlay_section = ""
@@ -1347,7 +1551,7 @@ def _render(
             "resources section are derived at render time.</em></p>\n"
         )
     fingerprint = body_sha256(source_path)
-    inputs = fingerprint_inputs(source_path, resources_path, subsystems, root=root)
+    inputs = fingerprint_inputs(source_path, resources_path, projection, root=root)
     composite = composite_fingerprint(inputs)
     inputs_comment = "\n".join(f"     {label} {digest}" for label, digest in inputs)
     body_html = render_body(body_text, source_dir, output_dir)
@@ -1389,13 +1593,16 @@ def check_staleness(
     rendered_path: Path,
     source_path: Path,
     resources_path: "Path | None" = None,
-    subsystems: "list[dict[str, str]] | None" = None,
+    projection: "dict | None" = None,
     root: "Path | None" = None,
 ) -> tuple[bool, str, str]:
     """(is_stale, rendered_fingerprint, current_fingerprint). Reads the
     fingerprint embedded in the last render and compares it to the CURRENT
     hash of every input the render reads — detectable by anything that runs
     this, never only by someone choosing to re-render (AC5's staleness leg).
+    `projection` is recomputed by the caller from the same governed sources
+    the render read (build_projection), so STALE means a committed source
+    changed what the render says, and nothing else (f015bd6183c8).
 
     A render carrying the composite fingerprint is checked against every
     input; one carrying only the Map's body-sha256 (a rootless render, or one
@@ -1406,7 +1613,7 @@ def check_staleness(
     if composite_match is not None:
         rendered_fp = composite_match.group(1)
         current_fp = composite_fingerprint(
-            fingerprint_inputs(source_path, resources_path, subsystems, root=root)
+            fingerprint_inputs(source_path, resources_path, projection, root=root)
         )
         return rendered_fp != current_fp, rendered_fp, current_fp
     match = FINGERPRINT_RE.search(text)
@@ -1426,9 +1633,12 @@ def main(argv: "list[str] | None" = None) -> int:
         "--check-stale",
         action="store_true",
         help="Exit 1 and print both fingerprints if the rendered output is "
-        "stale relative to ANY input it was rendered from (the Map, the "
-        "resources file, the subsystem list); exit 0 and print FRESH "
-        "otherwise. Does not render.",
+        "stale relative to ANY committed source it was rendered from (the Map, "
+        "the resources file, the governed files the subsystem, count and "
+        "capsule sections project from, the registry and kernel files, the "
+        "studio identity the header names); exit 0 "
+        "and print FRESH otherwise. Never reads vault/00-index.jsonl. Does not "
+        "render.",
     )
     parser.add_argument(
         "--box",
@@ -1446,7 +1656,9 @@ def main(argv: "list[str] | None" = None) -> int:
         metavar="STUDIO_PATH",
         help="Append a live 'This studio' section (agents, open projects, "
         "boards) derived from that studio's index; defaults to --vault-path. "
-        "Ignored under --box.",
+        "Labelled as live state and left out of the render fingerprint, so an "
+        "overlaid render is not the deterministic, source-only one. Ignored "
+        "under --box.",
     )
     args = parser.parse_args(argv)
     root = Path(args.vault_path).resolve()
@@ -1465,8 +1677,13 @@ def main(argv: "list[str] | None" = None) -> int:
                 file=sys.stderr,
             )
             return 1
+        try:
+            projection = build_projection(root)
+        except RenderInputError as exc:
+            print(f"REFUSAL: {exc}", file=sys.stderr)
+            return 1
         is_stale, rendered_fp, current_fp = check_staleness(
-            output_path, source_path, resources_path, read_subsystems(root), root=root
+            output_path, source_path, resources_path, projection, root=root
         )
         if is_stale:
             print(

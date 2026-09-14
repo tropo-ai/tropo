@@ -350,6 +350,8 @@ _TOP_LEVEL_FIELDS = frozenset(
         "pricing_source",
         "pricing_verified_at",
         "request_controls",
+        "response_formats",
+        "response_format_schema_sha256",
         "response_usage_controls",
         "os_geo_ruling",
         "segment_egress",
@@ -1076,6 +1078,7 @@ class DistillerModelPolicy:
     canary_admissible: bool = False
     canary_disabled_reasons: tuple[str, ...] = ()
     monthly_ceiling_nano_usd: int | None = None
+    response_formats: tuple[str, ...] = ()
 
     def route(self, task: str) -> ModelRoute:
         try:
@@ -2334,6 +2337,16 @@ def _validate_policy(
     for field, expected in identity.items():
         if fm.get(field) != expected:
             raise PolicyError(f"policy {field} must equal {expected!r}")
+    response_formats=fm.get("response_formats",[])
+    if type(response_formats) is not list or response_formats not in ([],[llm.STAGE_C_JSON_FORMAT]):
+        raise PolicyError("unknown response format capability")
+    schema_hash=fm.get("response_format_schema_sha256")
+    if response_formats and schema_hash!=llm.STAGE_C_SCHEMA_SHA256:
+        raise PolicyError("response format schema drifted")
+    if not response_formats and schema_hash is not None:
+        raise PolicyError("schema hash without an enabled response format")
+    if row.get("response_formats",[]) != response_formats or row.get("response_format_schema_sha256")!=schema_hash:
+        raise PolicyError("policy source/index response format disagreement")
     if fm.get("status") not in {"draft", "active"}:
         raise PolicyError("policy status must be draft or active")
     for field in ("uid", "type", "version", "state", "status", "runner"):
@@ -2962,6 +2975,7 @@ def resolve_policy(*, studio_root: Path | str | None = None) -> DistillerModelPo
         index_path=index,
         canary_admissible=not canary_reasons,
         canary_disabled_reasons=tuple(canary_reasons),
+        response_formats=tuple(fm.get("response_formats",[])),
     )
 
 

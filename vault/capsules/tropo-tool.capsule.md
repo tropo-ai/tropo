@@ -10,8 +10,8 @@ supersedes_version: '1.7'
 tier: os
 author: argus
 created: 2026-04-20
-modified: 2026-07-15
-modified_by: argus-a132
+modified: "2026-09-10"
+modified_by: "argus-a177"
 created_by: argus-a28
 status: locked
 locked_by: argus-a53
@@ -52,6 +52,7 @@ tags:
   - v1.56-foundation
 subsystem_hub:
   - 8dd772a0
+s5_uid_rule_sweep_2026_09_05: "Bounded S5 UID guidance amendment under locked spec f0152efa4cd6, implementing Mike's 2026-09-05 ruling to use the uid as minted / per core check 1. By argus-a177, 2026-09-10. Capsule versions, locks, enums, lifecycle declarations, histories and templates preserved. Prior modification attribution: {'modified': '2026-07-15', 'modified_by': 'argus-a132'}."
 ---
 
 # tool — Capsule Definition v1.8
@@ -85,7 +86,7 @@ The 10 slots: `uid`, `name`, `type`, `status`, `owner`, `domain`, `spawnable_by`
 
 | Field | Type | Constraint |
 |---|---|---|
-| `uid` | string (8-hex) | Registry key. Tropo moat. |
+| `uid` | string (per core check 1) | Registry key. Tropo moat. |
 | `name` | string | Dispatch name. Format depends on transport (see Check 6). |
 | `type` | string | Must be `"tool"`. Type discriminator for registry filtering. |
 | `status` | enum | `draft` / `active` / `deprecated` / `superseded` |
@@ -148,7 +149,7 @@ When `audit_required: true`, the harness or Librarian MUST emit an audit record 
 | Field | Type | Purpose |
 |---|---|---|
 | `timestamp` | ISO 8601 datetime | When invocation occurred |
-| `tool_uid` | 8-hex string | The tool's UID (registry key) |
+| `tool_uid` | string (per core check 1) | The tool's UID (registry key) |
 | `tool_name` | string | Dispatch name (for human readability) |
 | `invoker` | string | Agent ID that invoked |
 | `input_digest` | string | SHA-256 hash of input AFTER `audit_redact` field removal |

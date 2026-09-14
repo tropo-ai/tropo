@@ -460,6 +460,16 @@ def observe_status_notes(root: Path, agent: str, gen: str, unified_entry_uid: Op
     p = root / "vault" / "agents" / f"{unified_entry_uid}.md"
     if not p.is_file():
         return False, f"{p} does not exist"
+    from lib.lifecycle_target import resolve, TargetError
+    try:
+        target = resolve(root, agent, gen, allow_retired=True, use_binding=False)
+        entry_text = p.read_text(encoding='utf-8')
+        entry_gen = re.search(r'^generation:\s*[\"\']?([A-Za-z]+[0-9]+)', entry_text, re.M)
+        if (target['retired'] and target['latest_generation'] != gen and entry_gen
+                and entry_gen.group(1) == target['latest_generation']):
+            return True, f"{gen} retired in lineage; successor {target['latest_generation']} owns shared entry, preserved"
+    except TargetError:
+        pass
     text = p.read_text(encoding="utf-8", errors="replace")
     # BOUNDED TO THE ACTUAL SECTION, and absent means absent.
     #

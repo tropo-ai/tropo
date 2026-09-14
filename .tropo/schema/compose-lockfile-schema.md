@@ -51,7 +51,7 @@ The compose-lockfile is a **studio-level** JSON artifact recording every vault t
 }
 ```
 
-`vaults` is keyed by the mounted vault's 8-hex UID (the vault-node UID from its manifest's `uid:` field) — this is also the segment key the composed index assigns records to (signed **I1**, [dd16c90c](../../vault/files/dd16c90c.md): segment = vault-node UID; one-clone-per-vault-UID guarantees no UID appears under two segment tags).
+`vaults` is keyed by the mounted vault's UID per core check 1 (the vault-node UID from its manifest's `uid:` field) — this is also the segment key the composed index assigns records to (signed **I1**, [dd16c90c](../../vault/files/dd16c90c.md): segment = vault-node UID; one-clone-per-vault-UID guarantees no UID appears under two segment tags).
 
 ---
 
@@ -61,7 +61,7 @@ Every record under `vaults.<vault_uid>` is a JSON object with the following fiel
 
 ```json
 {
-  "vault_uid": "<8-char-hex>",
+  "vault_uid": "<uid>",
   "resolved_commit": "<full git commit hash>",
   "manifest_version": "<semver string, from the mounted manifest's version: field>",
   "contract_hash": "<sha256 hex digest of the canonical JSON dump of the contract block>",
@@ -78,7 +78,7 @@ Every record under `vaults.<vault_uid>` is a JSON object with the following fiel
 ### Field Reference
 
 #### `vault_uid` — required
-- **Type:** string, 8-char lowercase hex (`^[0-9a-f]{8}$`)
+- **Type:** string; the uid as minted, per core check 1
 - **Source:** the mounted vault's own manifest `uid:` field
 - **Purpose:** primary key (duplicated as the dict key + inside the record for self-description when a record is extracted/logged standalone)
 

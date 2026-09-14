@@ -40,7 +40,7 @@ from lib.loop_metering import (  # noqa: E402
     worst_case_request_cost,
     worst_case_request_cost_nano_usd,
 )
-from lib import daily_spend, metered_model  # noqa: E402
+from lib import daily_spend, metered_model, llm  # noqa: E402
 from lib.distiller_model_policy import (  # noqa: E402
     CANARY_MAX_CALLS,
     CANARY_MAX_RESERVED_NANO_USD,
@@ -719,7 +719,9 @@ class LoopMeteringGateway:
             raise MeteringContractError("Distiller policy is not canary-admissible")
         task = headers["x-tropo-task"]
         route = policy.route(task)
-        metered_model.validate_locked_request_body(task, request_data)
+        canonical_request=metered_model.validate_locked_request_body(task, request_data)
+        response_format=llm.response_format_from_request(task,request_data)
+        metered_model.validate_response_format_policy(task,response_format,policy,admission_mode)
         model = request_data.get("model")
         if (
             headers["x-tropo-model"] != route.model
@@ -767,6 +769,8 @@ class LoopMeteringGateway:
             segment_classes=segments,
             gateway_request_id=str(flow.id),
             minimum_worst_case_nano_usd=exact_worst_case_nano_usd,
+            request_sha256=hashlib.sha256(canonical_request).hexdigest(),
+            require_request_binding=response_format is not None,
         )
         return {
             "record": record,
@@ -1027,4 +1031,3 @@ class LoopMeteringGateway:
 
 
 addons = [LoopMeteringGateway()]
-

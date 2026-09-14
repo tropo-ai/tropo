@@ -12,14 +12,15 @@ owner: argus
 author: argus-a130
 created: '2026-07-13'
 created_by: argus-a130
-modified: '2026-08-09'
-modified_by: argus-a147
+modified: "2026-09-10"
+modified_by: "argus-a177"
 v1_1_s4_lock_break: "Mike authorized Argus to proceed 2026-08-09 after S4 review. Aligns the capsule with the locked S4 single-source cut: Tier-1 canonical os-config 8f6ea459 retires; .tropo/boot-config.md points to canonical playbook 99341618; Tier-2 cf8c3be9 remains the sole live os-config instance. Adds the removal direction to governance and updates pairing validation. No new tier or mint path."
 schema_version: 2
 extraction_scope: ship
 governed_by: 8dd772a0
 provenance_note: "Authored per the Mike-walked Type Disposition sheet (5dcbadbd Table A row 8, verdict GOVERN — 'these are the boot contract itself; tiny capsule, kernel-class'). Follows the capsule-of-capsules mold (38c63381, Mike-locked 2026-07-13). S2 activation 0d9f89bc."
 tags: [capsule-definition, os-config, boot-contract, kernel-class, governed-autonomy-s2]
+s5_uid_rule_sweep_2026_09_05: "Bounded S5 UID guidance amendment under locked spec f0152efa4cd6, implementing Mike's 2026-09-05 ruling to use the uid as minted / per core check 1. By argus-a177, 2026-09-10. Capsule versions, locks, enums, lifecycle declarations, histories and templates preserved. Prior modification attribution: {'modified': '2026-08-09', 'modified_by': 'argus-a147'}."
 ---
 
 # os-config — Capsule Definition
@@ -37,7 +38,7 @@ dev-spec, never a minting gesture.
 
 | Field | Constraint |
 |---|---|
-| `uid` | 8-hex (existing: `8f6ea459`, `cf8c3be9`) |
+| `uid` | the uid as minted (existing: `8f6ea459`, `cf8c3be9`) |
 | `type` | `os-config` (literal) |
 | `tier` | `1` (retired historical Tier-1 instances only) or `2` (live Studio config) |
 | `status` | `published` (live boot contract) → `retired` (superseded by a locked migration) |

@@ -1,5 +1,5 @@
 ---
-uid: <8-char-hex>
+uid: <uid>
 type: document
 status: published
 title: <Vault Name> — Executive Dashboard

@@ -14,8 +14,8 @@ v3_3_amendment_note: 'v3.2 -> v3.3 amendment 2026-07-13 by talos-t29 per Mike-lo
 tier: os
 author: argus
 created: 2026-04-21
-modified: 2026-07-22
-modified_by: talos-t35
+modified: "2026-09-10"
+modified_by: "argus-a177"
 status: active
 last_locked_at: 2026-05-07
 last_locked_by: argus-a49
@@ -62,6 +62,7 @@ tags:
   - per-step-rich-schema
   - same-as-executor-verifier
   - exit-criteria-dsl
+s5_uid_rule_sweep_2026_09_05: "Bounded S5 UID guidance amendment under locked spec f0152efa4cd6, implementing Mike's 2026-09-05 ruling to use the uid as minted / per core check 1. By argus-a177, 2026-09-10. Capsule versions, locks, enums, lifecycle declarations, histories and templates preserved. Prior modification attribution: {'modified': '2026-07-22', 'modified_by': 'talos-t35'}."
 ---
 
 # pipeline — Capsule Definition v3.0
@@ -88,7 +89,7 @@ Failure mode prevented at v3.0: memory-resident step discipline (an agent readin
 
 | Field | Type | Constraint |
 |---|---|---|
-| `uid` | 8-hex | Per core. Every WorkflowNode has its own UID and vault entry. |
+| `uid` | the uid as minted | Per core. Every WorkflowNode has its own UID and vault entry. |
 | `type` | literal | `pipeline` (pipeline is its own top-level type in v2, not a playbook subtype) |
 | `subtype` | literal | `workflow-node` — every entry in this capsule hierarchy is a WorkflowNode; subtype is fixed |
 | `name` | string | ≤120 chars. Human-readable (e.g., "Release Pipeline", "Research Stage", "Draft Step"). |
@@ -353,7 +354,7 @@ Core checks inherited. (Two additional essential checks ship in pipeline-run.cap
   cascade_spec:
     generates_project_plan: true        # boolean (required); if true, activation authors a type: project-plan capsule member_of activation-root-project (project-plan.capsule v1.4 governs)
     spawns_workstreams:                 # array (required if cascade_spec present); 0..n entries
-      - pipeline_uid: <8-hex>           # required; resolves to type:pipeline AND role:"workstream" AND status:active OR status:locked
+      - pipeline_uid: <uid>           # required; resolves to type:pipeline AND role:"workstream" AND status:active OR status:locked
         name: "<workstream name>"       # required; human-readable; ≤120 chars
         owner_agent_class: <string>     # required; functional-class agent identifier (no proper-name characters)
         member_of_project_plan: true    # boolean (required if generates_project_plan: true)

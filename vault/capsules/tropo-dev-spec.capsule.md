@@ -11,7 +11,7 @@ lifecycle_pairing_amendment_2026_08_16: "v1.8 -> v1.9 amendment 2026-08-16 by ta
 mint_mode: human
 mint_template: vault/capsules/templates/dev-spec.template.md
 mint_template_version: '1.1'
-mint_template_sha256: 6e887c0dc6b3d1f794c8c67faf3842e40b7364ec6351cdb3db6828337306a10d
+mint_template_sha256: 444e0966ddc257039bf14acef499c6e84485a2b4ee9b5c6baa77f7b22d59441e
 mint_output_home: vault/files
 template_enforced_from: '2026-07-17'
 template_enforced_from_note: 'ADDED 2026-07-31 per core.capsule v1.9 §Governance Rule 11 (OPTIONAL `template_enforced_from`). Value is the date THIS capsule''s §Template leg was authored, derived from the first commit introducing the ## §Template heading in this file and cross-checked against this capsule''s own changelog/amendment note. Declares the mint-time contract''s start so instances predating the scaffold are not judged against it. One-line enforcement-scope metadata; no schema/enum/state-machine/template change, so no version bump (the extraction_scope sweep precedent).'
@@ -30,9 +30,9 @@ v1_1_amendment_note: 'v1.0 → v1.1 amendment 2026-05-28 by Argus A87 captain-mo
 tier: os
 author: argus-a80
 created: 2026-05-23
-modified: '2026-08-29'
+modified: "2026-09-10"
 created_by: argus-a80
-modified_by: argus-a163
+modified_by: "argus-a177"
 status: locked
 lifecycle_pairing:
   terminal_statuses: [done]
@@ -62,6 +62,7 @@ pattern_family: spec-family
 v1_0_authoring_context: 'Authored by Argus A80 2026-05-23 as the third *-spec capsule per c3dc9f00 v0.2 §1 (renamed from ''design-spec'' to ''dev-spec'' per Mike-A80 walk 2026-05-23 to avoid collision with locked design-spec.capsule v2.1 at UID de5160c0). Locked at v1.0 per Mike-G57 velocity calibration ''v1.0 capsules will be easy ... done by end of work day'' + the locked Captain''s Briefing v3.0 §Three-Pipeline Substrate-Enforcement direction. Composes with doc-spec.capsule v1.0 + test-spec.capsule v1.0 (forthcoming this cycle); together they form the *-spec family — symmetric activation-input shape across dev / doc / test pipelines per the v1.46 pipeline-runtime engine. Mike-A80 framing: ''It''s like an ignition key that fits.'''
 subsystem_hub:
   - 8dd772a0
+s5_uid_rule_sweep_2026_09_05: "Bounded S5 UID guidance amendment under locked spec f0152efa4cd6, implementing Mike's 2026-09-05 ruling to use the uid as minted / per core check 1. By argus-a177, 2026-09-10. Capsule versions, locks, enums, lifecycle declarations, histories and templates preserved. Prior modification attribution: {'modified': '2026-08-29', 'modified_by': 'argus-a163'}."
 ---
 
 # dev-spec — Capsule Definition v1.10
@@ -109,7 +110,7 @@ The dev-pipeline engine refuses to activate without a compliant dev-spec entry. 
 
 Every substrate-ref is a non-empty string classified in this strict order:
 
-1. **UID** — exactly eight lowercase hexadecimal characters.
+1. **UID** — the uid as minted, per core check 1.
 2. **Path** — either contains `/` OR is a root filename matching `^[A-Za-z0-9._-]+\.[A-Za-z0-9]+$` (for example `CLAUDE.md`); it is canonical POSIX Studio-relative syntax with no leading `/` or `./`, no `.`/`..` segments, no backslash/NUL/repeated separator, and no symlink/root escape when it exists. A directory target may retain one trailing `/` only when the dev-spec declares that directory as the substrate boundary.
 3. **Opaque planned identifier** — contains no `/`, is not UID-shaped, is not root-file-shaped, and matches `^[a-z][a-z0-9.-]*$` (for example `gardener-body-judge`). It is legal only as an exact `committed_substrate.target` declaration; no slug inference is permitted.
 

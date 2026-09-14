@@ -1311,14 +1311,18 @@ class TemplateBearingScanScopeTests(unittest.TestCase):
     def test_the_same_text_without_the_type_still_reports_everything(self):
         """The control. Without this, the test above could pass on empty input.
 
-        Same bytes, no entry type: every token must still be found, which proves
-        the fixture actually contains the tokens the exclusion is suppressing.
+        Same bytes, the raw token patterns with no region exclusion: every
+        token must still be found, which proves the fixture actually contains
+        the tokens the exclusion is suppressing. Until f0153f767778 this called
+        the scanners with no entry type; fences are now blanked in every type,
+        so the untyped scan no longer sees these fenced tokens and would prove
+        nothing about the fixture.
         """
         self.assertEqual(
-            len(template_leg.find_stray_mint_tokens(self.CAPSULE)), 4
+            len(template_leg.MINT_TOKEN_RE.findall(self.CAPSULE)), 4
         )
         self.assertEqual(
-            len(template_leg.find_required_placeholders(self.CAPSULE)), 1
+            len(template_leg.REQUIRED_PLACEHOLDER_RE.findall(self.CAPSULE)), 1
         )
 
     def test_a_real_stray_token_in_capsule_prose_still_reds(self):
@@ -1349,10 +1353,58 @@ class TemplateBearingScanScopeTests(unittest.TestCase):
         )
 
     def test_no_other_type_gains_the_exemption(self):
-        """A note with tokens in a fence is still an unfilled instance."""
-        note = self.CAPSULE.replace("type: capsule-definition", "type: note")
-        self.assertEqual(len(template_leg.find_stray_mint_tokens(note, "note")), 4)
-        self.assertEqual(len(template_leg.find_required_placeholders(note, "note")), 1)
+        """Uncoded prose still reds in every type; only a capsule loses its leg.
+
+        Supersedes the 2026-08-23 scope on the fence axis (task f0153f767778,
+        v1.97 board row C4). Argus A155 ruled then "Inline is prose, a fence is
+        a scaffold", and this test asserted a `note`'s FENCED tokens still red.
+        His stated reason was that every known false positive sat in an inline
+        span and none in a fence. The founder's v1.96 acceptance round produced
+        the first two in fences, in an ordinary `document` and a `project` (Po's
+        Finding 8b, Darin's Finding 14), and the board row ruled the direction:
+        a fence is quoted code in every type now, and the old assertion is gone
+        on purpose rather than worked around.
+
+        What this test still guards is the part of the exemption that carries
+        the real risk. (1) An unfilled token or REQUIRED placeholder in ordinary
+        uncoded prose reds in every type, template-bearing or not, so the
+        widening cannot become "scan nothing". (2) The §Template-leg exclusion
+        stays capsule-definition-only: an unfenced token under a §Template
+        heading is contract in a capsule and an unfilled slot in a note.
+        """
+        prose = (
+            "---\nuid: 'aa11bb23'\ntype: {type}\n---\n\n"
+            "# Some Entry\n\n"
+            "Prose that leaked <<MINT:uid>> and <!-- REQUIRED: fill me --> in.\n"
+        )
+        for entry_type in ("note", "document", "project", "task", "capsule-definition", None):
+            with self.subTest(entry_type=entry_type):
+                text = prose.format(type=entry_type)
+                self.assertEqual(
+                    template_leg.find_stray_mint_tokens(text, entry_type), ["<<MINT:uid>>"]
+                )
+                self.assertEqual(
+                    template_leg.find_required_placeholders(text, entry_type), ["fill me"]
+                )
+
+        unfenced_leg = self.CAPSULE.replace(
+            "## §Template (companion scaffold)\n\n",
+            "## §Template (companion scaffold)\n\n"
+            "Unfenced scaffold prose: <<MINT:title>> <!-- REQUIRED: scaffold slot -->\n\n",
+        )
+        self.assertEqual(
+            template_leg.find_stray_mint_tokens(unfenced_leg, "capsule-definition"), []
+        )
+        self.assertEqual(
+            template_leg.find_required_placeholders(unfenced_leg, "capsule-definition"), []
+        )
+        note = unfenced_leg.replace("type: capsule-definition", "type: note")
+        self.assertEqual(
+            template_leg.find_stray_mint_tokens(note, "note"), ["<<MINT:title>>"]
+        )
+        self.assertEqual(
+            template_leg.find_required_placeholders(note, "note"), ["scaffold slot"]
+        )
 
     def test_an_unclosed_fence_grants_no_exemption(self):
         """A fence that never closes is malformed, not a licence.
@@ -1404,9 +1456,17 @@ class TemplateBearingScanScopeTests(unittest.TestCase):
         self.assertEqual(
             template_leg.find_required_placeholders(capsule, "capsule-definition"), []
         )
-        # Control: the tokens really are in the fixture.
-        self.assertEqual(len(template_leg.find_stray_mint_tokens(capsule)), 3)
-        self.assertEqual(len(template_leg.find_required_placeholders(capsule)), 2)
+        # Control: the tokens really are in the fixture. Counted with the raw
+        # patterns: since f0153f767778 an untyped scan blanks fences too, so it
+        # no longer sees the scaffold's fenced tokens.
+        self.assertEqual(len(template_leg.MINT_TOKEN_RE.findall(capsule)), 3)
+        self.assertEqual(len(template_leg.REQUIRED_PLACEHOLDER_RE.findall(capsule)), 2)
+        # And the leg exclusion is doing work of its own: the changelog row
+        # under §Template is unfenced, so a note still reports it.
+        self.assertEqual(
+            template_leg.find_stray_mint_tokens(capsule, "note"),
+            ["<<MINT:date>>", "<<MINT:author>>"],
+        )
 
     def test_blanking_preserves_offsets_so_findings_still_describe_the_file(self):
         scannable = template_leg.scannable_instance_text(
@@ -1429,10 +1489,11 @@ class InlineCodeSpanCitationIsVocabularyInEveryTypeTests(unittest.TestCase):
     §Template leg) never reached them. Fixed by blanking inline code spans in
     `scannable_instance_text()` unconditionally, ahead of the type gate.
 
-    Unlike the fence/§Template-leg exclusion this widening is NOT scoped to
+    Unlike the §Template-leg exclusion this widening is NOT scoped to
     `_TEMPLATE_BEARING_TYPES` — deliberately: every known false positive sits
     in an inline span, in a type that doesn't carry a template contract at
-    all, so the exclusion has to reach every type to fix them.
+    all, so the exclusion has to reach every type to fix them. Fences joined
+    it in every type at v1.97 (f0153f767778); see the last test in this class.
     """
 
     def test_the_token_vocabulary_table_no_longer_false_refuses(self):
@@ -1499,25 +1560,35 @@ class InlineCodeSpanCitationIsVocabularyInEveryTypeTests(unittest.TestCase):
             template_leg.find_stray_mint_tokens(bare, "note"), ["<<MINT:uid>>"]
         )
 
-    def test_the_fence_exemption_does_not_leak_to_non_template_types(self):
-        """The scoping decision this fix deliberately did NOT make.
+    def test_a_fenced_citation_is_quoted_code_in_every_type(self):
+        """Fences widened to every type too (f0153f767778, v1.97 board row C4).
 
-        `test_no_other_type_gains_the_exemption` already pins this for the
-        original fixture; this is the same guarantee stated as its own
-        mutation so the two widenings (inline spans vs. fences) can never be
-        conflated by a future edit that touches one and assumes the other
-        moved with it. A `note`'s FENCED token is still an unfilled instance
-        — only the SINGLE-backtick inline-span axis widened to every type.
+        Until 2026-09-09 this test was `..._fence_exemption_does_not_leak_to_
+        non_template_types` and asserted the opposite: a `note`'s FENCED token
+        still red, only the inline-span axis widened. Po's Finding 8b (a
+        `document` quoting a mint token in a code sample) and Darin's Finding
+        14 (a `project` quoting a REQUIRED placeholder the same way) were the
+        first false positives inside fences, and both scanners share the one
+        region function, so both went blind together.
+
+        Direct A/B, the record's own verification: the same token and
+        placeholder inside a closed fence are empty for both scanners; bare in
+        prose they are unchanged. Both halves matter, since empty everywhere
+        would mean the scanner stopped working.
         """
-        text = (
-            "---\nuid: 'aa00aa06'\ntype: note\n---\n\n"
-            "~~~markdown\n"
-            "uid: <<MINT:uid>>\n"
-            "~~~\n"
-        )
-        self.assertEqual(
-            template_leg.find_stray_mint_tokens(text, "note"), ["<<MINT:uid>>"]
-        )
+        for fence in ("```", "~~~"):
+            for entry_type in ("document", "project", "note", None):
+                with self.subTest(fence=fence, entry_type=entry_type):
+                    fenced = f"{fence}\n<<MINT:title>>\n<!-- REQUIRED: x -->\n{fence}\n"
+                    bare = "<<MINT:title>> and <!-- REQUIRED: x --> in prose"
+                    self.assertEqual(template_leg.find_stray_mint_tokens(fenced, entry_type), [])
+                    self.assertEqual(template_leg.find_required_placeholders(fenced, entry_type), [])
+                    self.assertEqual(
+                        template_leg.find_stray_mint_tokens(bare, entry_type), ["<<MINT:title>>"]
+                    )
+                    self.assertEqual(
+                        template_leg.find_required_placeholders(bare, entry_type), ["x"]
+                    )
 
 
 class DesignBriefTitleRequiredTests(unittest.TestCase):
@@ -1594,6 +1665,76 @@ class DesignBriefTitleRequiredTests(unittest.TestCase):
         row = next(row for row in rows if row.get("uid") == uid)
         self.assertEqual(row["title"], title)
         self.assertEqual(row["path"], path.relative_to(self.root).as_posix())
+
+
+class TitleHelpStatesTheRefusalRuleTests(unittest.TestCase):
+    """Darin's Finding 13 on the founder's test of the v1.96 box (task
+    f0153f767778): `--title`'s help said "the note type is EXEMPT", naming one
+    type, while the guard refuses `--title` for EVERY type whose template has
+    no `<<MINT:title>>` token. He read the help, tried `--title` on `project`,
+    and got a refusal the help never warned about.
+
+    The help now states the rule and names its examples. This test holds the
+    help to the guard: every type the help names as refusing really has no
+    title token, a type that has one is not named, and the CLI's own refusal
+    fires for a named type other than note, writing nothing. The guard itself
+    is untouched; this class exists so help and guard cannot drift apart
+    again."""
+
+    HELP_EXAMPLES_RE = re.compile(
+        r"a type whose template has no such token \(([^)]*?),? and any other of that shape\) "
+        r"refuses --title"
+    )
+
+    def _help(self) -> str:
+        result = subprocess.run(
+            [sys.executable, str(TOOLS / "tropo-mint-id.py"), "--help"],
+            cwd=ROOT, text=True, capture_output=True, check=False, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return " ".join(result.stdout.split())
+
+    def test_help_names_the_rule_not_one_exempt_type(self):
+        help_text = self._help()
+        self.assertNotIn("the note type is EXEMPT", help_text)
+        match = self.HELP_EXAMPLES_RE.search(help_text)
+        self.assertIsNotNone(match, help_text)
+        assert match is not None
+        named = [name.strip() for name in match.group(1).split(",") if name.strip()]
+        self.assertEqual(named, ["note", "project"])
+        for type_name in named:
+            with self.subTest(type_name=type_name):
+                self.assertFalse(
+                    template_leg.declares_title(template_leg.load_mint_template(ROOT, type_name)),
+                    f"the help says {type_name} refuses --title, but its template "
+                    "carries a title token",
+                )
+        # The negative control: a type that does carry the token is not named.
+        self.assertTrue(template_leg.declares_title(template_leg.load_mint_template(ROOT, "task")))
+        self.assertNotIn("task", named)
+
+    def test_the_cli_refuses_title_on_project_as_the_help_now_says(self):
+        fixtures = _load("title_help_canonical_fixture", TOOLS / "tests/test_identity_layer_v194.py")
+        fixture = fixtures._FlagFixture()
+        self.addCleanup(fixture.close)
+        root = fixture.root
+        fixture.set_readable_minting(True)
+        for relative in (
+            "vault/capsules/tropo-project.capsule.md",
+            "vault/capsules/templates/project.template.md",
+        ):
+            shutil.copy2(ROOT / relative, root / relative)
+        (root / template_leg.MINT_REGISTRY_REL).write_bytes(
+            template_leg.build_mint_registry_bytes(root))
+        before = sorted(p.name for p in (root / "vault/files").glob("*.md"))
+        result = subprocess.run(
+            [sys.executable, str(root / "vault/tools/tropo-mint-id.py"),
+             "--type", "project", "--author", "fixture-agent", "--title", "Darin's Project"],
+            cwd=root, text=True, capture_output=True, check=False, timeout=300)
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("no <<MINT:title>> token", result.stderr)
+        self.assertIn("--title is not accepted for this type", result.stderr)
+        self.assertEqual(result.stdout.strip(), "")
+        self.assertEqual(sorted(p.name for p in (root / "vault/files").glob("*.md")), before)
 
 
 class AMintTokenHeadingIsNeverARequiredSectionTests(unittest.TestCase):

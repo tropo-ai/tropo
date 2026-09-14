@@ -105,7 +105,7 @@ def missing_concepts(playbook_text: str, concepts: dict) -> list[str]:
 
 class ColdBoxFirstBoot(BuiltBoxCase):
     """AC1, as re-ruled by Mike at the v1.95 walk (Spine A AC8, 2026-09-05): the
-    render SHIPS in the box, produced by Step 9b2 from the box's own index with
+    render SHIPS in the box, produced by Step 9b2 from the box's own governed files with
     the box's own renderer, and first boot VERIFIES it (--check-stale FRESH)
     rather than generating it blind. The rule this class pinned until v1.95 —
     nothing pre-rendered — is reversed; the fixture now runs Step 9b2 itself,

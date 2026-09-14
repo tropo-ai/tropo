@@ -64,6 +64,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Mapping, Optional
+import math
 
 _TOOLS_DIR = Path(__file__).resolve().parent.parent
 if str(_TOOLS_DIR) not in sys.path:
@@ -310,7 +311,7 @@ class Weights:
         import json
 
         return json.dumps(
-            {name: round(getattr(self, name), 6) for name in FEATURE_NAMES},
+            {name: round(getattr(self, name), 6) for name in self.as_dict()},
             ensure_ascii=False,
             allow_nan=False,
             separators=(",", ":"),
@@ -329,6 +330,148 @@ class Weights:
 DEFAULT_WEIGHTS = Weights(
     layer=0.45, state=0.30, connectivity=0.20, decay=-0.15, relation=0.35
 )
+
+
+# General v2 profile, frozen after preserving the initial candidate failure.
+# Legacy calls use DEFAULT_WEIGHTS and the five original features.
+CURRENT_PROFILE_ID = "orient-current-ranking/4"
+CURRENT_FEATURE_NAMES = FEATURE_NAMES + ("recency", "retrieval_match")
+RECENCY_CAP = 0.05
+RECENCY_WINDOW_DAYS = 30.0
+RETRIEVAL_MATCH_CAP = 0.75
+POSITIVE_STRUCTURAL_BUDGET = 0.20
+LEXICAL_COVERAGE_SHARE = 0.85
+TITLE_TAG_COVERAGE_SHARE = 0.15
+
+
+
+def current_profile_definition():
+    """Named-query v4; caps and ordinary lexical arithmetic remain v2."""
+    return {"id": CURRENT_PROFILE_ID, "base_weights": DEFAULT_WEIGHTS.as_dict(),
+        "feature_order": list(CURRENT_FEATURE_NAMES),
+        "structural_prior": {"maximum_positive_sum": POSITIVE_STRUCTURAL_BUDGET,
+            "scale": "budget / sum(positive post-tilt structural weights)",
+            "decay": "same proportional scale retains negative penalty semantics"},
+        "recency": {"weight": RECENCY_CAP, "window_days": RECENCY_WINDOW_DAYS,
+            "formula": "max(0, 1 - age_days / window_days)", "source": "declared modified",
+            "missing_invalid_future": "unknown with zero contribution"},
+        "retrieval_match": {"weight": RETRIEVAL_MATCH_CAP,
+            "coverage_share": LEXICAL_COVERAGE_SHARE, "title_tag_share": TITLE_TAG_COVERAGE_SHARE,
+            "idf": "1 + log((1 + visible_document_count) / (1 + visible_document_frequency))",
+            "coverage": "sum visible-IDF of matched distinct query terms / sum visible-IDF of query terms",
+            "value": "min(1, coverage_share * any_field_coverage + title_tag_share * title_tag_coverage)",
+            "fields": ["title", "tags", "description", "body"],
+            "intent_terms": "original question plus caller terms; task title/tags only when there is no question",
+            "explicit_override": "caller include/task, or declared reference only in an explicit task context",
+            "inferred_anchor_reference": "structural evidence only, never full lexical override",
+            "named_query": {"value": 1.0, "title": "ordered full or subtitle-delimited core phrase; >=2 content tokens and >=12 characters",
+                "tag": "whole symbolic tag or leading hyphen-delimited topic component; letters and digits; whole query boundary",
+                "scope": "original question and visible metadata only; distinct from explicit selection"},
+            "inferred_query_seed_relation_score": RELATION_STRUCTURAL},
+        "task_tilt": "existing tilt before proportional structural scale", "tie_break": "score descending, UID ascending",
+        "no_age_suppression": True, "legacy_without_context": "unchanged five-feature profile and serialization",
+        "body_evidence": "verified source/cache before K; projection stub is never imported body evidence"}
+
+
+@dataclass(frozen=True)
+class RankingContext:
+    """Caller-bound visible metadata, not a second ranking pass.
+
+    modified/reference_timestamp carry parsed declaration evidence from the
+    current-context adapter; reference_time retains the explicit input spelling.
+    The ranker never discovers a timestamp or reads a clock.
+    """
+    viewer: object
+    reference_time: object
+    modified: Mapping[str, object]
+    matches: Mapping[str, Mapping[str, bool]]
+    index_as_of: str
+    reference_timestamp: Optional[Mapping] = None
+    query_terms: tuple = ()
+    document_frequencies: Optional[Mapping] = None
+    visible_document_count: int = 0
+    explicit_task_context: bool = False
+
+
+@dataclass(frozen=True)
+class CurrentWeights(Weights):
+    recency: float = RECENCY_CAP
+    retrieval_match: float = RETRIEVAL_MATCH_CAP
+
+    def as_dict(self):
+        return {**super().as_dict(), "recency": self.recency, "retrieval_match": self.retrieval_match}
+
+
+def recency_feature(modified, reference):
+    """Pure bounded arithmetic on explicitly parsed declarations, never clocks.
+
+    The current-context adapter parses ISO values and retains their provenance.
+    Legacy graph determinism has no calendar dependency through this function.
+    """
+    modified = modified if isinstance(modified, Mapping) else {}
+    reference = reference if isinstance(reference, Mapping) else {}
+    detail = {"status": "unknown", "source_field": "modified",
+              "declared_value": modified.get("declared_value"),
+              "declared_type": modified.get("declared_type"),
+              "reference_time": reference.get("declared_value"), "age_days": None,
+              "provenance": "caller-bound viewer-visible declared metadata"}
+    def valid(value):
+        return type(value) in (float, int) and math.isfinite(value)
+    if not valid(reference.get("epoch_seconds")):
+        return 0.0, {**detail, "reason": "reference-time-unavailable"}
+    if not valid(modified.get("epoch_seconds")):
+        return 0.0, {**detail, "reason": "modified-time-unavailable"}
+    age_days = (reference["epoch_seconds"] - modified["epoch_seconds"]) / 86400.0
+    if age_days < 0:
+        return 0.0, {**detail, "reason": "future-modified-time"}
+    return max(0.0, 1.0 - age_days / RECENCY_WINDOW_DAYS), {
+        **detail, "status": "valid", "reason": None, "age_days": age_days,
+        "resolved_timestamp": modified.get("normalized_utc")}
+
+
+def lexical_term_weights(context):
+    """Visible-scope IDF only; hidden records cannot affect any denominator."""
+    count = context.visible_document_count
+    frequencies = context.document_frequencies or {}
+    if type(count) is not int or count < 0:
+        raise ValueError("invalid visible lexical corpus size")
+    result = {}
+    for term in context.query_terms:
+        frequency = frequencies.get(term, 0)
+        if type(frequency) is not int or not 0 <= frequency <= count:
+            raise ValueError("invalid visible lexical document frequency")
+        result[term] = 1.0 + math.log((1.0 + count) / (1.0 + frequency))
+    return result
+
+
+def retrieval_match_feature(relation, supplied, term_weights=None, explicit_task_context=False):
+    """Graded original-intent evidence; inferred-anchor edges remain structural."""
+    supplied = supplied if isinstance(supplied, Mapping) else {}
+    fields = supplied.get("term_matches") or {}
+    weights = term_weights or {}
+    known = set(weights)
+    matched = {name: set(fields.get(name) or ()) & known for name in ("title", "tags", "description", "body")}
+    any_field = set().union(*matched.values())
+    title_tags = matched["title"] | matched["tags"]
+    denominator = sum(weights.values())
+    coverage = sum(weights[term] for term in sorted(any_field)) / denominator if denominator else 0.0
+    title_coverage = sum(weights[term] for term in sorted(title_tags)) / denominator if denominator else 0.0
+    declared = relation in {"ref-of-task", "ref-to-task", "refs"}
+    explicit = supplied.get("explicit") is True
+    override = explicit or (explicit_task_context and declared)
+    named = supplied.get("named_query") or {}
+    named_title = bool(named.get("titles"))
+    named_tag = bool(named.get("tags"))
+    value = 1.0 if override or named_title or named_tag else min(1.0, LEXICAL_COVERAGE_SHARE * coverage + TITLE_TAG_COVERAGE_SHARE * title_coverage)
+    return value, {"kind":"explicit" if override else "named-title" if named_title else "named-topic" if named_tag and any(item.get("basis") == "leading-topic" for item in named.get("tag_matches", ())) else "named-tag" if named_tag else "lexical" if any_field else "none",
+        "named_query": named,
+        "declared_reference":declared, "explicit_selection":explicit,
+        "explicit_task_context":explicit_task_context,
+        "override_basis":"explicit-selection" if explicit else "declared-reference-in-explicit-task" if override else None,
+        "metadata_match":bool(matched["title"] | matched["tags"] | matched["description"]),
+        "body_match":bool(matched["body"]), "inclusion_relation":relation,
+        "term_matches":{name:sorted(terms) for name,terms in matched.items()},
+        "any_field_coverage":coverage, "title_tag_coverage":title_coverage}
 
 
 # --------------------------------------------------------------------------- #
@@ -565,6 +708,15 @@ class FeatureBreakdown:
 
 
 @dataclass(frozen=True)
+class CurrentFeatureBreakdown(FeatureBreakdown):
+    recency: float
+    retrieval_match: float
+
+    def as_dict(self):
+        return {**super().as_dict(), "recency": self.recency, "retrieval_match": self.retrieval_match}
+
+
+@dataclass(frozen=True)
 class RankedMember:
     """One ranked circle member: its UID, final ``score``, the raw feature
     ``breakdown``, and the per-feature ``contributions`` (``weight · feature``).
@@ -580,6 +732,11 @@ class RankedMember:
         # Score-DESCENDING (negated) with a stable ascending-UID tiebreak, so a
         # tie is broken deterministically and reproducibly (AC4).
         return (-self.score, self.uid)
+
+
+@dataclass(frozen=True)
+class CurrentRankedMember(RankedMember):
+    feature_evidence: dict
 
 
 @dataclass(frozen=True)
@@ -644,6 +801,23 @@ class RankedCircle:
         )
 
 
+@dataclass(frozen=True)
+class CurrentRankedCircle(RankedCircle):
+    reference_time: object
+    index_as_of: str
+
+    def canonical(self):
+        import json
+        payload = json.loads(super().canonical())
+        payload["weights"] = self.weights.as_dict()
+        payload["ranking_context"] = {"profile": current_profile_definition(),
+            "reference_time": self.reference_time, "index_as_of": self.index_as_of}
+        for output, member in zip(payload["members"], self.members):
+            output.update(score=member.score, breakdown=member.breakdown.as_dict(),
+                          contributions=dict(member.contributions), feature_evidence=member.feature_evidence)
+        return json.dumps(payload, ensure_ascii=False, allow_nan=False, separators=(",", ":"), sort_keys=True)
+
+
 # --------------------------------------------------------------------------- #
 # rank_circle — the deterministic weighted ordering.                           #
 # --------------------------------------------------------------------------- #
@@ -655,6 +829,7 @@ def rank_circle(
     *,
     projection: ViewerProjection,
     index: RankIndex,
+    ranking_context: Optional[RankingContext] = None,
 ) -> Result:
     """``Result[RankedCircle, GraphError]`` — order the circle's members by the
     weighted structural relevance sum.
@@ -681,6 +856,9 @@ def rank_circle(
     """
 
     members = tuple(getattr(circle, "members", ()) or ())
+    if ranking_context is not None and (type(ranking_context) is not RankingContext or ranking_context.viewer != viewer):
+        return Result.failure(GraphError(GraphErrorCode.GRAPH_UNAVAILABLE,
+            "ranking context is not bound to this viewer"))
 
     # Task-tilt: a deterministic function of the TASK's type. A missing task
     # record simply yields no tilt (the default profile) — ranking a circle does
@@ -688,6 +866,11 @@ def rank_circle(
     task_record = index.record(task_uid)
     task_type = (task_record or {}).get("type") if task_record else None
     effective, tilt = apply_task_tilt(weights, task_type)
+    if ranking_context is not None:
+        positive = sum(max(0.0, value) for value in effective.as_dict().values())
+        scale = POSITIVE_STRUCTURAL_BUDGET / positive if positive else 1.0
+        effective = CurrentWeights(**{name:value * scale for name,value in effective.as_dict().items()})
+        term_weights = lexical_term_weights(ranking_context)
 
     # Pass 1 — segment-local authority per member (REUSED, decay-gated, viewer-
     # independent). Fail closed on any unresolved authority. The circle's max is
@@ -710,6 +893,17 @@ def rank_circle(
         raw_authority = authorities[member.uid]
         connectivity = (raw_authority / max_authority) if max_authority > 0 else 0.0
 
+        relation = getattr(member, "relation", None)
+        specificity = relation_score(relation)
+        feature_evidence = None
+        if ranking_context is not None:
+            recency, recency_evidence = recency_feature(ranking_context.modified.get(member.uid), ranking_context.reference_timestamp)
+            match, match_evidence = retrieval_match_feature(relation, ranking_context.matches.get(member.uid),
+                term_weights, ranking_context.explicit_task_context)
+            if relation == "query-seed" and not (match_evidence["declared_reference"] or match_evidence["explicit_selection"]):
+                specificity = RELATION_STRUCTURAL
+            feature_evidence = {"recency": recency_evidence, "retrieval_match": match_evidence,
+                                "relation": {"source": relation, "value": specificity}}
         breakdown = FeatureBreakdown(
             layer=layer_score(record.get("type")),
             state=state_score(record.get("status"), record.get("state")),
@@ -717,26 +911,31 @@ def rank_circle(
             decay=decay_penalty(record.get("decay")),
             # The circle already carries WHY this member was admitted; the
             # ranker reads that provenance rather than re-deriving any edge.
-            relation=relation_score(getattr(member, "relation", None)),
+            relation=specificity,
         )
+        if ranking_context is not None:
+            breakdown = CurrentFeatureBreakdown(**breakdown.as_dict(), recency=recency, retrieval_match=match)
         contributions = {
             name: getattr(effective, name) * getattr(breakdown, name)
-            for name in FEATURE_NAMES
+            for name in effective.as_dict()
         }
         score = sum(contributions.values())
         ranked.append(
-            RankedMember(
+            (CurrentRankedMember if ranking_context is not None else RankedMember)(
                 uid=member.uid,
                 score=score,
                 breakdown=breakdown,
                 contributions=contributions,
+                **({"feature_evidence": feature_evidence} if ranking_context is not None else {}),
             )
         )
 
     ranked.sort(key=lambda r: r._sort_key())
     return Result.success(
-        RankedCircle(
-            task_uid=task_uid, weights=effective, tilt=tilt, members=tuple(ranked)
+        (CurrentRankedCircle if ranking_context is not None else RankedCircle)(
+            task_uid=task_uid, weights=effective, tilt=tilt, members=tuple(ranked),
+            **({"reference_time":ranking_context.reference_time, "index_as_of":ranking_context.index_as_of}
+               if ranking_context is not None else {})
         )
     )
 
@@ -755,7 +954,8 @@ __all__ = [
     "RELATION_SCORE_DEFAULT",
     "RELATION_SCORES",
     "relation_score",
-    "FEATURE_NAMES",
+    "FEATURE_NAMES", "CURRENT_FEATURE_NAMES", "CURRENT_PROFILE_ID", "RankingContext",
+    "current_profile_definition", "recency_feature", "retrieval_match_feature", "lexical_term_weights",
     "Weights",
     "DEFAULT_WEIGHTS",
     "TILT_DELTA",

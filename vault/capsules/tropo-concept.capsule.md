@@ -7,8 +7,8 @@ version: 1.0
 tier: os
 author: argus
 created: 2026-04-21
-modified: '2026-08-12'
-modified_by: "metis-g107"
+modified: "2026-09-10"
+modified_by: "argus-a177"
 created_by: argus-a30
 status: retired
 locked_by: argus-a30
@@ -37,6 +37,7 @@ pruning:
   judged_at: '2026-08-12T01:04:24Z'
   confidence: 0.95
   normalized_body_hash_judged: db7441af701d71e6ab3da7d94a08b69e74954ffffab7254479be1ec81fb8dc05
+s5_uid_rule_sweep_2026_09_05: "Bounded S5 UID guidance amendment under locked spec f0152efa4cd6, implementing Mike's 2026-09-05 ruling to use the uid as minted / per core check 1. By argus-a177, 2026-09-10. Capsule versions, locks, enums, lifecycle declarations, histories and templates preserved. Prior modification attribution: {'modified': '2026-08-12', 'modified_by': 'metis-g107'}."
 ---
 
 > **⚠️ DEPRECATED as of 2026-04-24 (v3 Decision 1).** The `concept` type is subsumed by [note.capsule (7c47429a)](tropo-note.capsule.md). Ideas, notes, and concepts are all one primitive in v3 — the simplest WorkItem, tagged per context (e.g., `tags: [idea]`, `tags: [product-idea]`). Historical concept instances remain readable and valid; new captures use note. See [Tropo Work v3 Architecture Specification (8b3f1d92)](../../vault/files/8b3f1d92.md) §6 Decision 1.
@@ -238,7 +239,7 @@ Extends `core`. Inherits UID immutability, type immutability, owner/created/modi
 **Tools available:**
 - `vault/00-index.jsonl` — grep before authoring to surface near-duplicates (honors Rule 4, "one concept per idea")
 - Cascade indexes at `vault/00-cascade-*.jsonl` — locate adjacent concepts in the same domain
-- UID generator — 8-hex; inherit the vault convention (`python -c "import secrets; print(secrets.token_hex(4))"`)
+- UID generator — use the uid as minted by `python3 vault/tools/tropo-mint-id.py --kind file`.
 - `vault/files/<uid>.md` writer — the authored concept lives as a flat vault entry; UID is the filename, not a slug
 - [ideate-archive (a1c2e3d4)](../../vault/files/a1c2e3d4.md) — universal `member_of:` fallback when no originating project exists
 

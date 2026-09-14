@@ -8,8 +8,8 @@ tier: os
 author: argus
 created: 2026-06-14
 created_by: argus-a112
-modified: 2026-06-14
-modified_by: argus-a112
+modified: "2026-09-10"
+modified_by: "argus-a177"
 status: draft
 meta_status_rollup:
   to-do:
@@ -38,6 +38,7 @@ tags:
   - market-map
 subsystem_hub:
   - 8dd772a0
+s5_uid_rule_sweep_2026_09_05: "Bounded S5 UID guidance amendment under locked spec f0152efa4cd6, implementing Mike's 2026-09-05 ruling to use the uid as minted / per core check 1. By argus-a177, 2026-09-10. Capsule versions, locks, enums, lifecycle declarations, histories and templates preserved. Prior modification attribution: {'modified': '2026-06-14', 'modified_by': 'argus-a112'}."
 ---
 
 # node — Capsule Definition v1.0
@@ -76,7 +77,7 @@ This capsule was forged because Metis G78 invented the substrate as a hand-built
 
 | Field | Type | Constraint |
 |---|---|---|
-| `uid` | 8-hex | Per core. The **canonical** key; graph edges target `to_uid`. |
+| `uid` | the uid as minted | Per core. The **canonical** key; graph edges target `to_uid`. |
 | `type` | literal | `node`. |
 | `subtype` | enum | `person` / `organization` / `concept`. Extensible (earn-the-abstraction — add `place`/`event`/… via amendment when they pull weight). |
 | `slug` | string | Lowercase-hyphen; **the filename** (`tracy.md`, `karpathy.md`) + the human reference target for `[[wikilinks]]`. This is the one substrate Tropo names by slug, not UID (§5). |
@@ -89,7 +90,7 @@ This capsule was forged because Metis G78 invented the substrate as a hand-built
 
 | Field | Type | Purpose |
 |---|---|---|
-| `edges` | list of objects | The graph relationships. Each: `{verb, to (slug), to_uid (8-hex), source, asof, note}`. Inline list (cheap). Verb vocabulary in §7. |
+| `edges` | list of objects | The graph relationships. Each: `{verb, to (slug), to_uid (the uid as minted), source, asof, note}`. Inline list (cheap). Verb vocabulary in §7. |
 | `tags` | string array | The sort/slice layer (`influencer`, `competitor`, `thesis`, `mindbridge`, `standard`, `wedge-tierN`, …). **`mindbridge` is a forced-private trigger — §4.** |
 | `sources` | string array | Provenance for the node itself. |
 | `name` | string | Optional short identifier distinct from `title`. |

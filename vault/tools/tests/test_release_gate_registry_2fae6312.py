@@ -48,6 +48,22 @@ def refusing(gate_id: str, detail: str = "the world says no"):
     )
 
 
+#: F1 §4 (f01534a55e2b) construction-site update. A Gate may be CONSTRUCTED
+#: without harm/result_meaning/cure — the tests above deliberately construct
+#: bare gates to prove what construction refuses — but it may not be
+#: REGISTERED without them, because a registered gate is a row in the
+#: requirements table a release driver reads instead of tripping the guard.
+#: These fixtures test scheduling and the failure taxonomy, not the table, so
+#: they declare the three fields once, here, rather than thirteen times inline.
+#: The gate that proves the registration refusal itself lives in
+#: tests/f1_s9_cases.py, where it is the subject rather than the scaffolding.
+def registerable(*args, **kwargs) -> Gate:
+    kwargs.setdefault("harm", "fixture gate: no real harm, this is a scheduling test")
+    kwargs.setdefault("result_meaning", "fixture gate: the verdict is the test's subject")
+    kwargs.setdefault("cure", "fixture gate: read the test that registered it")
+    return Gate(*args, **kwargs)
+
+
 class PhaseIsComputedTests(unittest.TestCase):
     """The anti-gaming core."""
 
@@ -127,12 +143,12 @@ class PhaseIsComputedTests(unittest.TestCase):
 class SchedulingTests(unittest.TestCase):
     def registry(self) -> GateRegistry:
         registry = GateRegistry()
-        registry.register(Gate("plan", "planning", ("release_plan",), passing("plan")))
+        registry.register(registerable("plan", "planning", ("release_plan",), passing("plan")))
         registry.register(
-            Gate("bytes", "packaging", ("candidate_bytes",), passing("bytes"))
+            registerable("bytes", "packaging", ("candidate_bytes",), passing("bytes"))
         )
         registry.register(
-            Gate(
+            registerable(
                 "remote",
                 "provider",
                 ("remote_identity",),
@@ -183,7 +199,7 @@ class SchedulingTests(unittest.TestCase):
     def test_a_duplicate_gate_id_is_refused(self):
         registry = self.registry()
         with self.assertRaises(ReleaseGateError):
-            registry.register(Gate("plan", "planning", ("release_plan",), passing("plan")))
+            registry.register(registerable("plan", "planning", ("release_plan",), passing("plan")))
 
 
 class FailureTaxonomyTests(unittest.TestCase):
@@ -194,7 +210,7 @@ class FailureTaxonomyTests(unittest.TestCase):
 
     def test_a_refusal_is_typed_as_a_refusal(self):
         registry = GateRegistry()
-        registry.register(Gate("no", "member-state", ("release_plan",), refusing("no")))
+        registry.register(registerable("no", "member-state", ("release_plan",), refusing("no")))
         outcome = registry.run_phase("lock-static", self.context())[0]
         self.assertEqual(outcome.verdict, VERDICT_REFUSED)
         self.assertEqual(outcome.failure_kind, FAILURE_REFUSAL)
@@ -212,7 +228,7 @@ class FailureTaxonomyTests(unittest.TestCase):
             raise TimeoutError("provider did not answer")
 
         registry = GateRegistry()
-        registry.register(Gate("flaky", "provider", ("release_plan",), explode))
+        registry.register(registerable("flaky", "provider", ("release_plan",), explode))
 
         outcome = registry.run_phase("lock-static", self.context())[0]
 
@@ -222,7 +238,7 @@ class FailureTaxonomyTests(unittest.TestCase):
 
     def test_absent_inputs_skip_rather_than_pass(self):
         registry = GateRegistry()
-        registry.register(Gate("plan", "planning", ("release_plan",), passing("plan")))
+        registry.register(registerable("plan", "planning", ("release_plan",), passing("plan")))
 
         outcome = registry.run_phase("lock-static", {"release_plan": None})[0]
 
@@ -232,7 +248,7 @@ class FailureTaxonomyTests(unittest.TestCase):
     def test_a_verifier_returning_the_wrong_type_is_a_defect(self):
         registry = GateRegistry()
         registry.register(
-            Gate("sloppy", "planning", ("release_plan",), lambda ctx: True)
+            registerable("sloppy", "planning", ("release_plan",), lambda ctx: True)
         )
         with self.assertRaises(ReleaseGateError):
             registry.run_phase("lock-static", self.context())
@@ -240,7 +256,7 @@ class FailureTaxonomyTests(unittest.TestCase):
     def test_a_verifier_cannot_answer_for_another_gate(self):
         registry = GateRegistry()
         registry.register(
-            Gate(
+            registerable(
                 "honest",
                 "planning",
                 ("release_plan",),
@@ -265,7 +281,7 @@ class EvidenceTests(unittest.TestCase):
         run_dir = self.scratch() / "run"
         registry = GateRegistry()
         registry.register(
-            Gate(
+            registerable(
                 "remote",
                 "provider",
                 ("remote_identity",),
@@ -292,9 +308,9 @@ class EvidenceTests(unittest.TestCase):
     def test_evidence_appends_across_phases(self):
         run_dir = self.scratch() / "run"
         registry = GateRegistry()
-        registry.register(Gate("plan", "planning", ("release_plan",), passing("plan")))
+        registry.register(registerable("plan", "planning", ("release_plan",), passing("plan")))
         registry.register(
-            Gate("bytes", "packaging", ("candidate_bytes",), passing("bytes"))
+            registerable("bytes", "packaging", ("candidate_bytes",), passing("bytes"))
         )
         context = {"release_plan": "p", "candidate_bytes": b"zip"}
 

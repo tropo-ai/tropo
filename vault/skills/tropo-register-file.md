@@ -27,7 +27,7 @@ Use this whenever you create a new file that has YAML frontmatter. Per matched-p
 
 ## Steps
 
-1. **Generate a UID.** Run `openssl rand -hex 4` or generate 8 random lowercase hex characters. Example: `a3f2b918`.
+1. **Generate a UID.** Run `python3 vault/tools/tropo-mint-id.py --kind file` and use the uid as minted. The governed primitive checks uniqueness before issuing it.
 
 2. **Add the UID to frontmatter.** Insert `uid: a3f2b918` in the file's YAML frontmatter block (between the `---` delimiters). Include `type:`, `title:`, `status:` (per the file's capsule), `created:`, and `created_by:`.
 

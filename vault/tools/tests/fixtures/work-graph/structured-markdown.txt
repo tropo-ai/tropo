@@ -1,0 +1,11 @@
+---
+uid: aaaaaaaa
+relationships:
+  - {rel: member-of, to: bbbbbbbb}
+  - {rel: references, to: cccccccc}
+  - {rel: depends-on, to: dddddddd}
+  - {rel: superseded-by, to: cccccccc}
+  - {rel: derives-from, to: bbbbbbbb}
+  - {rel: blocked-by, to: cccccccc}
+---
+The source encoding differs; its relation meaning does not.

@@ -9,9 +9,9 @@ v2_6_amendment_note: 'v2.5 → v2.6 amendment 2026-06-11 by Argus A109 per the M
 tier: os
 author: argus
 created: 2026-04-16
-modified: 2026-06-11
+modified: "2026-09-10"
 created_by: tropo
-modified_by: argus-a109
+modified_by: "argus-a177"
 status: active
 enforced_enums:
   status:
@@ -43,6 +43,7 @@ composes_with: e4c8a6b2
 pattern_exemplar: d0c00001
 subsystem_hub:
   - 76bab75f
+s5_uid_rule_sweep_2026_09_05: "Bounded S5 UID guidance amendment under locked spec f0152efa4cd6, implementing Mike's 2026-09-05 ruling to use the uid as minted / per core check 1. By argus-a177, 2026-09-10. Capsule versions, locks, enums, lifecycle declarations, histories and templates preserved. Prior modification attribution: {'modified': '2026-06-11', 'modified_by': 'argus-a109'}."
 ---
 
 # playbook — Capsule Definition v2.6
@@ -120,7 +121,7 @@ This capsule is the minimum governance contract every playbook in the vault must
 
 ```yaml
 ---
-uid: <8-hex>
+uid: <uid>
 type: playbook                # required
 title: "<verb-led or noun phrase>"  # ≤ 100 chars
 version: "1.0"

@@ -1,5 +1,5 @@
 ---
-uid: "[8-char-hex]"
+uid: "[uid]"
 owner: "[founder-name]"
 agent_name: "[agent-name]"
 type: briefing

@@ -8,9 +8,9 @@ supersedes_version: '1.0'
 tier: os
 author: tropo
 created: 2026-04-20
-modified: 2026-04-28
+modified: "2026-09-10"
 created_by: argus-a29
-modified_by: argus-a38
+modified_by: "argus-a177"
 status: locked
 schema_version: 2
 extraction_scope: ship
@@ -20,6 +20,7 @@ composes_with: b0d1e4f2
 supersedes: 00ac0959
 subsystem_hub:
   - 8dd772a0
+s5_uid_rule_sweep_2026_09_05: "Bounded S5 UID guidance amendment under locked spec f0152efa4cd6, implementing Mike's 2026-09-05 ruling to use the uid as minted / per core check 1. By argus-a177, 2026-09-10. Capsule versions, locks, enums, lifecycle declarations, histories and templates preserved. Prior modification attribution: {'modified': '2026-04-28', 'modified_by': 'argus-a38'}."
 ---
 
 # board-snapshot — Capsule Definition v1.1
@@ -97,7 +98,7 @@ active → archived
 
 ## UID Generation
 
-Snapshots are created by [`create-snapshot.skill.md` (d847e2b3)](../skills/tropo-create-snapshot.md) which calls the core UID primitive (8-hex random, verified unique against the vault index before write). Agents writing snapshots directly without the skill MUST call the same primitive — see v0.3 §5.2.
+Snapshots are created by [`create-snapshot.skill.md` (d847e2b3)](../skills/tropo-create-snapshot.md) which calls the core UID primitive (the uid as minted, collision-checked before write). Agents writing snapshots directly without the skill MUST call the same primitive — see v0.3 §5.2.
 
 ---
 

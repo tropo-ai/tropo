@@ -626,10 +626,18 @@ def _emit_activated(
             f"{spec['display_name']} was born but tropo.agent.activated did not land: "
             f"{(proc.stderr or proc.stdout)[-800:]}"
         )
+    return _emitted_event_uid(proc.stdout)
+
+
+def _emitted_event_uid(stdout: str) -> str:
+    """The event identity from emit's stdout. Since emit v1.12 (f0153aece0df
+    AC2) a legacy event prints its computed label as `event_uid_derived`
+    and only a v2 event prints `event_uid`, so read both, never one."""
     try:
-        return str(json.loads(proc.stdout)["event_uid"])
-    except (ValueError, KeyError, TypeError):
-        return proc.stdout.strip()
+        payload = json.loads(stdout)
+        return str(payload.get("event_uid") or payload["event_uid_derived"])
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return stdout.strip()
 
 
 def _registry_party_uids(root: Path, gp) -> dict[str, str]:

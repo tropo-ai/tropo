@@ -60,14 +60,28 @@ def _assert_semantics(paths, expected_studio: Path) -> None:
         if not isinstance(value, Path):
             raise AssertionError(f"{name} is not a Path: {value!r}")
 
+    # STUDIOS_HOME is one parent hop, EXCEPT from a per-agent clone at
+    # <studios_home>/.crew/<slug>, which is one level deeper and must resolve
+    # to the same home as its primary (task f0159f5c5663). Before that change
+    # this oracle read `STUDIO_ROOT.parent` unconditionally, which is exactly
+    # the rule F7 removed.
+    parent = paths.STUDIO_ROOT.parent
+    crew_dir = getattr(paths, "CREW_CLONE_DIR_NAME", ".crew")
+    studios_home = parent.parent if parent.name == crew_dir else parent
+
     expected = {
         "STUDIO_ROOT": expected_studio,
         "VAULT_DIR": paths.STUDIO_ROOT / "vault",
-        "STUDIOS_HOME": paths.STUDIO_ROOT.parent,
-        "DEV_HOME": paths.STUDIOS_HOME.parent,
+        "STUDIOS_HOME": studios_home,
         "RELEASES_DIR": paths.DEV_HOME / "tropo-releases",
         "STAGED_CLONE_DIR": paths.DEV_HOME / "tropo-staged-clone",
     }
+    # DEV_HOME is only the structural hop when nothing declared it. An env var
+    # or a per-machine dev-home.json legitimately overrides it, so asserting
+    # the derivation unconditionally would fail on a correctly configured
+    # machine rather than on a broken one.
+    if getattr(paths, "DEV_HOME_SOURCE", "derived") == "derived":
+        expected["DEV_HOME"] = studios_home.parent
     for name, expected_value in expected.items():
         actual = getattr(paths, name)
         if actual != expected_value:
@@ -159,6 +173,35 @@ class TropoRootsSemanticsTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 roots.resolve_studio_root(start=start, override=start)
 
+    def test_a_crew_clone_and_its_primary_resolve_one_releases_home(self) -> None:
+        """Task f0159f5c5663, asserted where the semantics oracle lives.
+
+        Two clones of one Studio on one machine must agree about where
+        releases go. Before this, the answer was two fixed parent hops and so
+        a function of checkout depth: every v1.94 build ran from a .crew clone
+        and landed one level below where the founder's tools looked.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            studios_home = Path(temporary).resolve() / "tropo-studios"
+            primary = studios_home / "argo-os"
+            crew = studios_home / ".crew" / "talos"
+            for studio in (primary, crew):
+                (studio / ".tropo").mkdir(parents=True)
+                (studio / "vault").mkdir(parents=True)
+
+            roots = _load_roots(ROOTS_SOURCE, "_tropo_roots_crew_depth_test")
+            self.assertEqual(
+                roots.resolve_studios_home(primary),
+                roots.resolve_studios_home(crew),
+                "two clones of one Studio disagree about the studios home",
+            )
+            self.assertEqual(roots.resolve_studios_home(crew), studios_home)
+
+            primary_home, _ = roots.resolve_dev_home(primary, env={})
+            crew_home, _ = roots.resolve_dev_home(crew, env={})
+            self.assertEqual(primary_home, crew_home)
+            self.assertEqual(primary_home, studios_home.parent)
+
     def test_semantic_oracle_rejects_a_meaning_swap(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             studio = Path(temporary) / "studio"
@@ -170,10 +213,10 @@ class TropoRootsSemanticsTests(unittest.TestCase):
             source = ROOTS_SOURCE.read_text(encoding="utf-8")
             original = (
                 'VAULT_DIR = STUDIO_ROOT / "vault"\n'
-                "STUDIOS_HOME = STUDIO_ROOT.parent"
+                "STUDIOS_HOME = resolve_studios_home(STUDIO_ROOT)"
             )
             swapped = (
-                "VAULT_DIR = STUDIO_ROOT.parent\n"
+                "VAULT_DIR = resolve_studios_home(STUDIO_ROOT)\n"
                 'STUDIOS_HOME = STUDIO_ROOT / "vault"'
             )
             self.assertIn(original, source)

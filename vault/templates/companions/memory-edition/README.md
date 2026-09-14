@@ -15,7 +15,7 @@ below the twelve-pin ceiling.
 
 ## Crew memories
 
-The two `*-crew-memories.jsonl` files are intentionally empty until the manual
+The three `*-crew-memories.jsonl` files (Cal, Darin and Po) are intentionally empty until the manual
 three-agent rehearsal has actually happened. Do not invent starter anecdotes.
 
 After a real rehearsal, a curator may add a bounded row only when the event

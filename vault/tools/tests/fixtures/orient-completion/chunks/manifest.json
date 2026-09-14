@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "purpose": "Source identity and coordinate controls, not relevance scoring",
+  "paragraph": "Café λ: exact Unicode source. Repeated sentences keep distinct coordinates. The source must remain inspectable.",
+  "repeated_heading": "Repeated heading",
+  "repeat_count": 96,
+  "legacy_uid": "12345678",
+  "private_groups": [
+    "a0000001",
+    "a0000002"
+  ],
+  "rules": [
+    "max-three-source-sentences",
+    "max-600-span-bytes",
+    "whole-source-revision-bound",
+    "no-inferred-usage"
+  ]
+}

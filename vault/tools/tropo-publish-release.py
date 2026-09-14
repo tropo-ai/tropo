@@ -186,6 +186,10 @@ def _load_vault_lib(module_name, file_name):
 # Stage-6 AC7: the four-instrument receipt set is the sole Verify authority.
 release_verify = _load_vault_lib("tropo_publish_release_verify", "release_verify.py")
 release_package = _load_vault_lib("tropo_publish_release_package", "release_package.py")
+# F1 step 5b: the fire door asks the gate for the run's BOUND selection through
+# the same helper the freeze door uses, so the two live gates cannot disagree.
+release_applicability = _load_vault_lib("tropo_publish_release_applicability",
+                                        "release_applicability.py")
 # AC5 (cb194126): the finalizer mirrors its published event into the run journal,
 # so it needs the same assertion closure uses to read that journal back.
 release_closure = _load_vault_lib("tropo_publish_release_closure", "release_closure.py")
@@ -1379,6 +1383,25 @@ def _record_fire_authorized(ac7_context: dict) -> None:
               f"is unaffected", file=sys.stderr)
 
 
+def _chokepoint_mint_uid() -> str:
+    """The approval uid for `tropo.release.fire_authorized`, minted through
+    the orchestrator's collision-checked chokepoint (tropo-release.py's own
+    `_chokepoint_mint_uid`, one definition, ADR-050).
+
+    Found on the v1.96 fire, 2026-09-09: the recorder above called this name
+    and nothing in this file defined it, so every real fire printed
+    "fire_authorized not recorded (name '_chokepoint_mint_uid' is not
+    defined)" and the founder's authorization moment never reached the run
+    journal. The real-fire scorecard reads that moment as a principal input,
+    so the gesture tally has read "not recorded" on every real fire since the
+    recorder was written. The fire itself was never affected, which is why
+    nothing louder than a warning ever said so.
+    """
+    orchestrator = _load_vault_lib_by_path(
+        "tropo_publish_release_orchestrator", Path(__file__).with_name("tropo-release.py"))
+    return orchestrator._chokepoint_mint_uid()
+
+
 def _mirror_published_event_to_journal(
     ac7_context: dict | None,
     event_data: dict,
@@ -1675,7 +1698,9 @@ def _load_vault_lib_by_path(module_name, path):
 
 
 def require_ac7_receipt_set(state: dict, version: str) -> dict:
-    """The AC7 gate: four instruments passed against the bytes about to ship.
+    """The AC7 gate: the release's selected instruments passed against the bytes
+    about to ship, its excluded ones are disclosed, and the policy the freeze
+    recorded is this run's bound policy (F1 steps 5b, 6, 7).
 
     THIS REPLACES THE LEGACY COLD-WALK FILE (preflight §4, V10). The old gate
     read `cold-walk-verdict.json`, written by build Step 10.6 before the zip
@@ -1737,25 +1762,67 @@ def require_ac7_receipt_set(state: dict, version: str) -> dict:
         if str(receipt.get("candidate_sha256") or "") == package_sha256
     ]
 
+    # F1 step 5b: this release's bound selection, or the pre-F1 reader for a run
+    # with no verified binding; a drifted binding refuses before any network write.
+    _activation_fm = (runtime.read_vault_entry(identity.activation_uid) or {}).get("frontmatter") or {}
+    selection, bound_refusal = release_applicability.bound_selection(
+        events, run_entry.get("frontmatter") or {},
+        activation_uid=identity.activation_uid, run_uid=identity.run_uid,
+        release_root_uid=release_package.RELEASE_PIPELINE_UID,
+        # F1 step 6 (Argus: "the publish helper call as a narrow wording/parity
+        # update"): a drifted binding refuses here with the same recovery sentence
+        # the engine and the freeze door print. Fire authorization is unchanged.
+        recovery=release_applicability.drift_recovery(run_entry.get("frontmatter") or {}),
+        declared_pipeline_uid=release_applicability.declared_pipeline_uid(
+            _activation_fm, events) or None)
+    if bound_refusal:
+        raise PublishError(bound_refusal)
+
+    # F1 step 7: the fire reads the policy the FREEZE recorded, and refuses the
+    # one outward act if it is not this run's bound policy — the same three
+    # checks the freeze's retry pass asks, from the one home. And the policy that
+    # applies NOW must still be the lock's (Argus's C1): a contract strengthened
+    # after the freeze cannot relabel the old excluded set; the path is back
+    # through the lock. A historical (no-claims) run keeps the pre-F1 reader.
+    _run_fm = run_entry.get("frontmatter") or {}
+    if selection is not None and not selection.historical:
+        bound_mapping = release_applicability.bound_policy_mapping(_run_fm)
+        if bound_mapping is None:
+            raise PublishError(
+                f"release run {identity.run_uid} reads VERIFIED but its snapshot carries "
+                f"no complete policy mapping; nothing can be fired against")
+        try:
+            release_verify.assert_policy_unchanged(bound_mapping, selection)
+        except release_verify.VerifyRefusal as exc:
+            raise PublishError(
+                "%s The lock's mapping is the basis of every exclusion this run recorded; "
+                "a release cannot acquire a newer contract version while keeping the old "
+                "excluded set and the old evidence. %s"
+                % (exc, release_applicability.drift_recovery(_run_fm))) from exc
+        frozen_refusal = release_applicability.frozen_policy_refusal(
+            frozen, bound_mapping=bound_mapping,
+            binding_sha=release_applicability.bound_binding_sha(events),
+            selection=selection,
+            supersede=release_applicability.supersede_command(
+                Path(tropo_roots.STUDIO_ROOT) / run_folder, package_sha256))
+        if frozen_refusal:
+            raise PublishError(frozen_refusal)
     try:
         resolved = release_verify.assert_ready_to_publish(
-            receipts, identity.run_uid, package_sha256)
+            receipts, identity.run_uid, package_sha256,
+            **release_applicability.selection_gate_kwargs(selection))
     except release_verify.VerifyRefusal as exc:
         raise PublishError(str(exc)) from exc
 
-    # An excused instrument is disclosed here, before the one ask, in the same
-    # words the freeze used (release_verify.excusal_lines is the one home).
-    # Mike-ruled 2026-09-09: "I should be warned."
-    excusals = release_verify.excusal_lines(resolved)
-    for line in excusals:
+    # The grouped disclosure, before the one ask, in the same words the freeze
+    # used (release_verify.disclosure_lines is the one home): the NOT APPLICABLE
+    # group, then the excusals. Mike-ruled 2026-09-09: "I should be warned."
+    # The summary is derived from the set (F1 step 7); the fixed-four sentence
+    # this door used to print is gone from every reader.
+    for line in release_verify.disclosure_lines(resolved):
         print(f"  {line}")
-    if excusals:
-        print(f"  ✓ AC7: {len(resolved) - len(excusals)} instruments passed and "
-              f"{len(excusals)} EXCUSED by authorization against package "
-              f"{package_sha256[:12]}… on run {identity.run_uid}")
-    else:
-        print(f"  ✓ AC7: four instruments passed against package "
-              f"{package_sha256[:12]}… on run {identity.run_uid}")
+    print(f"  ✓ AC7: {release_verify.verdict_summary(resolved, package_sha256)} "
+          f"on run {identity.run_uid}")
     return {"identity": identity, "package_sha256": package_sha256,
             "receipts": resolved}
 

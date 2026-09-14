@@ -1306,5 +1306,299 @@ def _assert_runnable(testcase: unittest.TestCase, command_text: str) -> None:
 # ===========================================================================
 
 
+# ===========================================================================
+# F1 step 5a piece E — the walker's claim-policy halts (design step5 §6, §13).
+# Synthetic run.state.json fixtures; no engine. The two policy keys are
+# OPTIONAL: a run with neither must walk exactly as before.
+# ===========================================================================
+
+_STALE_CMD = "python3 vault/tools/9e7003b1.py --activation-uid a1a1a1a1 reverify-step e0000001"
+_PENDING_CMD = "python3 vault/tools/9e7003b1.py --activation-uid a1a1a1a1 apply-policy-skip e0000002"
+
+
+def _write_policy_state(run_dir: Path, step_status=None, policy_context=None,
+                        policy_nodes=None):
+    body = {"step_status": dict(step_status or {})}
+    if policy_context is not None:
+        body["policy_context"] = policy_context
+    if policy_nodes is not None:
+        body["policy_nodes"] = policy_nodes
+    (Path(run_dir) / "run.state.json").write_text(json.dumps(body), encoding="utf-8")
+
+
+def _recording_driver(calls):
+    def drive(ctx, sub, uid, extra=None):
+        calls.append((sub, uid))
+        return None
+    return drive
+
+
+def _printed(fn, *args):
+    import contextlib
+    import io
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        fn(*args)
+    return buf.getvalue()
+
+
+class ClaimPolicyHalts(unittest.TestCase):
+    def _two_tools(self, root: Path):
+        (root / "t.py").write_text("def go(*a, **k):\n    return 0\n", encoding="utf-8")
+        return _profile(_slot("build-the-artifact",
+                              _tool("e0000001", "t.py:go"),
+                              _tool("e0000002", "t.py:go")))
+
+    def test_absent_policy_keys_change_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            prof = self._two_tools(root)
+            _write_policy_state(root, step_status={"e0000001": "verified"})
+            calls = []
+            outcome = runner.walk(prof, base_dir=root, execute=True,
+                                  context=_ctx(root, root), drive=_recording_driver(calls))
+            self.assertEqual(calls, [("step-start", "e0000002"),
+                                     ("step-complete", "e0000002")])
+            self.assertEqual([(a.step_uid, a.already_done, a.invoked, a.not_applicable)
+                              for a in outcome.actions],
+                             [("e0000001", True, False, False),
+                              ("e0000002", False, True, False)])
+            self.assertIsNone(outcome.halted_at)
+            self.assertIsNone(outcome.policy_notice)
+
+    def test_drifted_context_halts_before_the_done_check_with_reason_and_recovery(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            prof = self._two_tools(root)
+            _write_policy_state(
+                root, step_status={"e0000001": "verified"},
+                policy_context={"status": "DRIFTED",
+                                "reason": "claims edited after the lock",
+                                "recovery": "python3 vault/tools/re-lock.py p"})
+            calls = []
+            outcome = runner.walk(prof, base_dir=root, execute=True,
+                                  context=_ctx(root, root), drive=_recording_driver(calls))
+            self.assertEqual(outcome.status, "halted")
+            self.assertEqual(outcome.halted_at.step_uid, "e0000001")
+            self.assertFalse(outcome.halted_at.already_done)
+            self.assertEqual(calls, [])
+            printed = _printed(runner._print_outcome, outcome)
+            self.assertIn("claims edited after the lock", printed)
+            self.assertIn("python3 vault/tools/re-lock.py p", printed)
+
+    def test_stale_node_halts_before_the_done_check_with_its_next_action(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            prof = self._two_tools(root)
+            _write_policy_state(
+                root, step_status={"e0000001": "verified"},
+                policy_nodes={"e0000001": {"state": "STALE",
+                                           "reason": "the tree moved since verify",
+                                           "next_action": _STALE_CMD}})
+            calls = []
+            outcome = runner.walk(prof, base_dir=root, execute=True,
+                                  context=_ctx(root, root), drive=_recording_driver(calls))
+            self.assertEqual(outcome.status, "halted")
+            self.assertEqual(outcome.halted_at.step_uid, "e0000001")
+            self.assertFalse(outcome.halted_at.already_done)
+            self.assertIn(_STALE_CMD, outcome.halted_at.command)
+            self.assertIn("the tree moved since verify", outcome.halted_at.command)
+            self.assertEqual(calls, [])
+
+    def test_policy_pending_tool_node_halts_before_step_start(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            marker = root / "RAN"
+            (root / "m.py").write_text(
+                "from pathlib import Path\n"
+                f"def go(*a, **k):\n    Path({str(marker)!r}).write_text('x')\n    return 0\n",
+                encoding="utf-8")
+            prof = _profile(_slot("build-the-artifact", _tool("e0000002", "m.py:go")))
+            _write_policy_state(
+                root, policy_nodes={"e0000002": {"state": "POLICY_PENDING",
+                                                 "reason": "excluded by claims",
+                                                 "next_action": _PENDING_CMD}})
+            calls = []
+            outcome = runner.walk(prof, base_dir=root, execute=True,
+                                  context=_ctx(root, root), drive=_recording_driver(calls))
+            self.assertEqual(outcome.status, "halted")
+            self.assertNotIn(("step-start", "e0000002"), calls)
+            self.assertEqual(calls, [])
+            self.assertFalse(marker.exists())
+            self.assertIn(_PENDING_CMD, outcome.halted_at.command)
+
+    def test_policy_pending_playbook_node_halts_with_the_policy_command(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            prof = _profile(_slot("verify-the-artifact",
+                                  _playbook("e0000002", "e0000002", "mike")))
+            _write_policy_state(
+                root, policy_nodes={"e0000002": {"state": "POLICY_PENDING",
+                                                 "reason": "excluded by claims",
+                                                 "next_action": _PENDING_CMD}})
+            outcome = runner.walk(prof, context=_ctx(root, root))
+            self.assertEqual(outcome.status, "halted")
+            self.assertIn(_PENDING_CMD, outcome.halted_at.command)
+            self.assertNotIn(runner.SIGNOFF_COMMAND % "a1a1a1a1", outcome.halted_at.command)
+
+    def test_a_blocked_node_with_no_command_halts_and_names_no_command(self):
+        """B1 v3: every BLOCKED shape halts the walk — a standing FAIL on the
+        bytes about to ship most of all — and a halt with no command says so
+        instead of printing an imperative with nothing to run.
+
+        Mutation: drop BLOCKED from POLICY_HALT_NODE_STATES.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            prof = self._two_tools(root)
+            _write_policy_state(
+                root, step_status={"e0000001": "verified", "e0000002": "verified"},
+                policy_nodes={"e0000001": {"state": "BLOCKED",
+                                           "reason": "t reported a FAIL against 94d7c178ab55",
+                                           "next_action": None}})
+            outcome = runner.walk(prof, context=_ctx(root, root))
+            self.assertEqual(outcome.status, "halted")
+            self.assertEqual(outcome.halted_at.step_uid, "e0000001")
+            self.assertIn("reported a FAIL", outcome.halted_at.command)
+            self.assertIn("do not guess one", outcome.halted_at.command)
+            self.assertNotIn("Run this", outcome.halted_at.command)
+
+    def test_non_halting_node_states_do_not_halt(self):
+        for state in ("APPLICABLE", "POLICY_SATISFIED", "EXECUTED", "EXCUSED"):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                prof = self._two_tools(root)
+                _write_policy_state(
+                    root, step_status={"e0000001": "verified", "e0000002": "verified"},
+                    policy_nodes={"e0000001": {"state": state, "reason": "r",
+                                               "next_action": None}})
+                outcome = runner.walk(prof, context=_ctx(root, root))
+                self.assertEqual(outcome.status, "complete", state)
+
+    def test_any_node_that_names_a_next_action_halts_before_the_done_check(self):
+        """F1 step 5a, the B1 fix (T74, 2026-09-12). A node in ANY state that
+        names a next action halts the walk on that node, even one whose raw
+        status is terminal: the engine's answer is self-describing, so a state
+        that gains a command later never needs registering in the halt set
+        first, and a repair the engine computed is never shown to nobody. Today
+        every commanded state (STALE, POLICY_PENDING, BLOCKED) is also in the
+        halt set, so this case uses a state that is not, which no producer emits
+        with a command yet — that is what makes the rule provable at all.
+
+        Mutation: key the halt on POLICY_HALT_NODE_STATES alone again.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            prof = self._two_tools(root)
+            repair = "python3 x.py --activation-uid a reverify-step e0000001 --actor <who> --reason '<why>'"
+            _write_policy_state(
+                root, step_status={"e0000001": "skipped", "e0000002": "verified"},
+                policy_nodes={"e0000001": {"state": "EXCUSED",
+                                           "reason": "a future engine named a way on for this state",
+                                           "next_action": repair}})
+            calls = []
+            outcome = runner.walk(prof, base_dir=root, execute=True,
+                                  context=_ctx(root, root), drive=_recording_driver(calls))
+            self.assertEqual(outcome.status, "halted")
+            self.assertEqual(outcome.halted_at.step_uid, "e0000001")
+            self.assertFalse(outcome.halted_at.already_done)
+            self.assertIn(repair, outcome.halted_at.command)
+            self.assertIn("a future engine named a way on", outcome.halted_at.command)
+            self.assertEqual(calls, [])
+
+    def test_a_halting_state_with_no_command_still_halts_and_says_so(self):
+        """A STALE node the engine gave no command (no resolvable active
+        candidate) is not walked past quietly: the halt fires on the state and
+        says no command was named, rather than guessing one.
+
+        Mutation: key the halt on `next_action` alone.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            prof = self._two_tools(root)
+            _write_policy_state(
+                root, step_status={"e0000001": "skipped", "e0000002": "verified"},
+                policy_nodes={"e0000001": {"state": "STALE",
+                                           "reason": "no resolvable active candidate",
+                                           "next_action": None}})
+            outcome = runner.walk(prof, context=_ctx(root, root))
+            self.assertEqual(outcome.status, "halted")
+            self.assertEqual(outcome.halted_at.step_uid, "e0000001")
+            self.assertIn("do not guess one", outcome.halted_at.command)
+
+    def test_not_applicable_is_walked_past_and_reported_as_not_applicable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            prof = self._two_tools(root)
+            _write_policy_state(root, step_status={"e0000001": "not_applicable",
+                                                   "e0000002": "verified"})
+            calls = []
+            outcome = runner.walk(prof, base_dir=root, execute=True,
+                                  context=_ctx(root, root), drive=_recording_driver(calls))
+            self.assertEqual(outcome.status, "complete")
+            self.assertEqual(calls, [])
+            self.assertTrue(outcome.actions[0].not_applicable)
+            self.assertTrue(outcome.actions[0].already_done)
+            self.assertFalse(outcome.actions[1].not_applicable)
+            lines = _printed(runner._print_outcome, outcome).splitlines()
+            na = [ln for ln in lines if "e0000001" in ln]
+            self.assertEqual(len(na), 1)
+            self.assertIn("[NOT APPLICABLE (claim policy)]", na[0])
+            self.assertNotIn("already done", na[0])
+            self.assertTrue(any("[already done] e0000002" in ln for ln in lines))
+
+    def test_unverifiable_never_halts_and_its_reason_is_shown_once(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            prof = self._two_tools(root)
+            _write_policy_state(root, step_status={"e0000001": "verified"})
+            plain = runner.walk(prof, context=_ctx(root, root))
+            _write_policy_state(
+                root, step_status={"e0000001": "verified"},
+                policy_context={"status": "UNVERIFIABLE",
+                                "reason": "pre-F1 run, no binding", "recovery": None})
+            outcome = runner.walk(prof, context=_ctx(root, root))
+            self.assertEqual(outcome.actions, plain.actions)
+            self.assertEqual(outcome.status, plain.status)
+            printed = _printed(runner._print_context, _ctx(root, root), outcome, False)
+            self.assertEqual(printed.count("pre-F1 run, no binding"), 1)
+
+    def test_a_policy_key_of_the_wrong_shape_refuses_rather_than_reads_absent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            prof = self._two_tools(root)
+            _write_policy_state(root, policy_nodes=["e0000001"])
+            with self.assertRaises(runner.RunStateUnreadable):
+                runner.walk(prof, context=_ctx(root, root))
+
+    def test_the_walk_rereads_run_state_between_bindings(self):
+        """The engine rewrites run.state.json after each step. Here the driver
+        plays the engine: on e0000001's step-complete it writes a
+        POLICY_PENDING node for e0000002. A walk that read the state once
+        would step-start e0000002; this one must halt there instead."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            prof = self._two_tools(root)
+            _write_policy_state(root)
+            calls = []
+
+            def engine(ctx, sub, uid, extra=None):
+                calls.append((sub, uid))
+                if (sub, uid) == ("step-complete", "e0000001"):
+                    _write_policy_state(
+                        root, step_status={"e0000001": "verified"},
+                        policy_nodes={"e0000002": {"state": "POLICY_PENDING",
+                                                   "reason": "excluded by claims",
+                                                   "next_action": _PENDING_CMD}})
+                return None
+
+            outcome = runner.walk(prof, base_dir=root, execute=True,
+                                  context=_ctx(root, root), drive=engine)
+            self.assertEqual(outcome.status, "halted")
+            self.assertEqual(outcome.halted_at.step_uid, "e0000002")
+            self.assertIn(_PENDING_CMD, outcome.halted_at.command)
+            self.assertNotIn(("step-start", "e0000002"), calls)
+
+
 if __name__ == "__main__":
     unittest.main()

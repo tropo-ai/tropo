@@ -61,6 +61,14 @@ class ContentSpan:
 
 
 @dataclass(frozen=True)
+class LocatedContentSpan(ContentSpan):
+    """Opt-in coordinates in the exact input text; legacy spans are unchanged."""
+
+    char_start: int
+    char_end: int
+
+
+@dataclass(frozen=True)
 class _Section:
     start: int
     end: int
@@ -214,6 +222,7 @@ def chunk_body(
     body: str,
     *,
     max_chunk_bytes: int = DEFAULT_MAX_CHUNK_BYTES,
+    with_coordinates: bool = False,
 ) -> tuple[ContentSpan, ...]:
     """Return exact source spans, whole-entry first and paragraph-packed only
     when the entry is oversized."""
@@ -235,6 +244,11 @@ def chunk_body(
             source_uid=source_uid,
         )
 
+    def span(anchor, start, end):
+        if with_coordinates:
+            return LocatedContentSpan(source_uid, anchor, body[start:end], start, end)
+        return ContentSpan(source_uid, anchor, body[start:end])
+
     parsed_sections = _sections(body)
     all_atoms = tuple(
         atom
@@ -244,10 +258,9 @@ def chunk_body(
     paragraph_count = max(1, len(all_atoms))
     if _byte_len(body) <= max_chunk_bytes:
         return (
-            ContentSpan(
-                source_uid,
+            span(
                 SpanAnchor((), 1, paragraph_count, whole_entry=True),
-                body,
+                0, len(body),
             ),
         )
 
@@ -259,10 +272,9 @@ def chunk_body(
         section_text = body[section.start : section.end]
         if _byte_len(section_text) <= max_chunk_bytes:
             spans.append(
-                ContentSpan(
-                    source_uid,
+                span(
                     SpanAnchor(section.heading_path, 1, len(atoms)),
-                    section_text,
+                    section.start, section.end,
                 )
             )
             continue
@@ -275,14 +287,13 @@ def chunk_body(
                 span_start = atoms[group_start][0]
                 span_end = atoms[atom_index - 1][1]
                 spans.append(
-                    ContentSpan(
-                        source_uid,
+                    span(
                         SpanAnchor(
                             section.heading_path,
                             group_start + 1,
                             atom_index,
                         ),
-                        body[span_start:span_end],
+                        span_start, span_end,
                     )
                 )
                 group_start = atom_index
@@ -292,14 +303,13 @@ def chunk_body(
             # A single oversized atom is emitted whole immediately.
             if group_start == atom_index and atom_bytes > max_chunk_bytes:
                 spans.append(
-                    ContentSpan(
-                        source_uid,
+                    span(
                         SpanAnchor(
                             section.heading_path,
                             atom_index + 1,
                             atom_index + 1,
                         ),
-                        body[start:end],
+                        start, end,
                     )
                 )
                 group_start = atom_index + 1
@@ -307,14 +317,13 @@ def chunk_body(
 
         if group_start < len(atoms):
             spans.append(
-                ContentSpan(
-                    source_uid,
+                span(
                     SpanAnchor(
                         section.heading_path,
                         group_start + 1,
                         len(atoms),
                     ),
-                    body[atoms[group_start][0] : atoms[-1][1]],
+                    atoms[group_start][0], atoms[-1][1],
                 )
             )
     return tuple(spans)
@@ -412,6 +421,7 @@ __all__ = [
     "HeadingPart",
     "SpanAnchor",
     "ContentSpan",
+    "LocatedContentSpan",
     "chunk_body",
     "ContentLoader",
     "InMemoryContentLoader",

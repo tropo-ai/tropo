@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "purpose": "Frozen first-slice recall/source expectations; not AC12 judged relevance gold",
+  "ranking_time": "2026-09-01T00:00:00+00:00",
+  "task": "f015aaa00001",
+  "query": "quartz",
+  "records": [
+    {"uid":"f015aaa00001","title":"Titled One Home task","type":"task","status":"active","path":"vault/files/titled-one-home-task-f015aaa00001.md","body":"# Task\n\nThe task has an actual titled home.\n"},
+    {"uid":"f015aaa00002","title":"Graph only","type":"note","status":"active","path":"vault/files/graph-only-f015aaa00002.md","body":"# Graph\n\nA deliberately referenced source.\n"},
+    {"uid":"f015aaa00003","title":"Body only","type":"note","status":"active","path":"vault/files/body-only-f015aaa00003.md","body":"# Body\n\nThe quartz answer exists only in this body.\n"},
+    {"uid":"f015aaa00004","title":"Quartz metadata","type":"note","status":"active","path":"vault/files/metadata-f015aaa00004.md","body":"# Metadata\n\nThe searchable term is in metadata only.\n"},
+    {"uid":"f015aaa00005","title":"Shared capsule","type":"capsule","status":"active","path":"vault/capsules/shared-capsule-f015aaa00005.md","body":"# Shared\n\nQuartz also appears in a one-home capsule.\n"},
+    {"uid":"f015aaa00006","title":"Prior explicit decision","type":"note","status":"superseded","state":"archived","path":"vault/files/prior-decision-f015aaa00006.md","body":"# History\n\nA low-ranked direct historical reference.\n"},
+    {"uid":"f015aaa00007","title":"Denied quartz secret title","type":"note","status":"active","hidden":true,"path":"vault/files/denied-f015aaa00007.md","body":"# Private\n\nDenied quartz secret body.\n"}
+  ],
+  "edges": [["f015aaa00001","refs","f015aaa00002"],["f015aaa00001","refs","f015aaa00005"],["f015aaa00001","refs","f015aaa00006"],["f015aaa00001","refs","f015aaa00007"]],
+  "must_recall": ["f015aaa00001","f015aaa00002","f015aaa00003","f015aaa00004","f015aaa00005","f015aaa00006"]
+}

@@ -41,7 +41,7 @@ Every record is a JSON object with the following fields, in this order:
 
 ```json
 {
- "uid": "<8-char-hex>",
+ "uid": "<uid>",
  "type": "<capsule-type>",
  "status": "<state>",
  "title": "<title-string>",
@@ -67,7 +67,7 @@ Every record is a JSON object with the following fields, in this order:
 ### `uid` — required
 
 - **Type:** string
-- **Format:** exactly 8 characters, lowercase hexadecimal (`[0-9a-f]{8}`)
+- **Format:** the uid as minted, per core check 1
 - **Constraints:** unique across the Vault, never reused, never changes
 - **Purpose:** primary key; identifies the entry file at `vault/files/<uid>.md`
 - **Example:** `"a7e3d1f9"`
@@ -196,7 +196,7 @@ Every record is a JSON object with the following fields, in this order:
 ### `project` — optional (v1.1 additive, April 12, 2026)
 
 - **Type:** string (UID)
-- **Format:** 8-char hex UID of a `project`-type entry
+- **Format:** UID per core check 1 of a `project`-type entry
 - **Constraints:** if present, must reference a valid `project` entry in the Vault
 - **Purpose:** "all tasks in project X" without opening every file. Board generation, project boot pattern, orphan-work detection.
 - **fm alignment:** matches `project:` in the entry's frontmatter. Renamed from `parent_project:` (legacy name, to be swept).
@@ -206,7 +206,7 @@ Every record is a JSON object with the following fields, in this order:
 ### `parent` — optional (v1.1 additive, April 12, 2026)
 
 - **Type:** string (UID)
-- **Format:** 8-char hex UID of another vault entry
+- **Format:** UID per core check 1 of another vault entry
 - **Constraints:** if present, must reference a valid entry in the Vault. No cycles (an entry cannot be its own ancestor).
 - **Purpose:** task decomposition — "all subtasks of task X." Sub-project hierarchy. Parent-child relationships queryable without file reads.
 - **fm alignment:** matches `parent:` in the entry's frontmatter.
@@ -270,7 +270,7 @@ The index is UTF-8. Non-ASCII characters are permitted in `title`, `description`
 
 The check-in protocol (see `vault/AGENTS.md`) must validate the following against this schema before writing the record:
 
-1. `uid` matches `^[0-9a-f]{8}$`
+1. `uid` is the uid as minted, per core check 1
 2. `type` is in the enum of registered capsule types
 3. `status` is valid for the entry's `type`
 4. `title` length ≤ 100 characters, no newlines/tabs/control chars

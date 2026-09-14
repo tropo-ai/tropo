@@ -3,14 +3,14 @@ uid: toolbelt
 name: toolbelt
 type: catalog
 kind: belt
-generated_at: 2026-09-09
+generated_at: 2026-09-14
 generated_by: generate-capability-catalogs.py
 extraction_scope: ship
 ---
 
 # Tropo Toolbelt
 
-*20 core tools. Derived from `belt: true` frontmatter — do not hand-edit.*
+*21 core tools. Derived from `belt: true` frontmatter — do not hand-edit.*
 
 ---
 
@@ -132,6 +132,13 @@ python3 vault/tools/tropo-recycle.py <uid>
 ```
 *Example:* `python3 vault/tools/tropo-recycle.py 8f6ea459 --reason \"superseded\"`
 
+### roadmap
+Reach for this whenever work needs to be placed, moved, resized or taken off a release.
+
+```
+python3 vault/tools/tropo-roadmap.py {add|move|set|remove|horizon|show|board} [--as ACTOR] [--no-render]
+```
+
 ### scan-import-state.py
 Boot-time shallow scanner for orphan/anomaly detection.
 
@@ -176,4 +183,4 @@ python3 vault/tools/tropo-vault-search.py \"<query>\"
 
 *Anything not here? → `python3 vault/tools/tropo-vault-search.py <query>`*
 
-*Tropo Toolbelt | 2026-09-09 | v1.15 substrate*
+*Tropo Toolbelt | 2026-09-14 | v1.15 substrate*

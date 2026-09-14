@@ -1,1 +1,1 @@
-{"specversion": "1.0", "type": "tropo.substrate.modified", "source": "/tools/rebuild-vault", "time": "2026-09-09T18:11:00Z", "source_uid": "123e12e7", "lifecycle": "ephemeral", "data": {"op": "rebuild-vault", "vault_root": "tropo-os-v1.96.0"}, "id": "00000001"}
+{"specversion": "1.0", "type": "tropo.substrate.modified", "source": "/tools/rebuild-vault", "time": "2026-09-14T18:00:36Z", "source_uid": "123e12e7", "lifecycle": "ephemeral", "data": {"op": "rebuild-vault", "vault_root": "box"}, "id": "00000001"}

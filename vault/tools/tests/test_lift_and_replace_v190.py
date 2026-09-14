@@ -321,11 +321,10 @@ class BootstrapTests(unittest.TestCase):
             # the box is complete by design; a real image ships both.
             (image / "vault" / "tools" / "lib").mkdir(
                 parents=True, exist_ok=True)
-            shutil.copy2(
-                Path(applier.__file__).parent / "lib"
-                / "package_state_exclusions.py",
-                image / "vault" / "tools" / "lib"
-                / "package_state_exclusions.py")
+            for dependency in ("package_state_exclusions.py", "governed_path.py"):
+                shutil.copy2(
+                    Path(applier.__file__).parent / "lib" / dependency,
+                    image / "vault" / "tools" / "lib" / dependency)
             shutil.copy2(
                 Path(applier.__file__),
                 image / "vault" / "tools" / "tropo-apply-image.py")

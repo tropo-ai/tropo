@@ -88,8 +88,10 @@ def assert_candidate(test, source):
     reports = [s for s in steps if '--phase candidate' in s.get('run', '')]
     test.assertEqual(len(reports), 1)
     test.assertTrue(reports[0]['continue-on-error'])
-    for literal in ['--extracted-tree', '${RUNNER_TEMP}/candidate/box', 'GITHUB_STEP_SUMMARY', 'Spine A item 1']:
+    # The gates read a scratch copy, never the sealed canonical box (Argus A180, f01550956a98).
+    for literal in ['--extracted-tree', '${RUNNER_TEMP}/candidate-gates/box', 'GITHUB_STEP_SUMMARY', 'Spine A item 1']:
         test.assertIn(literal, reports[0]['run'])
+    test.assertNotIn('${RUNNER_TEMP}/candidate/box', reports[0]['run'])
     test.assertNotIn('--version-string', reports[0]['run'])
     test.assertNotIn('NOT YET IN THIS LANE', source)
     test.assertRegex(source, r'2026-09-\d\d')
@@ -172,6 +174,41 @@ class Promotion(unittest.TestCase):
             with patch.object(pub, '_confirm_tty', return_value=False) as confirm, self.assertRaises(pub.PublishError):
                 pub._refuse_if_published('9.8.7', self.good, self.run)
             confirm.assert_called_once()
+
+    def test_fire_authorized_reaches_the_journal_with_a_minted_approval_uid(self):
+        """Found on the v1.96 fire (2026-09-09): the recorder called
+        `_chokepoint_mint_uid`, defined only in tropo-release.py, so every real
+        fire printed "fire_authorized not recorded" and the founder's
+        authorization moment never reached the journal that the real-fire
+        scorecard reads. Real runtime, disposable run, the mint stubbed so the
+        test never touches the Studio's mint registry; idempotent on rerun."""
+        self.assertTrue(callable(getattr(pub, '_chokepoint_mint_uid', None)))
+        self.assertTrue(callable(getattr(ORCHESTRATOR, '_chokepoint_mint_uid', None)))
+        with patch.object(pub, '_load_pipeline_runtime', return_value=RUNTIME), \
+             patch.object(pub, '_run_journal_folder', return_value=self.run), \
+             patch.object(pub, '_chokepoint_mint_uid', return_value='abcdef012345') as mint:
+            pub._record_fire_authorized(self.ac7)
+            pub._record_fire_authorized(self.ac7)
+        rows = [row for row in RUNTIME.read_events(self.run)
+                if row.get('event') == 'tropo.release.fire_authorized']
+        self.assertEqual(len(rows), 1, "once per active package")
+        self.assertEqual(rows[0]['data']['approval_uid'], 'abcdef012345')
+        self.assertEqual(rows[0]['data']['package_sha256'], self.ac7['package_sha256'])
+        self.assertEqual(mint.call_count, 1)
+        self.assertNotIn('fire_authorized not recorded', self.output.getvalue())
+
+    def test_fire_authorized_is_not_recorded_when_the_mint_helper_is_missing(self):
+        """The mutation partner: the v1.96 failure reproduced. A missing helper
+        must never block the fire (best-effort by design), and must say so."""
+        with patch.object(pub, '_load_pipeline_runtime', return_value=RUNTIME), \
+             patch.object(pub, '_run_journal_folder', return_value=self.run), \
+             patch.object(pub, '_chokepoint_mint_uid',
+                          side_effect=NameError("name '_chokepoint_mint_uid' is not defined")):
+            pub._record_fire_authorized(self.ac7)
+        rows = [row for row in RUNTIME.read_events(self.run)
+                if row.get('event') == 'tropo.release.fire_authorized']
+        self.assertEqual(rows, [])
+        self.assertIn('fire_authorized not recorded', self.output.getvalue())
 
     def test_incomplete_saga_warns_and_resumes_without_extra_confirm(self):
         journal = pub._fire_journal('9.8.7', self.args.activation_uid)

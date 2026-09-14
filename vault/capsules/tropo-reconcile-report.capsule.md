@@ -15,9 +15,9 @@ extraction_scope: ship
 author: argus
 owner: argus
 created: 2026-05-13
-modified: 2026-05-13
+modified: "2026-09-10"
 created_by: argus-a60
-modified_by: argus-a60
+modified_by: "argus-a177"
 governed_by: 222873b9
 aligned_with:
   - 2b49ba79
@@ -33,6 +33,7 @@ tags:
   - v1.25.0-stream-a
 subsystem_hub:
   - 8dd772a0
+s5_uid_rule_sweep_2026_09_05: "Bounded S5 UID guidance amendment under locked spec f0152efa4cd6, implementing Mike's 2026-09-05 ruling to use the uid as minted / per core check 1. By argus-a177, 2026-09-10. Capsule versions, locks, enums, lifecycle declarations, histories and templates preserved. Prior modification attribution: {'modified': '2026-05-13', 'modified_by': 'argus-a60'}."
 ---
 
 # reconcile-report — Capsule Definition v1.0
@@ -67,7 +68,7 @@ Persona-agnostic structure matters. If sa.reconciler wrote narrative prose ("I n
 | Field | Type | Constraint |
 |---|---|---|
 | `type` | string | Must be `reconcile-report` |
-| `run_uid` | 8-hex | sa.reconciler run UID (each spawn gets one) |
+| `run_uid` | the uid as minted | sa.reconciler run UID (each spawn gets one) |
 | `executive` | string | Persona that commissioned the run (e.g., `argus-a60`, `vela-v45`); per the TROPO-CONTROL.md identity model, this is a `tropo-agent-id` or recognizable persona slug |
 | `trigger_path` | enum | `anomaly` \| `scheduled` \| `user-invoked` — which of the three triggering paths fired this run |
 | `scope` | string | `full-studio` \| `folder:<path>` \| `operation:<uid>` — what the pass covered |
@@ -88,7 +89,7 @@ Persona-agnostic structure matters. If sa.reconciler wrote narrative prose ("I n
 |---|---|---|
 | `description` | string | One-line summary (e.g., "Daily reconciliation pass; 47 events; all routine") |
 | `pattern_catalog_version` | string | The reconcile-imports.playbook version sa.reconciler ran (for forensic replay) |
-| `audit_log_range` | object | `{first_event_uid: <8-hex>, last_event_uid: <8-hex>}` — pointer into journal.jsonl for the rows this pass wrote |
+| `audit_log_range` | object | `{first_event_uid: <uid>, last_event_uid: <uid>}` — pointer into journal.jsonl for the rows this pass wrote |
 | `tags` | string array | Free-form |
 
 ---
@@ -149,7 +150,7 @@ Core checks inherited from core.capsule v1.1. In addition:
 1. **[enforced]** `type: reconcile-report`
 2. **[enforced]** All required frontmatter fields present
 3. **[enforced]** `trigger_path` is one of: `anomaly`, `scheduled`, `user-invoked`
-4. **[enforced]** `scope` matches the regex `^(full-studio|folder:.+|operation:[0-9a-f]{8})$`
+4. **[enforced]** `scope` is `full-studio`, `folder:<path>`, or `operation:<uid>`; the operation UID follows core check 1.
 5. **[enforced]** `events_applied + events_deferred == total_events_after_pattern_match`
 6. **[enforced]** Sum of `events_by_category` values equals `total_events_after_pattern_match`
 7. **[enforced]** Body contains all 4 required sections in declared order

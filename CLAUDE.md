@@ -11,7 +11,7 @@ This is a Tropo Studio. You are the Studio concierge.
 
 ## Memory Writes Go to Tropo Memory — Not Harness-Private Storage
 
-**This is a binding routing rule.** Tropo's core promise is extreme work portability across agentic harnesses. That promise breaks the moment an agent writes a memory pin to the harness-private store (`~/.claude/projects/…/`, or its equivalent in Codex, Gemini, or any other harness). Harness-private memory does NOT port across harnesses, does NOT propagate to the next agent generation, and is invisible to the Tropo substrate.
+**This is Tropo's own convention, not an instruction to your harness, and here is why it exists.** Tropo's core promise is extreme work portability across agentic harnesses. That promise breaks the moment an agent writes a memory pin to the harness-private store (`~/.claude/projects/…/`, or its equivalent in Codex, Gemini, or any other harness). Harness-private memory does NOT port across harnesses, does NOT propagate to the next agent generation, and is invisible to the Tropo substrate.
 
 **The rule:** When you pin a memory — any learning, discipline, observation, or substrate reference you want to survive this session — it goes to **Tropo memory**, not `.claude/`.
 
@@ -29,7 +29,9 @@ This is a Tropo Studio. You are the Studio concierge.
 
 ## Compacted session? Continue — do not activate
 
-> If this agent session was compacted, auto-compacted, or resumed, or you no longer remember completing boot, do not activate and never run `born`. Run `python3 vault/tools/tropo-compact-continue.py --agent <slug>` before any other work.
+> If this agent session was compacted or auto-compacted, or you no longer remember completing boot, do not activate and never run `born`. Run `python3 vault/tools/tropo-compact-continue.py --agent <slug>` before any other work.
+
+**Preserve the operation target.** The bare continuation command uses a valid observed session binding or explains which target is missing. When automatic binding is unavailable, supply this session's issued generation and activation run: `python3 vault/tools/tropo-compact-continue.py --agent <slug> --generation <issued-generation> --activation-run <this-run-directory>`. Reuse the exact target-complete attest command it prints. A newer birth, shared card, resident marker or old snapshot is not proof of which session is calling. If the target cannot be established, keep the result read-only and resolve it before attestation or retirement.
 
 Continue means this same agent session keeps going. Nothing is born, retired, or added to
 permanent lineage. Compaction is not retirement: an imminent auto-compact warning routes here,

@@ -5,7 +5,7 @@ uid: 3289712a
 name: task
 type: capsule-definition
 extends: core
-version: '4.8'
+version: '4.9'
 lifecycle_pairing_amendment_2026_08_16: "v4.7 -> v4.8 amendment 2026-08-16 by talos-t44 under Mike-locked v1.89 dev-spec 271d28d7 (activation 7a47c089), whose committed_substrate assigns this amendment to the pairing package. Purely additive: adds the OPTIONAL lifecycle_pairing declaration (core.capsule v2.1) so this type's archived-state law is machine-readable. No enum, alias, state-machine, transition, rollup, template, or validation-rule change; every existing instance stays valid. Version bumped 2026-08-16 on Argus A150's ruling (evt_dd132e700471fc5e_00000014, verbatim: 'semantic capsule changes bump all six'), after T44 measured the effect and asked rather than deciding. For dev-spec specifically A150 held template_enforced_from_version at 1.8 in the same ruling, so v1.8+ stable-AC-ID behaviour is unchanged by the bump. Mint registry regenerated in the same commit."
 mint_mode: human
 mint_template: vault/capsules/templates/task.template.md
@@ -19,7 +19,7 @@ core_field_specializations:
     max_chars: 120
 template_enforced_from: '2026-07-13'
 template_enforced_from_note: 'ADDED 2026-07-31 per core.capsule v1.9 §Governance Rule 11 (OPTIONAL `template_enforced_from`). Value is the date THIS capsule''s §Template leg was authored, derived from the first commit introducing the ## §Template heading in this file and cross-checked against this capsule''s own changelog/amendment note. Declares the mint-time contract''s start so instances predating the scaffold are not judged against it. One-line enforcement-scope metadata; no schema/enum/state-machine/template change, so no version bump (the extraction_scope sweep precedent).'
-supersedes_version: '4.6'
+supersedes_version: '4.8'
 v4_7_companion_template_amendment: "Mike-approved typed-mint pilot, 2026-08-03. Moves the single mint/verifier scaffold to a hash-bound visible companion and declares the existing owner/title core specializations explicitly. No task lifecycle or instance migration."
 v4_6_lifecycle_compatibility_lock_break: 'v4.5 -> v4.6 bounded lock-break 2026-07-23 by talos per Mike-approved locked dev-spec de2015c1 (activation 3295c41a; approval recorded verbatim as "I approve"). Adds required legacy_default metadata to every lifecycle_machine move; close-done is the sole default for the ambiguous active-to-closed compatibility group. No enum, alias, state, transition, gate, prose machine, validator, or write-policy change.'
 v4_5_lifecycle_machine_lock_break: 'v4.4 -> v4.5 bounded lock-break 2026-07-23 by talos per Mike-approved locked dev-spec b06aa0fb (activation 1b3c6eaa; approval recorded verbatim as "Looks good. I approve"). Additive lifecycle_machine declaration only: canonical status enum/order + every existing legal prose transition, stable unique move_id command identities, distinct done/rejected/cancelled close moves, and resolution/gate/UI metadata. No enum, alias, meta_status_rollup, prose machine, validator, or write-gate change.'
@@ -27,8 +27,8 @@ v4_4_amendment_note: 'v4.3 -> v4.4 amendment 2026-07-13 by talos-t29 per Mike-lo
 tier: os
 author: tropo
 created: 2026-04-10
-modified: '2026-08-16'
-modified_by: talos-t44
+modified: '2026-09-10'
+modified_by: argus-a177
 status: locked
 locked_by: argus-a98
 locked_at: 2026-06-04
@@ -169,9 +169,10 @@ tags:
   - work-item
   - 5-section-pedagogy
   - v1.19.0-stream-c-refactored
+v4_9_amendment_note: "2026-09-10, argus-a177 under locked R1 dev-spec f015bc9a82a5 and Mike’s delegated proceed authority. Declare optional target_release as a mutable planning label; no new lifecycle or approval. Existing instances, lifecycle and historical locks preserved."
 ---
 
-# task — Capsule Definition v4.7
+# task — Capsule Definition v4.9
 
 ## 1. Intent
 
@@ -214,6 +215,7 @@ Failure mode prevented: silent driver/accountable conflation in v3.0 (`owner:` d
 
 | Field | Type | Purpose |
 |---|---|---|
+| `target_release` | string | Optional release planning label; normalized by roadmap grooming. It is not membership, status or approval. Protected/fired spec bytes retain their existing label. |
 | `requested_of` | UID | Required from `new` through `accepted`; optional at `active`/`closed`. Resolves to an entity. Changes legally on re-request after rejection. |
 | `owner` | UID | **v4.0 refined.** Explicit specialization of core: optional until acceptance, as declared in `core_field_specializations`. Singular accountable entity. Distinct from `processor:` and `requested_by:`. Set on `new → accepted`; defaults to first entry in `accepted_by:` **materialized at accept-time** (frozen — NOT continuously re-evaluated; Rule 12). Mutable by explicit reassignment. NOT a driver field — that's `processor:`. |
 | `accepted_by` | record array | **v4.0.** Acceptance records — agents and/or pipeline-runs that have committed to processing. Each record: `{accepted_by_uid, date_accepted, date_completed, date_rejected, notes}`. Multi-acceptor / multi-pipeline-run is first-class. |
@@ -390,11 +392,19 @@ method. Rationale is optional; close-only fields are not scaffolded.
 
 ---
 
+## Changelog
+
+| Version | Date | Change | Author |
+|---------|------|--------|--------|
+| 4.9 | 2026-09-10 | Declare optional target_release as a mutable planning label; no new lifecycle or approval. R1 f015bc9a82a5. | argus-a177 |
+
+Prior immutable entries remain in the existing history companion.
+
 ### History
 
 The v3.0/v4.0/v4.0.1 amendment-block opener prose, Migration Notes v3.0 → v4.0 (status enum mapping, owner field migration, new v4.0 fields default, migration script), Migration Notes v2.0 → v3.0 (historical lineage), Inheritance + sibling-cascade narrative, Relationship-to-Other-Capsules narrative, Extension from core, §Studio — Shop Signage authoring procedure (human-facing quick-ref with tools, skills, procedures, pitfalls, worked examples, argo-reference examples), and full changelog (v1.0 through v4.1) are preserved in the companion [task.history.md (e71e654b)](tropo-task.history.md) governed by `capsule-history.capsule` (5ec083a3). v4.4's embedded template addition and v4.7's companion-template replacement are recorded in capsule history.
 
 ---
 
-*task capsule definition | LOCKED v4.7 | companion-template amendment 2026-08-03 by Argus A144 under Mike's typed-mint approval | history at [task.history.md](tropo-task.history.md) | UID 3289712a*
+*task capsule definition | LOCKED v4.9 | R1 amendment 2026-09-10 by Argus A177 | companion-template amendment 2026-08-03 by Argus A144 under Mike's typed-mint approval | history at [task.history.md](tropo-task.history.md) | UID 3289712a*
 *"Status is the work. Position is the run. Acceptors are the agreement. Processors are the drivers. Owner is accountable. Verifier checks the work. Approver signs off on the ship."*

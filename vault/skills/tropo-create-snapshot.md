@@ -63,7 +63,7 @@ Use this skill when a moment deserves a permanent record — the state of a proj
 
 3. **Render the board against live sources.** Execute each section query in the definition's `sections:` array against the current Vault state. Use the render formats locked in [v0.3 §7.2.1](../../vault/files/74fd9b61.md) — table, list, list-with-links, tree, or null-result — per each section's `render:` field. Assemble the rendered markdown in section order.
 
-4. **Generate the snapshot UID.** Call the core UID primitive (8-hex random). Verify the UID is not already in [00-index.jsonl](../../vault/00-index.jsonl); if collision, regenerate. In the Argo vault, the primitive is `scripts/generate-uid` or equivalent; for cold-run environments, any 8-hex random that passes uniqueness check works.
+4. **Generate the snapshot UID.** Run `python3 vault/tools/tropo-mint-id.py --kind file` and use the uid as minted; the governed primitive checks uniqueness before issuing it.
 
 5. **Write the snapshot vault entry** at `vault/files/<uid>.md` with this frontmatter:
 

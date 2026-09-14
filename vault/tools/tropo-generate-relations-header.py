@@ -500,18 +500,22 @@ def cutover_pinned_evidence_paths(vault_root: Path) -> set:
     rewriting pinned evidence changes the committed bytes and breaks the marker
     (the crew-wide emit outage of 2026-07-18). So this tool must NEVER rewrite
     pinned evidence. Fail-open: if the marker is absent/unreadable this returns an
-    empty set (pre-cutover studios render normally).
+    empty set (pre-cutover studios render normally). Named evidence uses the
+    same canonical resolver as the marker loader, including readable filenames;
+    unresolved evidence refuses the write rather than dropping its protection.
     """
     marker = vault_root / ".tropo" / "event-streams-v2.enabled"
     try:
         data = json.loads(marker.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return set()
+    from lib.event_identity import resolve_cutover_evidence
+
     paths = set()
     for key in ("dev_spec_uid", "test_spec_uid", "audit_uid"):
         uid = data.get(key)
         if isinstance(uid, str) and uid:
-            paths.add((vault_root / "vault" / "files" / f"{uid}.md").resolve())
+            paths.add(resolve_cutover_evidence(vault_root, uid, uid_key=key))
     return paths
 
 
@@ -560,7 +564,11 @@ def main() -> int:
         print("No files to process.", file=sys.stderr)
         return 1
 
-    frozen = cutover_pinned_evidence_paths(vault_root)
+    try:
+        frozen = cutover_pinned_evidence_paths(vault_root)
+    except RuntimeError as error:
+        print(f"ERROR: cannot resolve cutover-pinned evidence: {error}", file=sys.stderr)
+        return 1
     if frozen:
         skipped = [f for f in files if f.resolve() in frozen]
         if skipped:

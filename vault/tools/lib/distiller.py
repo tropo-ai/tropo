@@ -296,6 +296,14 @@ class DeterministicOrientation:
                 }
                 for observation in self.reference_observations
             ]
+        if hasattr(self.ranked, "reference_time"):
+            # The ranker owns its extended feature registry and exact arithmetic.
+            # This wrapper adds only the original circle provenance around it.
+            ranked_payload = json.loads(self.ranked.canonical())
+            payload["weights"] = ranked_payload["weights"]
+            payload["ranking_context"] = ranked_payload["ranking_context"]
+            for item, ranked_member in zip(payload["items"], ranked_payload["members"]):
+                item["rank"] = {key:value for key,value in ranked_member.items() if key != "uid"}
         return json.dumps(
             payload,
             ensure_ascii=False,
@@ -318,6 +326,8 @@ def orient_deterministic(
     circle_index: StructuralIndex,
     rank_index: RankIndex,
     query_seeds: Optional[PrevalidatedQuerySeeds] = None,
+    complete_recall: bool = False,
+    ranking_context=None,
 ) -> Result:
     """``Result[DeterministicOrientation, GraphError]`` — the deterministic core.
 
@@ -358,6 +368,7 @@ def orient_deterministic(
         projection=projection,
         index=circle_index,
         query_seeds=query_seeds,
+        **({"complete_recall": True} if complete_recall else {}),
     )
     if not circle_result.ok:
         return Result.failure(circle_result.error)  # propagate typed refusal
@@ -365,7 +376,8 @@ def orient_deterministic(
 
     # --- Stage 2: rank the circle in place. Fail-closed on error. ------------ #
     ranked_result = rank_circle(
-        circle, task_uid, viewer, projection=projection, index=rank_index
+        circle, task_uid, viewer, projection=projection, index=rank_index,
+        **({"ranking_context": ranking_context} if ranking_context is not None else {})
     )
     if not ranked_result.ok:
         return Result.failure(ranked_result.error)  # propagate typed refusal

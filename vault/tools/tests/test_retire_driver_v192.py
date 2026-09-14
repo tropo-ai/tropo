@@ -198,6 +198,24 @@ class RetireDriverFixture(unittest.TestCase):
             unified_entry_uid="fixture-uid", perform_acts=False,
         )
 
+    def test_late_generation_cli_preserves_successor_card(self):
+        self._write(f'agents/{AGENT}/lineage.jsonl', '\n'.join(json.dumps(r) for r in [
+            dict(t='born', gen=GEN, at='2026-08-24T00:00:00Z'),
+            dict(t='born', gen='F2', at='2026-08-25T00:00:00Z'),
+            dict(t='retired', gen=GEN, at='2026-08-26T00:00:00Z')]) + '\n')
+        card = self.root / 'vault/agents/fixture-uid.md'
+        card.write_text('---\ngeneration: F2\nstatus: active\n---\n# Successor\n')
+        before = card.read_bytes()
+        env = {k:v for k,v in git_env.scrubbed_env().items() if not k.startswith('TROPO_')}
+        proc = subprocess.run([sys.executable, '-B', str(TOOLS / 'tropo-retire-driver.py'),
+            '--root', str(self.root), '--agent', AGENT, '--generation', GEN,
+            '--unified-entry-uid', 'fixture-uid', '--no-act', '--json'],
+            cwd=self.root, env=env, text=True, capture_output=True, timeout=30)
+        report = json.loads(proc.stdout)
+        self.assertEqual(report['steps']['Crew surfaces']['status'], 'complete')
+        self.assertIn('successor F2', report['steps']['Crew surfaces']['evidence'])
+        self.assertEqual(before, card.read_bytes())
+
     def test_the_complete_world_reports_complete(self) -> None:
         """Control: without this, every mutation test below could pass for
         a driver that always reports incomplete."""
@@ -421,8 +439,6 @@ class TheDeclaredCommandsActuallyRun(unittest.TestCase):
         self.assertIn(result.returncode, (0, 1),
                       f"unexpected exit {result.returncode}: {result.stderr[-300:]}")
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 class TheRegistryTracksTheLivePlaybook(unittest.TestCase):
@@ -453,3 +469,6 @@ class TheRegistryTracksTheLivePlaybook(unittest.TestCase):
                 driver.parse_required_steps(root)
         self.assertIn("CURE:", str(cm.exception))
         self.assertIn("REQUIRED_STEP_LABELS", str(cm.exception))
+
+if __name__ == "__main__":
+    unittest.main()

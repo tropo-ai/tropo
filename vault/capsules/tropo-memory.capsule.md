@@ -18,8 +18,8 @@ v1_4_amendment_note: 'v1.3 -> v1.4 amendment 2026-07-13 by talos-t29 per Mike-lo
 tier: os
 author: argus-a59
 created: 2026-05-12
-modified: 2026-07-22
-modified_by: talos-t35
+modified: "2026-09-10"
+modified_by: "argus-a177"
 status: locked
 locked_by: mike-maziarz
 locked_at: 2026-07-22
@@ -51,6 +51,7 @@ tags:
   - mike-a106-memory-v3
 subsystem_hub:
   - 99ed55fd
+s5_uid_rule_sweep_2026_09_05: "Bounded S5 UID guidance amendment under locked spec f0152efa4cd6, implementing Mike's 2026-09-05 ruling to use the uid as minted / per core check 1. By argus-a177, 2026-09-10. Capsule versions, locks, enums, lifecycle declarations, histories and templates preserved. Prior modification attribution: {'modified': '2026-07-22', 'modified_by': 'talos-t35'}."
 ---
 
 # memory — Capsule Definition
@@ -307,7 +308,7 @@ Tier thresholds (initial proposal; calibration in Stream 3):
 
 ```yaml
 ---
-uid: <8-hex>
+uid: <uid>
 type: memory
 subtype: episodic
 scope: agent
@@ -326,7 +327,7 @@ Curator processes at next pass; assigns score based on freshness + future refere
 
 ```yaml
 ---
-uid: <8-hex>
+uid: <uid>
 type: memory
 subtype: feedback
 scope: agent
@@ -345,7 +346,7 @@ Keep migrations streamlined. Atomic per-agent. Don't pre-curate during migration
 
 ```yaml
 ---
-uid: <8-hex>
+uid: <uid>
 type: memory
 subtype: reference
 scope: doctrine

@@ -1,0 +1,24 @@
+{
+  "base_weights": {
+    "layer": 0.45,
+    "state": 0.3,
+    "connectivity": 0.2,
+    "decay": -0.15,
+    "relation": 0.35
+  },
+  "structural_prior": {
+    "maximum_positive_sum": 0.2,
+    "scale": "budget / sum(positive post-tilt structural weights)",
+    "decay": "same proportional scale retains negative penalty semantics"
+  },
+  "recency": {
+    "weight": 0.05,
+    "window_days": 30.0,
+    "formula": "max(0, 1 - age_days / window_days)",
+    "source": "declared modified",
+    "missing_invalid_future": "unknown with zero contribution"
+  },
+  "id": "orient-current-ranking/4",
+  "named_label_value": 1.0,
+  "retrieval_match_weight": 0.75
+}

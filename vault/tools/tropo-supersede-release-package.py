@@ -54,6 +54,7 @@ Exit 0 when the supersession is recorded, 1 when refused, 4 on misuse.
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import sys
 import uuid
@@ -61,7 +62,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+TOOLS_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(TOOLS_DIR))
 from lib import release_package as pkg  # noqa: E402
 
 EXIT_OK = 0
@@ -69,6 +71,10 @@ EXIT_REFUSED = 1
 EXIT_MISUSE = 4
 
 PUBLISHED_EVENTS = ("tropo.release.published",)
+
+#: The engine, by filename. Its own writer is the only thing allowed to author
+#: run.state.json, so this tool borrows it rather than assembling a projection.
+PIPELINE_RUNTIME = "9e7003b1.py"
 
 
 def read_journal(path: Path) -> List[Dict[str, Any]]:
@@ -95,6 +101,73 @@ def run_uid_from(rows: List[Dict[str, Any]]) -> str:
             if data.get(key):
                 return str(data[key])
     return ""
+
+
+def _load_pipeline_runtime():
+    """The engine, imported from this tool's own directory.
+
+    By `__file__`, not by a resolved Studio root: this script is copied whole
+    into scratch studios by the test scaffolding, and the engine that must
+    write a scratch run's projection is the one sitting beside it there.
+    """
+    path = TOOLS_DIR / PIPELINE_RUNTIME
+    spec = importlib.util.spec_from_file_location("_supersede_runtime", path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["_supersede_runtime"] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def refresh_run_state(run_dir: Path, run_uid: str) -> Optional[str]:
+    """Rewrite run.state.json from the journal. Returns a reason on failure.
+
+    F1 step 5a piece F — design step5 §6 "The external writers refresh the
+    projection" and §13 item 7, closing critic B's M2. This tool appends
+    candidate and package rows from outside the engine, and until now nothing
+    rewrote the projection afterwards. The walker (tropo-release-run.py)
+    re-reads run.state.json before every binding, so after a supersession here
+    it went on reading a retired candidate's passes as done instead of STALE
+    with their `reverify-step` commands.
+
+    WHAT THIS TOOL DOES NOT HOLD, and where each missing piece comes from. It
+    is handed `--run-dir` and nothing else, so: `run_dir` is resolved absolute
+    (the engine's writer takes `current_jsonl_path(run_folder).relative_to(
+    VAULT_ROOT)`, which a relative path cannot answer); the runtime is loaded
+    by path, the way tropo-build-release.py and tropo-release-run.py load it;
+    `activation_uid` is read from the projection this call is replacing, which
+    is the engine's own record of it; and the pipeline-run entry comes from
+    `read_vault_entry(run_uid)`.
+
+    IT NEVER RAISES, and it never returns a verdict. The supersession is
+    already recorded and already proved on both axes by the time this runs; a
+    projection that could not be rewritten is a stale cache, not a bad record,
+    and turning it into a non-zero exit would tell an operator their
+    supersession failed when it did not. The caller prints the returned reason
+    on stderr — stdout carries this tool's JSON result and nothing else.
+    """
+    try:
+        run_folder = run_dir.resolve()
+        state_path = run_folder / "run.state.json"
+        if not state_path.is_file():
+            return (f"no run.state.json under {run_folder}; there is no projection "
+                    f"to refresh (and no activation recorded to refresh it under)")
+        activation_uid = str(
+            (json.loads(state_path.read_text(encoding="utf-8")) or {})
+            .get("activation_uid") or "").strip()
+        if not activation_uid:
+            return f"{state_path} names no activation_uid"
+        runtime = _load_pipeline_runtime()
+        entry = runtime.read_vault_entry(run_uid) or {}
+        frontmatter = entry.get("frontmatter") or {}
+        if not frontmatter:
+            return f"no pipeline-run entry resolves for {run_uid}"
+        runtime.write_run_state_json(
+            run_folder, frontmatter,
+            runtime.derive_state(runtime.read_events(run_folder)),
+            activation_uid)
+        return None
+    except Exception as exc:  # noqa: BLE001 -- see the docstring: never raise
+        return f"{type(exc).__name__}: {exc}"
 
 
 def main() -> int:
@@ -130,6 +203,40 @@ def main() -> int:
         print("REFUSED: the run journal names no pipeline run uid", file=sys.stderr)
         return EXIT_REFUSED
 
+    # F1 step 5a piece F, correction 2 (Argus, t75-execution-direction.md;
+    # skeptic record 148). EVERY route out of the supersession that changed the
+    # journal refreshes the projection — the refusals included. Reproduced
+    # through this CLI: `--old-sha A --invalidate-candidate A --new-sha B`
+    # before B existed retired A on both axes, exited 1 at the post-write proof
+    # ("expected B live, got NONE"), and with the one refresh sitting after the
+    # proofs left run.state.json saying full-validator EXECUTED and the freeze
+    # eligible; the real walker then reported the run complete. A refusal that
+    # has already changed the record must leave the projection describing the
+    # record it changed. Exit codes, stdout and every refusal text are as they
+    # were; the refresh's own failure is still one stderr line, never a raise.
+    mutated = {"rows": 0, "refreshed": False}
+    try:
+        return _supersede(args, journal, run_dir, run_uid, rows, mutated)
+    finally:
+        _refresh_if_mutated(run_dir, run_uid, mutated)
+
+
+def _refresh_if_mutated(run_dir: Path, run_uid: str, mutated: dict) -> None:
+    """Refresh the projection once, iff this invocation appended to the journal."""
+    if not mutated["rows"] or mutated["refreshed"]:
+        return
+    mutated["refreshed"] = True
+    stale = refresh_run_state(run_dir, run_uid)
+    if stale:
+        print(f"WARNING: the journal was changed, but run.state.json could "
+              f"not be refreshed: {stale}. The next engine action on this run "
+              f"rewrites it; until then the walker reads a projection older "
+              f"than the journal.", file=sys.stderr)
+
+
+def _supersede(args, journal: Path, run_dir: Path, run_uid: str,
+               rows: List[Dict[str, Any]], mutated: dict) -> int:
+    """The supersession itself; `main()` wraps it so the refresh cannot be skipped."""
     # 3 — pre-public only.
     for row in rows:
         if pkg.event_type(row) in PUBLISHED_EVENTS:
@@ -203,6 +310,7 @@ def main() -> int:
         }
         with journal.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(event, ensure_ascii=False) + "\n")
+        mutated["rows"] += 1
 
         # Prove the read side agrees: the freeze must now be gone.
         after = pkg.active_frozen_payload(read_journal(journal), run_uid)
@@ -247,6 +355,7 @@ def main() -> int:
                 "schema_version": 2, "trace_id": run_uid,
                 "span_id": uuid.uuid4().hex[:16], "parent_span_id": None,
             }, ensure_ascii=False) + "\n")
+        mutated["rows"] += 1
         invalidated = args.invalidate_candidate
         # Prove this side too: exactly one live candidate, and it is the new one.
         try:
@@ -260,6 +369,12 @@ def main() -> int:
             print(f"REFUSED (post-write): expected {args.new_sha[:12]} live, got "
                   f"{live_sha[:12] or 'NONE'}.", file=sys.stderr)
             return EXIT_REFUSED
+
+    # AFTER the post-write proofs, and before the result: the record is settled
+    # on both axes, so this only brings the projection up to it (piece F, §6).
+    # The same refresh `main()`'s finally would make; done here so it precedes
+    # the result, and the finally then has nothing left to do.
+    _refresh_if_mutated(run_dir, run_uid, mutated)
 
     print(json.dumps({
         "superseded_package": recorded,

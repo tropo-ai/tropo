@@ -433,6 +433,7 @@ status: active
 state: active
 owner: {_yaml_scalar(actor)}
 activated_by_pipeline: {_yaml_scalar(pipeline_uid)}
+member_of: [{_yaml_scalar(pipeline_uid)}]
 activation_uid: '{activation_uid}'
 {subject_kind.replace('-', '_')}_uid: '{subject_uid}'
 created: '{today}'

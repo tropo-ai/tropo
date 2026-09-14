@@ -66,17 +66,21 @@ def raw_body_sha256(path: PathLike) -> str:
 def _post_fence_body_bytes(path: PathLike) -> bytes:
     """Read post-frontmatter-fence bytes, refusing an ambiguous boundary."""
     file_path = Path(path)
-    raw = file_path.read_bytes()
+    return post_fence_body_bytes_from_bytes(file_path.read_bytes(), label=str(file_path))
+
+
+def post_fence_body_bytes_from_bytes(raw: bytes, *, label: str = "source") -> bytes:
+    """The existing T1 boundary transform over one captured source revision."""
     if not raw.startswith(_OPENING_FENCE):
         raise BodyBoundaryError(
-            f"{file_path}: no unambiguous opening frontmatter fence; "
+            f"{label}: no unambiguous opening frontmatter fence; "
             "cure: begin governed Markdown with an exact '---\\n' fence"
         )
 
     boundary = raw.find(_CLOSING_FENCE, len(_OPENING_FENCE) - 1)
     if boundary < 0:
         raise BodyBoundaryError(
-            f"{file_path}: no unambiguous closing frontmatter fence; "
+            f"{label}: no unambiguous closing frontmatter fence; "
             "cure: terminate frontmatter with an exact '\\n---\\n' fence"
         )
     return raw[boundary + len(_CLOSING_FENCE):]
@@ -89,7 +93,12 @@ def normalized_body_bytes(path: PathLike) -> bytes:
     decode with replacement; NFC; line-ending fold; per-line trailing
     whitespace strip; and exactly one trailing newline.
     """
-    body = _post_fence_body_bytes(path)
+    return normalized_body_bytes_from_bytes(Path(path).read_bytes(), label=str(path))
+
+
+def normalized_body_bytes_from_bytes(raw: bytes, *, label: str = "source") -> bytes:
+    """T2 over the same immutable capture used for source text and raw hash."""
+    body = post_fence_body_bytes_from_bytes(raw, label=label)
     body = strip_nav_block_bytes(body)
     text = body.decode("utf-8", errors="replace")
     text = unicodedata.normalize("NFC", text)
@@ -107,6 +116,8 @@ def normalized_body_sha256(path: PathLike) -> str:
 __all__ = [
     "BodyBoundaryError",
     "normalized_body_bytes",
+    "normalized_body_bytes_from_bytes",
+    "post_fence_body_bytes_from_bytes",
     "normalized_body_sha256",
     "raw_body_sha256",
 ]

@@ -17,9 +17,7 @@ You need a folder-aware AI tool — one that can read and write files on your co
 
    Release packages leave out machine-local derived indexes and carry no Studio identity, so the
    same zip works on macOS, Linux and Windows and two people who unzip it become two different
-   Studios. Po derives your index from the shipped files and mints your identity on your machine;
-   you may see her mention a large block of `[WARN] ... dead link` lines while she does — that is
-   expected on a fresh box and means nothing failed (`START-TROPO.md` explains why).
+   Studios. Po derives your index from the shipped files and mints your identity on your machine.
 
 3. Say: **"read START-TROPO.md"**
 

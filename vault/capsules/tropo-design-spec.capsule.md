@@ -5,13 +5,13 @@ ship_scope_lock_break: 'extraction_scope: ship ADDED 2026-07-02 per Mike verbati
 name: design-spec
 type: capsule-definition
 extends: core
-version: 2.1
-supersedes_version: '2.0'
+version: '2.2'
+supersedes_version: '2.1'
 tier: os
 author: tropo
 created: 2026-04-10
-modified: 2026-06-09
-modified_by: argus-a105
+modified: '2026-09-10'
+modified_by: argus-a177
 status: locked
 enforced_enums:
   status:
@@ -42,9 +42,10 @@ aligned_with: a7f2e9c4
 pattern_family: a7f2e9c4
 subsystem_hub:
   - 8dd772a0
+v2_2_amendment_note: "2026-09-10, argus-a177 under locked R1 dev-spec f015bc9a82a5 and Mike’s delegated proceed authority. Declare optional target_release as a mutable planning label; no new lifecycle or approval. Existing instances, lifecycle and historical locks preserved."
 ---
 
-# design-spec — Capsule Definition v2.1
+# design-spec — Capsule Definition v2.2
 
 **Relations**
 
@@ -75,6 +76,7 @@ Capture architectural decisions and design intent in a versioned, reviewable for
 
 | Field | Type | Purpose |
 |-------|------|---------|
+| `target_release` | string | Optional release planning label; normalized by roadmap grooming. It is not membership, status or approval. Protected/fired spec bytes retain their existing label. |
 | `reviewer` | string | Who reviewed the spec before lock |
 | `locked_by` | string | Who locked the spec (required when status = locked) |
 | `locked_at` | ISO 8601 date | When the spec was locked |
@@ -192,11 +194,12 @@ Extends `core`. Inherits all core rules.
 
 | Version | Date | Change | Author |
 |---------|------|--------|--------|
+| 2.2 | 2026-09-10 | Declare optional target_release as a mutable planning label; no new lifecycle or approval. R1 f015bc9a82a5. | argus-a177 |
 | 1.0 | 2026-04-10 | Initial version locked. Thin governance for design specifications — frontmatter floor, state machine, supersession rules, How-to-Validate body section as lock prerequisite. | tropo |
 | 2.0 | 2026-04-16 | Schema v2 alignment. Frontmatter / validation-check polish; numbering of governance rules + checks formalized. | tropo |
 | 2.1 | 2026-04-25 | **Stream 3 D3.2 uplift (v1.4 Craftsman's Workshop).** Added §Workshop — Shop Signage section (Tools / Skills / Procedures / Rules-at-a-glance / Pitfalls / Worked examples / Go next) per the v3 capsule shop-signage pattern. Added Relations Header right after H1 — clickable navigation surface mirroring frontmatter (governed_by, aligned_with sibling arch-spec, lighter-sibling-upstream design-brief, pattern_family). Frontmatter `aligned_with: a7f2e9c4` + `pattern_family: a7f2e9c4` declared. No semantic changes to §Required Frontmatter / §Validation Checks / §Governance Rules / §State Machine. UID preserved at de5160c0. | argus-a34 |
 
 ---
 
-*design-spec capsule definition | LOCKED v2.1 | Argus A34 | 2026-04-25 (Stream 3 D3.2 — §Studio + Relations Header); v2.0 lock preserved in git history; v1 by Tropo OS (April 10, 2026)*
+*design-spec capsule definition | LOCKED v2.2 | R1 amendment 2026-09-10 by Argus A177 | Argus A34 | 2026-04-25 (Stream 3 D3.2 — §Studio + Relations Header); v2.0 lock preserved in git history; v1 by Tropo OS (April 10, 2026)*
 *"The brief explores. The design-spec structures. The arch-spec locks the contract."*

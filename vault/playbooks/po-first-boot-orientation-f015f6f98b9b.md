@@ -22,8 +22,8 @@ author:
   role: Lead Engineering Swarm
 created: '2026-09-02'
 created_by: talos-t59
-modified: '2026-09-03'
-modified_by: argus-a168
+modified: '2026-09-12'
+modified_by: talos-t72
 supersedes:
   - '396274c5'   # welcome.playbook (argus-a36, 2026-04-26) — deprecated v1.17.0
   - '57a87005'   # tour-tropo.playbook (argus-a31, 2026-04-21) — deprecated v1.17.0
@@ -75,13 +75,13 @@ described in prose. Show the pattern, name it, move on.
 
 ## Rules
 
-- The map ships IN the box, rendered at build time from the box's own index by the box's own
+- The map ships IN the box, rendered at build time from the box's own governed files by the box's own
   renderer (`tropo-build-release.py` Step 9b2, v1.95 Spine A AC8 — Mike: *"I want it shipped. If we
   ship it with a release, it should be clean."*). It is derived, never copied from another Studio:
   it carries no other Studio's counts or fingerprint. At first boot you VERIFY it, you do not
   regenerate it blind: run `python3 vault/tools/tropo-render-studio-map.py --check-stale --vault-path .`;
-  FRESH means show it; STALE (this Studio's index has moved since the build — genesis at Po's
-  greeting adds rows) means re-render with `python3 vault/tools/tropo-render-studio-map.py --vault-path .`
+  FRESH means show it; STALE (a governed file the map is drawn from has changed since the build — genesis at Po's
+  greeting mints the studio identity its header names) means re-render with `python3 vault/tools/tropo-render-studio-map.py --vault-path .`
   and then show it. *(Until v1.95 this rule said the render must never be pre-shipped; Mike
   reversed it at the v1.95 walk, 2026-09-05.)*
 - The escape MUST cost exactly ONE input. Do not ask a confirming follow-up before honoring it —

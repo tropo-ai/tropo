@@ -45,6 +45,7 @@ from lib.release_profile import (  # noqa: E402
 )
 from lib import release_gates  # noqa: E402  (v1.95 Spine B AC3)
 from lib import release_bindings  # noqa: E402
+from lib import release_verify  # noqa: E402  (F1 step 6: node -> instrument, for automatic preparation)
 
 __all__ = [
     "RunAction", "RunOutcome", "RunContext", "walk", "first_action",
@@ -56,7 +57,34 @@ __all__ = [
 #: the journal here. This runner having its own opinion of what is done would be
 #: a second source for one fact, which is the defect class that cost this Studio
 #: v1.92's whole release week.
-TERMINAL_STEP_STATES = frozenset({"verified", "completed", "skipped"})
+#
+#: F1 step 5a (design step5 §6): `not_applicable` is the engine's word for a
+#: step this release's claim policy excludes. It is terminal — nothing is left
+#: to do — but the walk REPORTS it as not applicable, never as done work.
+NOT_APPLICABLE = "not_applicable"
+TERMINAL_STEP_STATES = frozenset({"verified", "completed", "skipped", NOT_APPLICABLE})
+
+#: The two OPTIONAL policy keys the pipeline engine writes into run.state.json
+#: (design step5 §6, §13). A run whose policy is ABSENT carries neither, and a
+#: missing key means no policy behaviour at all.
+POLICY_CONTEXT_KEY = "policy_context"
+POLICY_NODES_KEY = "policy_nodes"
+#: policy_context.status that halts the walk at the next binding.
+POLICY_DRIFTED = "DRIFTED"
+#: policy_context.status that never halts; its reason is shown once.
+POLICY_UNVERIFIABLE = "UNVERIFIABLE"
+#: policy_nodes[uid].state values that halt the walk BEFORE that step's done
+#: check and before any step-start, for tool and playbook nodes alike — with
+#: or without a command, because a node in one of these states with no command
+#: is a run nobody should walk past quietly. A node in ANY state that names a
+#: `next_action` halts too (F1 step 5a B1 fix, T74 2026-09-12): the engine's
+#: answer is self-describing, so a new commanded state never needs registering
+#: here a second time. The first cut of the B1 fix projected BLOCKED with a
+#: repair the engine had computed and this walker showed to nobody. BLOCKED
+#: joined the set in the third cut: a standing FAIL on the bytes about to ship,
+#: an unvalidatable row, a policy row the binding does not authorize — every
+#: BLOCKED shape is a run nobody should walk past, command or no command.
+POLICY_HALT_NODE_STATES = frozenset({"STALE", "POLICY_PENDING", "BLOCKED"})
 
 
 @dataclass(frozen=True)
@@ -86,6 +114,10 @@ class RunAction:
     #: Set when an executed step raised. A step that failed is never reported
     #: as invoked-and-fine; the walk stops here.
     error: Optional[str] = None
+    #: True when the run's state records this step `not_applicable`: the claim
+    #: policy excluded it. Terminal (already_done is also True) but reported as
+    #: "NOT APPLICABLE (claim policy)", never as an ordinary done step.
+    not_applicable: bool = False
 
 
 @dataclass(frozen=True)
@@ -104,6 +136,9 @@ class RunOutcome:
     halted_at: Optional[RunAction] = None
     #: Set when status == "failed": the step whose execution raised.
     failed_at: Optional[RunAction] = None
+    #: The reason an UNVERIFIABLE claim-policy context gave, when the walk saw
+    #: one. It never halts; it is shown once where the walk reports context.
+    policy_notice: Optional[str] = None
 
 
 class RunStateUnreadable(RuntimeError):
@@ -138,6 +173,10 @@ class RunContext:
     #: exact line. Supplied by --actor; the neutral default is honest
     #: about being unattributed rather than guessing an agent.
     actor: str = "unattributed-runner"
+    #: F1 step 14a: a candidate-lane directory (manifest, box/, sealed archive)
+    #: the build step may reuse unchanged when eligible. Supplied by
+    #: --candidate-box; None means build through the current path.
+    candidate_box: Optional[Path] = None
 
 
 def _load_tool(name: str, base_dir: Path):
@@ -158,12 +197,31 @@ def _load_tool(name: str, base_dir: Path):
     return module
 
 
+def recognize_release_close(run_dir: Path, *, dry_run: bool = False) -> dict:
+    """Ask the state owner to recognize an existing close; never publish."""
+    runtime = _load_tool("9e7003b1.py", TOOLS_DIR)
+    if runtime is None:
+        return {"recognized": False, "changed": False,
+                "diagnostic": "pipeline runtime unavailable"}
+    return runtime.recognize_release_close(run_dir, dry_run=dry_run)
+
+
 def step_status(run_dir: Path) -> Dict[str, str]:
     """Per-step state as the pipeline runtime recorded it.
 
     `run.state.json` is the declared home of this fact. Reading it is what makes
     a re-run resumable rather than destructive: a step already `verified` is not
     run again, and the runner never forms its own view of what is done.
+    """
+    return _statuses_of(_read_run_state(run_dir))
+
+
+def _read_run_state(run_dir: Path) -> Dict[str, Any]:
+    """The whole of the run's `run.state.json`, or {} when there is none.
+
+    One reader for both the step statuses and the F1 policy keys, so the walk
+    re-reads ONE snapshot per binding and never pairs a status from one read
+    with a policy node from another.
     """
     state_path = run_dir / "run.state.json"
     if not state_path.is_file():
@@ -182,8 +240,112 @@ def step_status(run_dir: Path) -> Dict[str, str]:
             "%s could not be read (%s). Refusing to walk: an unreadable state "
             "file is not an empty one, and treating it as empty re-runs steps "
             "that may already have happened." % (state_path, exc))
+    if not isinstance(body, dict):
+        raise RunStateUnreadable(
+            "%s is not a JSON object. Refusing to walk: a state file of the "
+            "wrong shape is not an empty one." % (state_path,))
+    return body
+
+
+def _statuses_of(body: Dict[str, Any]) -> Dict[str, str]:
     raw = body.get("step_status") or {}
     return {str(k): str(v) for k, v in raw.items()} if isinstance(raw, dict) else {}
+
+
+def _policy_mapping(body: Dict[str, Any], key: str, run_dir: Path) -> Optional[dict]:
+    """A present policy key must be a mapping. Absent is no policy; a key of
+    the wrong shape refuses exactly like an unreadable file, never reads as
+    absent (the D-7 inversion, for the policy keys)."""
+    value = body.get(key)
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise RunStateUnreadable(
+            "%s carries %r as %s, not a mapping. Refusing to walk: a policy key "
+            "of the wrong shape is not an absent one."
+            % (run_dir / "run.state.json", key, type(value).__name__))
+    return value
+
+
+def _policy_halt_command(body: Dict[str, Any], step_uid: str,
+                         run_dir: Path) -> Optional[str]:
+    """What stops the walk at this binding under the claim policy, or None.
+
+    Design step5 §6: checked BEFORE the done check and before any step-start.
+    DRIFTED is run-wide; STALE and POLICY_PENDING are per node, for tool and
+    playbook nodes alike, and so is any node that names a `next_action`
+    (B1 fix: a BLOCKED node with `reverify-step` halts here, naming it).
+    UNVERIFIABLE never halts. The text follows the precondition halts' shape:
+    the reason, then the command to run.
+    """
+    policy_context = _policy_mapping(body, POLICY_CONTEXT_KEY, run_dir)
+    if policy_context is not None and policy_context.get("status") == POLICY_DRIFTED:
+        recovery = policy_context.get("recovery")
+        return ("this run's claim policy is DRIFTED: %s\n"
+                "           Recovery, then run this command again:\n"
+                "               %s"
+                % (policy_context.get("reason") or "(the engine gave no reason)",
+                   recovery or "(the engine named no recovery; do not guess one)"))
+    nodes = _policy_mapping(body, POLICY_NODES_KEY, run_dir)
+    node = nodes.get(step_uid) if nodes is not None else None
+    if node is None:
+        return None
+    if not isinstance(node, dict):
+        raise RunStateUnreadable(
+            "%s carries %s[%r] as %s, not a mapping. Refusing to walk."
+            % (run_dir / "run.state.json", POLICY_NODES_KEY, step_uid,
+               type(node).__name__))
+    state = node.get("state")
+    next_action = node.get("next_action")
+    if state not in POLICY_HALT_NODE_STATES and not next_action:
+        return None
+    reason = node.get("reason") or "(the engine gave no reason)"
+    if not next_action:
+        return ("claim policy holds this step %s: %s\n"
+                "           (the engine named no next action; do not guess one — "
+                "the reason above is the whole answer)" % (state, reason))
+    return ("claim policy holds this step %s: %s\n"
+            "           Run this, then run this command again:\n"
+            "               %s" % (state, reason, next_action))
+
+
+#: F1 §6 / step 13: the harness gate is the one node with candidate-only evidence to
+#: adopt, and the per-run discovery manifest is the walk's only signal to try.
+HARNESS_INSTRUMENT = "release-harness"
+HARNESS_GATE_NODE = release_verify.INSTRUMENT_NODES[HARNESS_INSTRUMENT]
+ADOPTION_MANIFEST_NAME = "candidate-attempts.json"
+
+
+def _adoption_manifest(context: RunContext) -> Optional[Path]:
+    """The run's candidate-attempts.json, when the operator (or the lane's download) left one."""
+    if context is None or not getattr(context, "run_dir", None):
+        return None
+    path = Path(context.run_dir) / ADOPTION_MANIFEST_NAME
+    return path if path.is_file() else None
+
+
+def _pending_policy_exclusion(body: Dict[str, Any], step_uid: str, run_dir: Path) -> bool:
+    """Is this node a claim-policy exclusion whose row is not yet recorded?
+
+    True exactly for the projection's POLICY_PENDING state whose next action is
+    the engine's exclusion writer. Every other halt (DRIFTED, STALE, BLOCKED, a
+    node with some other next action) stays a halt: automatic preparation
+    materializes exclusions and nothing else.
+    """
+    nodes = _policy_mapping(body, POLICY_NODES_KEY, run_dir)
+    node = nodes.get(step_uid) if nodes is not None else None
+    if not isinstance(node, dict) or node.get("state") != "POLICY_PENDING":
+        return False
+    return "apply-policy-skip" in str(node.get("next_action") or "")
+
+
+def _policy_notice(body: Dict[str, Any], run_dir: Path) -> Optional[str]:
+    """The UNVERIFIABLE context's reason, for the one line that reports it."""
+    policy_context = _policy_mapping(body, POLICY_CONTEXT_KEY, run_dir)
+    if policy_context is None or policy_context.get("status") != POLICY_UNVERIFIABLE:
+        return None
+    return "UNVERIFIABLE — %s" % (
+        policy_context.get("reason") or "(the engine gave no reason)",)
 
 
 def run_is_walkable(run_dir: Path, runs_root: Optional[Path] = None) -> Optional[str]:
@@ -286,7 +448,7 @@ def plan_is_walkable(vault_root: Path, release_plan_uid: str) -> Optional[str]:
 def resolve_context(
     vault_root: Path, release_plan_uid: str, version: Optional[str] = None,
     candidate: Optional[Path] = None, base_dir: Optional[Path] = None,
-    actor: Optional[str] = None,
+    actor: Optional[str] = None, candidate_box: Optional[Path] = None,
 ) -> RunContext:
     """Resolve the run folder and identity from the plan uid alone.
 
@@ -340,6 +502,7 @@ def resolve_context(
         run_dir=run_dir, activation_uid=activation_uid,
         version=version, candidate=candidate,
         release_entry_uid=release_entry_uid,
+        candidate_box=candidate_box,
         **({"actor": actor} if actor else {}),
     )
 
@@ -503,6 +666,10 @@ def _adapt_build_release(fn, ctx: RunContext):
         sys.argv = [release_bindings.OPERATOR_TOOLING["build_argv0"],
                     "--target", ctx.version,
                     "--activation-uid", ctx.activation_uid]
+        # F1 step 14a: an operator-supplied candidate-lane directory whose sealed
+        # archive the build may reuse unchanged when eligible. Never inferred.
+        if ctx.candidate_box is not None:
+            sys.argv += ["--reuse-candidate-box", str(ctx.candidate_box)]
         return _exit_code_failure(fn())
     finally:
         sys.argv = saved
@@ -843,7 +1010,11 @@ def walk(
     * a bare-command entry is run as a subprocess from the Studio root, rather
       than being reported and silently not done;
     * a step that raises stops the walk as "failed" — never reported as fine;
-    * a pending judgment step halts the walk and names what a human must do.
+    * a pending judgment step halts the walk and names what a human must do;
+    * the run's state is re-read before every binding, and the claim policy
+      halts BEFORE the done check (DRIFTED context; STALE or POLICY_PENDING
+      node), naming the engine's reason and command. Neither policy key
+      present means none of this happens.
 
     The publish step is never invoked here (see NEVER_INVOKED): it owns its own
     authorization and TTY confirmation, and a walk must not become a second,
@@ -851,13 +1022,113 @@ def walk(
     """
     base_dir = base_dir if base_dir is not None else TOOLS_DIR
     drive = drive if drive is not None else RUNTIME_DRIVER
-    statuses = step_status(context.run_dir) if context is not None else {}
     actions: List[RunAction] = []
+    notice: Optional[str] = None
+
+    def _outcome(status: str, **kw) -> RunOutcome:
+        return RunOutcome(status=status, actions=actions, policy_notice=notice, **kw)
 
     for slot_spec in profile.slots:
         for binding in slot_spec.steps:
-            done = statuses.get(binding.step_uid, "") in TERMINAL_STEP_STATES
-            if done:
+            # F1 step 5a (design step5 §6): re-read run.state.json before EVERY
+            # binding. The engine rewrites it after each step, so a snapshot
+            # taken once at the top walks straight past a halt it wrote since.
+            state = _read_run_state(context.run_dir) if context is not None else {}
+            if context is not None:
+                notice = notice or _policy_notice(state, context.run_dir)
+                held = _policy_halt_command(state, binding.step_uid, context.run_dir)
+                if held is not None and execute and _pending_policy_exclusion(
+                        state, binding.step_uid, context.run_dir):
+                    # F1 step 6 (Argus's C3): AUTOMATIC FREEZE PREPARATION. A node
+                    # the bound claim policy excludes, whose exclusion row is not
+                    # yet on the record, is materialized HERE, through the ONE
+                    # engine writer (`apply-policy-skip`), once, under the walk's
+                    # own actor — before the walk reaches the freeze door, which
+                    # is the "when preparing freeze" §2 names. The writer keeps
+                    # every rule it has (prior PASS stays, an unresolved FAIL
+                    # blocks, a selected or unqualified instrument refuses, a
+                    # retry is NO CHANGE), so what the walk does here is decide
+                    # nothing: it asks the writer and reads the projection back.
+                    # A dry walk (no --execute) still halts with the command, as
+                    # before, and writes nothing.
+                    instrument = release_verify.instrument_for_node(binding.step_uid)
+                    prepared = (drive(context, "apply-policy-skip", instrument)
+                                if instrument else
+                                "node %s names no instrument" % binding.step_uid)
+                    actions.append(RunAction(
+                        step_uid=binding.step_uid, slot=slot_spec.slot,
+                        deterministic=binding.deterministic, executor=binding.executor,
+                        description="claim-policy exclusion recorded through the "
+                                    "engine writer (automatic freeze preparation)",
+                        command="apply-policy-skip %s" % (instrument or "?"),
+                        invoked=prepared is None, error=prepared,
+                    ))
+                    state = _read_run_state(context.run_dir)
+                    held = _policy_halt_command(state, binding.step_uid, context.run_dir)
+                    if prepared:
+                        held = ("automatic freeze preparation refused for %s: %s\n"
+                                "           %s" % (instrument or binding.step_uid, prepared,
+                                                   held or "(the projection now holds nothing)"))
+                if held is not None:
+                    action = RunAction(
+                        step_uid=binding.step_uid, slot=slot_spec.slot,
+                        deterministic=binding.deterministic,
+                        executor=binding.executor, description=binding.description,
+                        command=held, invoked=False,
+                    )
+                    actions.append(action)
+                    return _outcome("halted", halted_at=action)
+            if (context is not None and binding.step_uid == HARNESS_GATE_NODE
+                    and _statuses_of(state).get(binding.step_uid, "") not in TERMINAL_STEP_STATES
+                    and _adoption_manifest(context) is not None):
+                # F1 §6 / step 13 (the C3 shape, beside the exclusion above): AUTOMATIC
+                # ADOPTION PREPARATION. When a per-run candidate-attempts.json sits
+                # beside the run's journal and the harness gate is still pending, the
+                # walk asks the ONE engine writer (`adopt-candidate-evidence`) once,
+                # under its own actor, before the gate runs. The writer keeps every
+                # rule it has — the bound policy, the required coverage, the complete
+                # scenario checker, independence, a standing PASS or FAIL, a retry as
+                # NO CHANGE — so the walk decides nothing: it asks, and the gate then
+                # reads the journal as it always has. A dry walk names what it would
+                # do and writes nothing; a refusal halts, naming the writer's reason.
+                manifest = _adoption_manifest(context)
+                if execute:
+                    prepared = drive(context, "adopt-candidate-evidence", HARNESS_INSTRUMENT)
+                    actions.append(RunAction(
+                        step_uid=binding.step_uid, slot=slot_spec.slot,
+                        deterministic=binding.deterministic, executor=binding.executor,
+                        description="candidate-only evidence adopted through the engine "
+                                    "writer (automatic adoption preparation, F1 §6)",
+                        command="adopt-candidate-evidence %s" % HARNESS_INSTRUMENT,
+                        invoked=prepared is None, error=prepared,
+                    ))
+                    if prepared:
+                        action = RunAction(
+                            step_uid=binding.step_uid, slot=slot_spec.slot,
+                            deterministic=binding.deterministic, executor=binding.executor,
+                            description=binding.description,
+                            command=("automatic adoption preparation refused for %s: %s\n"
+                                     "           The manifest %s names the attempts considered; "
+                                     "missing, failed, obsolete or nonmatching evidence runs again "
+                                     "through the selected path (see the refusal's NEXT line)."
+                                     % (HARNESS_INSTRUMENT, prepared, manifest)),
+                            invoked=False,
+                        )
+                        actions.append(action)
+                        return _outcome("halted", halted_at=action)
+                    state = _read_run_state(context.run_dir)
+                else:
+                    actions.append(RunAction(
+                        step_uid=binding.step_uid, slot=slot_spec.slot,
+                        deterministic=binding.deterministic, executor=binding.executor,
+                        description="would adopt candidate-only evidence through the engine "
+                                    "writer before the harness gate (dry walk: nothing written)",
+                        command="adopt-candidate-evidence %s  # %s is beside the run"
+                                % (HARNESS_INSTRUMENT, manifest.name),
+                        invoked=False,
+                    ))
+            status = _statuses_of(state).get(binding.step_uid, "")
+            if status in TERMINAL_STEP_STATES:
                 actions.append(RunAction(
                     step_uid=binding.step_uid, slot=slot_spec.slot,
                     deterministic=binding.deterministic, executor=binding.executor,
@@ -865,6 +1136,7 @@ def walk(
                     command=binding.entry if binding.deterministic
                     else _judgment_command(binding.executor, binding.entry, context),
                     invoked=False, already_done=True,
+                    not_applicable=(status == NOT_APPLICABLE),
                 ))
                 continue
 
@@ -879,8 +1151,7 @@ def walk(
                         command=unmet, invoked=False,
                     )
                     actions.append(action)
-                    return RunOutcome(status="halted", actions=actions,
-                                      halted_at=action)
+                    return _outcome("halted", halted_at=action)
 
             if binding.deterministic:
                 invoked = False
@@ -970,7 +1241,7 @@ def walk(
                 )
                 actions.append(action)
                 if error is not None:
-                    return RunOutcome(status="failed", actions=actions, failed_at=action)
+                    return _outcome("failed", failed_at=action)
                 if execute and not invoked and context is not None:
                     # F3 (independent verification, 2026-08-26): a pending step
                     # the runner did not invoke must NOT fall through to
@@ -991,7 +1262,7 @@ def walk(
                         invoked=False,
                     )
                     actions[-1] = halt
-                    return RunOutcome(status="halted", actions=actions, halted_at=halt)
+                    return _outcome("halted", halted_at=halt)
             else:
                 action = RunAction(
                     step_uid=binding.step_uid, slot=slot_spec.slot,
@@ -1001,7 +1272,7 @@ def walk(
                     invoked=False,
                 )
                 actions.append(action)
-                return RunOutcome(status="halted", actions=actions, halted_at=action)
+                return _outcome("halted", halted_at=action)
 
     # THE COMPLETION VERDICT. `complete` used to mean "the for-loop ended",
     # which is not a fact about the release: with the publish step pending and
@@ -1028,8 +1299,8 @@ def walk(
     if context is not None:
         outstanding = [a for a in actions if not a.already_done]
         if outstanding:
-            return RunOutcome(status="incomplete", actions=actions)
-    return RunOutcome(status="complete", actions=actions)
+            return _outcome("incomplete")
+    return _outcome("complete")
 
 
 def first_action(profile: ReleaseProfile) -> Optional[RunAction]:
@@ -1046,7 +1317,9 @@ def _print_outcome(outcome: RunOutcome) -> None:
         if action in tail:
             continue
         kind = "tool" if action.deterministic else "playbook"
-        if action.already_done:
+        if action.not_applicable:
+            mark = "NOT APPLICABLE (claim policy)"
+        elif action.already_done:
             mark = "already done"
         elif action.invoked:
             mark = "RAN"
@@ -1116,6 +1389,12 @@ def main(argv: Optional[List[str]] = None) -> int:
         help="path to the built .zip — required only by the freeze step",
     )
     parser.add_argument(
+        "--candidate-box", default=None,
+        help="F1 step 14a: a candidate-lane directory (CANDIDATE-BOX-MANIFEST.json, box/, "
+             "candidate-box.zip) whose sealed archive the build step may reuse unchanged "
+             "when eligible; the build names any mismatch and builds normally otherwise",
+    )
+    parser.add_argument(
         "--actor", default=None,
         help="who is performing this walk (e.g. argus-a160); stamped onto "
              "records the steps write",
@@ -1126,7 +1405,15 @@ def main(argv: Optional[List[str]] = None) -> int:
         help="Actually invoke resolvable deterministic steps. Off by default: a cold "
         "walk with no flag reports intent and invokes nothing.",
     )
+    parser.add_argument("--recognize-close", type=Path, metavar="RUN_DIR",
+                        help="recognize existing publisher closure in this run; never walk or publish")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="preview --recognize-close without changing the state file")
     args = parser.parse_args(argv)
+    if args.recognize_close is not None:
+        result = recognize_release_close(args.recognize_close, dry_run=args.dry_run)
+        print(json.dumps(result, indent=2))
+        return 0 if result["recognized"] else 1
     vault_root = Path(args.vault_path)
 
     if args.profile_uid is None:
@@ -1164,6 +1451,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             context = resolve_context(
                 vault_root, args.release_plan_uid, version=args.version,
                 candidate=Path(args.candidate) if args.candidate else None,
+                candidate_box=Path(args.candidate_box) if args.candidate_box else None,
                 actor=args.actor,
             )
         except Exception as exc:  # operational misuse, never a release verdict
@@ -1183,13 +1471,23 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     outcome = walk(profile, execute=args.execute, context=context)
     print(f"=== {profile.product} ({profile.uid}) — {outcome.status} ===")
-    if context is not None:
-        print(f"    plan {context.release_plan_uid} · run {context.run_dir.name} · "
-              f"activation {context.activation_uid or '<unresolved>'}")
-        if not args.execute:
-            print("    (dry run — pass --execute to actually invoke pending steps)")
+    _print_context(context, outcome, args.execute)
     _print_outcome(outcome)
     return 1 if outcome.status == "failed" else 0
+
+
+def _print_context(context: Optional[RunContext], outcome: RunOutcome,
+                   execute: bool) -> None:
+    """The walk's context block. An UNVERIFIABLE claim-policy context never
+    halts; its reason is shown here, once (design step5 §6)."""
+    if context is None:
+        return
+    print(f"    plan {context.release_plan_uid} · run {context.run_dir.name} · "
+          f"activation {context.activation_uid or '<unresolved>'}")
+    if outcome.policy_notice:
+        print(f"    claim policy: {outcome.policy_notice}")
+    if not execute:
+        print("    (dry run — pass --execute to actually invoke pending steps)")
 
 
 if __name__ == "__main__":

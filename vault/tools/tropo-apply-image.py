@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -68,6 +69,95 @@ def _image_files(image_dir: Path) -> list[str]:
     )
 
 
+from lib.governed_path import UID_HEX_PATTERN  # noqa: E402 — the one shape home
+
+_UID_FIELD = re.compile(r"^uid:\s*['\"]?(" + UID_HEX_PATTERN + r")['\"]?\s*$",
+                        re.MULTILINE)
+# vault/updates/ holds update machinery (backups, applied copies of old OS
+# files, receipts), not customer records. On MindBridge's real bytes the
+# v1.86 applied copies kept four retired OS playbooks alive.
+_SCAN_SKIP_PREFIXES = ("vault/updates/", ".git/", "node_modules/")
+
+
+def _frontmatter(path: Path) -> str:
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return ""
+    if not text.startswith("---"):
+        return ""
+    end = text.find("\n---", 3)
+    return text[3:end] if end != -1 else ""
+
+
+def _retain_referenced_records(studio_dir: Path, delete: list[str],
+                               image_paths: set[str]):
+    """Narrow the delete set: a governed record the prior box shipped is KEPT
+    when a record the customer holds still names its uid in frontmatter
+    (owner:, principal:, member_of:, inbox_project:, anything).
+
+    v1.96 found on real bytes (Vela V82, MindBridge): the v1.90 box shipped
+    the starter vault-entity `7c3a8e91` and inbox `2d5f9b04`; v1.96 ships
+    neither (genesis mints them), so the prior-minus-new delete set removed
+    the record that owned the customer's own root projects, and the next
+    rebuild minted a second vault-entity. Once a customer's records point at
+    a shipped record it is part of their graph, whoever wrote it first.
+
+    This can only REMOVE paths from the delete set, never add one, so the
+    module invariant holds: user content stays structurally unreachable. A
+    retained file is warned, not silently kept (deb77758)."""
+    candidates: dict[str, str] = {}
+    for rel in delete:
+        if not rel.endswith(".md"):
+            continue
+        match = _UID_FIELD.search(_frontmatter(studio_dir / rel))
+        if match:
+            candidates[match.group(1)] = rel
+    if not candidates:
+        return delete, [], []
+
+    leaving = set(delete)
+    token = re.compile(r"\b(" + "|".join(map(re.escape, candidates)) + r")\b")
+    referrers: dict[str, list[str]] = {}
+
+    def scan(rel: str) -> None:
+        fm = _frontmatter(studio_dir / rel)
+        own = _UID_FIELD.search(fm)
+        for uid in set(token.findall(fm)):
+            if own and own.group(1) == uid:
+                continue
+            referrers.setdefault(uid, []).append(rel)
+
+    for path in studio_dir.rglob("*.md"):
+        rel = path.relative_to(studio_dir).as_posix()
+        if (rel in leaving or rel in image_paths
+                or rel.startswith(_SCAN_SKIP_PREFIXES)):
+            continue
+        scan(rel)
+    # A kept record's own references are kept too: a retained vault-entity
+    # whose inbox_project: was deleted would ground new work on nothing.
+    scanned: set[str] = set()
+    while True:
+        newly = {candidates[uid] for uid in referrers} - scanned
+        if not newly:
+            break
+        for rel in sorted(newly):
+            scanned.add(rel)
+            scan(rel)
+
+    retained = sorted(candidates[uid] for uid in referrers)
+    shipped = set(candidates.values())
+    warnings = [
+        f"kept {candidates[uid]} (uid {uid}): the new image no longer ships "
+        f"it, but {len(refs)} record(s) in this Studio reference it "
+        f"(e.g. {sorted(refs, key=lambda r: (r in shipped, r))[0]}); "
+        f"deleting it would orphan them"
+        for uid, refs in sorted(referrers.items())
+    ]
+    kept = set(retained)
+    return [rel for rel in delete if rel not in kept], retained, warnings
+
+
 def plan(image_dir, studio_dir, prior_manifest) -> dict:
     """Compute the three sets and the fixed total. Writes nothing.
 
@@ -86,6 +176,7 @@ def plan(image_dir, studio_dir, prior_manifest) -> dict:
             if package_state_exclusions.is_studio_state(rel)]
 
     warnings: list[str] = []
+    retained: list[str] = []
     prior_path = Path(prior_manifest) if prior_manifest else (
         studio_dir / IMAGE_MANIFEST_NAME)
     if prior_path.is_file():
@@ -95,6 +186,9 @@ def plan(image_dir, studio_dir, prior_manifest) -> dict:
             rel for rel in prior_files - set(replace) - set(skip)
             if not package_state_exclusions.is_studio_state(rel)
         )
+        delete, retained, retain_warnings = _retain_referenced_records(
+            studio_dir, delete, set(replace) | set(skip))
+        warnings.extend(retain_warnings)
         mode = "full"
     else:
         delete = []
@@ -108,6 +202,7 @@ def plan(image_dir, studio_dir, prior_manifest) -> dict:
         "mode": mode,
         "replace": replace,
         "delete": delete,
+        "retained": retained,
         "skip": skip,
         "total": len(replace) + len(delete),
         "warnings": warnings,
@@ -199,6 +294,7 @@ def apply(image_dir, studio_dir, prior_manifest=None, *, version=None):
         "total": result["total"],
         "replaced": len(result["replace"]),
         "deleted": len(result["delete"]),
+        "retained_referenced": result["retained"],
         "skipped_never_touch": result["skip"],
         "warnings": result["warnings"],
         "backup_dir": str(backup_dir),

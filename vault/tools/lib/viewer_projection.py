@@ -41,6 +41,10 @@ authority"):
   :class:`~lib.audience_gate.B4aLattice` over an ``AudiencePolicy`` — the exact
   mount/validator integration path). **No second policy lattice is introduced.**
 
+ADR-065 (Mike, 2026-08-01) narrows the older authority prerequisite:
+resident standalone reads need no trust ceremony. Installed authority and
+second-party surfaces retain the B4a discipline; no authority is synthesized.
+
 Every return is a :class:`~lib.group_registry.Result` (the codebase's existing
 ``Ok/Err`` convention, re-exported by :mod:`lib.audience_gate`). A refusal
 carries a typed error and is never a permissive default: visibility failures
@@ -342,6 +346,7 @@ class SqliteGraphSource(GraphSource):
             return None
 
         decay = None
+        metadata = {}
         fm_json = row[4]
         if fm_json:
             try:
@@ -366,8 +371,33 @@ class SqliteGraphSource(GraphSource):
             "status": row[2],
             "state": row[3],
             "decay": decay,
+            **({"_resident_source": self._resident_source(metadata)}
+               if getattr(self, "_standalone_read", False) else {}),
             "path": f"vault/files/{node_uid}.md",
         }
+
+    def _resident_source(self, metadata: dict) -> bool:
+        """Resident source proof for ADR-065, never a mount permission."""
+        path = metadata.get("path")
+        if (not isinstance(path, str) or not path
+                or metadata.get("mount_uid") or metadata.get("mount_relpath")):
+            return False
+        try:
+            root = self._repo_root.resolve()
+            source = (root / path).resolve(strict=True)
+            source.relative_to(root)
+            if not source.is_file():
+                return False
+            # Nested vault-node manifests preserve their own audience boundary.
+            for parent in source.parents:
+                if parent == root:
+                    return True
+                manifest = parent / ".tropo/vault-manifest.md"
+                if manifest.exists() or manifest.is_symlink():
+                    return False
+        except (OSError, ValueError):
+            pass
+        return False
 
     def vault_root(self, node_uid: str) -> Path:
         return self._repo_root
@@ -397,6 +427,7 @@ class ViewerProjection:
         audience_context=None,
     ) -> None:
         self._graph = graph
+        self._standalone_root = None
         self._resolver = resolver
         self._lattice = lattice
         self._resolver_error = resolver_error
@@ -477,10 +508,9 @@ class ViewerProjection:
     ) -> "ViewerProjection":
         """Load the production authority + composed index from disk, fail-closed.
 
-        If the Studio has not installed a group authority (``cutover_active`` is
-        False) or the resolver cannot be loaded, the projection is constructed in
-        a fail-closed state: :meth:`visible_segments` returns the typed error and
-        never a permissive default.
+        ADR-065 permits resident standalone reads without a trust ceremony.
+        Installed/damaged authority and federation state still require B4a;
+        absence of a pin must never turn either into standalone access.
         """
 
         repo_root = Path(repo_root)
@@ -488,6 +518,24 @@ class ViewerProjection:
             index_path or (repo_root / "vault" / "00-index.sqlite"), repo_root
         )
         if not cutover_active(repo_root):
+            # ADR-065 (Mike, 2026-08-01) supersedes the older no-authority
+            # refusal for one-party Studios. Do not manufacture group/trust
+            # artifacts. Any authority footprint or federation lock preserves
+            # the strict path, including a missing/malformed installed pin.
+            footprints = (
+                ".tropo-studio/authorities/group-authority",
+                ".tropo-studio/trust/group-authorities.json",
+                ".tropo-studio/compose.lock",
+                ".tropo/vault-manifest.md",
+                ".tropo-studio/registries/group-registry.jsonl",
+                "vault/00-group-registry.jsonl",
+            )
+            if not any((repo_root / name).exists() or (repo_root / name).is_symlink()
+                       for name in footprints):
+                projection = cls(graph)
+                projection._standalone_root = repo_root.resolve()
+                graph._standalone_read = True
+                return projection
             return cls(
                 graph,
                 resolver_error=GroupContractError(
@@ -528,6 +576,8 @@ class ViewerProjection:
         the caller fails closed.
         """
 
+        if self._standalone_root is not None:
+            return []  # No invented group membership for resident reads.
         assert self._resolver is not None
         home: list = []
         for group_uid in self._resolver.active_uids:
@@ -548,6 +598,13 @@ class ViewerProjection:
         fail-closed rather than guessing.
         """
 
+        if self._standalone_root is not None:
+            # A composed row is not proof that the source belongs to this
+            # Studio. Keep foreign/mounted and unresolved sources outside the
+            # resident view, even if their row claims private/os.
+            record = self._graph.record(node_uid)
+            if not record or not record.get("_resident_source"):
+                return "unresolved-resident-source"
         cached = self._segment_cache.get(node_uid)
         if cached is not None:
             return cached
@@ -575,8 +632,8 @@ class ViewerProjection:
         (equal-or-wider, via the B4a resolver under the pinned authority tuple)
         ∪ the viewer's own private segment. Keyed on the ROLE/WRITER principal.
 
-        FAILS CLOSED with a typed :class:`AudienceError` on any
-        unresolved/stale/tampered authority — never a permissive default.
+        Resident standalone reads return os/private under ADR-065. Installed
+        or second-party authority errors remain typed and fail closed.
         """
 
         if (
@@ -591,8 +648,10 @@ class ViewerProjection:
                 )
             )
 
-        # Fail closed: no usable authority => a typed error, never a permissive
-        # (or empty-but-ok) segment set.
+        if self._standalone_root is not None:
+            return Result.success(frozenset((self._os_segment, "private")))
+
+        # Installed or second-party authority remains fail closed.
         if self._resolver is None:
             return Result.failure(
                 self._resolver_error
@@ -738,6 +797,15 @@ class ViewerProjection:
             return Result.failure(error)
         return Result.success(tuple(sorted(kept)))
 
+    def _seed_available(self, node_uid: str) -> bool:
+        """Keep direct resident seeds within the candidate-source boundary."""
+        if not self._graph.has_node(node_uid):
+            return False
+        if self._standalone_root is not None:
+            record = self._graph.record(node_uid)
+            return bool(record and record.get("_resident_source"))
+        return True  # Installed-authority semantics remain unchanged.
+
     # ---- 2. adjacency ---------------------------------------------------- #
     def adjacency(self, node_uid: str, viewer: Viewer) -> Result:
         """``Result[sorted[neighbor_uid], GraphError]``.
@@ -749,7 +817,7 @@ class ViewerProjection:
         count, ordering, or index position (see :meth:`_visible_neighbors`).
         """
 
-        if not self._graph.has_node(node_uid):
+        if not self._seed_available(node_uid):
             return Result.failure(
                 GraphError(
                     GraphErrorCode.NODE_NOT_FOUND,
@@ -807,7 +875,7 @@ class ViewerProjection:
                     f"budget must be a non-negative int, got {budget!r}",
                 )
             )
-        if not self._graph.has_node(start_uid):
+        if not self._seed_available(start_uid):
             return Result.failure(
                 GraphError(
                     GraphErrorCode.NODE_NOT_FOUND,
@@ -883,7 +951,7 @@ class ViewerProjection:
         it is NOT over-claimed as "reproducible on every studio".
         """
 
-        if not self._graph.has_node(node_uid):
+        if not self._seed_available(node_uid):
             return Result.failure(
                 GraphError(
                     GraphErrorCode.NODE_NOT_FOUND,

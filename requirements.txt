@@ -1,0 +1,53 @@
+# Tropo-OS (L1) — Python dependencies beyond the standard library
+#
+# L1's DATA model is language-native (markdown + filesystem). L1's TOOLING needs
+# a small set of third-party packages that do NOT ship with a stock macOS Python.
+# Runtime floor: Python >= 3.9. Any compatible interpreter is supported; select
+# or invoke it directly in your environment without changing the global PATH.
+# A fresh studio must install these before the tool suite (and any update that
+# uses them) will run. Install:  python3 -m pip install --user -r requirements.txt
+#
+# Why this file exists: prior to it, a fresh studio discovered its dependencies by
+# crashing one ImportError at a time (the v1.85.0-b4a genesis surfaced the missing
+# `cryptography` mid-ceremony — argus-a136 / Val, 2026-07-21). Declaring the set
+# makes "what you need beyond a stock Mac" a known, installable list.
+#
+# Reference versions are the ones verified in the argo-os build environment; the
+# floors are what the tooling actually requires. Ed25519 signatures are a fixed
+# standard, so any correct `cryptography` build produces identical signatures.
+
+# Frontmatter parsing — used by ~46 tools across the suite (longstanding core dep).
+PyYAML>=6.0            # reference: 6.0.1
+
+# Ed25519 sign/verify for the B4a governed-groups authority (genesis + audience
+# gating). NOT in the stdlib; the first compiled/OpenSSL-backed dep + the trust root.
+cryptography>=42       # floor raised 2026-08-30 (59c61b0e, folded into 00d776ae W1): >=41.0 admits
+                       # 41.0.7, the exact version that pyo3-panics under py3.11 on a fresh box;
+                       # 50.0.1 verified good.
+
+# --- optional (not required for core operation) ---
+# pip skips these lines; vault/tools/tropo-preflight.py READS them. Shape, one per
+# function:   <hash> <package>  <hash> needed by: <function> | install: <command>
+# A package may appear on several lines, one for each function it unlocks. When
+# it is absent, preflight still reports core READY and lists those functions as
+# UNAVAILABLE with the install command, and a selected function refuses before
+# it runs. A package being present proves nothing about credentials or whether
+# the provider is reachable; preflight never makes a network call. Declare a
+# package only for a live function that some tool in this tree imports it for:
+# every declared line is a claim preflight repeats to every operator.
+#
+# markdown: this block used to name it for vault/tools/tropo-export.py's .docx
+# export. No tool in this tree imports it (f0159f2838d4 review, 2026-09-12), so
+# it is not declared; declaring it would report a working export as unavailable.
+#
+# anthropic: Anthropic's Python SDK. vault/tools/lib/llm.py imports it lazily, and
+# tropo-distiller-metered-canary.py's SDK check imports it by name. Ordinary event
+# drain, boot, index and validation do not need it.
+# No version floor is stated: llm.py passes service_tier and inference_geo to
+# messages.create, and no SDK release that accepts both has been verified here.
+# The Gardener metered synthetic canary (tropo-gardener-body-judge.py
+# --synthetic-canary) also needs it and still refuses without it, but loop
+# 341823aa retired that path at v2.0.0, so it is not a reason to install.
+# anthropic  # needed by: event triage (vault/tools/tropo-check-events.py --triage) | install: python3 -m pip install --user anthropic
+# anthropic  # needed by: model cold reads (vault/tools/tropo-haiku-cold-read.py run) | install: python3 -m pip install --user anthropic
+# anthropic  # needed by: Distiller metered model calls (vault/tools/lib/metered_model.py, incl. tropo-distiller-metered-canary.py) | install: python3 -m pip install --user anthropic

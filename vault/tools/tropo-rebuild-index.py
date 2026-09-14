@@ -2068,6 +2068,52 @@ _MOUNTED_MARKDOWN_MENTIONS_RE = re.compile(
 
 _B8E4F1A3_MOD = None
 
+#: The flag that prints every dead link a full rebuild found, one per line.
+LIST_DEAD_LINKS_FLAG = '--list-dead-links'
+
+
+def _dead_link_line(target_uid: str, src_uid: str) -> str:
+    return f"  [WARN] mentions parser: dead link to {target_uid} found in {src_uid}"
+
+
+def _report_dead_links(
+    dead_links: set[tuple[str, str]],
+    *,
+    list_all: bool,
+) -> None:
+    """Warn once for a full rebuild's dead links; every link on request.
+
+    task f01548417e95: a fresh box printed 1,188 per-line warnings before the
+    concierge spoke, for prose mentions of uids the box does not carry. The
+    links are still dropped from the graph and still warned, never refused;
+    the summary names the count and the flag that lists every one, so no
+    dead link is hidden.
+    """
+    if not dead_links:
+        return
+    # The concierge captures this run as `> log 2>&1`; flush the buffered
+    # stdout first so the summary lands on its own line, not mid-line.
+    sys.stdout.flush()
+    if list_all:
+        for src_uid, target_uid in sorted(dead_links, key=lambda p: (p[1], p[0])):
+            print(_dead_link_line(target_uid, src_uid), file=sys.stderr)
+    targets = len({target for _src, target in dead_links})
+    sources = len({src for src, _target in dead_links})
+    tail = (
+        'listed above'
+        if list_all
+        else f'list every one with: python3 vault/tools/tropo-rebuild-index.py '
+             f'--apply {LIST_DEAD_LINKS_FLAG}'
+    )
+    print(
+        f"  [WARN] mentions parser: {len(dead_links)} dead link(s) to "
+        f"{targets} uid(s) not in this index, found in {sources} file(s); "
+        f"dropped from the mentions graph, the index is correct "
+        f"(informational; {tail})",
+        file=sys.stderr,
+    )
+
+
 def _get_mentions(
     body: str,
     src_uid: str,
@@ -2075,8 +2121,15 @@ def _get_mentions(
     all_uids: set[str],
     *,
     include_wikilink_uids: bool = True,
+    dead_links: Optional[set[tuple[str, str]]] = None,
 ) -> list[str]:
-    """Parse body for UID mentions, dropping code fences, relations blocks, and 4 drop cases."""
+    """Parse body for UID mentions, dropping code fences, relations blocks, and 4 drop cases.
+
+    A dead link (target not in ``all_uids``) is always dropped from the graph.
+    With no ``dead_links`` sink it is warned per line, as the incremental
+    ``--only`` path always has; a full rebuild passes a sink and reports the
+    whole set once through ``_report_dead_links`` (task f01548417e95).
+    """
     global _B8E4F1A3_MOD
     if _B8E4F1A3_MOD is None:
         b8_path = _TOOLS / "tropo-generate-relations-header.py"
@@ -2113,7 +2166,10 @@ def _get_mentions(
         uid = next(g for g in match.groups() if g is not None).lower()
         if uid == src_uid: continue # Drop self
         if uid not in all_uids:
-            print(f"  [WARN] mentions parser: dead link to {uid} found in {src_uid}", file=sys.stderr)
+            if dead_links is None:
+                print(_dead_link_line(uid, src_uid), file=sys.stderr)
+            else:
+                dead_links.add((src_uid, uid))
             continue # Drop dead
         if (src_uid, uid) in declared_pairs: continue # Drop same-direction declared
         mentions.add(uid)
@@ -2786,6 +2842,143 @@ def process_tool_file(filepath: Path) -> Optional[dict[str, Any]]:
             record[key] = value
 
     return record
+
+
+def collect_vault_files_records(
+    vault_root: Path,
+    skip_paths: Optional[set[str]] = None,
+    errors: Optional[list[str]] = None,
+) -> tuple[list[dict[str, Any]], int, int]:
+    """Source 1: vault/files/*.md, the canonical bulk. Returns (records,
+    discovered, skipped): the parsed records with their path provenance, how
+    many files the glob found, and how many a verified archive cache let this
+    pass skip. A file process_file() rejects is appended to `errors` as
+    `  parse failed: vault/files/<name>`, the line rebuild_index() reports.
+
+    Extracted from rebuild_index() for f015bd6183c8 (Argus A179: "a small
+    shared extraction is acceptable if necessary for importability") so the
+    Studio Map render reads vault/files/ through this same glob, parser and
+    path rule instead of a copy of them."""
+    files = sorted((vault_root / 'vault' / 'files').glob('*.md'))
+    records: list[dict[str, Any]] = []
+    skipped = 0
+    for f in files:
+        if _skip_cached_archive_source(f, vault_root, skip_paths):
+            skipped += 1
+            continue
+        rec = process_file(f)
+        if rec is None:
+            if errors is not None:
+                errors.append(f'  parse failed: vault/files/{f.name}')
+        else:
+            rec['path'] = str(f.relative_to(vault_root))  # v1.69 path-provenance
+            records.append(rec)
+    return records, len(files), skipped
+
+
+class CrossDocumentUidCollision(Exception):
+    """Two DIFFERENT governed documents share one uid. str(exc) is the
+    FAIL-LOUD message rebuild_index() prints before it exits 1."""
+
+
+def _source_tier(rec: dict) -> int:
+    p = rec.get("path", "")
+    if p.startswith("vault/files/"): return 0
+    if p.startswith("vault/session-agents/"): return 1
+    return 2
+
+
+def dedupe_by_source_precedence(
+    records: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """S7 (v1.80) source-precedence dedup: (kept records, DUP log lines).
+    Raises CrossDocumentUidCollision on two different documents sharing a uid.
+    Extracted from rebuild_index() for f015bd6183c8 so the Studio Map render
+    keeps and refuses exactly what the index keeps and refuses.
+
+    Root cause it cures: multiple source collectors (vault/files/, session-agents,
+    agents/*, memory entries) can each produce a row for the same UID when files
+    outside vault/files/ accidentally mint the same UID as a canonical vault/files/
+    entry. Precedence: vault/files/ > vault/session-agents/ > all others.
+    Duplicates within a tier: first-seen wins; collision is logged as a warning.
+
+    S7 addendum hardening (v1.80 re-build, talos-t24 2026-07-04): the rule above is
+    only safe when the two rows genuinely describe the SAME real-world entity indexed
+    from more than one source (e.g. a migration-era duplicate). A refuter caught it
+    silently dropping TWO governed, DIFFERENT documents that happened to mis-mint the
+    same UID as an unrelated vault/files/ entry (agents/sa/sa.reconciler/sa.reconciler.md
+    collided with vault/files/e4af1001.md, a project; agents/talos/reflections/
+    T19-reflection.md collided with vault/files/a52a5982.md, a living-transfer stub) —
+    the dedup dropped the agent definition + the reflection from the index entirely,
+    making a live governed agent invisible. Same-entity duplicates (identical type +
+    title) still dedupe silently per the source-precedence rule; a DIFFERENT type or
+    title on the same UID is a real cross-document collision and now FAILS LOUD instead
+    of being masked — re-mint one side (python3 vault/tools/tropo-mint-id.py) and re-run.
+
+    SECURITY-REVIEW FIX (Talos T26, 2026-07-08, c6f6bea4 shard-index build):
+    the same_entity heuristic below (type+title match) is only safe to
+    silently dedupe when both records ALSO share the same vault
+    provenance. Two records from DIFFERENT vaults (a local record and a
+    mounted-shard record, or two different mounts) that happen to collide
+    on UID AND coincidentally share type+title are NOT the same real-world
+    entity — silently keeping one and dropping the other would violate
+    the one-clone-per-vault-UID guarantee (I1) with no warning. `_shard_
+    vault_uid` (set only on mounted-shard records by
+    lib/shard_index.derive_mounted_shard_records; absent/None on every
+    local-studio record) makes vault provenance explicit and checkable
+    here rather than inferred from path shape alone.
+
+    The input list is left in its caller's order (sorted() takes a copy):
+    rebuild_index() reassigns `records` to the kept list immediately, so the
+    in-place sort the inline version did had no other reader."""
+    _seen_uids: dict[str, dict] = {}  # uid → {path, type, title, vault_uid} of first-seen record
+    _deduped: list[dict] = []
+    _dup_log: list[str] = []
+    # Sort by tier so vault/files/ records win on UID conflicts
+    for rec in sorted(records, key=_source_tier):
+        uid = rec.get("uid")
+        if not uid:
+            _deduped.append(rec)
+            continue
+        if uid in _seen_uids:
+            existing = _seen_uids[uid]
+            existing_path = existing["path"]
+            new_path = rec.get("path", "?")
+            same_vault = existing.get("vault_uid") == rec.get("_shard_vault_uid")
+            same_entity = (
+                same_vault
+                and rec.get("type") == existing.get("type")
+                and rec.get("title") == existing.get("title")
+            )
+            if not same_entity:
+                cross_vault_note = (
+                    f" — CROSS-VAULT COLLISION (kept-so-far vault_uid={existing.get('vault_uid')!r}, "
+                    f"colliding vault_uid={rec.get('_shard_vault_uid')!r}; even matching type+title "
+                    f"is never treated as the same entity across different vaults, c6f6bea4)"
+                    if not same_vault else ""
+                )
+                raise CrossDocumentUidCollision(
+                    f"FAIL-LOUD: cross-document UID collision on {uid!r} — this is NOT a "
+                    f"same-entity multi-source duplicate, it is two DIFFERENT governed "
+                    f"documents sharing one UID{cross_vault_note}:\n"
+                    f"  kept-so-far: {existing_path!r} (type={existing.get('type')!r}, "
+                    f"title={existing.get('title')!r})\n"
+                    f"  colliding:   {new_path!r} (type={rec.get('type')!r}, "
+                    f"title={rec.get('title')!r})\n"
+                    f"Refusing to silently drop either side (v1.80 S7 hardening — a prior "
+                    f"silent drop here made a governed agent definition invisible in the "
+                    f"index). Re-mint one of the two source files to a fresh UID "
+                    f"(python3 vault/tools/tropo-mint-id.py) and re-run.")
+            _dup_log.append(
+                f"  DUP {uid}: kept {existing_path!r}, dropped {new_path!r} "
+                f"(source-precedence rule; same type+title+vault — same entity indexed from multiple sources)")
+        else:
+            _seen_uids[uid] = {
+                "path": rec.get("path", "?"), "type": rec.get("type"), "title": rec.get("title"),
+                "vault_uid": rec.get("_shard_vault_uid"),
+            }
+            _deduped.append(rec)
+    return _deduped, _dup_log
 
 
 def collect_vault_actions_records(
@@ -4438,6 +4631,7 @@ def _record_to_derived_rows(
     declared_pairs: Optional[set[tuple[str, str]]] = None,
     all_uids: Optional[set[str]] = None,
     source_raw: Optional[bytes] = None,
+    dead_links: Optional[set[tuple[str, str]]] = None,
 ) -> tuple[tuple, list[tuple], tuple, list[tuple]]:
     """Derive SQLite rows, including availability-gated mounted observations."""
     entry_row, edge_rows, fts_row = _record_to_index_rows(
@@ -4452,7 +4646,8 @@ def _record_to_derived_rows(
             edge_rows.extend(
                 (uid, 'mentions', target)
                 for target in _get_mentions(
-                    body, uid, declared_pairs, all_uids
+                    body, uid, declared_pairs, all_uids,
+                    dead_links=dead_links,
                 )
             )
         return entry_row, edge_rows, fts_row, []
@@ -4494,6 +4689,7 @@ def _record_to_derived_rows(
                     declared_pairs,
                     all_uids,
                     include_wikilink_uids=False,
+                    dead_links=dead_links,
                 )
             )
         wikilink_edges, observations = catalog.wikilink_rows(rec, source_text)
@@ -4917,6 +5113,116 @@ def freshen_many(
         return 1
 
 
+def _staged_frontmatter_uid(raw: bytes) -> Optional[str]:
+    """The UID a staged source DECLARES, read from its own bytes.
+
+    Deliberately not the filename and not the on-disk file: a filename is a
+    claim about a record, not the record, and the whole point of pairing new
+    UIDs to staged paths is to agree on where a not-yet-created file lives.
+    """
+    try:
+        head = raw.decode('utf-8', errors='replace')[:4096]
+    except Exception:  # noqa: BLE001 - any decode shape is simply "no identity"
+        return None
+    if not head.startswith('---'):
+        return None
+    parts = head.split('---', 2)
+    if len(parts) < 2:
+        return None
+    found = _KERNEL_UID_RE.search(parts[1])
+    return found.group(1) if found else None
+
+
+def _pair_new_uids_to_staged_paths(
+    new_uids: "list[str]",
+    unclaimed_create_only: "set[Path]",
+    staged: "dict[Path, bytes]",
+    files_dir: Path,
+) -> "Optional[dict[str, Path]]":
+    """Map each brand-new UID to its declared create-only path, or refuse.
+
+    R1 development contract `f015bc9a82a5` §3 extends the previous rule, which
+    paired only when exactly one new UID met exactly one create-only path. One
+    gesture that births a task AND a roadmap stages two, and the old rule
+    silently declined to pair either -- both then fell back to the bare
+    `<uid>.md` name while their writer had already chosen `slug-<uid>.md`, the
+    two-readers-disagree shape that refused every titled mint before it.
+
+    Identity comes from each staged source's own frontmatter. The contract is
+    explicit: "Never zip unrelated list order or infer identity from a
+    filename." Order is not identity, and a filename is a claim.
+
+    Refuses, before any write, on: missing or malformed identity, an identity
+    that is not one of the requested new UIDs, duplicate identities across
+    staged paths, two paths claiming one UID, a path escaping the governed
+    files home, and substitution of a source that already exists. Returns None
+    on refusal, having printed the reason.
+    """
+
+    if not new_uids or not unclaimed_create_only:
+        return {}
+
+    resolved_files_dir = files_dir.resolve()
+    requested = set(new_uids)
+    pairing: dict[str, Path] = {}
+
+    for path in sorted(unclaimed_create_only):
+        try:
+            path.resolve().relative_to(resolved_files_dir)
+        except ValueError:
+            print(
+                f'[rebuild --batch] staged create-only source {path} is outside '
+                f'{resolved_files_dir}; no source or derived rows written',
+                file=sys.stderr,
+            )
+            return None
+
+        declared = _staged_frontmatter_uid(staged[path])
+        if declared is None:
+            print(
+                f'[rebuild --batch] staged create-only source {path} declares no '
+                'readable uid in its frontmatter; identity is never inferred '
+                'from a filename',
+                file=sys.stderr,
+            )
+            return None
+        if declared not in requested:
+            print(
+                f'[rebuild --batch] staged create-only source {path} declares '
+                f'uid {declared} which is not among the requested new UIDs '
+                f'({", ".join(sorted(requested))})',
+                file=sys.stderr,
+            )
+            return None
+        if declared in pairing:
+            print(
+                f'[rebuild --batch] uid {declared} is declared by two staged '
+                f'sources ({pairing[declared]} and {path}); refusing an '
+                'ambiguous birth',
+                file=sys.stderr,
+            )
+            return None
+        if _governed_fp(declared, files_dir).exists():
+            print(
+                f'[rebuild --batch] uid {declared} already has a source; a '
+                'create-only path may not substitute an existing record',
+                file=sys.stderr,
+            )
+            return None
+        pairing[declared] = path
+
+    if len(pairing) != len(new_uids):
+        unpaired = sorted(requested - set(pairing))
+        print(
+            '[rebuild --batch] every brand-new uid needs exactly one staged '
+            f'create-only source; unpaired: {", ".join(unpaired)}',
+            file=sys.stderr,
+        )
+        return None
+
+    return pairing
+
+
 def _freshen_many_locked(
     uids: tuple[str, ...],
     vault_root: Path,
@@ -4959,9 +5265,16 @@ def _freshen_many_locked(
     # check below still refuses if that path already exists.
     new_uids = [uid for uid in uids if not _governed_fp(uid, files_dir).exists()]
     unclaimed_create_only = create_only & set(staged)
-    new_uid_paths: dict[str, Path] = {}
-    if len(new_uids) == 1 and len(unclaimed_create_only) == 1:
-        new_uid_paths[new_uids[0]] = next(iter(unclaimed_create_only))
+    # v1.97 R1 §3: a verified bijection, read from each staged source's own
+    # frontmatter, replaces the previous exactly-one-to-exactly-one pairing.
+    # Single births behave identically; the difference is that the pairing is
+    # now checked rather than assumed, and two simultaneous titled births are
+    # representable at all.
+    new_uid_paths = _pair_new_uids_to_staged_paths(
+        new_uids, unclaimed_create_only, staged, files_dir
+    )
+    if new_uid_paths is None:
+        return 2
 
     def _effective_fp(uid: str) -> Path:
         return new_uid_paths.get(uid) or _governed_fp(uid, files_dir)
@@ -6604,6 +6917,7 @@ def build_sqlite_index(
     *,
     defer_replace: bool = False,
     mounted_catalog: Optional[_MountedSourceCatalog] = None,
+    list_dead_links: bool = False,
 ) -> Optional[bytes]:
     """Build vault/00-index.sqlite from the collected index records.
 
@@ -6802,6 +7116,7 @@ def build_sqlite_index(
                 declared_pairs.add((src_u, target))
 
         catalog = mounted_catalog or _MountedSourceCatalog(vault_root, records)
+        dead_links: set[tuple[str, str]] = set()
 
         for rec in records:
             uid = rec.get('uid', '')
@@ -6818,11 +7133,13 @@ def build_sqlite_index(
                 catalog=catalog,
                 declared_pairs=declared_pairs,
                 all_uids=all_uids,
+                dead_links=dead_links,
             )
             entry_rows.append(entry_row)
             edge_rows.extend(e_rows)
             fts_rows.append(fts_row)
             observation_rows.extend(rec_observations)
+        _report_dead_links(dead_links, list_all=list_dead_links)
 
         _assert_mounted_fts_body_transitions(
             records,
@@ -7251,6 +7568,70 @@ def _mint_module():
     return module
 
 
+_BACKUP_GENESIS_FIELD = re.compile(
+    r"^(subtype|inbox_project):\s*['\"]?([A-Za-z0-9_-]+)['\"]?\s*$",
+    re.MULTILINE)
+
+
+def _restore_genesis_from_backup(vault_root: Path) -> list[dict[str, Any]]:
+    """A Studio that ever had a vault-entity gets THAT one back, never a second.
+
+    v1.96 found on real bytes (Vela V82, MindBridge): the update applier
+    deleted the shipped vault-entity the customer's root projects named as
+    `owner:`, and this rebuild then minted a fresh pair: a second entity and
+    an orphaned ownership chain. The applier now keeps referenced records,
+    but genesis must not depend on that. An update backup holding a
+    vault-entity is proof this Studio already had one.
+
+    Restores from the most recent backup that holds a vault-entity: the
+    entity, plus its `inbox_project:` record from the same backup when that
+    is also missing. Never overwrites a live file. Returns [] when no backup
+    holds one, and the caller mints as before."""
+    backups = vault_root / 'vault' / 'updates' / 'backups'
+    if not backups.is_dir():
+        return []
+    files_dir = vault_root / 'vault' / 'files'
+    for backup in sorted((d for d in backups.iterdir() if d.is_dir()),
+                         key=lambda d: d.stat().st_mtime, reverse=True):
+        backup_files = backup / 'vault' / 'files'
+        if not backup_files.is_dir():
+            continue
+        for candidate in sorted(backup_files.glob('*.md')):
+            try:
+                text = candidate.read_text(encoding='utf-8')
+            except (OSError, UnicodeDecodeError):
+                continue
+            end = text.find('\n---', 3) if text.startswith('---') else -1
+            fields = dict(
+                m.groups() for m in _BACKUP_GENESIS_FIELD.finditer(text[:end])
+            ) if end != -1 else {}
+            if fields.get('subtype') != 'vault-entity':
+                continue
+            wanted = [candidate]
+            inbox = fields.get('inbox_project')
+            if inbox and (backup_files / f'{inbox}.md').is_file():
+                wanted.append(backup_files / f'{inbox}.md')
+            made: list[dict[str, Any]] = []
+            for source in wanted:
+                live = files_dir / source.name
+                if live.exists():
+                    continue
+                live.parent.mkdir(parents=True, exist_ok=True)
+                live.write_bytes(source.read_bytes())
+                rec = process_file(live)
+                if rec is not None:
+                    rec['path'] = str(live.relative_to(vault_root))
+                    made.append(rec)
+            if made:
+                print(
+                    f'[GENESIS] restored this Studio\'s own vault-entity from '
+                    f'{backup.relative_to(vault_root)} ({len(made)} record(s)) '
+                    f'instead of minting a second one.'
+                )
+                return made
+    return []
+
+
 def _mint_genesis_pair(vault_root: Path) -> list[dict[str, Any]]:
     """Create this Studio's vault-entity and its inbox project, in place.
 
@@ -7394,6 +7775,7 @@ def rebuild_index(
     ] = None,
     _index_lock_held: bool = False,
     _force_source_complete: bool = False,
+    list_dead_links: bool = False,
 ) -> int:
     """Core rebuild logic — scans sources, writes index + project-tree.
 
@@ -7419,6 +7801,7 @@ def rebuild_index(
                     ),
                     _index_lock_held=True,
                     _force_source_complete=_force_source_complete,
+                    list_dead_links=list_dead_links,
                 )
         except (
             index_surfaces.IndexLockTimeout,
@@ -7498,20 +7881,12 @@ def rebuild_index(
 
     records: list[dict[str, Any]] = []
     errors: list[str] = []
-    skipped_local_archive_sources = 0
 
-    # Source 1: vault/files/*.md (canonical bulk)
-    files = sorted(files_dir.glob('*.md'))
-    for f in files:
-        if _skip_cached_archive_source(f, vault_root, cached_archive_paths):
-            skipped_local_archive_sources += 1
-            continue
-        rec = process_file(f)
-        if rec is None:
-            errors.append(f'  parse failed: vault/files/{f.name}')
-        else:
-            rec['path'] = str(f.relative_to(vault_root))  # v1.69 path-provenance
-            records.append(rec)
+    # Source 1: vault/files/*.md (canonical bulk) — collect_vault_files_records()
+    source_one_records, files_discovered, skipped_local_archive_sources = (
+        collect_vault_files_records(vault_root, cached_archive_paths, errors)
+    )
+    records.extend(source_one_records)
 
     # ── GENESIS BOOTSTRAP (v1.93, argus-a161; metis-g113/g114 ruled Option 1) ──
     # A Studio cannot ground its own work until a vault-entity exists to anchor
@@ -7557,11 +7932,28 @@ def rebuild_index(
         # Not a vault/files/*.md path -- .tropo/studio-identity.md carries no
         # uid: frontmatter, so it is not a derivation input at all
         # (_is_derivation_input) and needs no allowed_added_paths entry.
+    elif apply_writes and not no_genesis:
+        # f015a9264ebf: a Studio born before the v1.94 composite flip carries a
+        # prefix every composite mint refuses. Re-issue it from genesis's own
+        # generator here, so an upgrade needs no step and no hand edit.
+        try:
+            identity, reissued = _mint_module().reissue_legacy_mint_prefix(root=vault_root)
+        except Exception as exc:  # noqa: BLE001 — a bad manifest must not stop the index
+            print(f'[GENESIS] WARN: could not check the mint prefix: {exc}')
+        else:
+            if reissued:
+                print(
+                    f'[GENESIS] re-issued this Studio\'s mint prefix '
+                    f'{identity["legacy_mint_prefix"]!r} -> {identity["mint_prefix"]!r} '
+                    f'(pre-v1.94 shape; studio_id {identity["studio_id"]} and every '
+                    f'existing uid unchanged; recorded in vault/updates/update-history.jsonl)'
+                )
     if apply_writes and not no_genesis and not any(
         r.get('type') == 'entity' and r.get('subtype') == 'vault-entity'
         for r in records
     ):
-        for genesis_rec in _mint_genesis_pair(vault_root):
+        for genesis_rec in (_restore_genesis_from_backup(vault_root)
+                            or _mint_genesis_pair(vault_root)):
             records.append(genesis_rec)
             genesis_path = genesis_rec.get('path')
             if isinstance(genesis_path, str):
@@ -7678,6 +8070,7 @@ def rebuild_index(
             governed_shrink_authorization=governed_shrink_authorization,
             _index_lock_held=_index_lock_held,
             _force_source_complete=_force_source_complete,
+            list_dead_links=list_dead_links,
         )
 
     parsed_record_count = len(records)
@@ -7735,7 +8128,7 @@ def rebuild_index(
         if status.action == 'derived'
     )
 
-    print(f'\nFiles discovered (vault/files/): {len(files)}')
+    print(f'\nFiles discovered (vault/files/): {files_discovered}')
     print(f'Archived files skipped by verified cache: {len(cached_archive_paths)}')
     print(f'Studio-root records (Stream G): {len(studio_root_records)}')
     print(f'Capsule records (v1.51 first-class): {len(capsule_records)}')
@@ -7776,91 +8169,14 @@ def rebuild_index(
             print(e)
 
     # S7 (v1.80): source-precedence dedup — 18 dup-UID rows were surviving rebuild.
-    # Root cause: multiple source collectors (vault/files/, session-agents, agents/*,
-    # memory entries) can each produce a row for the same UID when files outside
-    # vault/files/ accidentally mint the same UID as a canonical vault/files/ entry.
-    # Precedence: vault/files/ > vault/session-agents/ > all others.
-    # Duplicates within a tier: first-seen wins; collision is logged as a warning.
-    #
-    # S7 addendum hardening (v1.80 re-build, talos-t24 2026-07-04): the rule above is
-    # only safe when the two rows genuinely describe the SAME real-world entity indexed
-    # from more than one source (e.g. a migration-era duplicate). A refuter caught it
-    # silently dropping TWO governed, DIFFERENT documents that happened to mis-mint the
-    # same UID as an unrelated vault/files/ entry (agents/sa/sa.reconciler/sa.reconciler.md
-    # collided with vault/files/e4af1001.md, a project; agents/talos/reflections/
-    # T19-reflection.md collided with vault/files/a52a5982.md, a living-transfer stub) —
-    # the dedup dropped the agent definition + the reflection from the index entirely,
-    # making a live governed agent invisible. Same-entity duplicates (identical type +
-    # title) still dedupe silently per the source-precedence rule; a DIFFERENT type or
-    # title on the same UID is a real cross-document collision and now FAILS LOUD instead
-    # of being masked — re-mint one side (python3 vault/tools/tropo-mint-id.py) and re-run.
-    # SECURITY-REVIEW FIX (Talos T26, 2026-07-08, c6f6bea4 shard-index build):
-    # the same_entity heuristic below (type+title match) is only safe to
-    # silently dedupe when both records ALSO share the same vault
-    # provenance. Two records from DIFFERENT vaults (a local record and a
-    # mounted-shard record, or two different mounts) that happen to collide
-    # on UID AND coincidentally share type+title are NOT the same real-world
-    # entity — silently keeping one and dropping the other would violate
-    # the one-clone-per-vault-UID guarantee (I1) with no warning. `_shard_
-    # vault_uid` (set only on mounted-shard records by
-    # lib/shard_index.derive_mounted_shard_records; absent/None on every
-    # local-studio record) makes vault provenance explicit and checkable
-    # here rather than inferred from path shape alone.
-    _seen_uids: dict[str, dict] = {}  # uid → {path, type, title, vault_uid} of first-seen record
-    _deduped: list[dict] = []
-    _dup_log: list[str] = []
-    def _source_tier(rec: dict) -> int:
-        p = rec.get("path", "")
-        if p.startswith("vault/files/"): return 0
-        if p.startswith("vault/session-agents/"): return 1
-        return 2
-    # Sort by tier so vault/files/ records win on UID conflicts
-    records.sort(key=_source_tier)
-    for rec in records:
-        uid = rec.get("uid")
-        if not uid:
-            _deduped.append(rec)
-            continue
-        if uid in _seen_uids:
-            existing = _seen_uids[uid]
-            existing_path = existing["path"]
-            new_path = rec.get("path", "?")
-            same_vault = existing.get("vault_uid") == rec.get("_shard_vault_uid")
-            same_entity = (
-                same_vault
-                and rec.get("type") == existing.get("type")
-                and rec.get("title") == existing.get("title")
-            )
-            if not same_entity:
-                cross_vault_note = (
-                    f" — CROSS-VAULT COLLISION (kept-so-far vault_uid={existing.get('vault_uid')!r}, "
-                    f"colliding vault_uid={rec.get('_shard_vault_uid')!r}; even matching type+title "
-                    f"is never treated as the same entity across different vaults, c6f6bea4)"
-                    if not same_vault else ""
-                )
-                print(
-                    f"FAIL-LOUD: cross-document UID collision on {uid!r} — this is NOT a "
-                    f"same-entity multi-source duplicate, it is two DIFFERENT governed "
-                    f"documents sharing one UID{cross_vault_note}:\n"
-                    f"  kept-so-far: {existing_path!r} (type={existing.get('type')!r}, "
-                    f"title={existing.get('title')!r})\n"
-                    f"  colliding:   {new_path!r} (type={rec.get('type')!r}, "
-                    f"title={rec.get('title')!r})\n"
-                    f"Refusing to silently drop either side (v1.80 S7 hardening — a prior "
-                    f"silent drop here made a governed agent definition invisible in the "
-                    f"index). Re-mint one of the two source files to a fresh UID "
-                    f"(python3 vault/tools/tropo-mint-id.py) and re-run.",
-                    file=sys.stderr)
-                sys.exit(1)
-            _dup_log.append(
-                f"  DUP {uid}: kept {existing_path!r}, dropped {new_path!r} "
-                f"(source-precedence rule; same type+title+vault — same entity indexed from multiple sources)")
-        else:
-            _seen_uids[uid] = {
-                "path": rec.get("path", "?"), "type": rec.get("type"), "title": rec.get("title"),
-                "vault_uid": rec.get("_shard_vault_uid"),
-            }
-            _deduped.append(rec)
+    # The rule, its v1.80 fail-loud hardening and its c6f6bea4 cross-vault guard
+    # live in dedupe_by_source_precedence() (extracted for f015bd6183c8 so the
+    # Studio Map render applies the same rule to the same records).
+    try:
+        _deduped, _dup_log = dedupe_by_source_precedence(records)
+    except CrossDocumentUidCollision as exc:
+        print(str(exc), file=sys.stderr)
+        sys.exit(1)
     if _dup_log:
         print(f'\n[DEDUP] {len(_dup_log)} dup-UID rows eliminated by source-precedence rule:')
         for line in _dup_log[:20]:
@@ -8274,6 +8590,7 @@ def rebuild_index(
             machines=lifecycle_machines,
             defer_replace=apply_writes,
             mounted_catalog=mounted_catalog_before,
+            list_dead_links=list_dead_links,
         )
     except Exception as exc:
         print(f'ERROR: SQLite index build failed before index transaction: {exc}',
@@ -8516,6 +8833,15 @@ def main() -> int:
              'written when the release build was the only caller; that sentence '
              'now sat next to code that correctly does exactly it (talos-t66).',
     )
+    parser.add_argument(
+        LIST_DEAD_LINKS_FLAG,
+        action='store_true',
+        help='Print every dead link the mentions parser dropped, one line per '
+             'source/target pair, before the one-line summary a full rebuild '
+             'always prints. Without it the summary carries the count only '
+             '(task f01548417e95). Needs --apply: a dry run derives no '
+             'edges, so it has no dead links to list.',
+    )
     parser.add_argument('--vault-path', metavar='PATH',
                         help='Explicit vault root (must contain vault/ + .tropo/).')
     parser.add_argument('--skip-rehydrate', action='store_true',
@@ -8640,6 +8966,12 @@ def main() -> int:
     if args.remove:
         return remove_one(args.remove, vault)
 
+    if args.list_dead_links and not args.apply:
+        print(
+            f'NOTE: {LIST_DEAD_LINKS_FLAG} lists nothing in a dry run (no edges '
+            'are derived); re-run with --apply.',
+            file=sys.stderr,
+        )
     rebuild_rc = rebuild_index(
         vault,
         args.apply,
@@ -8648,6 +8980,7 @@ def main() -> int:
         reconcile=args.reconcile,
         governed_floor_recovery=governed_floor_recovery,
         governed_shrink_authorization=governed_shrink_authorization,
+        list_dead_links=args.list_dead_links,
     )
     if rebuild_rc != 0:
         return rebuild_rc   # index rebuild itself failed; existing exit code 1

@@ -1,0 +1,5 @@
+Operations reference
+
+The cobalt signal routes the sanitized request to the continuity desk.
+
+Only the duty coordinator can acknowledge it.

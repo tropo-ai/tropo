@@ -252,7 +252,7 @@ Before making any architectural call — reparenting a project, renaming a folde
 
 The substrate is for agents. The rendered surface is **also** for humans.
 
-When Mike opens a vault file in his editor, he sees a markdown preview — frontmatter hidden, body content rendered. The frontmatter has UIDs, member_of edges, refs, governed_by — everything an agent needs to walk the graph. None of it is human-navigable. UIDs are 8-hex strings; Mike cannot translate them to readable names in his head. Member_of edges in YAML aren't surface affordances; they're machine wiring.
+When Mike opens a vault file in his editor, he sees a markdown preview — frontmatter hidden, body content rendered. The frontmatter has UIDs, member_of edges, refs, governed_by — everything an agent needs to walk the graph. None of it is human-navigable. UIDs are opaque strings; Mike cannot translate them to readable names in his head. Member_of edges in YAML aren't surface affordances; they're machine wiring.
 
 **The rule:** every governed vault entry's *rendered body* surfaces filesystem-tree walkability built on the composable graph. Up, down, lateral, and inbound. Readable names first; UIDs in code-fences for copy-paste. The pattern is canonical, not optional.
 

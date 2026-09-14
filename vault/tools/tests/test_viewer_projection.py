@@ -390,15 +390,78 @@ class AC1VisibleSegmentsResolutionAndFailClosed(_ProjectionCase):
             proj.visible_segments(alice()), GroupErrorCode.GROUP_RESOLUTION_UNAVAILABLE
         )
 
-    def test_fail_closed_when_cutover_inactive(self) -> None:
-        # A Studio with no installed group authority (empty temp root) must not
-        # fall open: from_repo_root produces a fail-closed projection.
+    def test_adr065_resident_reads_without_authority_ceremony(self) -> None:
+        # Mike's newer ADR-065 supersedes the original absent-pin refusal
+        # for standalone reads. Installed/federated cases stay strict below.
         with tempfile.TemporaryDirectory() as tmp:
             proj = ViewerProjection.from_repo_root(tmp)
-            self.assert_err(
-                proj.visible_segments(alice()),
-                GroupErrorCode.GROUP_RESOLUTION_UNAVAILABLE,
-            )
+            result = proj.visible_segments(alice())
+            self.assertTrue(result.ok)
+            self.assertEqual(result.value, frozenset(("os", "private")))
+
+    def test_absent_pin_does_not_hide_damaged_or_federated_state(self) -> None:
+        for relative in (".tropo-studio/authorities/group-authority/installed.json",
+                         ".tropo-studio/trust/group-authorities.json",
+                         ".tropo-studio/compose.lock", ".tropo/vault-manifest.md",
+                         "vault/00-group-registry.jsonl"):
+            with self.subTest(relative=relative), tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / relative
+                path.parent.mkdir(parents=True)
+                path.write_text("{invalid")
+                self.assert_err(ViewerProjection.from_repo_root(tmp).visible_segments(alice()),
+                                GroupErrorCode.GROUP_RESOLUTION_UNAVAILABLE)
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp)/".tropo-studio/authorities/group-authority/generations").mkdir(parents=True)
+            self.assert_err(ViewerProjection.from_repo_root(tmp).visible_segments(alice()),
+                            GroupErrorCode.GROUP_RESOLUTION_UNAVAILABLE)
+
+    def test_resident_reads_exclude_mounted_outside_and_nested_vault_sources(self) -> None:
+        import sqlite3
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as other:
+            root = Path(tmp)
+            (root/"vault/files").mkdir(parents=True)
+            (root/"nested/.tropo").mkdir(parents=True)
+            (root/"nested/.tropo/vault-manifest.md").write_text("foreign")
+            (root/"damaged/.tropo").mkdir(parents=True)
+            (root/"damaged/.tropo/vault-manifest.md").symlink_to("missing-manifest")
+            outside = Path(other)/"outside.md"; outside.write_text("outside")
+            (root/"vault/files/link.md").symlink_to(outside)
+            rows = []
+            for uid, path, extra in (
+                ("local", "vault/files/local.md", {}),
+                ("mounted", "vault/files/mounted.md", {"mount_uid":"12345678"}),
+                ("nested", "nested/source.md", {}),
+                ("damaged", "damaged/source.md", {}),
+                ("outside", str(outside), {}),
+                ("symlink", "vault/files/link.md", {}),
+                ("missing", "vault/files/missing.md", {})):
+                if uid in ("local", "mounted", "nested", "damaged"):
+                    (root/path).write_text(uid)
+                rows.append((uid,"argo-private","active","active",
+                             json.dumps({"path":path, **extra})))
+            with sqlite3.connect(root/"vault/00-index.sqlite") as conn:
+                conn.execute("CREATE TABLE entries(uid,extraction_scope,status,state,fm_json)")
+                conn.execute("CREATE TABLE edges(src_uid,rel,dst_uid)")
+                conn.executemany("INSERT INTO entries VALUES(?,?,?,?,?)",rows)
+                conn.executemany("INSERT INTO edges VALUES(?,?,?)",
+                                 [("local","refs",row[0]) for row in rows[1:]])
+            projection=ViewerProjection.from_repo_root(root)
+            self.assertEqual(projection.filter_visible_uids([r[0] for r in rows],alice()).value,("local",))
+            self.assertEqual(projection.adjacency("local",alice()).value,())
+            self.assertEqual(projection.authority("local").value,0)
+            self.assertEqual(projection.walk("local",alice(),3).value.nodes,("local",))
+            # Direct public seeds must obey the same resident-source boundary
+            # as candidate filtering; an excluded source cannot reveal local
+            # neighbors, a walk rooted at itself, or its authority count.
+            for seed in [row[0] for row in rows[1:]] + ["unknown"]:
+                for operation in (lambda: projection.adjacency(seed,alice()),
+                                  lambda: projection.walk(seed,alice(),3),
+                                  lambda: projection.walk(seed,alice(),0),
+                                  lambda: projection.authority(seed)):
+                    with self.subTest(seed=seed,operation=operation):
+                        result=operation()
+                        self.assertFalse(result.ok)
+                        self.assertEqual(result.error.code,GraphErrorCode.NODE_NOT_FOUND)
 
     def test_reachability_fails_closed_group_not_found(self) -> None:
         # The reachability path visible_segments relies on refuses an absent group

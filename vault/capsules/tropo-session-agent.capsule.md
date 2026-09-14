@@ -10,8 +10,8 @@ v1_6_amendment_note: 'v1.5 → v1.6 amendment 2026-05-29 by Argus A87 captain-mo
 tier: os
 author: argus
 created: 2026-04-20
-modified: 2026-05-29
-modified_by: argus-a87
+modified: "2026-09-10"
+modified_by: "argus-a177"
 historical_modified: 2026-05-11
 historical_modified_by: argus-a56
 created_by: argus-a28
@@ -48,6 +48,7 @@ tags:
   - v1.19.0-stream-c-refactored
 subsystem_hub:
   - 99ed55fd
+s5_uid_rule_sweep_2026_09_05: "Bounded S5 UID guidance amendment under locked spec f0152efa4cd6, implementing Mike's 2026-09-05 ruling to use the uid as minted / per core check 1. By argus-a177, 2026-09-10. Capsule versions, locks, enums, lifecycle declarations, histories and templates preserved. Prior modification attribution: {'modified': '2026-05-29', 'modified_by': 'argus-a87'}."
 ---
 
 # session-agent — Capsule Definition v1.5
@@ -74,7 +75,7 @@ All 8 are ALREADY present in the 8 existing sa.\* per the sa.research inventory.
 
 | Field | Type | Constraint |
 |---|---|---|
-| `uid` | string (8-hex) | Registry key. Stable identifier. |
+| `uid` | string (per core check 1) | Registry key. Stable identifier. |
 | `name` | string | Full dispatch name with `sa.` prefix. MUST equal parent folder name (e.g., `sa.cold-boot` for folder `agents/sa/sa.cold-boot/`). Registry lookup key. |
 | `class` | string | Must be `"session-agent"`. Type discriminator. **v1.1:** `type: session-agent` accepted as equivalent. Either field satisfies. |
 | `status` | enum | `active` / `draft` / `deprecated` / `superseded`. Drives registry visibility. |

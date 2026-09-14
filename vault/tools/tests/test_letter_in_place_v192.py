@@ -33,6 +33,11 @@ import sys
 import tempfile
 import unittest
 
+if __package__:
+    from .test_compact_continue import fixture_env
+else:
+    from test_compact_continue import fixture_env
+
 TOOL = pathlib.Path(__file__).resolve().parents[1] / "tropo-lineage.py"
 
 
@@ -45,7 +50,7 @@ class LetterInPlace(unittest.TestCase):
     def run_tool(self, *args):
         p = subprocess.run(
             [sys.executable, str(TOOL), "--root", str(self.root), *args],
-            capture_output=True, text=True, timeout=30)
+            capture_output=True, text=True, timeout=30, env=fixture_env())
         return p.returncode, p.stdout, p.stderr
 
     def born(self, agent="metis", by="mike"):
@@ -72,7 +77,7 @@ class LetterInPlace(unittest.TestCase):
         before = dest.read_bytes()
 
         code, out, err = self.run_tool(
-            "retire", "--agent", "metis", "--letter", str(dest)
+            "retire", "--agent", "metis", "--generation", gen, "--letter", str(dest)
         )
         self.assertEqual(code, 0, err)
         result = json.loads(out)
@@ -95,7 +100,7 @@ class LetterInPlace(unittest.TestCase):
         other.write_text("A completely different letter someone else wrote.\n", encoding="utf-8")
 
         code, out, err = self.run_tool(
-            "retire", "--agent", "metis", "--letter", str(other)
+            "retire", "--agent", "metis", "--generation", gen, "--letter", str(other)
         )
         self.assertNotEqual(code, 0, "a different source must refuse, not silently accept")
         self.assertIn("already exists", err)
@@ -109,7 +114,7 @@ class LetterInPlace(unittest.TestCase):
         dest.write_text("", encoding="utf-8")
 
         code, out, err = self.run_tool(
-            "retire", "--agent", "metis", "--letter", str(dest)
+            "retire", "--agent", "metis", "--generation", gen, "--letter", str(dest)
         )
         self.assertNotEqual(code, 0, "an empty letter must never satisfy AC4's relaxation")
         self.assertIn("empty", err.lower())
@@ -127,7 +132,7 @@ class LetterInPlace(unittest.TestCase):
         elsewhere.write_text(text, encoding="utf-8")
 
         code, out, err = self.run_tool(
-            "retire", "--agent", "metis", "--letter", str(elsewhere)
+            "retire", "--agent", "metis", "--generation", gen, "--letter", str(elsewhere)
         )
         self.assertEqual(code, 0, err)
         result = json.loads(out)
@@ -145,7 +150,7 @@ class LetterInPlace(unittest.TestCase):
         self.assertFalse(dest.exists())
 
         code, out, err = self.run_tool(
-            "retire", "--agent", "metis", "--letter", str(letter)
+            "retire", "--agent", "metis", "--generation", gen, "--letter", str(letter)
         )
         self.assertEqual(code, 0, err)
         self.assertTrue(dest.is_file())
@@ -163,7 +168,7 @@ class LetterInPlace(unittest.TestCase):
         near_miss.write_text("The letter, version two.\n", encoding="utf-8")
 
         code, out, err = self.run_tool(
-            "retire", "--agent", "metis", "--letter", str(near_miss)
+            "retire", "--agent", "metis", "--generation", gen, "--letter", str(near_miss)
         )
         self.assertNotEqual(code, 0, "a one-character difference must not satisfy identity")
         self.assertEqual(dest.read_text(encoding="utf-8"), "The letter, version one.\n")

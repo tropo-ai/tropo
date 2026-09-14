@@ -35,3 +35,5 @@ edge/FTS index derives from the same rebuild.
 ---
 
 *Kernel thin pointer | canonical: [docs/tropo-studio-map.md](../docs/tropo-studio-map.md) | cut over 2026-08-27 by Metis G113, Mike-directed | prior full content in git history (v1.15 rescope shape)*
+
+Current boot context comes from `python3 vault/tools/tropo-orient.py --boot --as <slug> --generation <issued-generation> --packet` after the canonical fetch/drain. Existing/new authoring context uses [tropo-scope](../vault/tools/tropo-scope.py): `--existing <uid> --as <slug> --json`, or `--new design-brief --title "Question" --author <agent-generation> --as <slug> --json`. Read the packet and its limits. Retrieval failure is not an empty successful scope and adds no birth/lock gate. The degraded floor and clean-clone bring-up above remain unchanged.

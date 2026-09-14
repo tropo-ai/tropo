@@ -226,6 +226,9 @@ PIPELINE_BINDINGS = (
 release_package = _load_vault_lib("tropo_release_package", "release_package.py")
 release_legs = _load_vault_lib("tropo_release_legs", "release_legs.py")
 release_bindings = _load_vault_lib("tropo_release_bindings", "release_bindings.py")
+# F1 step 5b: the package authority reads which legs this release waits on from
+# the run's VERIFIED claim-policy binding, the same answer the engine's wait step reads.
+release_applicability = _load_vault_lib("tropo_release_applicability", "release_applicability.py")
 # accepts-both (UID_SHAPES): the shared governed-uid shape authority, needed by
 # the forward-target guard, the vendor-ref manifest builder, and the cascade-
 # pipelines-retired gate below — all three carried local 8-hex-only literals
@@ -755,7 +758,12 @@ def guard_overwrite(new_version, build_dir, testing_dir):
     """
     if DRY_RUN:
         return
-    releases_dir = Path(build_dir).parent.parent.parent
+    # Read the releases home from the one place that resolves it, rather than
+    # walking back up the three segments step_2_create_output just appended.
+    # The round-trip agreed today; it agreed only because both ends derived
+    # from the same constant, and it would break silently the day the build
+    # path grows or loses a segment. One fact, one reader (task f0159f5c5663).
+    releases_dir = Path(tropo_roots.RELEASES_DIR)
     problems = _build_guards.overwrite_problems(new_version, releases_dir, force=FORCE)
     if problems:
         print('\n=== BUILD GUARD: REFUSING OVERWRITE ===', file=sys.stderr)
@@ -1855,6 +1863,8 @@ D2_FOLDER_MIRROR_FILES = [
     ('package.json', ''),                                    # root → root
     (os.path.join('vault', 'templates', 'agents-skeleton', 'AGENTS.md'),
      'agents'),
+    (os.path.join('vault', 'templates', 'agents-skeleton', 'CAPSULE.md'),
+     'agents'),  # the existing agents contract requires its ruled folder capsule
     (os.path.join('channels', 'AGENTS.md'), 'channels'),
     (os.path.join('context', 'AGENTS.md'), 'context'),
     (os.path.join('operating-agreement', 'AGENTS.md'), 'operating-agreement'),
@@ -2360,7 +2370,7 @@ def step_9b2_render_studio_map(build_dir):
     Mike: "I want it shipped. If we ship it with a release, it should be clean.").
 
     Render the Studio Map INSIDE the box, with the box's own renderer, against the
-    box's own index (rebuilt by Step 9b with --no-genesis), in --box mode: no
+    box's own governed files (never an index, f015bd6183c8), in --box mode: no
     overlay, no identity, no absolute path from this machine. The output lands at
     boards/po/studio-map.html in the box; boards/ ships explicit-children only, so
     nothing else puts it there. The render is derived, never copied from this
@@ -2400,6 +2410,115 @@ def step_9b2_render_studio_map(build_dir):
           f'({os.path.getsize(out_path):,} B); '
           f'{verdict[-1] if verdict else "check-stale produced no verdict"}')
     return out_path
+
+def step_9b3_render_release_board(build_dir):
+    """R1 contract f015bc9a82a5 section 6: "Build renders an empty customer board
+    inside the actual box; shipped source supplies its default definition, not
+    Argo's live roadmap."
+
+    Render boards/roadmap.html INSIDE the box with the box's OWN renderer, against
+    the box's own shipped vault/files. The render is derived here, never copied from
+    this studio: Argo's live boards/roadmap.html carries the full Argo horizon and
+    every crew name in it, so a copy would ship Argo's planning surface.
+
+    Three things this step does NOT inherit from step_9b2 by analogy, each verified
+    rather than assumed:
+
+    1. It passes --studio-root explicitly. The roadmap renderer's argparse accepts
+       only --studio-root and --out; 9b2's `--box --vault-path` would exit 2. More
+       importantly, render() defaults studio_root to Path(__file__).parents[2], so
+       invoking the SOURCE renderer with only --out pointed into the box silently
+       renders Argo's live 55KB roadmap, hrefs carrying the build machine's path.
+       Naming the root forecloses that whatever the cwd.
+    2. It does NOT depend on step_9b's index rebuild. The roadmap renderer never
+       reads 00-index.jsonl or the sqlite index -- it globs vault/files/*.md and
+       parses frontmatter. Ordering here is for the stylesheet (boards/_shared/
+       ships via 6c0242e1) and for the final manifest pass, not for an index.
+    3. It asserts on its own output, because nothing downstream does. Verified: the
+       sanitize walk at step_10 rewrites only 'argo studio'/'argo dogfood'/one
+       parenthetical and refuses on only those three, so it catches neither a
+       machine path nor an agent slug; build-no-absolute-paths is scoped to the
+       SOURCE tree's vault/tools + .tropo/scripts; build-no-studio-identity never
+       opens an HTML file. Sanitize is a net, not the control. This is the control.
+
+    Refuses the build on a failed render, a missing file, or a leak. The harm in one
+    sentence: section 6 commits to a customer board rendered from shipped source, and
+    a box that ships Argo's board -- or this machine's filesystem path inside an href
+    -- makes that a false claim in what ships, which is the class the freeze rule
+    blocks.
+    """
+    print('Step 9b3 — Render the release board inside the box (R1 §6)')
+    renderer = os.path.join(build_dir, 'vault', 'tools', 'tropo-render-roadmap.py')
+    if not os.path.exists(renderer):
+        print(f'\n  ✗ BUILD REFUSED — roadmap renderer not in the box at {renderer}; '
+              f'the box would ship without the release board §6 commits to')
+        sys.exit(1)
+    out_path = os.path.join(build_dir, 'boards', 'roadmap.html')
+    result = subprocess.run(
+        ['python3', renderer, '--studio-root', build_dir, '--out', out_path],
+        capture_output=True, text=True,
+    )
+    if result.returncode != 0 or not os.path.exists(out_path):
+        tail = (result.stderr or result.stdout or '').strip().splitlines()[-6:]
+        print('\n  ✗ BUILD REFUSED — release board render failed inside the box (R1 §6): '
+              'the contract claims a board rendered from shipped source; without the '
+              'file that claim is false in what ships.')
+        for line in tail:
+            print(f'      {line}')
+        sys.exit(1)
+
+    #: The control. Each pattern is a leak this build has no other net for.
+    rendered = Path(out_path).read_text(encoding='utf-8', errors='replace')
+    studio_root = str(tropo_roots.STUDIO_ROOT)
+    leaks = []
+    if studio_root in rendered:
+        leaks.append(f"the authoring studio's path ({studio_root}) — the renderer "
+                     f"resolved the wrong studio root and rendered Argo's roadmap")
+    if str(build_dir) in rendered:
+        leaks.append(f'the build machine\'s path ({build_dir}) — an absolute path '
+                     f'reached an href or the provenance footer')
+    #: Word-bounded. A bare substring test matches JARGON (j-argo-n), and this one
+    #: REFUSES THE BUILD — a customer record titled with an ordinary English word
+    #: would have stopped the release. Caught 2026-09-11 on the box walk's first run
+    #: against a real box, in exactly that word, and fixed in both places at once.
+    if re.search(r'\bargo\b', rendered, re.I):
+        leaks.append("the word 'argo' — Argo identity reached a customer-facing board")
+    if leaks:
+        print('\n  ✗ BUILD REFUSED — the rendered release board leaks into the box (R1 §6):')
+        for leak in leaks:
+            print(f'      - {leak}')
+        sys.exit(1)
+
+    #: Neutralise the render clock in the SHIPPED copy, so two builds of identical
+    #: source produce identical bytes and therefore an identical MANIFEST.md hash.
+    #:
+    #: Measured, not assumed: built the same commit twice and diffed the boxes.
+    #: boards/po/studio-map.html was byte-identical both times -- 9b2's renderer
+    #: stamps no clock -- while this board differed on its footer timestamp alone,
+    #: which also changed MANIFEST.md's hash for the whole box. A manifest is what a
+    #: recipient integrity-checks a box against; if the same source cannot produce
+    #: the same manifest, that check cannot mean anything. The precedent this step
+    #: was modelled on does NOT carry the defect, so inheriting it would have been
+    #: a regression introduced by analogy.
+    #:
+    #: Only the timestamp goes. The rest of the footer -- the tool that rendered it
+    #: and the definition it read -- is provenance worth shipping, and it lives on
+    #: the same line, which is why strip_render_clock() (whole-line, built for
+    #: determinism COMPARISONS) is the wrong instrument here.
+    stamped = re.sub(r'Rendered \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}Z by',
+                     'Rendered at build time by', rendered, count=1)
+    if stamped == rendered:
+        print('\n  ✗ BUILD REFUSED — the release board carries no recognisable render '
+              'clock to neutralise (R1 §6). The renderer changed its footer and this '
+              'step is now silently shipping a nondeterministic byte into MANIFEST.md.')
+        sys.exit(1)
+    Path(out_path).write_text(stamped, encoding='utf-8')
+
+    print(f'  Rendered {os.path.relpath(out_path, build_dir)} '
+          f'({os.path.getsize(out_path):,} B); no studio path, no build path, '
+          f'no Argo identity, render clock neutralised for a reproducible manifest')
+    return out_path
+
 
 def step_9c_generate_vendor_ref_manifest(build_dir, new_version):
     """S1 (v1.80 re-build): generate the vendor-ref manifest that ships in the box.
@@ -2741,7 +2860,12 @@ def step_10b_assert_shipped_tests_collect(build_dir):
         # refuse a release -- 11 shipped modules exit 5 legitimately). Anything
         # else (2 = collection error, 3 = internal, 4 = usage) is the real signal.
         if proc.returncode not in (0, 5):
-            failures.append((fname, (proc.stderr or '').strip().splitlines()[-1] if (proc.stderr or '').strip() else 'no stderr'))
+            # pytest -q prints its collection errors on STDOUT ("ERROR collecting …",
+            # then the ImportError line); stderr is usually empty, and this gate used
+            # to report "no stderr" — a refusal that named the module and not the
+            # reason. The last non-empty line of either stream is the reason.
+            said = [ln for ln in ((proc.stderr or '') + '\n' + (proc.stdout or '')).splitlines() if ln.strip()]
+            failures.append((fname, said[-1].strip() if said else f'exit {proc.returncode}, no output'))
     if failures:
         for fname, err in failures:
             print(f'  ✗ shipped test module cannot COLLECT in-box: {fname}: {err}',
@@ -2833,6 +2957,11 @@ def step_10_sanitize_argo_identity(build_dir):
     if stripped_scope:
         print(f'  Build-metadata frontmatter stripped from {stripped_scope} file(s)')
 
+    # f0153bec06cc: a fresh Studio has run none of its loops, so none ships a run date.
+    reset_loops = reset_shipped_loop_run_state(build_dir)
+    if reset_loops:
+        print(f'  Loop run state reset to never-run in {reset_loops} shipped loop entry file(s)')
+
     argo_isms = ['argo studio', 'the argo dogfood', 'this folder, `argo-os/`']
     findings = []
     for root, _, files in os.walk(build_dir):
@@ -2863,6 +2992,49 @@ def step_10_sanitize_argo_identity(build_dir):
 
     # Welded to the sanitiser, not merely sequenced after it — see below.
     regenerate_shipped_mint_registry(build_dir)
+
+
+def reset_shipped_loop_run_state(build_dir):
+    """A fresh Studio has run none of its maintenance loops, so none may ship a run date.
+
+    f0153bec06cc (Cal C1 in the F1 real run's Day 1, 2026-09-13; verified in a built box
+    by metis-g131). `type: loop` entries shipped the SOURCE Studio's `last_run`, and a
+    `last_run_cost` naming our own agents, so a customer's first boot read loops it had
+    never run as 10 and 15 days overdue. The boot contract rightly treats a shipped
+    `last_run` as the truth; the cure is the bytes it reads, not the reader.
+
+    In the COPIED box only (the source is untouched), for every frontmatter declaring
+    `type: loop`: `last_run` becomes a bare YAML null, the loop capsule's own "never run"
+    (date-or-bare-null, never the string "null"), and the optional `last_run_cost` block
+    is removed. Idempotent. Returns how many files changed.
+    """
+    reset = 0
+    for root, _, files in os.walk(build_dir):
+        for f in files:
+            if not f.endswith('.md'):
+                continue
+            path = Path(root) / f
+            try:
+                content = path.read_text(encoding='utf-8')
+            except Exception:
+                continue
+            if not content.startswith('---\n'):
+                continue
+            end = content.find('\n---', 4)
+            if end == -1:
+                continue
+            head, rest = content[:end], content[end:]
+            if not re.search(r'^type:[ \t]*loop[ \t]*$', head, flags=re.M):
+                continue
+            cleaned = re.sub(r'^last_run:[^\n]*$', 'last_run: null', head, flags=re.M)
+            cleaned = re.sub(r'^last_run_cost:[^\n]*(?:\n[ \t]+[^\n]*)*\n?', '', cleaned, flags=re.M)
+            #: `head` never ends in a newline (it stops before the closing fence's), so a
+            #: removed LAST field must not leave a blank line above the fence
+            cleaned = cleaned.rstrip('\n')
+            if cleaned != head:
+                path.write_text(cleaned + rest, encoding='utf-8')
+                reset += 1
+    return reset
 
 
 def regenerate_shipped_mint_registry(build_dir):
@@ -3285,10 +3457,17 @@ def _release_run_folder(activation_uid):
 
 
 def _release_run_identity(activation_uid):
-    """(run_folder, release_plan_uid) for this activation, or (None, None) when
-    it cannot be resolved (standalone invocation). Never a guess."""
+    """(run_folder, release_plan_uid, run_uid) for this activation, or three
+    Nones when it cannot be resolved (standalone invocation). Never a guess.
+
+    `run_uid` joined the tuple for F1 §4's preflight summary: the summary row
+    is appended to the run's own journal and must carry the same `trace_id`
+    every other row of that run carries, and a THIRD resolver beside this one
+    and `_release_run_folder` — to learn one field this call already had in
+    hand — is the shape this whole contract is about.
+    """
     if not activation_uid:
-        return None, None
+        return None, None, None
     try:
         runtime = _load_pipeline_runtime()
         identity = release_package.resolve_release_run(
@@ -3299,9 +3478,10 @@ def _release_run_identity(activation_uid):
         fm = (runtime.read_vault_entry(identity.run_uid) or {}).get("frontmatter") or {}
         run_folder = str(fm.get("run_folder") or "")
         return (Path(tropo_roots.STUDIO_ROOT) / run_folder if run_folder else None,
-                str(fm.get("release_plan_uid") or "") or None)
+                str(fm.get("release_plan_uid") or "") or None,
+                str(identity.run_uid or "") or None)
     except Exception:  # noqa: BLE001 — resolution failure is not a verdict
-        return None, None
+        return None, None, None
 
 
 def step_0_4_lock_static_gates(activation_uid, version_string):
@@ -3317,7 +3497,7 @@ def step_0_4_lock_static_gates(activation_uid, version_string):
     # package member and carries it.
     gate_inputs = preflight.gate_inputs
     registry = preflight.build_registry()
-    run_folder, plan_uid = _release_run_identity(activation_uid)
+    run_folder, plan_uid, _run_uid = _release_run_identity(activation_uid)
     try:
         context = gate_inputs.build_context(
             Path(tropo_roots.STUDIO_ROOT), plan_uid, version_string=str(version_string),
@@ -3388,14 +3568,23 @@ def step_10_9_candidate_gates(build_dir, activation_uid, dist_dir, *, version_st
     rows = []
     for outcome in outcomes:
         gate = registry.get(outcome.gate_id)
-        rows.append({
-            'gate_id': outcome.gate_id, 'verdict': outcome.verdict,
-            'refusal_class': gate.refusal_class, 'description': gate.description,
-            'detail': outcome.detail, 'evidence': outcome.evidence,
-            'tree_commit': context['tree_commit'],
-        })
+        # ONE row builder, in lib/release_gates.py beside the dataclass whose
+        # fields it names (F1 §4). This dict was hand-built here and carried a
+        # DIFFERENT key set than write_evidence's row for the same Gate/Outcome
+        # pair — description but no required_inputs, no first_evaluable_phase —
+        # so `cure` would have landed in one of them and not the other, which is
+        # the one-fact-two-readers defect this studio names as its dominant
+        # family. Both writers now call evidence_row.
+        rows.append(preflight.evidence_row(
+            gate, outcome, tree_commit=context['tree_commit']))
         mark = '✓' if outcome.verdict == preflight.VERDICT_PASS else '✗'
         print(f'  {mark} [{outcome.verdict.upper()}] {outcome.gate_id} — {outcome.detail}')
+    # PROBE P3: the shared row builder is still called (the source-substring
+    # assertion still matches), but the three new columns are stripped from the
+    # rows the pre-seal-claims artifact actually carries.
+    for _r in rows:
+        for _k in ('harm', 'result_meaning', 'cure', 'description'):
+            _r.pop(_k, None)
     run_dir = _release_run_folder(activation_uid) or Path(dist_dir)
     claims_path = Path(run_dir) / PRE_SEAL_CLAIMS_FILENAME
     try:
@@ -3465,14 +3654,39 @@ def stage6_package_authority(activation_uid):
         )
     events = runtime.read_events(Path(tropo_roots.STUDIO_ROOT) / run_folder)
 
+    # F1 step 5b (design r4.1 §5): WHICH legs this release waits on is the run's
+    # VERIFIED binding's answer, through `release_legs.leg_answer` — the same
+    # function the engine's wait step asks, so a package cannot wait on a leg the
+    # engine did not, or skip one it did. A run with no verified binding waits on
+    # both, as before. A DRIFTED binding refuses here: no package is produced
+    # against bound evidence that no longer matches (Q7).
+    # The release/dev decision is made against the ACTIVATION entry's own
+    # pipeline, never the run entry's mutable field (5a correction 1).
+    _activation_fm = (runtime.read_vault_entry(identity.activation_uid) or {}).get("frontmatter") or {}
+    context = release_applicability.bound_policy(
+        events, run_entry.get("frontmatter") or {},
+        activation_uid=identity.activation_uid, run_uid=identity.run_uid,
+        release_root_uid=release_package.RELEASE_PIPELINE_UID,
+        declared_pipeline_uid=release_applicability.declared_pipeline_uid(
+            _activation_fm, events) or None)
+    if context.status == release_applicability.CONTEXT_DRIFTED:
+        # refusal: priced/false-success — a package built against a claim-policy binding that no longer verifies would carry legs and instruments chosen by a policy nobody can attribute to the lock that authorized this run
+        raise release_package.PackageRefusal(
+            f"release run {identity.run_uid}'s bound claim policy has drifted — "
+            f"{context.reason}. No package is produced against a binding that no "
+            f"longer verifies; restore the run's locked records, or abandon and "
+            f"re-lock the plan.")
+    required, binding_sha256 = release_legs.leg_answer(context)
+
     # One definition, two readers: the same derivation the engine uses at the
     # wait step. A package must not be able to disagree with the engine about
     # whether the legs settled.
     leg_records = release_legs.leg_records_from_events(events)
     states = release_legs.assert_ready_to_freeze(
-        identity.run_uid, leg_records, runtime.read_vault_entry
+        identity.run_uid, leg_records, runtime.read_vault_entry, required=required
     )
-    return identity, states
+    return identity, states, release_legs.leg_wait_record(
+        required, states, binding_sha256=binding_sha256)
 
 
 def _verify_fan_in_against_manifest(identity, runtime):
@@ -3523,13 +3737,67 @@ def _load_pipeline_runtime():
     return module
 
 
-def stage6_freeze_package(identity, zip_file, new_version, actor='tropo-build-release.py'):
+def _load_release_runner():
+    """The release runner, imported by path, for ITS lock-static rule.
+
+    S9-12: the scratch preflight and the runner read the same preflight.jsonl
+    rows under different accept-sets, on purpose. Rather than restate the
+    runner's rule here — a second implementation of one gate — its own
+    predicate is called and its answer recorded. This loader exists so there is
+    exactly one definition of what the runner accepts.
+    """
+    path = os.path.join(tropo_roots.VAULT_DIR, 'tools', 'tropo-release-run.py')
+    spec = importlib.util.spec_from_file_location('_release_runner', path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules['_release_runner'] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _refresh_run_state(runtime, run_folder_abs, run_frontmatter, activation_uid):
+    """Rewrite run.state.json from the journal, exactly as an engine action does.
+
+    F1 step 5a piece F — design step5 §6 "The external writers refresh the
+    projection", closing critic B's M2. This tool appends candidate rows to a
+    release run's journal from OUTSIDE the engine, and nothing rewrote the
+    projection afterwards. The walker (tropo-release-run.py) re-reads
+    run.state.json before every binding, so between a rebuild here and the next
+    engine action it read a retired candidate's passes as still done:
+    full-validator and release-harness came back verified instead of STALE with
+    their `reverify-step` commands, the walk ran on, and it failed at the freeze
+    with a refusal that writes nothing — leaving the stale file in place.
+
+    Deliberately the engine's own line and not a projection assembled here.
+    Every action in 9e7003b1.py refreshes with exactly
+    `write_run_state_json(run_folder, pr["frontmatter"], derive_state(read_events(run_folder)), activation_uid)`,
+    and the journal is RE-READ rather than reusing events read before the
+    append: the row just written is the whole reason for the refresh.
+    """
+    runtime.write_run_state_json(
+        run_folder_abs, run_frontmatter,
+        runtime.derive_state(runtime.read_events(run_folder_abs)),
+        activation_uid)
+
+
+def stage6_freeze_package(identity, zip_file, new_version, actor='tropo-build-release.py',
+                          legs=None, reused=None):
     """Hash the shipped bytes once and record the one package identity.
+
+    `legs` (F1 step 5b) is what `stage6_package_authority` recorded about the
+    leg wait it evaluated — which legs, on what basis, and the binding that said
+    so — and goes on the candidate_built payload verbatim, so the candidate
+    names the proof it was built on (Argus Q2: "bind the actual proof used into
+    both relevant payloads").
 
     The digest is taken from the final zip on disk — not the build directory,
     not a value a caller supplies. Every AC7 instrument afterwards names its
     subject by this number, so a digest sourced from anything else makes all
     four of them describe an artefact that never shipped.
+
+    Both candidate appends are followed by `_refresh_run_state`, so the run's
+    projection never lags its own journal (piece F). It is not wrapped: a
+    refresh that cannot run is the same class of failure as an append that
+    cannot run, and this function already lets that one out.
     """
     package_sha256 = release_package.hash_final_zip(Path(zip_file))
     runtime = _load_pipeline_runtime()
@@ -3606,12 +3874,26 @@ def stage6_freeze_package(identity, zip_file, new_version, actor='tropo-build-re
                 f"a second live candidate, which would make this run's evidence "
                 f"set permanently unreadable."
             ) from exc
+        _refresh_run_state(runtime, Path(tropo_roots.STUDIO_ROOT) / run_folder,
+                           run_entry.get("frontmatter") or {},
+                           identity.activation_uid)
         print(f'  ✓ candidate {_old_sha[:12]}… invalidated (bytes changed '
               f'before freeze)')
 
     payload = release_package.candidate_built_payload(
         identity, Path(zip_file), package_sha256, version=new_version
     )
+    if legs is not None:
+        payload["release_legs"] = dict(legs)
+    if reused:
+        # F1 step 14a: these bytes are a candidate-lane archive reused unchanged;
+        # the candidate names it, so a reader of the run knows the package's
+        # provenance and that its digest is the candidate's archive_sha256.
+        payload["reused_candidate_archive"] = {
+            "archive": str(reused.get("archive") or ""),
+            "archive_sha256": str(reused.get("archive_sha256") or ""),
+            "manifest": str(reused.get("manifest") or ""),
+        }
     # A148 addendum item 1: package_frozen is a RUN-LOCAL event and belongs on
     # the runtime's own writer, not a subprocess to tropo-emit-event.py. The
     # subprocess call was wrong three ways at once — it passed --run-folder,
@@ -3642,6 +3924,9 @@ def stage6_freeze_package(identity, zip_file, new_version, actor='tropo-build-re
             f"verified or published, so this refuses rather than leaving a zip "
             f"nobody can bind a receipt to."
         ) from exc
+    _refresh_run_state(runtime, Path(tropo_roots.STUDIO_ROOT) / run_folder,
+                       run_entry.get("frontmatter") or {},
+                       identity.activation_uid)
     print(f'  ✓ candidate_built recorded: {package_sha256[:12]}… '
           f'(run {identity.run_uid})')
     return package_sha256
@@ -3914,6 +4199,913 @@ def _run_post_rebuild_validation(attempt_id):
     return receipt
 
 
+# ═══════════════════════════════════════════════════════════════════════════
+# F1 §4 (f01534a55e2b) — THE NO-SEAL SCRATCH PREFLIGHT
+#
+# The task this folds in (f0158b5e17e0) is Mike's sentence: "It's as if we
+# can't figure out what our release machinery does and then ensure that we
+# will pass all its requirements before we say build. I debugged my C code by
+# compiling it. I let the compiler find errors that I should have caught."
+# The v1.94 journal is the measurement — build step 8654900a redeclared six
+# times on one day, each redeclaration a real requirement discovered by
+# tripping it, because the build stops at the first failing guard.
+#
+# This mode is the other half of the cure (the requirements table in
+# tropo-release-preflight.py --requirements is the first). It assembles a
+# candidate in a scratch directory, runs BOTH guard phases through the SAME
+# registry the real build runs, collects every result, and seals nothing.
+#
+# WHAT IT DELIBERATELY IS NOT:
+#   * not a second gate list — it calls preflight.build_registry(), the one
+#     roster, and never a guard function directly;
+#   * not a third copy of the build step order — it calls the candidate-box
+#     tool's assemble_for_preflight(), for the reason that tool's own comment
+#     at :281-289 gives about the two copies that already exist;
+#   * not a waiver mechanism. The older task's item 3 asked for
+#     `--preflight-waived --reason`; §4 refuses it in as many words ("Do not
+#     add the older task's generic preflight-waiver CLI: the established
+#     explicit skip/disposition mechanism is the one exception path"), so
+#     there is no flag here that turns a red preflight green.
+# ═══════════════════════════════════════════════════════════════════════════
+
+#: The scratch home, under the resolved DEV HOME and pointedly NOT under
+#: tropo_roots.RELEASES_DIR. §4: "assemble in a fresh scratch directory outside
+#: the release output location". The refusal below re-checks it rather than
+#: trusting this constant, because the two are only different as long as
+#: nobody renames one of them.
+PREFLIGHT_SCRATCH_DIRNAME = 'tropo-preflight-scratch'
+
+#: The older task's item 2, by name: "write nothing to the run journal except
+#: one `tropo.release.preflight_completed` row carrying the pass/fail per row."
+PREFLIGHT_SUMMARY_EVENT = 'tropo.release.preflight_completed'
+
+PREFLIGHT_EXIT_OK = 0
+PREFLIGHT_EXIT_NOT_GREEN = 2
+PREFLIGHT_EXIT_OPERATIONAL = 3
+
+
+def _tree_dirty_paths(root):
+    """Every path git reports dirty at `root`, or None when it is not a git tree.
+
+    §4: "bind the summary to the actual source tree, including dirty-state
+    honesty". A preflight judges the WORKING tree, not HEAD — that is the
+    point of running it before the build — so a summary that names only the
+    commit describes a tree that may not exist anywhere. None (cannot tell)
+    and [] (clean) are different answers and are reported differently.
+    """
+    try:
+        result = subprocess.run(
+            ['git', '-C', str(root), 'status', '--porcelain'],
+            capture_output=True, text=True, timeout=60)
+    except Exception:  # noqa: BLE001 — cannot tell is not a verdict
+        return None
+    if result.returncode != 0:
+        return None
+    paths = []
+    for line in (result.stdout or '').splitlines():
+        if not line.strip():
+            continue
+        # porcelain v1: two status columns, a space, then the path (or
+        # "old -> new" for a rename; the new name is what exists now).
+        entry = line[3:].strip() if len(line) > 3 else line.strip()
+        if ' -> ' in entry:
+            entry = entry.split(' -> ', 1)[1]
+        paths.append(entry.strip('"'))
+    return sorted(paths)
+
+
+def candidate_archive_reusable(manifest_path, current_tree, target_version):
+    """(eligible, reason, archive_path) — may THIS candidate directory's sealed archive
+    be the release's package, unchanged?
+
+    F1 step 14a, the archive half over the step 9 tree half: `candidate_box_reusable`
+    proves the tree (manifest shape, source commit, clean tree, the box on disk
+    re-folded to its manifest digest); this proves the ARCHIVE, in the ZIP-byte
+    domain the release identity actually lives in (Argus, steps 13/14 decisions:
+    a tree fold and a ZIP hash "cannot be equated"). Eligibility additionally
+    needs: the box to declare the target version (a candidate is never re-stamped —
+    a version it does not already carry is a named mismatch, not a rewrite); a
+    bound archive identity (`archive_name`/`archive_sha256` — an older box with
+    none falls back by name); the archive present beside the manifest; and its
+    bytes re-hashing to the recorded `archive_sha256`. Every mismatch is NAMED.
+    """
+    manifest_path = Path(manifest_path)
+    if manifest_path.is_dir():
+        manifest_path = manifest_path / 'CANDIDATE-BOX-MANIFEST.json'
+    ok, reason = candidate_box_reusable(manifest_path, current_tree)
+    if not ok:
+        return False, reason, None
+    manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+    declared = str(manifest.get('box_declared_version') or '').strip()
+    if declared != str(target_version):
+        return False, (f'the box declares version {declared or "(none)"} and this release is '
+                       f'{target_version}; a reused box is never re-stamped'), None
+    archive_name = str(manifest.get('archive_name') or '').strip()
+    recorded = str(manifest.get('archive_sha256') or '').strip()
+    if not archive_name or not recorded:
+        return False, ('the manifest binds no archive identity (archive_name/archive_sha256): an '
+                       'older box with no sealed archive cannot prove ZIP-byte equality from a '
+                       'tree fold'), None
+    archive = manifest_path.parent / archive_name
+    if not archive.is_file():
+        return False, f'the sealed archive {archive} named by the manifest is not there', None
+    actual = release_package.hash_final_zip(archive)
+    if actual != recorded:
+        return False, (f'the sealed archive hashes to {actual[:12]} but the manifest recorded '
+                       f'{recorded[:12]}; the archive changed after it was sealed'), None
+    #: THE ARCHIVE MUST CONTAIN THE TREE (Argus's pre-handoff review, finding 1). The
+    #: tree predicate proved the box directory and the byte hash proved the archive is
+    #: unchanged since sealing; neither says the archive holds THAT tree. Its members
+    #: are digested with the candidate tool's own definition and must equal the
+    #: manifest's per-file inventory exactly — every file, no extra member, every
+    #: digest — and fold to the manifest's tree digest. A ZIP of other content with an
+    #: accurate archive_sha256 is named for what it is and never becomes the package.
+    cbox = _candidate_box_tool()
+    try:
+        members, archive_fold, _archive_content = cbox.digest_archive(archive)
+    except Exception as exc:  # noqa: BLE001 — cannot read is not eligible
+        return False, (f'the sealed archive {archive.name} cannot be read as a box '
+                       f'({type(exc).__name__}: {exc})'), None
+    expected = manifest.get('files') if isinstance(manifest.get('files'), dict) else None
+    tree_digest = str(manifest.get('package_sha256') or '')
+    if expected is None or members != expected or archive_fold != tree_digest:
+        difference = (cbox.describe_tree_difference(expected, members) if expected is not None
+                      else 'the manifest lists no files, so no member can be matched to one')
+        return False, (f'the sealed archive {archive.name} does not contain the tree its manifest '
+                       f'describes ({difference}); its bytes hash correctly, but they are not this '
+                       f'box'), None
+    return True, (f'the sealed archive {archive.name} re-hashes to {recorded[:12]} in the ZIP-byte '
+                  f'domain and its {len(members)} members fold to the manifest\'s tree digest '
+                  f'{tree_digest[:12]}, over a tree that {reason}'), archive
+
+
+def _candidate_box_tool():
+    """The candidate-box tool, loaded once by path: `digest_tree`, `digest_archive` and
+    `describe_tree_difference` are ITS definitions, never re-written here."""
+    name = '_tropo_candidate_box_archive'
+    if name in sys.modules:
+        return sys.modules[name]
+    spec = importlib.util.spec_from_file_location(
+        name, Path(__file__).resolve().with_name('tropo-build-candidate-box.py'))
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _extract_sealed_archive(archive, build_dir):
+    """Unpack the sealed archive into the build directory, member by member.
+
+    F1 step 14a (Argus's pre-handoff review, finding 1: "the release gates must
+    inspect those same eventual archive bytes, not a separately trusted
+    directory"). The gates read what will BE the package. The box directory
+    beside the manifest is never copied — the seal stopped trusting it the
+    moment the archive was validated against the manifest, and a directory copy
+    would also walk around the copy_file verdict census this build keeps for
+    every file it places. Refuses a member that would land outside the build
+    directory. A build directory that already holds something (a retried
+    `--target` build) is cleared first — it is this build's own output, exactly
+    as step 2 clears the generated directory — so the gates never read a tree
+    that is neither the archive nor the assembly.
+    """
+    import zipfile  # noqa: PLC0415
+
+    build = Path(build_dir).resolve()
+    if build.is_dir() and any(build.iterdir()):
+        shutil.rmtree(str(build))
+        print(f'  · cleared the previous contents of {build} (a reused archive is the whole build)')
+    build.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(archive) as zf:
+        for info in zf.infolist():
+            target = (build / info.filename).resolve()
+            if target != build and build not in target.parents:
+                # refusal: priced/false-success — a member escaping the build directory would write outside the package the gates then judge
+                raise release_package.PackageRefusal(
+                    f'archive member {info.filename!r} would land outside {build}; the archive is not a box')
+            if info.is_dir():
+                target.mkdir(parents=True, exist_ok=True)
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with zf.open(info) as src, open(target, 'wb') as dst:
+                shutil.copyfileobj(src, dst)
+            mode = (info.external_attr >> 16) & 0o7777
+            if mode:
+                os.chmod(target, mode)
+
+
+def _reuse_candidate_box(reuse_dir, new_version, build_dir, dist_dir, activation_uid):
+    """Take the reuse path if the offered candidate is the exact eligible artifact; else None.
+
+    On reuse: the sealed archive is UNPACKED into the build directory ONLY so the
+    release-only validation gates (`step_3c`, `step_10b`, `step_10_9`) run over
+    the archive's own content; nothing is re-stamped, regenerated or re-zipped;
+    the sealed archive's bytes are copied unchanged to the release's package
+    path, which `stage6_freeze_package` then hashes — so the release's
+    package_sha256 IS the candidate's `archive_sha256`. The publish-pending
+    marker the zip step would have written is written here. Any refusal from
+    the gates propagates exactly as on the assembly path.
+    """
+    ok, reason, archive = candidate_archive_reusable(reuse_dir, tropo_roots.STUDIO_ROOT, new_version)
+    print('F1 step 14a — candidate-box reuse:')
+    if not ok:
+        print(f'  ✗ not reusable: {reason}')
+        print('  building through the current path instead.')
+        print()
+        return None
+    print(f'  ✓ reusable: {reason}')
+    manifest_path = Path(reuse_dir)
+    if manifest_path.is_dir():
+        manifest_path = manifest_path / 'CANDIDATE-BOX-MANIFEST.json'
+    _extract_sealed_archive(archive, build_dir)
+    print(f'  ✓ sealed archive unpacked to {build_dir} for the release-only gates '
+          f'(the archive\'s own bytes, not the box directory; no assembly)')
+    step_3c_assert_forward_targets(build_dir)
+    step_10b_assert_shipped_tests_collect(build_dir)
+    step_10_9_candidate_gates(build_dir, activation_uid, dist_dir, version_string=new_version)
+    os.makedirs(dist_dir, exist_ok=True)
+    zip_file = os.path.join(dist_dir, f'tropo-os-v{new_version}.zip')
+    shutil.copyfile(str(archive), zip_file)
+    reused_sha = release_package.hash_final_zip(Path(zip_file))
+    manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+    if reused_sha != str(manifest.get('archive_sha256') or ''):
+        # refusal: priced/false-success — the copied bytes are not the sealed archive's
+        raise release_package.PackageRefusal(
+            f'the reused package at {zip_file} hashes to {reused_sha[:12]}, not the sealed '
+            f'archive {str(manifest.get("archive_sha256") or "")[:12]}; the copy did not preserve the bytes')
+    print(f'  ✓ sealed archive reused unchanged as {zip_file}  ({reused_sha[:12]}…, ZIP-byte identity)')
+    print('  PUBLISH: not-staged — nothing left this machine.')
+    _write_publish_pending_marker(new_version)
+    print()
+    return {'archive': str(archive), 'archive_sha256': reused_sha, 'manifest': str(manifest_path)}
+
+
+def candidate_box_reusable(box_manifest, current_tree):
+    """(eligible, reason) — may this candidate-lane box be reused as-is?
+
+    F1 §6: "Reuse a candidate-lane box when existing source/input/provenance
+    checks prove it is the exact eligible artifact; seal those bytes without
+    rebuilding. Otherwise name the mismatch and build through the current
+    path." This is the READ-ONLY half: the predicate, and nothing that calls
+    it. The build does not take the reuse path here — wiring it in is a later
+    step, and a predicate that is wired before it is proven is how the reused
+    box and the freshly built one silently diverge.
+
+    `box_manifest` is a parsed CANDIDATE-BOX-MANIFEST.json (or the path to
+    one). `current_tree` is the source tree the release would otherwise build
+    from. Eligibility is bytes-and-provenance, never intent:
+
+      * the manifest must BE a candidate-box manifest (schema_id) and must say
+        `not_a_release` — a release box is not a candidate-lane artifact;
+      * its `source_commit` must equal the current tree's HEAD;
+      * it must carry a `package_sha256`, because the digest is the artifact's
+        identity and a manifest without one names nothing;
+      * when the manifest is given as a PATH and its box is beside it, those
+        bytes must still fold to that digest. A commit comparison alone says
+        "reuse" about a box somebody edited afterwards, and the whole reason to
+        reuse is to seal these bytes without rebuilding them. The fold is the
+        candidate-box tool's own `digest_tree`, called rather than re-written,
+        because a second digest definition would decide eligibility by a number
+        the manifest's author never computed;
+      * the current tree must be clean. A dirty tree shares HEAD with the box
+        and not its bytes, which is the exact case where a commit comparison
+        alone says "reuse" about a box that no longer matches the tree.
+
+    Every mismatch is NAMED. "Not eligible" with no reason is how a reuse path
+    gets quietly disabled and nobody notices the rebuild cost, and how a
+    driver argues with the tool instead of reading it.
+    """
+    manifest_path = None
+    manifest = box_manifest
+    if isinstance(manifest, (str, Path)):
+        path = Path(manifest)
+        if not path.is_file():
+            return False, f'no candidate-box manifest at {path}'
+        manifest_path = path
+        try:
+            manifest = json.loads(path.read_text(encoding='utf-8'))
+        except Exception as exc:  # noqa: BLE001
+            return False, f'{path} is not readable JSON: {type(exc).__name__}: {exc}'
+    if not isinstance(manifest, dict):
+        return False, ('candidate-box manifest is %s, not an object'
+                       % type(manifest).__name__)
+
+    schema = str(manifest.get('schema_id') or '')
+    if not schema.startswith('tropo.candidate-box/'):
+        return False, (f'schema_id is {schema!r}, not a tropo.candidate-box/* '
+                       f'manifest — this is not a candidate-lane box')
+    if not manifest.get('not_a_release'):
+        return False, ('manifest does not declare not_a_release; a release box '
+                       'is not a candidate-lane artifact and must not be reused '
+                       'as one')
+
+    box_commit = str(manifest.get('source_commit') or '').strip()
+    if not box_commit:
+        return False, 'manifest names no source_commit, so it binds to no tree'
+    tree_commit = _build_guards.git_tree_commit(str(current_tree))
+    if not tree_commit:
+        return False, (f'{current_tree} is not a git tree (no HEAD), so the box '
+                       f'commit {box_commit[:12]} cannot be compared to it')
+    if box_commit != tree_commit:
+        return False, (f'source commit mismatch: box was built at '
+                       f'{box_commit[:12]}, the tree is at {tree_commit[:12]}')
+
+    digest = str(manifest.get('package_sha256') or '').strip()
+    if not digest:
+        return False, ('manifest carries no package_sha256, so these bytes have '
+                       'no identity a receipt could bind to')
+
+    bytes_verified = False
+    if manifest_path is not None:
+        box_dir = manifest_path.parent / 'box'
+        if box_dir.is_dir():
+            try:
+                spec = importlib.util.spec_from_file_location(
+                    '_tropo_candidate_box_digest',
+                    Path(__file__).resolve().with_name('tropo-build-candidate-box.py'))
+                cbox = importlib.util.module_from_spec(spec)
+                sys.modules['_tropo_candidate_box_digest'] = cbox
+                spec.loader.exec_module(cbox)
+                _files, package_sha, _content = cbox.digest_tree(box_dir)
+            except Exception as exc:  # noqa: BLE001 — cannot tell is not eligible
+                return False, (f'the box at {box_dir} could not be digested '
+                               f'({type(exc).__name__}: {exc}), so "these are the '
+                               f'bytes the manifest names" cannot be established')
+            if package_sha != digest:
+                return False, (f'package digest mismatch: the manifest names '
+                               f'{digest[:12]}, the box at {box_dir} folds to '
+                               f'{package_sha[:12]} — those bytes changed after '
+                               f'the manifest was written')
+            bytes_verified = True
+
+    dirty = _tree_dirty_paths(current_tree)
+    if dirty is None:
+        return False, (f'the dirty state of {current_tree} could not be read, so '
+                       f'"the box matches the tree" cannot be established')
+    if dirty:
+        return False, ('the tree is dirty at %d path(s) (%s), so it shares HEAD '
+                       'with the box and not its bytes'
+                       % (len(dirty), ', '.join(dirty[:5])
+                          + ('…' if len(dirty) > 5 else '')))
+
+    return True, (
+        'candidate box at commit %s matches the clean tree; package_sha256 %s %s'
+        % (box_commit[:12], digest[:12],
+           '(re-folded from the box on disk)' if bytes_verified
+           else '(taken from the manifest; no box beside it to re-fold, so the '
+                'bytes were NOT re-verified)'))
+
+
+def preflight_is_green(*, failures, untested, assembled, journal_note):
+    """(green, reasons) — THE strict rule, as one named predicate.
+
+    §4 settles a disagreement the two real build steps still carry:
+    `step_0_4_lock_static_gates` treats skipped-inputs-absent as ok, and
+    `step_10_9_candidate_gates` treats it as not ok. For THIS mode the rule is
+    the strict one, applied to both phases — "Missing inputs produce named
+    untested rows and a non-green preflight, not skipped-green."
+
+    It is a function rather than a boolean expression inside
+    :func:`run_scratch_preflight` because each clause has to be falsifiable on
+    its own. Inlined, a test asserting "an all-skipped run is not green" passes
+    while the skip clause is deleted, as long as any OTHER clause is also
+    false — which is the vacuous-assertion shape this studio keeps finding, and
+    it happened here: the first draft of the mutation control for this rule
+    stayed green because the fixture also had no reachable run journal.
+    """
+    reasons = []
+    if failures:
+        reasons.append('%d gate failure(s)' % len(failures))
+    if untested:
+        reasons.append('%d untested row(s) — a gate that did not run is not a pass'
+                       % len(untested))
+    if not assembled:
+        reasons.append('the scratch candidate was not assembled')
+    if journal_note:
+        reasons.append(journal_note)
+    return (not reasons), reasons
+
+
+def _preflight_scratch_dir(target_version):
+    """(scratch_dir, dev_home, source_label) — resolved through ONE seam.
+
+    §4: "Reuse lib/tropo_roots.py:resolve_dev_home() and its source label for
+    release/staging location; never re-derive parent hops." The label is
+    RETURNED and printed rather than logged and discarded, because the whole
+    reason it exists is so a driver can see which rule won — env, a per-machine
+    declaration, or structural derivation — before development-tree rules are
+    applied to what might be a customer directory.
+    """
+    dev_home, source = tropo_roots.resolve_dev_home(tropo_roots.STUDIO_ROOT)
+    stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S')
+    scratch = (Path(dev_home) / PREFLIGHT_SCRATCH_DIRNAME
+               / f'v{target_version}-{stamp}-{uuid.uuid4().hex[:8]}')
+    return scratch, Path(dev_home), source
+
+
+def _preflight_assemble(box_dir):
+    """(ok, note) — assemble a candidate into `box_dir` through THE assembler.
+
+    Never a local enumeration of step_3*/step_7*/step_9*: the candidate-box
+    tool owns the sequence and this calls it. The ship-verdict resolver is
+    armed first, exactly as that tool's own `load_builder` arms it before
+    calling the assembler — unarmed, `copy_file` ships everything and no
+    ship-artifact DENY applies to anything the preflight then judges.
+    """
+    spec = importlib.util.spec_from_file_location(
+        '_tropo_candidate_box_assembler',
+        Path(__file__).resolve().with_name('tropo-build-candidate-box.py'))
+    if spec is None or spec.loader is None:
+        return False, 'tropo-build-candidate-box.py could not be loaded'
+    assembler = importlib.util.module_from_spec(spec)
+    sys.modules['_tropo_candidate_box_assembler'] = assembler
+    try:
+        spec.loader.exec_module(assembler)
+    except Exception as exc:  # noqa: BLE001
+        return False, f'assembler could not be imported: {type(exc).__name__}: {exc}'
+    box_dir.mkdir(parents=True, exist_ok=True)
+    #: S9-10: the assembler's own `load_builder` establishes TWO invariants
+    #: before calling assemble — it arms the ship-verdict resolver AND sets
+    #: `builder.DRY_RUN = False`. This sibling path armed the resolver and
+    #: dropped the other half, so a preflight invoked as
+    #: `--preflight --dry-run` would have assembled a box with copy_file in
+    #: dry-run and then judged the empty result. Forced here rather than
+    #: guarded against, so the state is unrepresentable rather than merely
+    #: unreached.
+    global DRY_RUN
+    DRY_RUN = False
+    try:
+        init_ship_verdicts(tropo_roots.STUDIO_ROOT, INDEX_PATH)
+        stats = assembler.assemble_for_preflight(sys.modules[__name__], box_dir)
+    except BaseException as exc:  # noqa: BLE001 — SystemExit from a step is a result
+        return False, ('assembly did not complete: %s: %s'
+                       % (type(exc).__name__, str(exc)[:400]))
+    return True, ('assembled %s entries, manifest root %s, box version %s'
+                  % (stats.get('entries'), stats.get('manifest_root'),
+                     stats.get('box_version')))
+
+
+def _preflight_journal_events(run_folder):
+    """The run journal's event names, or None when there is no reachable run.
+
+    Read through `9e7003b1.read_events`, the canonical run-journal reader, so
+    the no-seal measurement below and every other consumer of a run journal
+    agree about what a row is. Swallows its own failure: this is an OBSERVATION
+    used to describe what the preflight did, never a gate, and a run whose
+    journal cannot be read is already reported by `journal_notes`.
+    """
+    if run_folder is None:
+        return None
+    try:
+        runtime = _load_pipeline_runtime()
+        return [str(row.get('event') or '') for row in runtime.read_events(run_folder)]
+    except Exception:  # noqa: BLE001 — an observation, never a verdict
+        return None
+
+
+def run_scratch_preflight(target_version, activation_uid):
+    #: NO `force` PARAMETER, DELIBERATELY. It used to take one and thread it
+    #: into build_context, where it turned the overwrite guard from a refusal
+    #: into a PASS carrying a detail that denied the conflicting directory
+    #: existed — and that false row was written into <run>/preflight.jsonl and
+    #: into the summary as evidence. §4 forbids a generic preflight waiver; the
+    #: established skip/disposition mechanism is the one exception path. Made
+    #: unrepresentable rather than merely unreached: a parameter that does not
+    #: exist cannot be passed back in by the next caller.
+    """Run every guard whose inputs can be provided. Seal nothing. Return.
+
+    §4, sentence by sentence:
+
+      "assemble in a fresh scratch directory outside the release output
+      location"  — :func:`_preflight_scratch_dir`, re-checked against
+      tropo_roots.RELEASES_DIR below rather than assumed.
+
+      "run every source/candidate guard whose inputs can be provided, collect
+      all results"  — both phases through `registry.run_phase`, the same
+      non-fatal collect-all path the standalone CLI uses. NOT
+      step_0_4_lock_static_gates / step_10_9_candidate_gates: those sys.exit on
+      the first bad phase, which is the compiler loop this mode exists to end.
+
+      "Missing inputs produce named untested rows and a non-green preflight,
+      not skipped-green"  — the STRICT rule, applied to BOTH phases. The two
+      real build steps disagree today (Step 0.4 treats SKIPPED as ok, Step 10.9
+      as not ok); §4 settles it for this mode and the settlement is that a gate
+      that did not run is named and is not green.
+
+      "seal/upload nothing and never advance the real release step"  — this
+      function returns an exit code. It does not call step_11_zip_and_upload,
+      stage6_freeze_package, step_2_create_output or anything that writes under
+      RELEASES_DIR, and the summary row it writes records those three facts as
+      data so a reader of the journal can check the claim rather than trust it.
+
+      "Emit the existing per-guard evidence and one summary on the current
+      run"  — write_evidence (the SAME preflight.jsonl rows every other caller
+      writes) plus one `tropo.release.preflight_completed` event.
+
+    A preflight that cannot reach the run journal SAYS SO and is not green: a
+    preflight whose result nobody can read afterwards did not happen, and the
+    runner's current-tree predicate reads exactly these rows.
+    """
+    preflight = _load_release_preflight()
+    gate_inputs = preflight.gate_inputs
+    registry = preflight.build_registry()
+    studio_root = str(tropo_roots.STUDIO_ROOT)
+
+    print('=' * 78)
+    print(f'RELEASE PREFLIGHT (scratch; nothing is sealed) — target v{target_version}')
+    print('=' * 78)
+
+    scratch, dev_home, dev_home_source = _preflight_scratch_dir(target_version)
+    releases_dir = Path(tropo_roots.RELEASES_DIR).resolve()
+    print(f'  dev home:      {dev_home}  (source: {dev_home_source})')
+    print(f'  releases dir:  {releases_dir}  (NOT written by this mode)')
+    print(f'  scratch:       {scratch}')
+    #: The PATH is the explicit origin §4 asks for. The CATEGORY -- "the
+    #: development working tree, not a customer directory" -- was never
+    #: measured by anything: no predicate decides whether STUDIO_ROOT is a
+    #: development tree, and this tool ships (extraction_scope: ship). In an
+    #: installed Studio it would print that sentence while running
+    #: development-tree guards over a customer's files. Deleted rather than
+    #: replaced with a predicate, which would be a new reader of a fact the
+    #: `assembled` field below already witnesses.
+    print(f'  source tree:   {studio_root}  (the extraction origin)')
+
+    #: The "before" halves of the two no-seal measurements, taken before any
+    #: guard runs. `_release_run_identity` is hoisted here from after the
+    #: assembly for the same reason: it swallows its own failures and returns
+    #: Nones, so moving it earlier changes nothing except making the journal
+    #: baseline observable.
+    run_folder, plan_uid, run_uid = _release_run_identity(activation_uid)
+    releases_before = (
+        sorted(q.relative_to(releases_dir).as_posix()
+               for q in releases_dir.rglob('*'))
+        if releases_dir.is_dir() else [])
+    journal_before = _preflight_journal_events(run_folder)
+
+    try:
+        scratch.resolve().relative_to(releases_dir)
+        inside = True
+    except ValueError:
+        inside = False
+    #: S9-13: the SOURCE TREE is the other boundary, and it was never checked.
+    #: The refusal above guards the release output location; a scratch inside
+    #: the Studio being judged is the worse case, because the mode then writes
+    #: into the very tree its guards are scanning. `dev_home` is resolvable to
+    #: somewhere inside the Studio (an env var, a declaration), so this is not
+    #: hypothetical.
+    try:
+        scratch.resolve().relative_to(Path(studio_root).resolve())
+        in_source = True
+    except ValueError:
+        in_source = False
+    if inside or in_source:
+        where = ('the release output location %s' % releases_dir if inside
+                 else 'the source tree it is judging, %s' % studio_root)
+        print(f'\n  ✗ PREFLIGHT REFUSED — the scratch directory {scratch} is '
+              f'inside {where}. A preflight that writes where it reads is not '
+              f'a preflight.',
+              file=sys.stderr)
+        return PREFLIGHT_EXIT_OPERATIONAL
+
+    tree_commit = _build_guards.git_tree_commit(studio_root)
+    dirty = _tree_dirty_paths(studio_root)
+    if dirty is None:
+        print('  tree state:    UNKNOWN — git could not report the working tree; '
+              'this preflight cannot claim it judged a clean tree')
+    elif dirty:
+        print(f'  tree state:    DIRTY at {len(dirty)} path(s) — this preflight '
+              f'judged the WORKING tree, not commit {(tree_commit or "?")[:12]}:')
+        for path in dirty:
+            print(f'                   · {path}')
+    else:
+        #: "clean" is scoped, because git's answer is scoped. The largest
+        #: single input to the assembly — vault/00-index.jsonl — is gitignored
+        #: and per-machine, so a tree git calls clean can still be assembled
+        #: from a different index than the commit implies. Saying "clean at
+        #: <sha>" unqualified invited exactly the reading the bytes do not
+        #: support.
+        print(f'  tree state:    clean at {(tree_commit or "?")[:12]} '
+              f'(git-tracked paths only)')
+    #: The index is measured by its own bytes rather than inferred from the
+    #: commit, through sha256_file — the module's existing canonical digest
+    #: reader — over the same INDEX_PATH the assembler is handed. Not a second
+    #: path list and not a second definition of identity.
+    index_sha = sha256_file(INDEX_PATH) if os.path.isfile(INDEX_PATH) else None
+    print(f'  vault index:   '
+          + (f'{index_sha[:12]} ({INDEX_PATH})' if index_sha
+             else f'ABSENT at {INDEX_PATH} — gitignored and per-machine; the '
+                  f'assembly reads it, so its identity is not in the commit'))
+    print()
+
+    # ── 1. assemble, through the ONE assembler ──────────────────────────────
+    box_dir = scratch / 'box'
+    print('Preflight 1/4 — assembling a candidate in scratch '
+          '(tropo-build-candidate-box.assemble_for_preflight):')
+    assembled, assembly_note = _preflight_assemble(box_dir)
+    print(('  ✓ ' if assembled else '  ✗ ') + assembly_note)
+    #: S9-7: say what this box is NOT. It differs from the release box by the
+    #: assembler's own declared RELEASE_ONLY_STEPS, and these four change box
+    #: CONTENT — so a driver reading a PASS knows which release-only steps were
+    #: not represented rather than inferring equality from silence. Read off the
+    #: assembler module's constant, the single home of that fact.
+    _box_delta = getattr(
+        sys.modules.get('_tropo_candidate_box_assembler'),
+        'CONTENT_AFFECTING_RELEASE_ONLY_STEPS', ())
+    if _box_delta:
+        print('    note: this is the candidate-lane box, not the release box — '
+              + ', '.join(_box_delta) + ' are release-only and change box '
+              'content, so it is staler than what a real build produces.')
+    print()
+
+    # ── 2. lock-static, collect-all ─────────────────────────────────────────
+    try:
+        #: force=False, not a threaded parameter. This mode writes nothing to
+        #: the release output directory, so the overwrite guard's verdict here
+        #: is a real reading of the world and never a waived one.
+        context = gate_inputs.build_context(
+            Path(studio_root), plan_uid, version_string=str(target_version),
+            activation_uid=activation_uid, force=False)
+    except gate_inputs.GateInputError as exc:
+        print(f'  ✗ PREFLIGHT OPERATIONAL — lock-static inputs could not be read: '
+              f'{exc}', file=sys.stderr)
+        return PREFLIGHT_EXIT_OPERATIONAL
+
+    phase_outcomes = {}
+    provenance = {}
+    print('Preflight 2/4 — lock-static phase (every source guard, one report):')
+    try:
+        phase_outcomes['lock-static'] = registry.run_phase('lock-static', context)
+    except preflight.ReleaseGateError as exc:
+        # Registry MISUSE, not a verdict — the same classification the standalone
+        # CLI makes at its own run_phase (EXIT_MISUSE). Letting it escape as a
+        # traceback would hand the driver an unclassified nonzero exit, which is
+        # the thing this whole registry exists to remove.
+        print(f'  ✗ PREFLIGHT MISUSE — the gate registry refused to run: {exc}',
+              file=sys.stderr)
+        return PREFLIGHT_EXIT_OPERATIONAL
+    provenance['lock-static'] = {
+        gate.gate_id: gate.inputs_fingerprint(context)
+        for gate in registry.gates_for_phase('lock-static')
+    }
+    for outcome in phase_outcomes['lock-static']:
+        print(f'  [{outcome.verdict.upper()}] {outcome.gate_id} — {outcome.detail}')
+    print()
+
+    # ── 3. candidate, collect-all, against the scratch box ──────────────────
+    candidate_context = {
+        'source_tree': studio_root,
+        'extracted_tree': str(box_dir) if assembled else None,
+        'tree_commit': tree_commit,
+        'version_string': str(target_version),
+    }
+    print('Preflight 3/4 — candidate phase (every box guard, one report):')
+    try:
+        phase_outcomes['candidate'] = registry.run_phase('candidate', candidate_context)
+    except preflight.ReleaseGateError as exc:
+        print(f'  ✗ PREFLIGHT MISUSE — the gate registry refused to run: {exc}',
+              file=sys.stderr)
+        return PREFLIGHT_EXIT_OPERATIONAL
+    provenance['candidate'] = {
+        gate.gate_id: gate.inputs_fingerprint(candidate_context)
+        for gate in registry.gates_for_phase('candidate')
+    }
+    for outcome in phase_outcomes['candidate']:
+        print(f'  [{outcome.verdict.upper()}] {outcome.gate_id} — {outcome.detail}')
+    print()
+
+    #: S9-6: every REGISTERED gate owes this report a row. A gate whose
+    #: first_evaluable_phase this mode never runs was invisible to it — not
+    #: reported, not counted, and so not blocking GREEN, which is
+    #: indistinguishable from having passed. The registry answers the coverage
+    #: question itself (`unreached_gates`); this mode does not re-derive it,
+    #: which would be a second reader of what is scheduled where.
+    for gate in registry.unreached_gates(list(phase_outcomes)):
+        phase_outcomes.setdefault(gate.first_evaluable_phase, []).append(
+            preflight.GateOutcome(
+                gate_id=gate.gate_id,
+                verdict=preflight.VERDICT_SKIPPED,
+                detail=(f'registered at phase {gate.first_evaluable_phase}, '
+                        f'which this scratch preflight does not run')))
+
+    # ── 4. the verdict, STRICT on both phases ───────────────────────────────
+    failures, untested, gate_rows = [], [], []
+    for phase, outcomes in phase_outcomes.items():
+        for outcome in outcomes:
+            gate_rows.append({'phase': phase, 'gate_id': outcome.gate_id,
+                              'verdict': outcome.verdict,
+                              'detail': outcome.detail,
+                              'cure': registry.get(outcome.gate_id).cure})
+            if outcome.verdict == preflight.VERDICT_SKIPPED:
+                untested.append((phase, outcome.gate_id, outcome.detail))
+            elif outcome.verdict != preflight.VERDICT_PASS:
+                failures.append((phase, outcome.gate_id, outcome.verdict,
+                                 outcome.detail))
+    if not assembled:
+        untested.append(('candidate', 'scratch-box-assembly', assembly_note))
+
+    #: S9-9: notes ACCUMULATE, and the verdict is computed once after every
+    #: writer that could add one has run. Previously `green` was decided here,
+    #: "GREEN" was printed, the summary file was written claiming green, and
+    #: only THEN did the run-journal write happen — whose failure set
+    #: `green = False` far too late to affect either the line the operator read
+    #: or the file on disk.
+    journal_notes = []
+    if run_folder is None:
+        journal_notes.append(
+            'the run journal could not be reached: '
+            + (f'activation {activation_uid} does not resolve to a release run '
+               f'with a run_folder' if activation_uid
+               else 'no --activation-uid was given, so there is no run to write to'))
+
+    # ── evidence on the CURRENT run, BEFORE the verdict ─────────────────────
+    if run_folder is not None:
+        for phase, outcomes in phase_outcomes.items():
+            try:
+                path = preflight.write_evidence(run_folder, phase, outcomes,
+                                                registry, tree_commit=tree_commit)
+                print(f'  · evidence ({phase}): {path}')
+            except OSError as exc:
+                journal_notes.append(
+                    f'{phase} evidence could not be written to {run_folder}: '
+                    f'{type(exc).__name__}: {exc}')
+
+    green, not_green_because = preflight_is_green(
+        failures=failures, untested=untested, assembled=assembled,
+        journal_note='; '.join(journal_notes))
+
+    #: S9-5: MEASURED, not asserted. These four were the literals `False`,
+    #: `False`, `False`, `False` under a comment calling them "data a reader can
+    #: check rather than a promise" — which made every test that read them a
+    #: tautology, true of any code whatsoever. They are now two observed deltas:
+    #: what appeared under the release output directory, and what this run
+    #: appended to its own journal. A no-seal claim that cannot be wrong is not
+    #: a claim.
+    releases_after = (
+        sorted(q.relative_to(releases_dir).as_posix()
+               for q in releases_dir.rglob('*'))
+        if releases_dir.is_dir() else [])
+    releases_added = [entry for entry in releases_after
+                      if entry not in set(releases_before)]
+    #: None, not [], when the journal is unobservable — there is no run, or it
+    #: could not be read. An empty list would read as "this run appended
+    #: nothing", which is a measurement; None says the measurement was not
+    #: possible. Same convention as `tree_dirty` in this dict, and the reason
+    #: the whole finding exists: a field that cannot be wrong is not evidence.
+    journal_after = _preflight_journal_events(run_folder)
+    if journal_before is None or journal_after is None:
+        journal_added = None
+    else:
+        journal_added = list(journal_after)
+        for event_name in journal_before:
+            if event_name in journal_added:
+                journal_added.remove(event_name)
+
+    summary = {
+        'schema_id': 'tropo.release.preflight/v1',
+        'target_version': str(target_version),
+        'activation_uid': activation_uid or None,
+        'release_plan_uid': plan_uid,
+        'run_uid': run_uid,
+        'source_tree': studio_root,
+        #: The measured origin, not an asserted category. Whether
+        #: development-tree rules validly apply is witnessed by `assembled`
+        #: below: the candidate-box assembler is argo-private and exists only
+        #: in the development working tree, so a tree that assembled one has
+        #: proved it — and preflight_is_green already requires it.
+        'extraction_origin': str(studio_root),
+        'tree_commit': tree_commit or None,
+        'tree_dirty': (None if dirty is None else bool(dirty)),
+        #: Measured separately from tree_commit on purpose: the index is
+        #: gitignored, so the commit says nothing about it (S9-8).
+        'vault_index_sha256': index_sha,
+        'dirty_paths': (None if dirty is None else list(dirty)),
+        'dev_home': str(dev_home),
+        'dev_home_source': dev_home_source,
+        'scratch_dir': str(scratch),
+        'box_dir': str(box_dir),
+        'scratch_outside_releases_dir': True,
+        'releases_dir': str(releases_dir),
+        'assembled': bool(assembled),
+        'assembly_note': assembly_note,
+        'phases': sorted(phase_outcomes),
+        'input_provenance': provenance,
+        'gates': gate_rows,
+        'failures': [{'phase': p, 'gate_id': g, 'verdict': v, 'detail': d}
+                     for p, g, v, d in failures],
+        'untested': [{'phase': p, 'gate_id': g, 'detail': d}
+                     for p, g, d in untested],
+        'green': bool(green),
+        'not_green_because': list(not_green_because),
+        'journal_note': '; '.join(journal_notes) or None,
+        # The no-seal claim, as data a reader can check rather than a promise.
+        # Both are OBSERVED deltas over this invocation, not constants.
+        'releases_dir_entries_added': releases_added,
+        #: Measured up to the moment this row was COMPOSED, so the summary row
+        #: itself is necessarily not in it — and that is the point. The no-seal
+        #: claim is that the preflight appends nothing to the run but its own
+        #: summary, so the honest measurement is "what else did it append", and
+        #: the honest value on a clean run is the empty list. A seal, a
+        #: candidate_built or a step advance would appear here.
+        'run_journal_events_appended_before_summary': journal_added,
+    }
+
+    #: S9-12: the two SKIPPED rules read the same rows and disagree. This mode
+    #: is STRICT — a skipped-inputs-absent row is a named untested row and not
+    #: green — while the release runner's `require_clean_lock_static` accepts
+    #: pass OR skipped at lock-static, honestly, because the box does not exist
+    #: yet at that phase. So a NOT GREEN preflight can still satisfy the gate
+    #: the runner applies, and an operator reading "NOT GREEN" had no way to
+    #: know whether the build would nonetheless proceed.
+    #:
+    #: Neither accept-set changes: they answer different questions and making
+    #: them agree would be the duplicate gate the contract forbids. Instead the
+    #: runner's OWN predicate is asked and its answer recorded, so the summary
+    #: states both readings rather than leaving the operator to infer one from
+    #: the other. Not a second implementation of the rule — the runner's
+    #: function is the one caller and the one definition.
+    runner_accepts, runner_message = None, None
+    if run_folder is not None and tree_commit:
+        try:
+            _runner = _load_release_runner()
+            _runner.require_clean_lock_static(Path(run_folder), tree_commit)
+            runner_accepts, runner_message = True, None
+        except ValueError as exc:
+            runner_accepts, runner_message = False, str(exc)
+        except Exception as exc:  # noqa: BLE001 — an observation, never a verdict
+            runner_accepts, runner_message = None, (
+                f'the runner gate could not be evaluated: '
+                f'{type(exc).__name__}: {exc}')
+    summary['runner_would_accept_lock_static'] = runner_accepts
+    summary['runner_lock_static_message'] = runner_message
+    if runner_accepts is True and not green:
+        print('  · note: this preflight is NOT GREEN under its own strict rule, '
+              'but the release runner\'s lock-static gate WOULD accept this run '
+              '(it takes skipped-inputs-absent at lock-static as honest). The '
+              'two answer different questions; both are recorded in the summary.')
+
+    #: The event goes out BEFORE the summary file and before the printed
+    #: verdict, and it carries the COMPLETE summary. Nothing after this point
+    #: can change the verdict, so a row that exists always agrees with the file
+    #: and the line the operator read; if this write fails there is no row at
+    #: all, and the note below makes the file, the print and the exit code all
+    #: say so together.
+    if run_folder is not None:
+        try:
+            runtime = _load_pipeline_runtime()
+            event = runtime.make_event(
+                PREFLIGHT_SUMMARY_EVENT, BUILD_TOOL_UID,
+                actor_label=BUILD_TOOL_SOURCE, data=summary,
+                trace_id=run_uid or activation_uid or str(target_version))
+            runtime.append_event(run_folder, event)
+            print(f'  · {PREFLIGHT_SUMMARY_EVENT} recorded on run {run_uid}')
+        except Exception as exc:  # noqa: BLE001
+            journal_notes.append(
+                f'{PREFLIGHT_SUMMARY_EVENT} could not be recorded on '
+                f'{run_folder}: {type(exc).__name__}: {exc}')
+            green, not_green_because = preflight_is_green(
+                failures=failures, untested=untested, assembled=assembled,
+                journal_note='; '.join(journal_notes))
+            summary['green'] = bool(green)
+            summary['not_green_because'] = list(not_green_because)
+            summary['journal_note'] = '; '.join(journal_notes) or None
+
+    summary_path = scratch / 'preflight-summary.json'
+    try:
+        summary_path.parent.mkdir(parents=True, exist_ok=True)
+        summary_path.write_text(json.dumps(summary, indent=2, sort_keys=True) + '\n',
+                                encoding='utf-8')
+    except OSError as exc:
+        print(f'  ⚠ could not write {summary_path}: {exc}', file=sys.stderr)
+
+    print('Preflight 4/4 — result:')
+    if failures:
+        print(f'  ✗ {len(failures)} FAILURE(S) — every one, in one run:')
+        for phase, gate_id, verdict, detail in failures:
+            print(f'      - [{verdict}] {gate_id} ({phase}): {detail}')
+            print(f'        cure: {registry.get(gate_id).cure}')
+    if untested:
+        print(f'  ✗ {len(untested)} UNTESTED ROW(S) — named, not skipped-green '
+              f'(§4: missing inputs are not a pass):')
+        for phase, gate_id, detail in untested:
+            print(f'      - [untested] {gate_id} ({phase}): {detail}')
+    for note in journal_notes:
+        print(f'  ✗ {note}')
+    if green:
+        print(f'  ✓ GREEN — {len(gate_rows)} gate(s) passed, nothing skipped, '
+              f'nothing sealed.')
+    else:
+        print('  · NOT GREEN because: ' + '; '.join(not_green_because))
+    print(f'  · full requirements table: python3 vault/tools/'
+          f'tropo-release-preflight.py --requirements')
+    print()
+    print(f'  · summary: {summary_path}')
+
+    if green:
+        return PREFLIGHT_EXIT_OK
+    if failures:
+        return PREFLIGHT_EXIT_NOT_GREEN
+    return PREFLIGHT_EXIT_OPERATIONAL
+
+
 # ─── Main ────────────────────────────────────────────────────────────────────
 
 #: AC9 pilot 2/3 (3f38521a): build pre-flight refusals record telemetry at
@@ -3993,6 +5185,11 @@ def main():
     target_version = None
     activation_uid = None
     walk_answer = None
+    reuse_candidate_box = None
+    # F1 §4: the scratch preflight. A flag on the same manual loop rather than a
+    # second entry point, because "run the guards this build will run" is only
+    # true if it is THIS file that runs them.
+    preflight_only = '--preflight' in sys.argv
     for i, arg in enumerate(sys.argv):
         if arg == '--bump' and i + 1 < len(sys.argv):
             bump_type = sys.argv[i + 1]
@@ -4002,6 +5199,58 @@ def main():
             activation_uid = sys.argv[i + 1]
         elif arg == '--walk-answer' and i + 1 < len(sys.argv):
             walk_answer = sys.argv[i + 1]
+        elif arg == '--reuse-candidate-box' and i + 1 < len(sys.argv):
+            # F1 step 14a: a candidate-lane directory (CANDIDATE-BOX-MANIFEST.json,
+            # box/, candidate-box.zip) whose sealed archive this build may reuse
+            # unchanged when every source/input/provenance check proves it is the
+            # exact eligible artifact. Never inferred; the walker passes it from
+            # --candidate-box.
+            reuse_candidate_box = sys.argv[i + 1]
+
+    # ── THE PREFLIGHT BRANCH — before every step, and it returns ────────────
+    # Placed at the TOP of main() on purpose: everything below this point can
+    # write. stage6_package_authority resolves authority, Step 0 rebuilds the
+    # vault, Step 2 creates directories under RELEASES_DIR. A preflight that
+    # ran any of them would not be a preflight, and "it stops before the zip"
+    # is not the same promise.
+    if preflight_only:
+        if not target_version:
+            print('Usage: python3 vault/tools/tropo-build-release.py --preflight '
+                  '--target <X.Y.Z> [--activation-uid <uid>]')
+            print('')
+            print('  Assembles a candidate in a scratch directory OUTSIDE the release')
+            print('  output location, runs every lock-static and candidate guard whose')
+            print('  inputs can be provided through the one gate registry, reports every')
+            print('  failure and every untested row, and seals nothing. --bump is not')
+            print('  accepted here: a preflight names the version it is checking, it does')
+            print('  not compute the next one.')
+            print('')
+            print('  The requirements this checks, as one readable table:')
+            print('    python3 vault/tools/tropo-release-preflight.py --requirements')
+            # refusal: misuse — --preflight needs the explicit target version it is checking
+            sys.exit(1)
+        if not re.match(r'^\d+\.\d+\.\d+$', target_version):
+            print(f'Invalid --target version: {target_version}. Must match X.Y.Z (semver).')
+            # refusal: misuse — target version is not X.Y.Z semver
+            sys.exit(1)
+        if bump_type:
+            print('ERROR: --preflight takes --target, never --bump. A preflight '
+                  'checks a named version; computing one from the tree would make '
+                  'the preflight and the build disagree about what was checked.')
+            # refusal: misuse — --preflight and --bump are mutually exclusive
+            sys.exit(1)
+        if FORCE:
+            print('ERROR: --preflight does not take --force. --force is the '
+                  "build's deliberate-overwrite flag for the release output "
+                  'directory, and this mode writes nothing there — so it could '
+                  'only waive the overwrite guard\'s verdict and record a false '
+                  '"no conflicting build/testing dir" row into the run evidence. '
+                  'Move or archive the directory the guard names, then re-run '
+                  'the preflight.')
+            # refusal: misuse — --preflight and --force are mutually exclusive
+            sys.exit(1)
+        # refusal: warn — unpriced: this is not a refusal of the release at all. It carries the preflight's OWN exit code (0 green / 2 a gate failure / 3 an untested row or an unreachable run journal), and nothing was built, sealed, uploaded or advanced either way — the whole point of the mode is that reading it costs nothing.
+        sys.exit(run_scratch_preflight(target_version, activation_uid))
 
     if not bump_type and not target_version:
         print('Usage: python3 build-release.py (--bump <patch|feature|release> | --target <X.Y.Z>) '
@@ -4081,11 +5330,14 @@ def main():
     # same refusal after the zip is a refusal that already produced an
     # artefact somebody has to reason about (254a360b).
     _stage6_identity = None
+    _stage6_legs = None
     if not DRY_RUN:
         try:
-            _stage6_identity, _stage6_states = stage6_package_authority(activation_uid)
+            _stage6_identity, _stage6_states, _stage6_legs = stage6_package_authority(activation_uid)
+            _settled = (", ".join(s.leg + ":" + s.basis for s in _stage6_states)
+                        or f'no legs: {_stage6_legs["basis"]}')
             print(f'  ✓ release run {_stage6_identity.run_uid} resolved; legs settled '
-                  f'({", ".join(s.leg + ":" + s.basis for s in _stage6_states)})\n')
+                  f'({_settled})\n')
         except release_package.PackageRefusal as exc:
             print(f'REFUSED: {exc}')
             print(f'  No package was produced. Re-run after correcting: '
@@ -4472,293 +5724,318 @@ def main():
     report_owed_shadow_designations()
     print()
 
-    # Step 3: Copy kernel
-    print('Phase 2 — Mechanical Build:')
+    # F1 step 14a: an eligible candidate-lane archive is reused UNCHANGED and the
+    # assembly below does not run; anything short of eligible names its mismatch
+    # here and builds through the current path. `reused` is None on that path.
+    reused = None
+    if reuse_candidate_box and not DRY_RUN:
+        reused = _reuse_candidate_box(reuse_candidate_box, new_version, build_dir, dist_dir,
+                                      activation_uid)
+    # The build-complete report below reads this count; the assembly is what counts it,
+    # and a reused archive copies nothing from the index, so nothing is missing from it.
+    missing = 0
 
-    # Step 3a: Regenerate capability catalogs (Orpheus finding e4c2f9a1; run BEFORE kernel copy)
-    step_3a_regenerate_catalogs()
+    if reused is None:
+        # F1 step 14a: the whole assembly, exactly as before, unless an eligible
+        # candidate archive was reused above (then the gates ran over its tree
+        # and its bytes already sit at the package path, unchanged).
+        # Step 3: Copy kernel
+        print('Phase 2 — Mechanical Build:')
 
-    kernel_count = step_3_copy_kernel(build_dir)
+        # Step 3a: Regenerate capability catalogs (Orpheus finding e4c2f9a1; run BEFORE kernel copy)
+        step_3a_regenerate_catalogs()
 
-    # Step 3b: Copy vault/tools/ wholesale (scripting layer targets — ruling fdef56ea)
-    step_3b_copy_vault_tools(build_dir)
+        kernel_count = step_3_copy_kernel(build_dir)
 
-    # Step 3d: Copy vault/playbooks/ wholesale (playbook targets — finding b1f9c3d2)
-    step_3d_copy_vault_playbooks(build_dir)
+        # Step 3b: Copy vault/tools/ wholesale (scripting layer targets — ruling fdef56ea)
+        step_3b_copy_vault_tools(build_dir)
 
-    # Step 3e: Copy vault/updates/ wholesale (update apply state machine — finding G2, Gate 2)
-    step_3e_copy_vault_updates(build_dir)
+        # Step 3d: Copy vault/playbooks/ wholesale (playbook targets — finding b1f9c3d2)
+        step_3d_copy_vault_playbooks(build_dir)
 
-    # Step 3j: Copy vault/schema/ wholesale (import-time contracts — F1, v1.90.1)
-    step_3j_copy_vault_schema(build_dir)
+        # Step 3e: Copy vault/updates/ wholesale (update apply state machine — finding G2, Gate 2)
+        step_3e_copy_vault_updates(build_dir)
 
-    # Step 3c: Assert every shim's forward-target is present in build (ruling fdef56ea)
-    step_3c_assert_forward_targets(build_dir)
+        # Step 3j: Copy vault/schema/ wholesale (import-time contracts — F1, v1.90.1)
+        step_3j_copy_vault_schema(build_dir)
 
-    # Step 4: Copy ship entries
-    entry_count, missing, index_rows = step_4_copy_ship_entries(build_dir, entries)
+        # Step 3c: Assert every shim's forward-target is present in build (ruling fdef56ea)
+        step_3c_assert_forward_targets(build_dir)
 
-    # Phase 0 + 1 + 3 — MVP Phase E manifest-driven build (v1.12.1).
-    # Replaces legacy step_5_copy_root_files + step_5b_copy_starter_vault_files +
-    # step_6_create_skeleton. Per locked Build-Release Pipeline arch-spec
-    # (UID 747c33c9) consuming ship-artifact.capsule v1.1.4 (UID eeb59ddf).
-    print()
-    manifest_entries = step_phase0_bootstrap()
+        # Step 4: Copy ship entries
+        entry_count, missing, index_rows = step_4_copy_ship_entries(build_dir, entries)
 
-    print()
-    print('Phase 1 (basic) — Validate Manifest:')
-    validate_manifest_basic(manifest_entries, tropo_roots.STUDIO_ROOT)
+        # Phase 0 + 1 + 3 — MVP Phase E manifest-driven build (v1.12.1).
+        # Replaces legacy step_5_copy_root_files + step_5b_copy_starter_vault_files +
+        # step_6_create_skeleton. Per locked Build-Release Pipeline arch-spec
+        # (UID 747c33c9) consuming ship-artifact.capsule v1.1.4 (UID eeb59ddf).
+        print()
+        manifest_entries = step_phase0_bootstrap()
 
-    print()
-    print('Phase 3 — Build Output (manifest-driven):')
-    # AC2: stamp BEFORE the walker copies it — the box seals below this line.
-    step_3h_stamp_briefing_notes(new_version)
-    build_from_manifest(build_dir, manifest_entries)
-    step_3f_remove_per_studio_boot_derivations(build_dir)
-    step_3g_write_update_source(build_dir)
+        print()
+        print('Phase 1 (basic) — Validate Manifest:')
+        validate_manifest_basic(manifest_entries, tropo_roots.STUDIO_ROOT)
 
-    # The tree-resident files the manifest channel does not carry. Extracted to
-    # named steps 2026-09-08 (talos-t65, task f0158df832b1) so the candidate
-    # builder runs the SAME code: they were inline here, unreachable from
-    # anywhere else, and every candidate box was missing all seven.
-    step_5c_copy_changelog(build_dir)
-    step_5d_copy_folder_mirror_files(build_dir)
+        print()
+        print('Phase 3 — Build Output (manifest-driven):')
+        # AC2: stamp BEFORE the walker copies it — the box seals below this line.
+        step_3h_stamp_briefing_notes(new_version)
+        build_from_manifest(build_dir, manifest_entries)
+        step_3f_remove_per_studio_boot_derivations(build_dir)
+        step_3g_write_update_source(build_dir)
 
-    # Step 7: .tropo-studio/ skeleton
-    step_7_create_vault_skeleton(build_dir)
+        # The tree-resident files the manifest channel does not carry. Extracted to
+        # named steps 2026-09-08 (talos-t65, task f0158df832b1) so the candidate
+        # builder runs the SAME code: they were inline here, unreachable from
+        # anywhere else, and every candidate box was missing all seven.
+        step_5c_copy_changelog(build_dir)
+        step_5d_copy_folder_mirror_files(build_dir)
 
-    # Step 7.1 — the mission-brief boot slot. MUST follow step_7: that step
-    # rmtree's + recreates .tropo-studio/ from the skeleton.
-    step_7_1_seed_mission_brief_slot(build_dir)
+        # Step 7: .tropo-studio/ skeleton
+        step_7_create_vault_skeleton(build_dir)
 
-    # Step 7.2 — the score-formula doctrine. Same rule as 7.1: after step_7,
-    # which rmtree's .tropo-studio/ and would delete a pre-skeleton copy.
-    step_7_2_seed_score_formula_doctrine(build_dir)
+        # Step 7.1 — the mission-brief boot slot. MUST follow step_7: that step
+        # rmtree's + recreates .tropo-studio/ from the skeleton.
+        step_7_1_seed_mission_brief_slot(build_dir)
 
-    # Step 8: Version file
-    step_8_write_version(build_dir, new_version)
+        # Step 7.2 — the score-formula doctrine. Same rule as 7.1: after step_7,
+        # which rmtree's .tropo-studio/ and would delete a pre-skeleton copy.
+        step_7_2_seed_score_formula_doctrine(build_dir)
 
-    # Step 8.1 — Record Step 0.5's publish-state pre-flight result into build provenance
-    # (Release Coupling, fbe50871: "unreachable... recorded in build provenance as
-    # publish_state UNKNOWN"). tropo-publish-release.py's STAGE step reads this.
-    _write_build_provenance(new_version, _enforcement_bypassed, _publish_state_provenance,
-                            studio_health_ran=_studio_health_on)
+        # Step 8: Version file
+        step_8_write_version(build_dir, new_version)
 
-    # Step 7.9 — THE SHIP CENSUS (v1.94 Stream 5 / B-1, dev-spec 91d951f4).
-    # Runs after every copying step and before the manifest, so it reports on the box as
-    # copied. Loud by construction: every path that resolved, every DENY prune by rule,
-    # every unruled path named, every shadow substitution checked on BOTH halves.
-    # Silence is not a report -- "nothing unruled" is stated, never implied by absence.
-    if SHIP_CENSUS is not None:
-        SHIP_CENSUS.render()
-        # Folder-SHIP vs record-withholding collisions. Each is a question only a human
-        # can settle: does the folder's ruling govern, or the record's? While unsettled
-        # the safe direction wins (DENY -- never leak), and this report is what stops
-        # that being silent. Six of these were found on the first real run and settled
-        # with explicit file rows under Argus A92's atomic-infrastructure ruling; had
-        # they stayed silent, six tools would have quietly left the box.
-        _collisions = SHIP_RESOLVER.folder_ship_collisions(
-            d.path for d in SHIP_CENSUS.decisions)
-        if _collisions:
-            print(f'  ⚠ {len(_collisions)} folder-SHIP / record-withholding '
-                  f'collision(s), denied pending an explicit file-grain row:')
-            for _path, _rule in _collisions:
-                print(f'    unsettled: {_path}  (folder row {_rule} says SHIP; the '
-                      f'record withholds)')
-        # SHADOW verification moved to the candidate phase (v1.95 Spine B,
-        # f015997f8d8e AC1): gate build-shadow-substitutions in the release-gate
-        # registry runs it against the sealed box at Step 10.9 with every other
-        # box guard, one report, never first-failure. verify_shadow_substitutions()
-        # above stays as the wrapper its own tests call; the build no longer calls it.
+        # Step 8.1 — Record Step 0.5's publish-state pre-flight result into build provenance
+        # (Release Coupling, fbe50871: "unreachable... recorded in build provenance as
+        # publish_state UNKNOWN"). tropo-publish-release.py's STAGE step reads this.
+        _write_build_provenance(new_version, _enforcement_bypassed, _publish_state_provenance,
+                                studio_health_ran=_studio_health_on)
 
-    # Step 8b: Version stamping across stranger-facing files (v1.3.1 D1.1)
-    step_8b_stamp_versions(build_dir, new_version)
+        # Step 7.9 — THE SHIP CENSUS (v1.94 Stream 5 / B-1, dev-spec 91d951f4).
+        # Runs after every copying step and before the manifest, so it reports on the box as
+        # copied. Loud by construction: every path that resolved, every DENY prune by rule,
+        # every unruled path named, every shadow substitution checked on BOTH halves.
+        # Silence is not a report -- "nothing unruled" is stated, never implied by absence.
+        if SHIP_CENSUS is not None:
+            SHIP_CENSUS.render()
+            # Folder-SHIP vs record-withholding collisions. Each is a question only a human
+            # can settle: does the folder's ruling govern, or the record's? While unsettled
+            # the safe direction wins (DENY -- never leak), and this report is what stops
+            # that being silent. Six of these were found on the first real run and settled
+            # with explicit file rows under Argus A92's atomic-infrastructure ruling; had
+            # they stayed silent, six tools would have quietly left the box.
+            _collisions = SHIP_RESOLVER.folder_ship_collisions(
+                d.path for d in SHIP_CENSUS.decisions)
+            if _collisions:
+                print(f'  ⚠ {len(_collisions)} folder-SHIP / record-withholding '
+                      f'collision(s), denied pending an explicit file-grain row:')
+                for _path, _rule in _collisions:
+                    print(f'    unsettled: {_path}  (folder row {_rule} says SHIP; the '
+                          f'record withholds)')
+            # SHADOW verification moved to the candidate phase (v1.95 Spine B,
+            # f015997f8d8e AC1): gate build-shadow-substitutions in the release-gate
+            # registry runs it against the sealed box at Step 10.9 with every other
+            # box guard, one report, never first-failure. verify_shadow_substitutions()
+            # above stays as the wrapper its own tests call; the build no longer calls it.
 
-    # Step 9: Manifest
-    file_count = step_9_generate_manifest(build_dir, new_version)
+        # Step 8b: Version stamping across stranger-facing files (v1.3.1 D1.1)
+        step_8b_stamp_versions(build_dir, new_version)
 
-    # Step 9d MOVED (F1, 33d5bca1): the shipped IMAGE MANIFEST is now emitted
-    # immediately before the zip, not here. Emitting it at this position hashed
-    # files that step_9b, step_9c, step_10_sanitize_argo_identity, step_10.8 and
-    # step_10.9 then rewrote, so 33 of 1,054 entries shipped with stale digests —
-    # including START-TROPO.md, CLAUDE.md, GEMINI.md, AGENT-ORIENTATION.md and
-    # MANIFEST.md, the first files a stranger opens. See the final-freeze block
-    # below, which already did exactly this for MANIFEST.md.
+        # Step 9: Manifest
+        file_count = step_9_generate_manifest(build_dir, new_version)
 
-    # Step 9b: Regenerate 00-tropo-nav/ from the SHIPPED ledger (v1.5 S2)
-    # Ensures shipped 00-tropo-nav reflects the SHIPPED ledger, not the source-vault state.
-    # Closes Mike Maziarz cold-boot finding 2026-05-03 ("you did ship a 00-tropo-nav/ that was stale").
-    step_9b_regenerate_tropo_nav(build_dir)
+        # Step 9d MOVED (F1, 33d5bca1): the shipped IMAGE MANIFEST is now emitted
+        # immediately before the zip, not here. Emitting it at this position hashed
+        # files that step_9b, step_9c, step_10_sanitize_argo_identity, step_10.8 and
+        # step_10.9 then rewrote, so 33 of 1,054 entries shipped with stale digests —
+        # including START-TROPO.md, CLAUDE.md, GEMINI.md, AGENT-ORIENTATION.md and
+        # MANIFEST.md, the first files a stranger opens. See the final-freeze block
+        # below, which already did exactly this for MANIFEST.md.
 
-    # Step 9b2 (v1.95 Spine A AC8, build-step half): render the Studio Map inside
-    # the box from the box's own index, --box mode. After 9b (the index it reads),
-    # before Step 10 (the sanitize walk) and the final manifest passes.
-    step_9b2_render_studio_map(build_dir)
+        # Step 9b: Regenerate 00-tropo-nav/ from the SHIPPED ledger (v1.5 S2)
+        # Ensures shipped 00-tropo-nav reflects the SHIPPED ledger, not the source-vault state.
+        # Closes Mike Maziarz cold-boot finding 2026-05-03 ("you did ship a 00-tropo-nav/ that was stale").
+        step_9b_regenerate_tropo_nav(build_dir)
 
-    # Step 9c: Generate the vendor-ref manifest (S1, v1.80) — the box now carries
-    # data for customer-mode classification instead of relying on guesswork.
-    step_9c_generate_vendor_ref_manifest(build_dir, new_version)
+        # Step 9b2 (v1.95 Spine A AC8, build-step half): render the Studio Map inside
+        # the box from the box's own governed files (f015bd6183c8), --box mode. After 9b,
+        # before Step 10 (the sanitize walk) and the final manifest passes.
+        step_9b2_render_studio_map(build_dir)
 
-    # Step 10: Sanitize Argo Studio identity
-    step_10_sanitize_argo_identity(build_dir)
+        # Step 9b3 (R1 §6, f015bc9a82a5): render the release board inside the box from
+        # the box's OWN shipped vault/files, with --studio-root named explicitly. After
+        # step_4 (which supplies the records it reads) and build_from_manifest (which
+        # supplies boards/_shared/board.css); before the FINAL manifest pass at the end
+        # of this function, which is the binding constraint — anything present then is
+        # hashed and listed. It does NOT depend on step_9b's index: this renderer reads
+        # source frontmatter, not the index.
+        step_9b3_render_release_board(build_dir)
 
-    # Step 10b (F1): every shipped test module must collect in-box — an
-    # import-time dependency that ships missing refuses here, not silently.
-    step_10b_assert_shipped_tests_collect(build_dir)
-    # The in-box gates below still need a working index, so the generation
-    # survives until the final freeze before the zip. It is NOT sealed: a seal
-    # is evidence about surfaces this package does not ship (evt 114), and the
-    # recipient seals the generation its own first rebuild creates.
+        # Step 9c: Generate the vendor-ref manifest (S1, v1.80) — the box now carries
+        # data for customer-mode classification instead of relying on guesswork.
+        step_9c_generate_vendor_ref_manifest(build_dir, new_version)
 
-    # Steps 10.5 (release test-harness), 10.5a (shipped self-test in the box,
-    # registry rows) and 10.7 (THE FLOOR TEST) are REGISTERED GATES since v1.95
-    # Spine B (f015997f8d8e AC1): build-release-harness, build-box-self-test and
-    # build-box-registry-rows run at the candidate phase in Step 10.9 below;
-    # build-covenant-floor reads only the source tree, so the registry computes
-    # it to LOCK-STATIC — it now speaks in the driver's preflight BEFORE a build
-    # is attempted, and the runner refuses to invoke this tool without that row
-    # (AC3). Their decisions live in vault/tools/lib/build_guards.py. Eight v1.94
-    # attempts stopped at the first failing guard; the registry reports them all.
+        # Step 10: Sanitize Argo Studio identity
+        step_10_sanitize_argo_identity(build_dir)
 
-    # Step 10.8 — Generate the Update API static manifest (task f1d4b9e6; transport-lean
-    # per the A122 walk: no live server, a stable-URL JSON manifest). Release Coupling
-    # (fbe50871): GENERATION ONLY here — the manifest UPLOAD moved to tropo-publish-release.py
-    # --fire, alongside the zip's own upload (the build ends fully private; nothing public
-    # happens until Mike's hand is on the trigger). Generate-only runs here unconditionally
-    # so the manifest is always current-as-of-build for local inspection.
-    if not DRY_RUN:
-        print('Step 10.8 — Update API manifest (generate-only; upload moved to --fire):')
-        _manifest_gen = os.path.join(tropo_roots.VAULT_DIR, 'tools', 'tropo-generate-update-manifest.py')
-        if os.path.exists(_manifest_gen):
-            _mr = subprocess.run(['python3', _manifest_gen],
-                                  capture_output=True, text=True, cwd=tropo_roots.STUDIO_ROOT, timeout=30)
-            print('  ' + (_mr.stdout or '').strip().replace('\n', '\n  '))
-            if _mr.returncode != 0:
-                print(f'  ⚠ Manifest generation failed (exit {_mr.returncode}) — non-blocking; '
-                      f'fire will need a fresh manifest before it can upload.')
-        else:
-            print(f'  ⚠ Manifest generator not found at {_manifest_gen} — skipped (non-blocking).')
+        # Step 10b (F1): every shipped test module must collect in-box — an
+        # import-time dependency that ships missing refuses here, not silently.
+        step_10b_assert_shipped_tests_collect(build_dir)
+        # The in-box gates below still need a working index, so the generation
+        # survives until the final freeze before the zip. It is NOT sealed: a seal
+        # is evidence about surfaces this package does not ship (evt 114), and the
+        # recipient seals the generation its own first rebuild creates.
 
-    # Step 10.9 — delivery watermark ONLY. `release_version` moved to step_3h (AC2).
-    #
-    # This step used to advance release_version here too, and that is why the shipped
-    # notes stayed stale while the studio copy looked correct. Phase 3 copies the file
-    # into build_dir; this runs at step 10; Step 11 zips build_dir. So a write here
-    # lands on the STUDIO copy AFTER the box already took its snapshot — the refresh
-    # could never reach the artifact, and being non-blocking it never said so. That is
-    # the v1.87 shipped-stale-notes defect, and duplicating the write in two places
-    # would have left the earlier one true and this one merely redundant.
-    #
-    # release_version is now stamped by step_3h_stamp_briefing_notes BEFORE assembly,
-    # where it reaches the box, and verified against the sealed zip at fire.
-    # last_delivered_version stays here: it is a post-build studio concern (it resets
-    # so the release-liaison re-delivers) and never needed to be in the box.
-    if not DRY_RUN:
-        import re as _re
-        _rn_path = os.path.join(tropo_roots.STUDIO_ROOT, 'agents', 'tropo', 'briefing-package', 'current-release-notes.md')
-        if os.path.exists(_rn_path):
-            try:
-                _rn_text = open(_rn_path).read()
-                _rn_new = _re.sub(
-                    r'^(last_delivered_version:\s*).*$', '\\g<1>null', _rn_text, flags=_re.MULTILINE)
-                if _rn_new != _rn_text:
-                    open(_rn_path, 'w').write(_rn_new)
-                    print('Step 10.9 — Release-news delivery watermark reset '
-                          '(last_delivered_version: null)')
-                else:
-                    print('Step 10.9 — Release-news delivery watermark: already reset (no-op)')
-            except Exception as _e:
-                print(f'Step 10.9 — Release-news watermark update failed (non-blocking): {_e}')
-        else:
-            print(f'Step 10.9 — Release-news surface not found at {_rn_path} — '
-                  f'non-blocking; refresh manually before ship.')
+        # Steps 10.5 (release test-harness), 10.5a (shipped self-test in the box,
+        # registry rows) and 10.7 (THE FLOOR TEST) are REGISTERED GATES since v1.95
+        # Spine B (f015997f8d8e AC1): build-release-harness, build-box-self-test and
+        # build-box-registry-rows run at the candidate phase in Step 10.9 below;
+        # build-covenant-floor reads only the source tree, so the registry computes
+        # it to LOCK-STATIC — it now speaks in the driver's preflight BEFORE a build
+        # is attempted, and the runner refuses to invoke this tool without that row
+        # (AC3). Their decisions live in vault/tools/lib/build_guards.py. Eight v1.94
+        # attempts stopped at the first failing guard; the registry reports them all.
 
-    # Step 11: Zip ONLY (Release Coupling, fbe50871) — the build ends fully private here.
-    # Upload (Supabase zip + update-manifest) moved to tropo-publish-release.py --fire;
-    # the outward-ship human-key gate (require_release_authorization with
-    # require_human_signoff=True) moved there too — composition law 1: "one outward gate,
-    # consulted twice (stage and fire)", never here. Build's own produce-gate check (above,
-    # no require_human_signoff) is unchanged — that one only proves the pipeline ran, it
-    # was never the outward gate.
-    _build_clean = True
-    if not DRY_RUN:
-        # Step 10.6 — Stranger-walk gate (dev-spec 554624e5; v1.74) stays as the build's
-        # OWN inherited in-build human touch (composition law 4 / AC-2: "a third in-build
-        # touch, named and inherited, not re-litigated"). Always-ask; default YES;
-        # override-to-skip recorded as honest provenance. No longer gates any upload here
-        # (nothing uploads from build) — it gates whether THIS build is clean enough to stage.
-        # Step 10.6 is a v1 artefact on the v2 release path. AC7 moves the
-        # stranger walk into Verify as one of four instruments bound to the
-        # frozen digest; running it here too would create a second definition
-        # of "walk passed", and the older one would be the one that ran
-        # against bytes that did not exist yet.
-        if _stage6_identity is None:
-            _cw_verdict_path = os.path.join(tropo_roots.RELEASES_DIR, f'v{new_version}', 'cold-walk-verdict.json')
-            _last_cw_path = os.path.join(tropo_roots.RELEASES_DIR, 'last-cold-walk-release.json')
-            _build_clean = step_10_6_cold_walk_gate(
-                new_version,
-                dist_dir,
-                _cw_verdict_path,
-                _last_cw_path,
-                walk_answer=walk_answer,
-            )
-        else:
-            _build_clean = True
-            print('Step 10.6 — skipped on the v2 release path: the stranger walk '
-                  'is an AC7 Verify instrument bound to the frozen package digest '
-                  '(0a0a6777).')
+        # Step 10.8 — Generate the Update API static manifest (task f1d4b9e6; transport-lean
+        # per the A122 walk: no live server, a stable-URL JSON manifest). Release Coupling
+        # (fbe50871): GENERATION ONLY here — the manifest UPLOAD moved to tropo-publish-release.py
+        # --fire, alongside the zip's own upload (the build ends fully private; nothing public
+        # happens until Mike's hand is on the trigger). Generate-only runs here unconditionally
+        # so the manifest is always current-as-of-build for local inspection.
+        if not DRY_RUN:
+            print('Step 10.8 — Update API manifest (generate-only; upload moved to --fire):')
+            _manifest_gen = os.path.join(tropo_roots.VAULT_DIR, 'tools', 'tropo-generate-update-manifest.py')
+            if os.path.exists(_manifest_gen):
+                _mr = subprocess.run(['python3', _manifest_gen],
+                                      capture_output=True, text=True, cwd=tropo_roots.STUDIO_ROOT, timeout=30)
+                print('  ' + (_mr.stdout or '').strip().replace('\n', '\n  '))
+                if _mr.returncode != 0:
+                    print(f'  ⚠ Manifest generation failed (exit {_mr.returncode}) — non-blocking; '
+                          f'fire will need a fresh manifest before it can upload.')
+            else:
+                print(f'  ⚠ Manifest generator not found at {_manifest_gen} — skipped (non-blocking).')
 
-        # Step 10.9 — THE CANDIDATE PHASE (v1.95 Spine B, f015997f8d8e AC4): every
-        # box guard that used to be a direct call here — shipped surfaces, One Home
-        # layout, mission-brief slot, no shipped identity, shadow pairs, the
-        # harness, the in-box self-test, registry rows — runs through the
-        # release-gate registry against this box, in one pass, every outcome
-        # reported. The seal refuses on any refusal AND on any skipped gate: a
-        # candidate gate whose input the build failed to supply must not seal the
-        # box by silence. MUST run before the purge below — build-no-studio-identity
-        # reads vault/00-index.jsonl, which the purge deletes.
-        step_10_9_candidate_gates(build_dir, activation_uid, dist_dir,
-                                  version_string=new_version)
+        # Step 10.9 — delivery watermark ONLY. `release_version` moved to step_3h (AC2).
+        #
+        # This step used to advance release_version here too, and that is why the shipped
+        # notes stayed stale while the studio copy looked correct. Phase 3 copies the file
+        # into build_dir; this runs at step 10; Step 11 zips build_dir. So a write here
+        # lands on the STUDIO copy AFTER the box already took its snapshot — the refresh
+        # could never reach the artifact, and being non-blocking it never said so. That is
+        # the v1.87 shipped-stale-notes defect, and duplicating the write in two places
+        # would have left the earlier one true and this one merely redundant.
+        #
+        # release_version is now stamped by step_3h_stamp_briefing_notes BEFORE assembly,
+        # where it reaches the box, and verified against the sealed zip at fire.
+        # last_delivered_version stays here: it is a post-build studio concern (it resets
+        # so the release-liaison re-delivers) and never needed to be in the box.
+        if not DRY_RUN:
+            import re as _re
+            _rn_path = os.path.join(tropo_roots.STUDIO_ROOT, 'agents', 'tropo', 'briefing-package', 'current-release-notes.md')
+            if os.path.exists(_rn_path):
+                try:
+                    _rn_text = open(_rn_path).read()
+                    _rn_new = _re.sub(
+                        r'^(last_delivered_version:\s*).*$', '\\g<1>null', _rn_text, flags=_re.MULTILINE)
+                    if _rn_new != _rn_text:
+                        open(_rn_path, 'w').write(_rn_new)
+                        print('Step 10.9 — Release-news delivery watermark reset '
+                              '(last_delivered_version: null)')
+                    else:
+                        print('Step 10.9 — Release-news delivery watermark: already reset (no-op)')
+                except Exception as _e:
+                    print(f'Step 10.9 — Release-news watermark update failed (non-blocking): {_e}')
+            else:
+                print(f'Step 10.9 — Release-news surface not found at {_rn_path} — '
+                      f'non-blocking; refresh manually before ship.')
 
-    # FINAL PORTABLE FREEZE (Argus, evt 112/113). The in-box mechanical gates
-    # above RUN the box — they import its tools and may compose its index — so
-    # they put bytecode, journals and a machine-local SQLite back after the
-    # earlier purge. Purging once more immediately before the zip is what makes
-    # the shipped bytes portable, and the manifest is regenerated afterwards so
-    # it cannot list files the freeze removed.
-    if not DRY_RUN:
-        step_10_2_purge_run_local_artifacts(build_dir)
-        # UNCONDITIONAL, as 9d already is (f015b6182652, argus-a172). This rode
-        # on the purge's return until now, so on a QUIET build — nothing for
-        # 10.2 to remove — every file step_10_sanitize_argo_identity had
-        # rewritten shipped with a hash stamped BEFORE the rewrite. MANIFEST.md
-        # is what lib/tropo_update_namespace.classify reads on a customer's disk
-        # to decide replace-vs-preserve, so those untouched shipped files would
-        # read as USER_MODIFIED_SHIPPED and Po would ask the customer to approve
-        # overwriting files they never touched. The regeneration was gated on
-        # another step's litter: 10b runs the box, leaves bytecode, and the
-        # purge's non-zero count was doing the work. 9d's own comment already
-        # names the shape — gating on a purge that may legitimately be a no-op
-        # leaves exactly the same hole on the quiet path.
-        step_9_generate_manifest(build_dir, new_version)
+        # Step 11: Zip ONLY (Release Coupling, fbe50871) — the build ends fully private here.
+        # Upload (Supabase zip + update-manifest) moved to tropo-publish-release.py --fire;
+        # the outward-ship human-key gate (require_release_authorization with
+        # require_human_signoff=True) moved there too — composition law 1: "one outward gate,
+        # consulted twice (stage and fire)", never here. Build's own produce-gate check (above,
+        # no require_human_signoff) is unchanged — that one only proves the pipeline ran, it
+        # was never the outward gate.
+        _build_clean = True
+        if not DRY_RUN:
+            # Step 10.6 — Stranger-walk gate (dev-spec 554624e5; v1.74) stays as the build's
+            # OWN inherited in-build human touch (composition law 4 / AC-2: "a third in-build
+            # touch, named and inherited, not re-litigated"). Always-ask; default YES;
+            # override-to-skip recorded as honest provenance. No longer gates any upload here
+            # (nothing uploads from build) — it gates whether THIS build is clean enough to stage.
+            # Step 10.6 is a v1 artefact on the v2 release path. AC7 moves the
+            # stranger walk into Verify as one of four instruments bound to the
+            # frozen digest; running it here too would create a second definition
+            # of "walk passed", and the older one would be the one that ran
+            # against bytes that did not exist yet.
+            if _stage6_identity is None:
+                _cw_verdict_path = os.path.join(tropo_roots.RELEASES_DIR, f'v{new_version}', 'cold-walk-verdict.json')
+                _last_cw_path = os.path.join(tropo_roots.RELEASES_DIR, 'last-cold-walk-release.json')
+                _build_clean = step_10_6_cold_walk_gate(
+                    new_version,
+                    dist_dir,
+                    _cw_verdict_path,
+                    _last_cw_path,
+                    walk_answer=walk_answer,
+                )
+            else:
+                _build_clean = True
+                print('Step 10.6 — skipped on the v2 release path: the stranger walk '
+                      'is an AC7 Verify instrument bound to the frozen package digest '
+                      '(0a0a6777).')
 
-    # Step 9d (ea09fc6e), MOVED HERE by F1 (33d5bca1, argus-a155 2026-08-24).
-    # The IMAGE MANIFEST must be the LAST thing written before the zip, because
-    # it is the only record a recipient can integrity-check the box against. It
-    # is emitted unconditionally rather than inside the purge branch above: the
-    # staleness it suffered had nothing to do with the purge — the sanitize step
-    # rewrote entry points 70-113 seconds after the manifest was stamped — so
-    # gating it on a purge that may legitimately be a no-op would leave exactly
-    # the same hole on the quiet path. The manifest excludes itself by design,
-    # so emitting it last is self-consistent.
-    step_9d_emit_image_manifest(build_dir, new_version)
+            # Step 10.9 — THE CANDIDATE PHASE (v1.95 Spine B, f015997f8d8e AC4): every
+            # box guard that used to be a direct call here — shipped surfaces, One Home
+            # layout, mission-brief slot, no shipped identity, shadow pairs, the
+            # harness, the in-box self-test, registry rows — runs through the
+            # release-gate registry against this box, in one pass, every outcome
+            # reported. The seal refuses on any refusal AND on any skipped gate: a
+            # candidate gate whose input the build failed to supply must not seal the
+            # box by silence. MUST run before the purge below — build-no-studio-identity
+            # reads vault/00-index.jsonl, which the purge deletes.
+            step_10_9_candidate_gates(build_dir, activation_uid, dist_dir,
+                                      version_string=new_version)
 
-    step_11_zip_and_upload(build_dir, new_version, dist_dir, DRY_RUN)
+        # FINAL PORTABLE FREEZE (Argus, evt 112/113). The in-box mechanical gates
+        # above RUN the box — they import its tools and may compose its index — so
+        # they put bytecode, journals and a machine-local SQLite back after the
+        # earlier purge. Purging once more immediately before the zip is what makes
+        # the shipped bytes portable, and the manifest is regenerated afterwards so
+        # it cannot list files the freeze removed.
+        if not DRY_RUN:
+            step_10_2_purge_run_local_artifacts(build_dir)
+            # UNCONDITIONAL, as 9d already is (f015b6182652, argus-a172). This rode
+            # on the purge's return until now, so on a QUIET build — nothing for
+            # 10.2 to remove — every file step_10_sanitize_argo_identity had
+            # rewritten shipped with a hash stamped BEFORE the rewrite. MANIFEST.md
+            # is what lib/tropo_update_namespace.classify reads on a customer's disk
+            # to decide replace-vs-preserve, so those untouched shipped files would
+            # read as USER_MODIFIED_SHIPPED and Po would ask the customer to approve
+            # overwriting files they never touched. The regeneration was gated on
+            # another step's litter: 10b runs the box, leaves bytecode, and the
+            # purge's non-zero count was doing the work. 9d's own comment already
+            # names the shape — gating on a purge that may legitimately be a no-op
+            # leaves exactly the same hole on the quiet path.
+            step_9_generate_manifest(build_dir, new_version)
+
+        # Step 9d (ea09fc6e), MOVED HERE by F1 (33d5bca1, argus-a155 2026-08-24).
+        # The IMAGE MANIFEST must be the LAST thing written before the zip, because
+        # it is the only record a recipient can integrity-check the box against. It
+        # is emitted unconditionally rather than inside the purge branch above: the
+        # staleness it suffered had nothing to do with the purge — the sanitize step
+        # rewrote entry points 70-113 seconds after the manifest was stamped — so
+        # gating it on a purge that may legitimately be a no-op would leave exactly
+        # the same hole on the quiet path. The manifest excludes itself by design,
+        # so emitting it last is self-consistent.
+        step_9d_emit_image_manifest(build_dir, new_version)
+
+        step_11_zip_and_upload(build_dir, new_version, dist_dir, DRY_RUN)
 
     # The one immutable package identity, taken from the bytes that shipped.
     if _stage6_identity is not None and not DRY_RUN:
         _zip_file = os.path.join(dist_dir, f'tropo-os-v{new_version}.zip')
-        stage6_freeze_package(_stage6_identity, _zip_file, new_version)
+        stage6_freeze_package(_stage6_identity, _zip_file, new_version, legs=_stage6_legs,
+                              reused=reused)
 
     # Copy build to testing directory
     if not DRY_RUN:

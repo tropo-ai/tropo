@@ -726,7 +726,8 @@ OPERATOR_TOOLING: Dict[str, str] = {
     "build_argv0": "tropo-build-release.py",
     # the enforced path for recording that a human gate was satisfied
     "signoff_command": ("python3 vault/tools/9e7003b1.py --activation-uid %s "
-                        "resume --confirmation-granted-by <principal>"),
+                        "resume --confirmation-granted-by <principal> "
+                        "--satisfies-criteria <step_uid#index,...>"),
     # THE AUTHORITATIVE subsystem registry. Declared here, and read by the
     # runner's release-history adapter, because this module is allowed to know
     # what is being shipped and tropo-release-run.py is not

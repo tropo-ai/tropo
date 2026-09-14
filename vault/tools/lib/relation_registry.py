@@ -7,6 +7,7 @@ predicate lists.
 from __future__ import annotations
 
 from typing import Final
+from types import MappingProxyType
 
 
 REGISTRY_ID: Final = "tropo.relation-registry/c0-v1"
@@ -26,10 +27,63 @@ RELATION_PREDICATES: Final[tuple[str, ...]] = (
     "derived_from",
     "supersedes",
     "related_to",
+    # Additive work-graph vocabulary; never reorder the original C0 prefix.
+    "implements",
+    "implemented_by",
+    "completion_record",
+    "cites_evidence",
+    "blocked_by",
 )
 RELATION_PREDICATE_SET: Final[frozenset[str]] = frozenset(
     RELATION_PREDICATES
 )
+
+
+
+# Read compatibility only. C0 require_registered intentionally rejects aliases.
+RELATION_ALIASES: Final = MappingProxyType({
+    "references": "refs",
+    "depends-on": "depends_on",
+    "member-of": "member_of",
+    "superseded-by": "superseded_by",
+    "derived-from": "derived_from",
+    "derives-from": "derived_from",
+    "blocked-by": "blocked_by",
+})
+# Only named semantic inverses. Other reverse traversals retain their predicate
+# and carry direction=incoming; no new blocked/dependency/evidence vocabulary.
+RELATION_INVERSES: Final = MappingProxyType({
+    "implements": "implemented_by", "implemented_by": "implements",
+    "supersedes": "superseded_by", "superseded_by": "supersedes",
+})
+SCALAR_RELATION_HOMES: Final = MappingProxyType({
+    "member_of": "member_of",
+    "completion_record": "completion_report_uid",
+    "cites_evidence": "acceptance_evidence",
+    "supersedes": "supersedes",
+    "superseded_by": "superseded_by",
+})
+# Explicit historical fields are readable claims, never registered C0 names.
+HISTORICAL_RELATION_FIELDS: Final = ("validated_by", "validates")
+RELATION_MEANINGS: Final = MappingProxyType({
+    "implements": "Explicit implementation commitment; does not assert built.",
+    "implemented_by": "Inverse implementation commitment, derived on read.",
+    "completion_record": "Declared close attestation, not independent acceptance.",
+    "cites_evidence": "Named supporting evidence, without asserting a passing verdict.",
+    "blocked_by": "Presently blocking relation, distinct from a general dependency.",
+})
+
+
+def canonical_predicate(predicate: str) -> str:
+    """Normalize only finite read aliases; preserve historical unknown names."""
+    if not isinstance(predicate, str) or not predicate:
+        raise ValueError("relation predicate must be a nonempty string")
+    return RELATION_ALIASES.get(predicate, predicate)
+
+
+def inverse_predicate(predicate: str) -> str | None:
+    """Return a declared inverse, never fabricate one for an unknown relation."""
+    return RELATION_INVERSES.get(canonical_predicate(predicate))
 
 
 def is_registered(predicate: object) -> bool:
@@ -55,6 +109,13 @@ __all__ = [
     "REGISTRY_ID",
     "RELATION_PREDICATES",
     "RELATION_PREDICATE_SET",
+    "RELATION_ALIASES",
+    "RELATION_INVERSES",
+    "SCALAR_RELATION_HOMES",
+    "RELATION_MEANINGS",
+    "HISTORICAL_RELATION_FIELDS",
+    "canonical_predicate",
+    "inverse_predicate",
     "is_registered",
     "require_registered",
 ]

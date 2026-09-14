@@ -53,7 +53,7 @@ Failure mode prevented: ad-hoc channel migrations that lose historical content +
 | Param | Type | Constraint |
 |---|---|---|
 | `channel_path` | string | Vault-relative path to the channel file (e.g., `channels/argus-talos.md`) |
-| `party_uid` | array of strings (8-hex) | List of canonical UIDs for all parties to the channel — e.g., for `argus-talos.md`: `[6dff0111, 123e12e7]` (Argus + Talos agent-root UIDs). Becomes the channel frontmatter `parties: [<uid>, ...]` field. For multi-recipient broadcast channels (ops, alerts), see §5 multi-recipient note |
+| `party_uid` | array of strings (UIDs per core check 1) | List of canonical UIDs for all parties to the channel — e.g., for `argus-talos.md`: `[6dff0111, 123e12e7]` (Argus + Talos agent-root UIDs). Becomes the channel frontmatter `parties: [<uid>, ...]` field. For multi-recipient broadcast channels (ops, alerts), see §5 multi-recipient note |
 | `backfill_count` | integer | Number of recent active-thread events to backfill via emit-event. Default 0 (archive-and-fresh-start path). Set 5-15 for optional backfill-active-threads path |
 
 ---

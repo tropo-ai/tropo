@@ -26,6 +26,7 @@ import json
 import os
 import re
 import subprocess
+import pathlib
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -402,6 +403,67 @@ def section_meta():
     return 'studio metadata', lines
 
 
+def read_rehearsal_report(run_id, head_sha, run=None):
+    """The trigger's report the candidate lane kept for one run, or (None, why).
+
+    F1 step 12 (tool f015ac52dc20). The lane uploads `candidate-rehearsal-<sha>`
+    holding `report.json`, the JSON `tropo-candidate-rehearsal.py evaluate`
+    printed on that run. `run` is the subprocess runner, injectable so the
+    reader is testable with no GitHub in reach; every failure is a reason the
+    caller prints, never a verdict it infers.
+    """
+    import subprocess as _sp
+    import tempfile as _tf
+    run = run or _sp.run
+    if not run_id or not head_sha:
+        return None, 'run id or head sha unknown'
+    with _tf.TemporaryDirectory(prefix='candidate-rehearsal-') as tmp:
+        try:
+            out = run(['gh', 'run', 'download', str(run_id), '-n',
+                       'candidate-rehearsal-%s' % head_sha, '-D', tmp],
+                      cwd=ROOT, capture_output=True, text=True, timeout=20)
+        except Exception as _e:
+            return None, type(_e).__name__
+        if out.returncode != 0:
+            why = (out.stderr or out.stdout or 'gh run download failed').strip().splitlines()
+            return None, (why[-1] if why else 'gh run download failed')[:80]
+        p = os.path.join(tmp, 'report.json')
+        if not os.path.exists(p):
+            return None, 'artifact carries no report.json'
+        try:
+            with open(p) as fh:
+                return json.load(fh), ''
+        except Exception as _e:
+            return None, 'report.json unreadable (%s)' % type(_e).__name__
+
+
+def rehearsal_line(report, why=''):
+    """One morning-signal line from the trigger's closed vocabulary (F1 §6).
+
+    EXECUTED and REUSED read ok; ACTION_REQUIRED and PENDING_RETURN are open
+    states and carry their next action; REFUSED is loud; an absent or
+    unreadable report is NOT REPORTED and is never read as done. There is no
+    default green: a status this line does not know is printed as itself with
+    its next action, which is the vocabulary's own rule — no silent success.
+    """
+    if not isinstance(report, dict) or not report:
+        return ('  candidate rehearsal: NOT REPORTED (%s) -- the lane kept no trigger '
+                'report; the rehearsal is unrun until a report says otherwise'
+                % (why or 'no artifact'))
+    status = str(report.get('status') or 'UNKNOWN')
+    mode = str(report.get('mode') or '?')
+    nxt = str(report.get('next_action') or report.get('cure') or report.get('message') or '').strip()
+    nxt = nxt.split('. ')[0].rstrip('.')
+    if status in ('EXECUTED', 'REUSED'):
+        attempt = (' (attempt %s)' % report['attempt_id']) if report.get('attempt_id') else ''
+        return '  candidate rehearsal: ok -- %s on the %s lane%s' % (status, mode, attempt)
+    if status == 'REFUSED':
+        return '  candidate rehearsal: !! REFUSED (%s) -- %s' % (
+            report.get('reason') or '?', nxt or 'see the lane')
+    return '  candidate rehearsal: %s on the %s lane -- %s' % (
+        status.replace('_', ' '), mode, nxt or 'see the lane')
+
+
 def section_nightly():
     """The candidate lane's last result, in the surface Mike already reads.
 
@@ -462,7 +524,7 @@ def section_nightly():
         import subprocess as _sp
         out = _sp.run(
             ['gh', 'run', 'list', '--workflow=candidate.yml', '--limit', '1',
-             '--json', 'conclusion,status,createdAt,headSha,url,event'],
+             '--json', 'conclusion,status,createdAt,headSha,url,event,databaseId'],
             cwd=ROOT, capture_output=True, text=True, timeout=8)
         if out.returncode != 0:
             raise RuntimeError((out.stderr or 'gh failed').strip().splitlines()[0][:80])
@@ -487,6 +549,11 @@ def section_nightly():
                 lines.append('  candidate lane: !! %s %s on commit %s'
                              % (str(concl).upper(), when, sha))
                 lines.append('     the box did not build clean from HEAD. %s' % (r.get('url') or ''))
+            # F1 step 12: the trigger's answer for this run, from the artifact the
+            # lane kept. Read after the build line so a red build still says what
+            # the rehearsal's state is; a missing report is NOT REPORTED, never ok.
+            _rep, _why = read_rehearsal_report(r.get('databaseId'), r.get('headSha') or '')
+            lines.append(rehearsal_line(_rep, _why))
     except Exception as _e:
         lines.append('  candidate lane: UNKNOWN (%s) -- could not reach GitHub; '
                      'treat as unchecked, never as green' % type(_e).__name__)
@@ -638,6 +705,65 @@ def emit_broadcast(attention, key, new_ids=None):
     return ok, msg
 
 
+def roadmap_advisory_lines(root=None):
+    """Display-only roadmap lines for the studio-wide work section.
+
+    R1 contract f015bc9a82a5 §5. Everything about this helper is constrained
+    by one sentence: "This helper does not write events/logs, invoke emit, or
+    change exit status."
+
+    So it returns lines and nothing else. It is appended to the work section
+    AFTER the signature, attention and emit decisions are computed, which is
+    what keeps a roadmap-only change from moving the persisted signature, the
+    nightly cache or the status-check payload. It is never injected inside
+    section_nightly, whose output is cached and called on every invocation.
+
+    "No roadmap" and "zero drift" are both SILENT -- the contract's own words,
+    and the reason this returns an empty list rather than a reassuring line.
+    An advisory that speaks when there is nothing to say trains people to skip
+    it. But a duplicate or unreadable roadmap DOES speak, because pretending
+    an unperformed check was all-clear is the failure this whole lane exists
+    to end.
+
+    Any unexpected failure degrades to a named warning rather than taking the
+    status report down: status is read-only reporting, and a broken advisory
+    must never be the reason a founder cannot see his Studio.
+    """
+    try:
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+        from lib import roadmap as _roadmap
+        root = pathlib.Path(root) if root else pathlib.Path(__file__).resolve().parents[2]
+
+        selection = _roadmap.select_active_roadmap(root)
+        lines = []
+
+        for warning in selection.warnings:
+            lines.append('  [roadmap] WARN %s' % warning)
+
+        if not selection.has_roadmap:
+            return lines          # no roadmap is normal, and silent
+
+        drift = _roadmap.compute_drift(root, selection)
+        if not drift:
+            return lines          # zero drift is silent
+
+        # Four DISTINCT observations. Protected divergence is intentional and
+        # is never presented as a broken writer.
+        for uid, release in drift.outside_horizon:
+            lines.append('  [roadmap] labelled %s, which is not on the horizon: %s' % (release, uid))
+        for uid, release in drift.unplaced_labelled:
+            lines.append('  [roadmap] labelled %s but never placed: %s' % (release, uid))
+        for uid, label, row in drift.label_mismatch:
+            lines.append('  [roadmap] label %s disagrees with row %s: %s (writer drift)' % (label, row, uid))
+        for uid, label, row in drift.protected_divergence:
+            lines.append('  [roadmap] protected %s: label %s, row %s — intentional divergence, not a failed write' % (uid, label, row))
+        lines.append('  [roadmap] advisory only; nothing here changes status or exit code')
+        return lines
+    except Exception as exc:  # noqa: BLE001 - never take the status report down
+        return ['  [roadmap] WARN advisory unavailable (%s: %s); '
+                'this is NOT an all-clear' % (type(exc).__name__, exc)]
+
+
 def signature_sections(sections):
     """Drop nightly display ages without hiding verdicts, commits or errors."""
     result = {}
@@ -737,6 +863,20 @@ def main():
         key = attention_key(attention)
         ids = attention_ids(attention)
         do_emit, why, new_ids = decide_emit(attention, prev_ids, prev_key)
+
+        # §5 single insertion point. The signature, attention key and emit
+        # decision above are already computed and are NOT revisited, so a
+        # roadmap-only change cannot move them. Studio-wide only: the contract
+        # forbids this advisory in --as output, where it would be a per-agent
+        # nag about someone else's planning.
+        if not args.as_agent:
+            _advisory = roadmap_advisory_lines(ROOT)
+            if _advisory:
+                sections = [
+                    (title, list(lines) + _advisory) if title.startswith('work management')
+                    else (title, lines)
+                    for title, lines in sections
+                ]
     except Exception as exc:  # read-only report preparation; never turn corrupt ops into silent identity
         return identity_before_ops_error('FATAL: studio-ops report failed (%s: %s)' %
                                          (type(exc).__name__, exc))

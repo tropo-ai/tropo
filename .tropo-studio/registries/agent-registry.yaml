@@ -22,7 +22,7 @@
 # ---------------------------------------------------------------------------
 # REGISTERING YOUR OWN AGENT — the shape typed minting needs
 # ---------------------------------------------------------------------------
-# Add a row keyed by the agent's 8-hex UID. For an agent that will AUTHOR
+# Add a row keyed by the agent's UID per core check 1. For an agent that will AUTHOR
 # governed files under a generation label (e.g. `--author vega-v1`), the three
 # load-bearing fields are `type: agent`, `name:`, and `generation-prefix:`.
 # Without all three, minting still works but records no agent provenance.

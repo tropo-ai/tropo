@@ -17,9 +17,10 @@ spawnable_by:
 input:
   type: object
   properties:
-    dev-spec-uid: {type: string, description: "8-hex UID of the dev-spec to lock"}
+    dev-spec-uid: {type: string, description: "Governed UID of the dev-spec to lock"}
     locked-by: {type: string, description: "principal locking (agent slug or entity UID)"}
     pipeline-uid: {type: string, description: "dev-pipeline template UID to activate against (default: cd1fcd25, this studio's dev-pipeline)"}
+    repair-index: {type: boolean, description: "Repair derived projection from the committed native lock without minting or re-locking."}
     cycle-context: {type: string, description: "optional human-readable cycle/run context, forwarded to pipeline-activate.py"}
 output:
   type: object
@@ -616,10 +617,215 @@ def _governed_path(files_dir: Path, uid: str) -> Path:
     return Path(resolved) if resolved is not None else bare
 
 
+def _plan_lock_graph(spec_path: Path, files_dir: Path, snapshot):
+    """Read authoritative graph inputs inside the native source lock."""
+    from lib import ignition, work_graph
+    from lib.governed_path import resolve_governed_path
+    from lib.pruning_contract import parse_markdown_bytes, PruningContractError
+    root = files_dir.parent.parent
+    captured = {}
+    def resolve(uid):
+        if not isinstance(uid, str) or not _is_governed_uid_shape(uid):
+            raise work_graph.WorkContextError(f'invalid graph target UID {uid!r}')
+        path = resolve_governed_path(uid, root)
+        if (path is None or not path.resolve().is_relative_to(files_dir.resolve())
+                or path.is_symlink() or not path.stat().st_mode & 0o444):
+            raise work_graph.WorkContextError(f'graph target {uid} is not a readable local source')
+        raw = path.read_bytes()
+        fm = parse_markdown_bytes(raw, path).frontmatter
+        if fm.get('uid') != uid or fm.get('mount_uid') or fm.get('source_mount_uid'):
+            raise work_graph.WorkContextError(f'graph target {uid} is mounted or disagrees with its identity')
+        captured[path] = raw
+        return fm
+    try:
+        raw = spec_path.read_bytes()
+        source = parse_markdown_bytes(raw, spec_path).frontmatter
+        pipeline = resolve(snapshot.pipeline_uid)
+        if pipeline.get('type') != 'pipeline':
+            raise work_graph.WorkContextError('executing home must be the resolved pipeline')
+        declarations = [parse_frontmatter(text) for text in (snapshot.declarations or {}).values()]
+        required = any(fm.get('graph_contract_version') == 'work-chain/1' or
+                       'graph: work-chain/1 activation' in (fm.get('exit_criteria') or [])
+                       for fm in declarations)
+        proposed = work_graph.plan_implementation_links(source, resolve=resolve,
+                    producer_uid='aeb2df3d', required=required)
+        parents = source.get('member_of') or []
+        if isinstance(parents, str):
+            parents = [parents]
+        # Only the established intake owner declaration recognizes an inbox.
+        # Unknown legacy parentage is preserved rather than guessed or blocked.
+        if len(parents) == 1:
+            try:
+                parent = resolve(parents[0])
+                entity = resolve(parent.get('owner'))
+            except (ValueError, OSError):
+                entity = {}
+            if (entity.get('type') == 'entity' and entity.get('subtype') == 'vault-entity'
+                    and entity.get('inbox_project') == parents[0]):
+                proposed = work_graph.plan_work_context(proposed, home_uid=snapshot.pipeline_uid,
+                    inbox_uids={parents[0]}, dependencies=(), resolve=resolve, producer_uid='aeb2df3d')
+        targets = [e.target_uid for e in work_graph.source_relations(proposed, source_revision='lock-input').relations
+                   if e.predicate == 'implements']
+        return work_graph.patch_context_text(raw.decode('utf-8'), source, proposed), targets, captured
+    except (ValueError, OSError, PruningContractError) as exc:
+        raise ignition.IgnitionRefusal(f'work context not applied: {exc}') from exc
+
+
+def _projection_uids(operations):
+    return sorted({str(parse_frontmatter(op.content).get('uid')) for op in operations
+                   if op.path.suffix == '.md' and parse_frontmatter(op.content).get('uid')})
+
+
+def _repair_command(uid, actor):
+    import shlex
+    return ('python3 vault/tools/tropo-lock-dev-spec.py --dev-spec-uid ' + shlex.quote(uid)
+            + ' --locked-by ' + shlex.quote(actor) + ' --repair-index')
+
+
+def _refresh_lock_projection(root, uids):
+    """Index-only phase, always outside exclusive_workspace_lock."""
+    import contextlib
+    import importlib.util
+    import io
+    from lib import lock_transaction
+    if lock_transaction.current_lock_token() is not None:
+        raise RuntimeError('projection refresh cannot nest inside native source lock')
+    output = io.StringIO()
+    try:
+        path = Path(__file__).parent / 'tropo-rebuild-index.py'
+        spec = importlib.util.spec_from_file_location('_lock_projection_refresh', path)
+        module = importlib.util.module_from_spec(spec)
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+            spec.loader.exec_module(module)
+            code = module.freshen_many(uids, root, reconcile_unrelated_mounts=True)
+        return code == 0, output.getvalue().strip()
+    except Exception as exc:
+        return False, str(exc)
+
+
+def repair_lock_projection(dev_spec_uid, files_dir):
+    """Replay only derived projection from a committed native lock, never mint."""
+    from lib import ignition, lock_transaction as lt
+    try:
+        journal = lt.LOCK_JOURNAL_DIR / f'dev-spec-lock-{dev_spec_uid}.json'
+        record = json.loads(journal.read_text())
+        if (record.get('state') != 'applied' or record.get('kind') != 'dev-spec-lock'
+                or record.get('subject_uid') != dev_spec_uid
+                or lt.journal_plan_digest(record) != record.get('plan_digest')):
+            raise ValueError('no authentic applied native lock transaction for this subject')
+        committed = {}
+        snapshots = []
+        uids = []
+        for op in record['operations']:
+            content = op.get('post_content')
+            if not isinstance(content, str) or lt.sha256_text(content) != op.get('sha256'):
+                raise ValueError('native lock journal has inconsistent committed content')
+            if Path(op['path']).name == 'declaration-snapshot.json':
+                snapshots.append(op)
+            if Path(op['path']).suffix == '.md':
+                fm = parse_frontmatter(content)
+                if fm.get('uid'):
+                    committed[fm['uid']] = fm
+                    uids.append(fm['uid'])
+        spec = _read_entry_frontmatter(dev_spec_uid, files_dir) or {}
+        old_spec = committed.get(dev_spec_uid) or {}
+        activation = old_spec.get('dev_spec_activation_uid')
+        if not activation:
+            raise ValueError('native lock has no committed dev_spec_activation_uid')
+
+        def bindings(label, current, original, keys):
+            for key in keys:
+                if current.get(key) != original.get(key):
+                    raise ValueError(f'current {label}.{key} disagrees with the committed lock')
+
+        def original_parents(label, current, original):
+            # Parent order/editorial form and additional context may change;
+            # the execution grounding actually authored by this lock may not.
+            def parents(value):
+                if value is None:
+                    return set()
+                if isinstance(value, str):
+                    return {value}
+                if not isinstance(value, list) or any(not isinstance(uid, str) for uid in value):
+                    raise ValueError(f'current {label}.member_of has invalid parent bindings')
+                return set(value)
+            if not parents(original.get('member_of')) <= parents(current.get('member_of')):
+                raise ValueError(f'current {label}.member_of lost committed execution grounding')
+
+        # Lifecycle/editorial fields are intentionally not compared: a completed
+        # cycle still has this original identity and may need projection repair.
+        bindings('spec', spec, old_spec, ('uid', 'type', 'dev_spec_activation_uid'))
+        runs = [fm for fm in committed.values() if fm.get('type') == 'pipeline-run'
+                and fm.get('dev_spec_uid') == dev_spec_uid and fm.get('activation') == activation]
+        if len(runs) != 1:
+            raise ValueError('native lock has no unique committed run identity')
+        old_run = runs[0]
+        run = _read_entry_frontmatter(old_run['uid'], files_dir) or {}
+        component_keys = ('acceptance_criteria_sha256', 'committed_substrate_sha256')
+        bindings('run', run, old_run, (
+            'uid', 'type', 'activation', 'activation_root_uid', 'dev_spec_uid',
+            'pipeline', 'pipeline_version', 'substrate_authored_by', 'run_folder',
+            'declaration_digest', *component_keys))
+        current_components = ignition.spec_component_digests(
+            _governed_path(files_dir, dev_spec_uid).read_text(encoding='utf-8'))
+        bindings('spec', current_components, old_run, component_keys)
+        afm = _read_entry_frontmatter(activation, files_dir) or {}
+        old_activation = committed.get(activation)
+        if old_activation is not None:
+            bindings('activation', afm, old_activation, (
+                'uid', 'type', 'activation_root_project', 'dev_spec_uid',
+                'pipeline_run_uid', 'pipeline', 'pipeline_uid', 'agent_root',
+                'agent_class', 'activation_class'))
+            original_parents('activation', afm, old_activation)
+        else:
+            # Reused legacy activation/root records were not written into the
+            # plan. Validate what its committed run proves; do not invent a
+            # prior parent set or require optional fields the lock never wrote.
+            bindings('activation', afm, {
+                'uid': activation, 'type': 'activation',
+                'activation_root_project': old_run['activation_root_uid'],
+                'dev_spec_uid': dev_spec_uid},
+                ('uid', 'type', 'activation_root_project', 'dev_spec_uid'))
+            expected = {'pipeline_run_uid': old_run['uid'],
+                        'pipeline': old_run['pipeline'], 'pipeline_uid': old_run['pipeline'],
+                        'agent_root': old_run['pipeline']}
+            bindings('activation', afm, expected, tuple(key for key in expected if key in afm))
+        root_fm = _read_entry_frontmatter(run['activation_root_uid'], files_dir) or {}
+        old_root = committed.get(run['activation_root_uid'])
+        if old_root is not None:
+            bindings('root', root_fm, old_root, (
+                'uid', 'type', 'activation_uid', 'dev_spec_uid', 'activated_by_pipeline'))
+            original_parents('root', root_fm, old_root)
+        else:
+            bindings('root', root_fm, {'uid': old_run['activation_root_uid'],
+                'type': 'project', 'activation_uid': activation}, ('uid', 'type', 'activation_uid'))
+            expected = {'dev_spec_uid': dev_spec_uid, 'activated_by_pipeline': old_run['pipeline']}
+            bindings('root', root_fm, expected, tuple(key for key in expected if key in root_fm))
+        snapshot_path = files_dir.parent.parent / run['run_folder'] / 'declaration-snapshot.json'
+        if len(snapshots) != 1 or lt.sha256_text(snapshot_path.read_text(encoding='utf-8')) != snapshots[0]['sha256']:
+            raise ValueError('declaration snapshot disagrees with immutable committed snapshot')
+        snapshot = ignition.load_snapshot(snapshot_path)
+        if snapshot['declaration_digest'] != run['declaration_digest'] or snapshot['pipeline_uid'] != run['pipeline']:
+            raise ValueError('run declaration snapshot disagrees with committed identity')
+    except (ValueError, OSError, KeyError, ignition.SnapshotRefusal) as exc:
+        return 1, f'REFUSED: projection repair cannot validate the original lock: {exc}; no new run created'
+    from lib.work_graph import source_relations
+    uids.extend(e.target_uid for e in source_relations(old_spec, source_revision='committed-lock').relations
+                if e.predicate == 'implements')
+    uids.extend((run['pipeline'], activation, run['activation_root_uid']))
+    ok, message = _refresh_lock_projection(files_dir.parent.parent, sorted(set(uids)))
+    if not ok:
+        return 2, ('source-committed/index-stale: ' + message + '; repair: '
+                   + _repair_command(dev_spec_uid, record.get('actor') or 'unknown'))
+    return 0, (f'{dev_spec_uid} projection repaired; reused activation={activation} '
+               f"root={run['activation_root_uid']} run={run['uid']}; no source bytes changed")
+
+
 def plan_dev_snapshot_transaction(
     dev_spec_uid: str, locked_by: str, activation_uid: Optional[str] = None,
     files_dir: Path = VAULT_FILES, runs_dir: Optional[Path] = None,
     mint: Optional[object] = None, cycle_context: str = "",
+    pipeline_uid: str = DEFAULT_PIPELINE_UID,
 ):
     """AC2's snapshot transaction, on the shared mechanism (0a0a6777 §2).
 
@@ -653,7 +859,7 @@ def plan_dev_snapshot_transaction(
         return path.read_bytes() if path.is_file() else None
 
     snapshot = _ig.snapshot_declarations(
-        DEFAULT_PIPELINE_UID, _read,
+        pipeline_uid, _read,
         lambda uid: _resolve_step_uids(uid, files_dir),
         read_bytes=_entry_bytes)
 
@@ -693,6 +899,8 @@ def plan_dev_snapshot_transaction(
     #       whole cycle exists to remove.
     refuse_on_own_findings(dev_spec_uid, inputs)
 
+    graph_text, graph_targets, graph_reads = _plan_lock_graph(spec_path, files_dir, snapshot)
+
     minter = mint or (lambda exclude=frozenset(): _mint_uid(files_dir, exclude))
 
     # A pre-existing correlated activation is REUSED, never duplicated (ADR-052
@@ -715,6 +923,11 @@ def plan_dev_snapshot_transaction(
     if reused_activation:
         if existing is None:
             existing = _read_entry_frontmatter(activation_uid, files_dir)
+        for key in ("pipeline", "pipeline_uid", "agent_root"):
+            if (existing or {}).get(key) and str(existing[key]) != pipeline_uid:
+                raise _ig.IgnitionRefusal(f"existing activation {activation_uid} belongs to another pipeline; reuse its original contract")
+        if (existing or {}).get("pipeline_run_uid"):
+            raise _ig.IgnitionRefusal(f"existing activation {activation_uid} already names run {existing['pipeline_run_uid']}; repair that original lock instead of minting a second run")
         root_uid = _resolve_existing_root(activation_uid, existing, files_dir)
 
     if root_uid is None:
@@ -736,17 +949,22 @@ def plan_dev_snapshot_transaction(
         **inputs,
     }
 
+    plan.graph_spec_text = graph_text
+    plan.graph_prerequisites = graph_reads
+    plan.notes["graph_projection_version"] = "lock-links/1"
+    plan.notes["implementation_targets"] = graph_targets
+
     if not reused_activation:
         # The root is authored only alongside a NEW activation. A reused
         # activation already has one, resolved above.
         plan.create(files_dir / f"{root_uid}.md",
                     _ig.render_activation_root(root_uid, activation_uid, dev_spec_uid,
                                                "dev-spec", locked_by, today,
-                                               DEFAULT_PIPELINE_UID),
+                                               pipeline_uid),
                     governed=True)
         plan.create(files_dir / f"{activation_uid}.md",
                     _ig.render_activation(
-                        activation_uid, root_uid, run_uid, DEFAULT_PIPELINE_UID,
+                        activation_uid, root_uid, run_uid, pipeline_uid,
                         dev_spec_uid, "dev-spec", locked_by, today, cycle_context),
                     governed=True)
 
@@ -760,7 +978,7 @@ def plan_dev_snapshot_transaction(
             activation_uid=activation_uid,
             root_uid=root_uid,
             dev_spec_uid=dev_spec_uid,
-            pipeline_uid=DEFAULT_PIPELINE_UID,
+            pipeline_uid=pipeline_uid,
             pipeline_version=snapshot.pipeline_version,
             actor=locked_by,
         ),
@@ -770,7 +988,7 @@ def plan_dev_snapshot_transaction(
         f'title: "Dev run {run_name}"',
         f'description: "Immutable dev run opened by the lock of dev-spec {dev_spec_uid}."',
         "status: active", "state: active", f"owner: {locked_by}",
-        f"pipeline: {DEFAULT_PIPELINE_UID}",
+        f"pipeline: {pipeline_uid}",
         f"pipeline_version: '{snapshot.pipeline_version}'",
         f"activation: '{activation_uid}'",
         # The engine correlates runs to activations through THIS field
@@ -933,7 +1151,7 @@ def _mint_uid(files_dir: Path, exclude=frozenset()) -> str:
 def lock_dev_spec(dev_spec_uid: str, locked_by: str, pipeline_uid: str = DEFAULT_PIPELINE_UID,
                    cycle_context: str = "", files_dir: Path = VAULT_FILES,
                    vault_root: Path = VAULT_ROOT,
-                   activate_script: Path = PIPELINE_ACTIVATE_SCRIPT) -> tuple[int, str]:
+                   activate_script: Path = PIPELINE_ACTIVATE_SCRIPT, repair_index: bool = False) -> tuple[int, str]:
     """Core atomic gesture, factored out of main() so tests can call it
     directly against an isolated fixture vault. Returns (exit_code, message)."""
     dev_spec_uid = dev_spec_uid.strip()
@@ -950,10 +1168,14 @@ def lock_dev_spec(dev_spec_uid: str, locked_by: str, pipeline_uid: str = DEFAULT
 
     raw = dev_spec_path.read_text(encoding="utf-8")
     fm = parse_frontmatter(raw)
+    if str(fm.get("uid") or "") != dev_spec_uid:
+        return 1, "ERROR: dev-spec source identity disagrees with the requested UID"
     if fm.get("type") != "dev-spec":
         return 1, f"ERROR: {dev_spec_uid!r} is not type:dev-spec (got type:{fm.get('type')!r})"
 
     current_status = fm.get("status")
+    if repair_index:
+        return repair_lock_projection(dev_spec_uid, files_dir)
     if current_status == "locked":
         return 1, (f"ERROR: dev-spec {dev_spec_uid!r} is already status:locked — refusing to "
                     f"re-lock (this gesture locks once; supersession is a separate governed act)")
@@ -1006,9 +1228,13 @@ def lock_dev_spec(dev_spec_uid: str, locked_by: str, pipeline_uid: str = DEFAULT
                         "cannot be recovered automatically. Resolve it before "
                         "locking.")
 
+            raw = dev_spec_path.read_text(encoding="utf-8")
+            fm = parse_frontmatter(raw)
+            if fm.get("status") not in LOCKABLE_STATUSES:
+                return 1, "REFUSED: source changed before lock; retry from current source"
             plan = plan_dev_snapshot_transaction(
                 dev_spec_uid, locked_by, files_dir=files_dir,
-                cycle_context=cycle_context)
+                cycle_context=cycle_context, pipeline_uid=pipeline_uid)
             # 308bb12e — stamp the paired test-specs INSIDE the same plan.
             # Refusals fire before apply_plan is ever reached, so a refused
             # lock leaves the spec, the pairs, and any authored activation
@@ -1071,7 +1297,7 @@ def lock_dev_spec(dev_spec_uid: str, locked_by: str, pipeline_uid: str = DEFAULT
             # a failure anywhere leaves the spec exactly as found.
             plan.patch(
                 dev_spec_path, raw,
-                flip_dev_spec_to_locked(raw, locked_by, today,
+                flip_dev_spec_to_locked(plan.graph_spec_text, locked_by, today,
                                         plan.notes["activation_uid"]))
 
             # f01592dca86d — THE CALL SITE. AC1 ("the lock appends") was
@@ -1114,6 +1340,13 @@ def lock_dev_spec(dev_spec_uid: str, locked_by: str, pipeline_uid: str = DEFAULT
 
             if _lt.already_applied("dev-spec-lock", dev_spec_uid, plan):
                 return 0, f"{dev_spec_uid} already locked by this exact plan (idempotent retry)"
+            for path, expected in plan.graph_prerequisites.items():
+                try:
+                    unchanged = path.read_bytes() == expected
+                except OSError:
+                    unchanged = False
+                if not unchanged:
+                    raise _ig.IgnitionRefusal(f"graph input {path} changed or became unavailable during planning; retry")
             _lt.apply_plan(plan)
     except _ig.IgnitionRefusal as exc:
         return 1, (f"ERROR: cannot open the dev snapshot transaction for "
@@ -1126,6 +1359,13 @@ def lock_dev_spec(dev_spec_uid: str, locked_by: str, pipeline_uid: str = DEFAULT
     except _lt.LockApplyFailure as exc:
         return 2, f"PARTIAL: {exc}"
 
+    projection_uids = sorted(set(_projection_uids(plan.operations))
+                             | set(plan.notes["implementation_targets"])
+                             | {pipeline_uid, plan.notes["activation_uid"], plan.notes["activation_root_uid"]})
+    projection_ok, projection_message = _refresh_lock_projection(files_dir.parent.parent, projection_uids)
+    projection_note = ("index-refreshed" if projection_ok else
+        "source-committed/index-stale: " + projection_message + "; repair: "
+        + _repair_command(dev_spec_uid, locked_by))
     tag = "pre-existing, reused" if plan.notes["activation_reused"] else "new"
     return 0, (f"{dev_spec_uid} LOCKED activation={plan.notes['activation_uid']} "
                f"({tag}) root={plan.notes['activation_root_uid']} "
@@ -1133,23 +1373,25 @@ def lock_dev_spec(dev_spec_uid: str, locked_by: str, pipeline_uid: str = DEFAULT
                f"pairs={pairs_stamped} "
                f"plan={plan.notes.get('release_plan_appended') or 'none'} "
                f"declarations={plan.notes['declaration_digest'][:12]} "
-               f"version={plan.notes['pipeline_version']}")
+               f"version={plan.notes['pipeline_version']} {projection_note}")
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Atomic dev-spec lock + pipeline-activation registration (ADR-052 ee0e35ad)."
     )
-    parser.add_argument("--dev-spec-uid", required=True, help="8-hex UID of the dev-spec to lock")
+    parser.add_argument("--dev-spec-uid", required=True, help="governed UID of the dev-spec to lock")
     parser.add_argument("--locked-by", required=True, help="Principal locking (agent slug or entity UID)")
     parser.add_argument("--pipeline-uid", default=DEFAULT_PIPELINE_UID,
                          help=f"dev-pipeline template UID to activate against (default: {DEFAULT_PIPELINE_UID})")
     parser.add_argument("--cycle-context", default="", help="Optional human-readable cycle/run context")
+    parser.add_argument("--repair-index", action="store_true",
+                        help="repair projection from an existing committed native lock; never re-lock or mint")
     args = parser.parse_args()
 
     exit_code, message = lock_dev_spec(
         args.dev_spec_uid, args.locked_by,
-        pipeline_uid=args.pipeline_uid, cycle_context=args.cycle_context,
+        pipeline_uid=args.pipeline_uid, cycle_context=args.cycle_context, repair_index=args.repair_index,
     )
     stream = sys.stdout if exit_code == 0 else sys.stderr
     print(message, file=stream)

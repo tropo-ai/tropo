@@ -122,7 +122,7 @@ GRANDFATHERED = {
     # accepts-both extraction regex over prose in the L1 entry (AC8 render half,
     # metis/orpheus 2026-09-05) -- not a gate; audit owed to route it through
     # UID_HEX_PATTERN. Named 2026-09-05 by argus-a171 while auditing three others out.
-    'tropo-render-studio-map.py': [888],
+    'tropo-render-studio-map.py': [1101],
     'tropo-compact-continue.py': [572],
     'tropo-distiller-metered-canary.py': [160],
     'tropo-distiller-model-edge.py': [57],

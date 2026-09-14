@@ -288,6 +288,62 @@ class AuthorizedSkipTests(FreezeDecisionTests):
         self.assertIn("EXCUSED", data["note"])
 
 
+class PreF1FreezeShapeTests(FreezeDecisionTests):
+    """F1 step 6, case 19: a run with no bound claim policy freezes exactly as
+    before step 6. The frozen event gains NO key — no `policy`, no
+    `policy_binding_sha256`, no `policy_excluded_instruments` — and the
+    identity keys the fixture's journal never carried are still absent rather
+    than written empty. Mutation: write the policy block unconditionally, or
+    let the builder's empty identity strings through.
+    """
+
+    PRE_F1_KEYS = {"package_sha256", "frozen_by_step", "note"}
+    HARNESS_STEP = AuthorizedSkipTests.HARNESS_STEP
+
+    def emitted_data(self, tmp) -> dict:
+        code = freeze.main(["--run-dir", str(tmp), "--candidate",
+                            str(tmp / "tropo-1.89.0.zip"), "--emit"])
+        self.assertEqual(code, freeze.EXIT_FROZEN)
+        rows = [json.loads(l) for l in (tmp / "run.jsonl").read_text().splitlines()]
+        frozen = [r for r in rows if r.get("event") == "tropo.release.package_frozen"]
+        self.assertEqual(len(frozen), 1)
+        return frozen[0]["data"]
+
+    def test_a_pre_f1_freeze_writes_exactly_the_keys_it_always_wrote(self):
+        data = self.emitted_data(self.build())
+        self.assertEqual(set(data), self.PRE_F1_KEYS, sorted(data))
+        payload, refusal = self.decide(self.build())
+        self.assertIsNone(refusal, refusal)
+        for key in ("policy", "policy_binding_sha256"):
+            self.assertNotIn(key, payload)
+        self.assertEqual(payload["policy_excluded_instruments"], [])
+        self.assertEqual(payload["policy_exclusion_disclosure"], [])
+        self.assertEqual(payload["disclosure"], [])
+
+    def test_a_pre_f1_freeze_with_an_excusal_adds_only_the_excusal(self):
+        tmp = AuthorizedSkipTests.build_with_excusal(self)
+        data = self.emitted_data(tmp)
+        self.assertEqual(set(data), self.PRE_F1_KEYS | {"excused_instruments"}, sorted(data))
+
+    def test_identity_the_journal_carries_is_repeated_and_nothing_is_written_empty(self):
+        tmp = self.build()
+        rows = [json.loads(l) for l in (tmp / "run.jsonl").read_text().splitlines()]
+        for row in rows:
+            if row.get("event") == "tropo.release.candidate_built":
+                row["data"].update({"release_activation_uid": "a1a1a1a1",
+                                    "release_pipeline_run_uid": RUN,
+                                    "fan_in_digest": "f" * 64, "version": "1.89.0"})
+        (tmp / "run.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+        data = self.emitted_data(tmp)
+        self.assertEqual(data["release_activation_uid"], "a1a1a1a1")
+        self.assertEqual(data["release_pipeline_run_uid"], RUN)
+        self.assertEqual(data["fan_in_digest"], "f" * 64)
+        self.assertEqual(data["version"], "1.89.0")
+        self.assertNotIn("activation_root_uid", data, "a field no row carries is absent, not empty")
+        self.assertNotIn("release_plan_uid", data)
+        self.assertFalse([k for k, v in data.items() if v in ("", None)], data)
+
+
 class ExitCodeTests(unittest.TestCase):
     def test_earned_freeze_exits_zero_and_refusal_exits_one(self):
         helper = FreezeDecisionTests("run")

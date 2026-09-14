@@ -10,9 +10,9 @@ supersedes_version: '1.0'
 tier: os
 author: tropo
 created: 2026-04-20
-modified: 2026-04-28
+modified: "2026-09-10"
 created_by: argus-a29
-modified_by: argus-a38
+modified_by: "argus-a177"
 status: locked
 schema_version: 2
 extraction_scope: ship
@@ -20,6 +20,7 @@ governed_by: 74fd9b61
 aligned_with: a7c4e5b2
 composes_with: b5a7c391
 supersedes: b0a4dde7
+s5_uid_rule_sweep_2026_09_05: "Bounded S5 UID guidance amendment under locked spec f0152efa4cd6, implementing Mike's 2026-09-05 ruling to use the uid as minted / per core check 1. By argus-a177, 2026-09-10. Capsule versions, locks, enums, lifecycle declarations, histories and templates preserved. Prior modification attribution: {'modified': '2026-04-28', 'modified_by': 'argus-a38'}."
 ---
 
 # board-definition — Capsule Definition v1.1
@@ -148,7 +149,7 @@ draft → active → superseded
 
 ### Procedures
 
-- **Authoring a custom definition.** (1) Generate a UID via `openssl rand -hex 4` (or any random-hex source). (2) Author at `vault/files/<uid>.md` with `type: board-definition`, `state: draft` (the lifecycle field is `state:` per §State Machine — not `stage:`). (3) Set `name:` (lowercase-hyphens), `intent:` (status / grooming / sprint / portfolio / custom — match the project's named-field binding: `status_board:` ↔ `intent: status`, `grooming_board:` ↔ `intent: grooming`, etc.; `custom` is for definitions not bound by a named field), `scope:` (project / owner / team / collection / query). (4) Author the `sections:` array — each section is `{title, query, render, columns?, sort?, group_by?, limit?, null_result?}`. Use only the prose-query vocabulary declared in [§7.2 of the design spec (74fd9b61)](../../vault/files/74fd9b61.md). The kernel seed at [project-board (c72f1a85)](../../.tropo/seed/vault/project-board.board-definition.md) is the canonical reference shape — copy from it. (5) Verify (cold-boot test optional for custom; required for kernel seeds). (6) Flip `state: draft → active`.
+- **Authoring a custom definition.** (1) Generate a UID via `python3 vault/tools/tropo-mint-id.py --kind file`; use the uid as minted. (2) Author at `vault/files/<uid>.md` with `type: board-definition`, `state: draft` (the lifecycle field is `state:` per §State Machine — not `stage:`). (3) Set `name:` (lowercase-hyphens), `intent:` (status / grooming / sprint / portfolio / custom — match the project's named-field binding: `status_board:` ↔ `intent: status`, `grooming_board:` ↔ `intent: grooming`, etc.; `custom` is for definitions not bound by a named field), `scope:` (project / owner / team / collection / query). (4) Author the `sections:` array — each section is `{title, query, render, columns?, sort?, group_by?, limit?, null_result?}`. Use only the prose-query vocabulary declared in [§7.2 of the design spec (74fd9b61)](../../vault/files/74fd9b61.md). The kernel seed at [project-board (c72f1a85)](../../.tropo/seed/vault/project-board.board-definition.md) is the canonical reference shape — copy from it. (5) Verify (cold-boot test optional for custom; required for kernel seeds). (6) Flip `state: draft → active`.
 - **Authoring a kernel seed.** Same as custom + set `default_for: <type>` and `author: tropo`. Kernel seeds live under `.tropo/seed/vault/`. Only one seed per `(name, default_for)` may be active at a time.
 - **Binding to a project.** Edit the project's frontmatter to declare a named-field reference: `status_board: <board-definition uid>`, `grooming_board:`, `sprint_board:`, `portfolio_board:`. See [project.capsule §Optional Frontmatter](tropo-project.capsule.md) for the full list of named fields. Without a named field, projects fall back to the kernel `project-board` default.
 - **Decide whether to snapshot.** A regeneration produces a current view; a snapshot freezes one render in time. Take a snapshot when the moment matters (pre-ship, stage-close, pre-change checkpoint) — invoke [create-snapshot.skill (d847e2b3)](../skills/tropo-create-snapshot.md). Otherwise let regenerations stay ephemeral. See sibling [board-snapshot.capsule (b5a7c391)](tropo-board-snapshot.capsule.md) for the snapshot-side discipline.

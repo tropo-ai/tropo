@@ -12,8 +12,8 @@
   "$defs": {
     "uid": {
       "type": "string",
-      "pattern": "^[0-9a-f]{8}$",
-      "description": "8-character lowercase hexadecimal UID (ADR-050 vault-code space overlaps; principals/authorities use 8-hex)."
+      "pattern": "^(?:[0-9a-f]{12}|[0-9a-f]{8})(?![\\s\\S])",
+      "description": "Lowercase governed UID as minted; supported shapes are defined by governed_path.UID_SHAPES."
     },
     "sha256_hex": {
       "type": "string",

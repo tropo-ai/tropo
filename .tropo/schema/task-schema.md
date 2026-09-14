@@ -12,7 +12,7 @@
 
 ```yaml
 ---
-uid: "[8-char hex]"
+uid: "[uid]"
 title: "[Task title]"
 type: task
 status: backlog | active | in_progress | blocked | complete
@@ -48,7 +48,7 @@ linked_files:
 
 ```yaml
 ---
-uid: "[8-char hex]"
+uid: "[uid]"
 title: "[Project name]"
 type: project
 status: planning | active | complete | paused
@@ -84,7 +84,7 @@ tags: [] # optional — for filtering
 
 ```yaml
 ---
-uid: "[8-char hex]"
+uid: "[uid]"
 title: "[Board name]"
 type: board
 scope: "[project uid]" # optional — scoped to a project. Omit for vault-wide.
@@ -111,7 +111,7 @@ This schema adapts the locked Agentic Project Management spec (Metis G18, April 
 
 | PM Spec (SQLite) | Task Schema (Files) | Rationale |
 |-------------------|---------------------|-----------|
-| Auto-increment `id` | 8-char hex `uid` | UIDs work across filesystems, no central counter |
+| Auto-increment `id` | the uid as minted (`uid`) | UIDs work across filesystems, no central counter |
 | `assigned_agent` | `owner` | Consistent with agent charter `owner` field |
 | `tags` as JSON array | `tags` as YAML list | Same concept, native format |
 | No `priority` field | `priority: P0-P3` | Practical need for sorting and triage |

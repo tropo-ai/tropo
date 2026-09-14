@@ -59,6 +59,74 @@ from typing import Callable, Iterable, Optional
 #: is a fixed claim and cannot quietly become "whichever legs happened to open".
 RELEASE_LEGS = ("doc", "test")
 
+#: THE RELEASE-GRAPH NODES THAT ARE THE LEGS (F1 step 5b, design r4.1 §5), in
+#: dependency order: the two trigger steps that open the doc and test legs, and
+#: the notify step that depends on both. When a run's VERIFIED claim-policy
+#: binding requires no leg (patch, first-minute), the engine's policy overlay
+#: reads all three `not_applicable` behind their own upstream, and the join
+#: below becomes eligible with nothing opened and nobody notified — there is
+#: nobody to notify. Every other copy of these uids (release_authorization's
+#: trigger-step constants, JUDGMENT_LEG_BINDINGS, the engine's
+#: _TRIGGER_STEP_CONTRACTS, the node files' depends_on_steps) is pinned to this
+#: tuple by `test_f1_step5b_legs_and_produce_key`, so a copy cannot drift.
+LEG_TRIGGER_NODES = ("0cf86ea5", "4f64ec3c")
+LEG_NOTIFY_NODE = "37996741"
+LEG_NODES = LEG_TRIGGER_NODES + (LEG_NOTIFY_NODE,)
+#: The join: the wait step that depends on the notify step and gates the
+#: package (the engine's RELEASE_WAIT_STEP_UID). It always runs — it writes the
+#: release history — but under a binding that requires no leg it no longer
+#: waits on one.
+LEG_JOIN_NODE = "2e9b1db7"
+
+
+def waived_leg_nodes(required) -> tuple:
+    """The leg nodes a release with these required legs does not run.
+
+    ONE rule, all or nothing: no leg required → all three leg nodes are not
+    applicable; any leg required → none of them is. `required_legs_for` only
+    ever answers both legs or none, and the graph has one wait for both, so a
+    per-leg answer here would describe a shape the graph does not have.
+    """
+    return () if tuple(required or ()) else LEG_NODES
+
+
+def leg_answer(context) -> tuple:
+    """(required legs, binding_sha256): THE one leg answer both wait callers read.
+
+    F1 step 5b (design r4.1 §5): "One leg answer: the VERIFIED binding's
+    `required_legs`. The overlay, both leg-gate callers and the mint all use
+    it." `context` is release_applicability's PolicyContext (duck-typed here so
+    this module keeps its no-dependency shape): VERIFIED → the binding's own
+    `required_legs` and its `binding_sha256`, the proof the caller records.
+    Anything else — ABSENT, UNVERIFIABLE, a legacy caller with no context —
+    → both legs and no proof, which is pre-F1 behaviour exactly. DRIFTED is the
+    caller's refusal, made before it asks this question; if one reaches here
+    anyway it gets both legs, the stricter answer, never an exemption.
+    """
+    if context is None or not getattr(context, "verified", False):
+        return tuple(RELEASE_LEGS), ""
+    binding = getattr(context, "binding", None) or {}
+    required = tuple(str(leg) for leg in (binding.get("required_legs") or ()))
+    return required, str(binding.get("binding_sha256") or "")
+
+
+def leg_wait_record(required, states, *, binding_sha256: str = "") -> dict:
+    """What a wait caller records about the wait it evaluated (design §5).
+
+    Goes on the wait step's step-complete payload and on `candidate_built`, so
+    a reader of either can see WHICH legs this release waited on, on what basis
+    each settled, and the hash of the binding that said so. With no leg
+    required the basis names the policy, so an empty list is never mistaken for
+    "nothing was checked".
+    """
+    required = [str(leg) for leg in (required or ())]
+    if required:
+        basis = {s.leg: s.basis for s in (states or ())}
+    else:
+        basis = "none required by the run's bound claim policy"
+    return {"required": required, "basis": basis,
+            "binding_sha256": str(binding_sha256 or "")}
+
 #: A leg has settled by COMPLETION when its activation reaches one of these.
 TERMINAL_LEG_STATUSES = frozenset(
     {"done", "closed", "complete", "shipped", "retired"}
@@ -368,12 +436,20 @@ def leg_records_from_events(events) -> dict:
 
 
 def assert_ready_to_freeze(release_run_uid: str, leg_records: dict,
-                           read_entry: Callable[[str], Optional[dict]]) -> list:
-    """The wait. Every leg settled, by completion or attestation, or refuse.
+                           read_entry: Callable[[str], Optional[dict]], *,
+                           required=RELEASE_LEGS) -> list:
+    """The wait. Every REQUIRED leg settled, by completion or attestation, or refuse.
 
     Returns the resolved states so a caller can record WHY it was allowed to
     proceed — "both legs terminal" and "one attested" are different facts and a
     release should say which.
+
+    `required` (F1 step 5b, design r4.1 §5) is the VERIFIED binding's
+    `required_legs`, keyword-only, defaulting to both so every pre-F1 caller
+    keeps its exact behaviour. Both production callers pass `leg_answer(...)`.
+    An empty `required` waits on nothing and returns no states; the caller's
+    `leg_wait_record` says so in words rather than leaving an empty list to be
+    read as "nothing was checked".
 
     Fail-closed, harm named (deb77758): a package frozen before its legs settle
     claims a completeness it does not have, and once published that claim cannot
@@ -381,8 +457,15 @@ def assert_ready_to_freeze(release_run_uid: str, leg_records: dict,
     unreadable case land there — for packaging the question is not "did it
     pass?" but "may I freeze?", and an unproved yes is a no.
     """
+    required = tuple(str(leg) for leg in (required or ()))
+    unknown = [leg for leg in required if leg not in RELEASE_LEGS]
+    if unknown:
+        raise LegRefusal(
+            f"package freeze refused: {', '.join(unknown)} is not a release leg "
+            f"({', '.join(RELEASE_LEGS)}); a wait on a leg that does not exist "
+            "can never settle")
     states = [resolve_leg(leg, release_run_uid, leg_records.get(leg), read_entry)
-              for leg in RELEASE_LEGS]
+              for leg in required]
 
     blocking = [s for s in states if not s.settled]
     if blocking:

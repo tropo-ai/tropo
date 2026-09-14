@@ -770,7 +770,7 @@ class AC3OutputContractTests(unittest.TestCase):
             "prose-before": 'Here you go: {"brief":"x"}',
             "prose-after": '{"brief":"x"} hope that helps',
             "uppercase-fence": '```JSON\n{"brief":"x"}\n```',
-            "nested-fence": '```json\n{"brief":"```x```"}\n```',
+            "nested-external-fence": '```json\n```json\n{"brief":"x"}\n```\n```',
             "multiple-fences": '```json\n{"a":1}\n```\n```json\n{"b":2}\n```',
             "unfenced-array": '[{"brief":"x"}]',
             "empty": "",
@@ -782,6 +782,14 @@ class AC3OutputContractTests(unittest.TestCase):
                 self.assertEqual(
                     caught.exception.reason, osc.REASON_RESPONSE_CONTRACT
                 )
+
+    def test_ac3_embedded_fence_markers_are_json_string_data(self):
+        raw='{"brief":"```x``` is quoted data"}'
+        for text in (raw,'```json\n'+raw+'\n```'):
+            parsed=osc.parse_model_json(text,field='c1')
+            self.assertEqual(parsed.value['brief'],'```x``` is quoted data')
+            self.assertEqual(parsed.original_text,text)
+            self.assertEqual(parsed.sha256,hashlib.sha256(text.encode()).hexdigest())
 
     def test_ac3_response_is_bounded_at_4096_bytes(self):
         self.assertEqual(osc.RESPONSE_MAX_BYTES, 4096)

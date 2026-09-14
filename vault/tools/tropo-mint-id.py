@@ -25,14 +25,16 @@ input:
     list_types: {type: boolean, description: "list schema-v2 mint_mode=human bindings only"}
     author: {type: string, description: "writer label; registered agent-generation labels require activation provenance"}
     activation_uid: {type: string, description: "activation provenance UID; defaults from TROPO_ACTIVATION_UID"}
+    cutover_evidence: {type: string, description: "--kind studio only: <dev>,<test>,<audit> uids of this Studio's own vault/files records; one-time v2 event-ledger cutover bound to them and the exact legacy epoch (f0153aece0df). Omitted: no marker, legacy mode"}
 output:
   type: object
   description: "one collision-checked identifier per line on stdout; --type also atomically creates the governed artifact and reports its path on stderr"
 created: 2026-06-02
 created_by: argus-a93
-modified: '2026-09-09'
-modified_by: metis-g128
-version: "2.3"
+modified: '2026-09-13'
+modified_by: talos-t78
+version: "2.4"
+v2_4_amendment_note: "Talos T78 2026-09-13, dev-spec f0153aece0df (task f0150510495f). --kind studio --cutover-evidence <dev>,<test>,<audit>: explicit, one-time, customer-owned v2 event-ledger cutover at genesis through event_identity.mint_cutover_marker, bound to the Studio's own evidence records and its exact legacy epoch; plain-files Studios bind a forty-zero baseline, Git Studios a real commit. Misuse refuses before any write; the identity line on stdout is unchanged and the cutover outcome is reported on stderr. No argument: no marker, legacy mode exactly as before. Argo's marker still never ships (KERNEL_EXCLUDE_PATTERNS untouched)."
 v2_0_amendment_note: "Talos T25 2026-07-06, dev-spec 796d9330 (ADR-050 cb0f8e46 step 1). Renamed mint-uid -> mint-id (belt mint-uid->mint-id) — the tool now mints identifiers generally, not only file UIDs. Added --kind {file,agent,vault,studio,event} per ADR-050 Decision 3: file/agent are the live flat-8-hex shape (identical collision domain — Decision 2's identifier != identity split means 'agent' here is a handle shape, not the governed agent entity); vault/studio/event are declared in the contract but stub NotImplementedError until their consumers exist (ADR-050 Decision 4c/4d). Added extra_existing= to mint() so the 3 partial-duplicator callers (40b2f455/9e7003b1/e337f1dd) can merge their in-session accumulated set into the collision check without reimplementing the mint loop. UID 5187be30 unchanged — the stable address; no caller link breaks."
 v2_1_amendment_note: "Talos T25 2026-07-06, dev-spec 32067bea (Studio-Identity Primitive — Federation Phase A). --kind studio is now real: the idempotent genesis writer for a self-sovereign studio-identity manifest at .tropo/studio-identity.md (studio_id + short mint_prefix, minted once, never regenerated). Added --segment {private,team} (default private): a team-segment file/agent mint reads the manifest and produces <mint_prefix>-<8hex>; private stays bare 8-hex (unchanged default behavior). A missing/corrupt manifest on a team-segment mint raises StudioIdentityError — fails loud, never falls back to a silent bare or fabricated identity (AC5). 'studio' moved file/agent -> _IMPLEMENTED_KINDS; vault/event remain declared-not-built per ADR-050 Decision 4d."
 v2_2_amendment_note: "Talos T25 2026-07-07, dev-spec 943bb220 (vault.capsule forge, ADR-051 Fork 1 / ADR-050 Decision 4c). --kind vault is now real: mints a fresh, collision-checked SHORT REGISTERED CODE (4-6 lowercase alnum) per ADR-050 Decision 3 ('vault/studio = short registered code' — explicitly NOT the flat-8-hex file/agent shape). Shares its shape-generation helper (_generate_short_code) with the studio mint_prefix generator (judgment call, named in 943bb220's build report: same SHAPE contract reused, no shared STATE — a vault code and a studio's own mint_prefix are minted independently and a fresh vault code is also checked against this studio's own mint_prefix, if one exists, so a composed <studio_prefix>-<vault_code> identifier can never self-collide). Unlike 'studio' (idempotent genesis writer, exactly one per studio), 'vault' mints like file/agent: any count >= 1, no manifest file written here — Fork 2 (the per-vault-root manifest governed-write-gate) is a named downstream dependency, not owned by this build. 'vault' moved file/agent/studio -> _IMPLEMENTED_KINDS; 'event' remains declared-not-built per ADR-050 Decision 4d (a different, monotonic collision model)."
@@ -362,6 +364,7 @@ def mint_studio_identity(
     root: Path | None = None,
     minted_by: str = "tropo-mint-id",
     entity_name: str | None = None,
+    reissue_legacy_prefix: bool = False,
 ) -> dict:
     """The genesis gesture (dev-spec 32067bea + 5854773a): self-sovereign, mints
     locally, no HQ call.
@@ -375,15 +378,34 @@ def mint_studio_identity(
     with the silent default in place, matching this spec's per-artifact-gate
     philosophy — an existing studio gains exactly the missing artifact, never
     a second copy.
+
+    `reissue_legacy_prefix` (f015a9264ebf) is the one exception to "never
+    regenerated", and it lives HERE so prefix generation keeps a single
+    writer: an existing manifest whose prefix predates the composite flip
+    gets a fresh one from the same generator, `studio_id` untouched, the old
+    prefix kept as `legacy_mint_prefix`. Use `reissue_legacy_mint_prefix`.
     """
     path = _studio_identity_path(root)
-    if path.exists():
+    data = _parse_manifest_frontmatter(path) if path.exists() else None
+    legacy = (
+        data is not None and reissue_legacy_prefix and gp.mint_is_composite()
+        and not gp.is_composite_mint_prefix(str(data.get("mint_prefix", "")))
+    )
+    mint_prefix = _generate_mint_prefix() if data is None or legacy else None
+    if data is not None:
         # Lenient parse, not read_studio_identity: a pre-5854773a manifest
         # legitimately lacks entity_name, and the strict reader would refuse
         # it before this function ever got the chance to backfill it.
-        data = _parse_manifest_frontmatter(path)
+        changed = False
         if "entity_name" not in data or not data["entity_name"]:
             data["entity_name"] = entity_name or _default_entity_name(root)
+            changed = True
+        if legacy:
+            data["legacy_mint_prefix"] = str(data["mint_prefix"])
+            data["mint_prefix"] = mint_prefix
+            data["prefix_reissued"] = _dt.date.today().isoformat()
+            changed = True
+        if changed:
             _write_manifest(path, data)
         # Final shape must still be valid -- backfilling a missing name must
         # never mask an ACTUALLY corrupt manifest (bad studio_id/mint_prefix
@@ -391,7 +413,6 @@ def mint_studio_identity(
         # it back.
         _validate_manifest_fields(path, data)
         return data
-    mint_prefix = _generate_mint_prefix()
     # Genesis follows the same composite policy as file/agent minting.
     # A pre-composite generation retains its original flat-hex shape.
     if gp.mint_is_composite():
@@ -409,6 +430,49 @@ def mint_studio_identity(
     }
     _write_manifest(path, data)
     return data
+
+
+def reissue_legacy_mint_prefix(root: Path | None = None) -> tuple[dict, bool]:
+    """Give a pre-composite Studio the 4-hex prefix composite minting needs.
+
+    A Studio born before the v1.94 composite flip carries a 4-6 char alnum
+    `mint_prefix` (e.g. 'fe2a8'), and every composite mint refuses it. The
+    refusal used to say "re-issue per 3d430852", but nothing issued one, so
+    an upgraded Studio had no path forward (v1.96, found live on MindBridge
+    by Vela V82). Fresh Studios get their prefix from the genesis writer;
+    this asks that same writer for an existing Studio.
+
+    `studio_id` is never touched: existing uids stay valid and only new
+    mints carry the new prefix. The old prefix is kept as
+    `legacy_mint_prefix` so the change is readable from the manifest, and
+    one row is appended to `vault/updates/update-history.jsonl`, the
+    customer's record of what upgrades did to their Studio.
+    Idempotent: a manifest already carrying a composite prefix is returned
+    unchanged with False. The rebuild's genesis leg calls this on every
+    Studio, so an upgraded Studio needs no step of its own (f015a9264ebf)."""
+    path = _studio_identity_path(root)
+    if not path.exists():
+        read_studio_identity(root)  # raises the not-found error; never mints here
+    before = _parse_manifest_frontmatter(path)
+    # The genesis writer, not the strict reader: a pre-v1.94 manifest also
+    # predates entity_name (MindBridge's does), and genesis backfills it in
+    # place. The strict reader refused exactly the Studios this exists for.
+    data = mint_studio_identity(root=root, reissue_legacy_prefix=True)
+    if data["mint_prefix"] == before.get("mint_prefix"):
+        return data, False
+    assert data["studio_id"] == before["studio_id"]
+    studio = root if root is not None else _effective_studio_root()
+    history = Path(studio) / "vault" / "updates" / "update-history.jsonl"
+    history.parent.mkdir(parents=True, exist_ok=True)
+    with history.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps({
+            "event": "mint-prefix-reissued",
+            "studio_id": data["studio_id"],
+            "legacy_mint_prefix": data["legacy_mint_prefix"],
+            "mint_prefix": data["mint_prefix"],
+            "utc": _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        }) + "\n")
+    return data, True
 
 
 def set_entity_name(name: str, root: Path | None = None) -> dict:
@@ -600,7 +664,8 @@ def mint(count: int = 1, prefix: str = "", kind: str = "file",
                 f"studio-identity manifest at {STUDIO_IDENTITY_REL} carries "
                 f"mint_prefix {composite_prefix!r} — not the 4-hex composite "
                 "prefix shape (issued prefix + local hex, no separator). The manifest "
-                "predates the flip; re-issue per the identity spec (3d430852)."
+                "predates the flip; re-issue it with `python3 vault/tools/tropo-mint-id.py "
+                "--reissue-legacy-prefix` (studio_id and existing uids are unchanged)."
             )
     effective_prefix = prefix
     if segment == "team":
@@ -1408,7 +1473,47 @@ def _load_rebuild_index(root: Path):
     return module
 
 
-def mint_file(
+class PreparedBirth:
+    """A birth that has passed every check but has written nothing.
+
+    ``uid`` is allocated, ``text`` is stamped and validated, and ``path`` is
+    the exact canonical destination -- but no canonical source and no derived
+    index row exists yet. The caller composes this with ONE transaction.
+
+    Deliberately a plain class rather than a dataclass or NamedTuple. This
+    module is loaded by several suites through ``importlib`` WITHOUT being
+    registered in ``sys.modules`` first, and ``dataclasses.dataclass`` resolves
+    its annotations through ``sys.modules[cls.__module__]`` -- which is None on
+    that path, so a dataclass here fails at import with a bare
+    ``AttributeError: 'NoneType' object has no attribute '__dict__'`` and takes
+    every such suite down with it. Measured, not guessed: it broke
+    test_roadmap_contract and test_activation_mint on first attempt.
+    """
+
+    __slots__ = ("uid", "path", "text", "type_name", "studio_root", "is_scratch")
+
+    def __init__(self, uid, path, text, type_name, studio_root, is_scratch):
+        object.__setattr__(self, "uid", uid)
+        object.__setattr__(self, "path", path)
+        object.__setattr__(self, "text", text)
+        object.__setattr__(self, "type_name", type_name)
+        object.__setattr__(self, "studio_root", studio_root)
+        object.__setattr__(self, "is_scratch", is_scratch)
+
+    def __setattr__(self, name, value):
+        raise AttributeError(
+            "PreparedBirth is immutable: rebuild it through prepare_birth() "
+            "rather than editing a prepared birth in place"
+        )
+
+    def __repr__(self):
+        return (
+            f"PreparedBirth(uid={self.uid!r}, path={self.path!r}, "
+            f"type_name={self.type_name!r}, is_scratch={self.is_scratch!r})"
+        )
+
+
+def prepare_birth(
     type_name: str,
     *,
     author: str,
@@ -1416,26 +1521,33 @@ def mint_file(
     activation_uid: str | None = None,
     output_dir: Path | None = None,
     studio_root: Path | None = None,
-    freshen: bool = True,
-) -> tuple[str, Path]:
-    """Governed-cp birth from a registry-selected visible companion template.
+) -> PreparedBirth:
+    """Run every birth check and stamp the bytes, WITHOUT persisting anything.
 
-    Resolve and byte-check the generated registry, select a human companion,
-    validate provenance + exact tokens + stamped YAML, then stage canonical
-    source bytes through freshen_many's existing multi-surface transaction.
-    Embedded capsule §Template sections are never a mint fallback.
+    R1 development contract `f015bc9a82a5` §3: "Factor a prepared-birth seam
+    from mint_file, retaining the single existing registry/provenance/title/
+    UID/stamp/output-containment checks. It returns prepared UID, canonical
+    path and text without persisting canonical source or derived indexes."
 
-    `output_dir` is an explicit scratch-only override and therefore skips index
-    freshening; it may not name the canonical One-Home directory.
-    ``freshen=False`` is rejected unless this explicit scratch override is
-    present. Without it, the selected capsule's ``mint_output_home`` binding
-    wins. Every canonical route is freshened in-gesture.
+    It exists so one gesture can create a task, create-or-update a roadmap and
+    write a planning label inside a SINGLE freshen_many transaction. Without
+    it, a placement is several independent writes and a failure half way
+    through leaves an orphan record with no row -- which is precisely the
+    reversibility the roadmap type promises.
 
-    Raises template_leg.TemplateLegError (registry/type/binding refusal),
-    lets mint()'s own exceptions propagate (collision storm, bad kind, etc),
-    and raises RuntimeError only after rolling canonical source + derived rows
-    back when freshening or exact index-row verification fails.
+    What this is NOT, in the contract's own words: "not canonical
+    freshen=False and not permission to hand-mint or duplicate guards in the
+    groomer." Every check below is the SAME check `mint_file` has always run,
+    executed here once. A caller that wants a governed file on disk still
+    calls ``mint_file``; this seam is for composing a birth into a larger
+    transaction, never for bypassing one.
+
+    Allocating the UID is not persistence: ``mint(kind="file")`` returns
+    collision-checked identifiers and writes nothing (only ``kind="studio"``
+    writes a manifest). The contract's bar is canonical source and derived
+    indexes, and neither is touched here.
     """
+
     if type_name in _SYSTEM_ONLY_TYPES:
         raise ValueError(
             f"type {type_name!r} is system-only and is not mintable through the "
@@ -1445,17 +1557,14 @@ def mint_file(
     # Mike, 2026-09-07: naming belongs to creation, not later cleanup.
     # Keep this at the shared entry point so CLI and library callers refuse
     # before minting an identity or touching a file/index transaction.
-    if type_name == "design-brief" and (
+    if type_name in {"design-brief", "roadmap"} and (
         not isinstance(title, str) or not title.strip()
     ):
+        artifact = "brief" if type_name == "design-brief" else "roadmap"
+        example = "Describe the problem" if type_name == "design-brief" else "Name the roadmap"
         raise ValueError(
-            'design-brief requires a non-empty --title. '
-            'Supply --title "Describe the problem" and retry; no brief was created.'
-        )
-    if not freshen and output_dir is None:
-        raise ValueError(
-            "freshen=False is legal only with an explicit scratch output_dir; "
-            "canonical governed birth must freshen and verify its exact index row"
+            f'{type_name} requires a non-empty --title. '
+            f'Supply --title "{example}" and retry; no {artifact} was created.'
         )
 
     logical_root = Path(studio_root if studio_root is not None else VAULT_ROOT)
@@ -1513,6 +1622,68 @@ def mint_file(
     # hand-rolled f"{uid}.md" -- this writer never routed through here, so
     # readable minting never took effect for it regardless of the flag.
     out_path = target_dir / gp.mint_basename(uid, title, root)
+
+    return PreparedBirth(
+        uid=uid,
+        path=out_path,
+        text=instance_text,
+        type_name=type_name,
+        studio_root=root,
+        is_scratch=output_dir is not None,
+    )
+
+
+def mint_file(
+    type_name: str,
+    *,
+    author: str,
+    title: str | None = None,
+    activation_uid: str | None = None,
+    output_dir: Path | None = None,
+    studio_root: Path | None = None,
+    freshen: bool = True,
+) -> tuple[str, Path]:
+    """Governed-cp birth from a registry-selected visible companion template.
+
+    Resolve and byte-check the generated registry, select a human companion,
+    validate provenance + exact tokens + stamped YAML, then stage canonical
+    source bytes through freshen_many's existing multi-surface transaction.
+    Embedded capsule §Template sections are never a mint fallback.
+
+    `output_dir` is an explicit scratch-only override and therefore skips index
+    freshening; it may not name the canonical One-Home directory.
+    ``freshen=False`` is rejected unless this explicit scratch override is
+    present. Without it, the selected capsule's ``mint_output_home`` binding
+    wins. Every canonical route is freshened in-gesture.
+
+    Raises template_leg.TemplateLegError (registry/type/binding refusal),
+    lets mint()'s own exceptions propagate (collision storm, bad kind, etc),
+    and raises RuntimeError only after rolling canonical source + derived rows
+    back when freshening or exact index-row verification fails.
+    """
+    # Persistence policy, not a birth check, so it stays with the writer:
+    # prepare_birth() has no opinion about freshening because it never writes.
+    if not freshen and output_dir is None:
+        raise ValueError(
+            "freshen=False is legal only with an explicit scratch output_dir; "
+            "canonical governed birth must freshen and verify its exact index row"
+        )
+
+    # Every registry/provenance/title/UID/stamp/containment check lives in the
+    # seam and runs exactly once. mint_file adds the transaction, nothing else.
+    prepared = prepare_birth(
+        type_name,
+        author=author,
+        title=title,
+        activation_uid=activation_uid,
+        output_dir=output_dir,
+        studio_root=studio_root,
+    )
+    uid = prepared.uid
+    out_path = prepared.path
+    instance_text = prepared.text
+    root = prepared.studio_root
+
     if output_dir is not None:
         if out_path.exists() or out_path.is_symlink():
             raise RuntimeError(
@@ -1552,6 +1723,17 @@ def mint_file(
                 break
             time.sleep(0.05 * (attempt + 1))
         if code != 0:
+            current_index = root / "vault/00-index.jsonl"
+            missing_current = (
+                "REFUSAL: required current + archive union surface "
+                f"{current_index} is missing"
+            )
+            if missing_current in diagnostic and not os.path.lexists(current_index):
+                diagnostic += (
+                    "\nThis Studio has no index yet. Run: "
+                    "python3 vault/tools/tropo-rebuild-index.py --apply --vault-path ."
+                    "\nThen re-run your mint."
+                )
             raise RuntimeError(
                 "mint transaction refused; canonical source and all derived "
                 f"surfaces remain unchanged"
@@ -1711,9 +1893,11 @@ def main() -> int:
                    help="author label (required with --type); registered agent-generation "
                         "labels also require activation provenance")
     p.add_argument("--title", default=None, metavar="TITLE",
-                   help="human-readable title; required and non-blank for design-brief "
+                   help="human-readable title; required and non-blank for design-brief and roadmap "
                         "(fills the template's "
-                        "title token where the type carries one; the note type is EXEMPT -- "
+                        "title token where the type carries one; a type whose template has "
+                        "no such token (note, project, and any other of that shape) refuses "
+                        "--title with a clear error -- "
                         "3d430852 step 6 plumbing, the leg's optional token)")
     p.add_argument("--activation-uid", default="",
                    help="artifact provenance activation UID; defaults to "
@@ -1728,7 +1912,48 @@ def main() -> int:
     p.add_argument("--no-freshen", action="store_true",
                    help="scratch-only: skip index freshening when --output-dir is also supplied; "
                         "canonical --type birth always freshens and verifies or fails")
+    p.add_argument("--reissue-legacy-prefix", action="store_true",
+                   help="give a Studio born before the v1.94 composite flip a 4-hex "
+                        "mint_prefix; studio_id and existing uids unchanged, the old "
+                        "prefix kept as legacy_mint_prefix. Idempotent. Standalone action.")
+    p.add_argument("--cutover-evidence", default=None, metavar="DEV,TEST,AUDIT",
+                   help="f0153aece0df: with --kind studio only, ALSO enable the v2 event "
+                        "ledger for this Studio, one time, bound to three of its own "
+                        "vault/files records (dev-spec, test-spec, audit uids, comma-"
+                        "separated) and its exact legacy epoch. Omitted: no marker, "
+                        "legacy mode exactly as before.")
     args = p.parse_args()
+
+    if args.reissue_legacy_prefix:
+        try:
+            data, changed = reissue_legacy_mint_prefix()
+        except StudioIdentityError as e:
+            print(f"ERROR: {e}", file=sys.stderr)
+            return 1
+        if changed:
+            print(f"mint_prefix re-issued: {data['legacy_mint_prefix']!r} -> "
+                  f"{data['mint_prefix']!r} (studio_id {data['studio_id']} unchanged)")
+        else:
+            print(f"mint_prefix {data['mint_prefix']!r} already composite — nothing changed")
+        return 0
+
+    cutover_uids = None
+    if args.cutover_evidence is not None:
+        # Misuse refuses here, before genesis or any marker write.
+        if (args.kind != "studio" or args.type or args.list_types
+                or args.founder is not None or args.set_entity_name is not None):
+            print("ERROR: --cutover-evidence is only valid with --kind studio "
+                  "(the genesis path), and with no --type/--list-types/--founder/"
+                  "--set-entity-name", file=sys.stderr)
+            return 1
+        cutover_uids = [part.strip() for part in args.cutover_evidence.split(",")]
+        if (len(cutover_uids) != 3
+                or any(not gp.is_governed_uid_shape(uid) for uid in cutover_uids)
+                or len(set(cutover_uids)) != 3):
+            print("ERROR: --cutover-evidence takes exactly three distinct governed "
+                  "uids, comma-separated: <dev-spec>,<test-spec>,<audit>; "
+                  f"got {args.cutover_evidence!r}", file=sys.stderr)
+            return 1
 
     if args.founder is not None:
         if args.type or args.list_types:
@@ -1805,19 +2030,60 @@ def main() -> int:
             )
             print(uid)
             print(f"path: {out_path}", file=sys.stderr)
+            if args.type in ('task', 'design-brief', 'dev-spec'):
+                print('SCOPING UNOBSERVED: native mint does not retrieve authoring context. '
+                      'Use python3 vault/tools/tropo-scope.py --existing ' + uid +
+                      ' --as <agent-or-principal> --json before substantive authoring; '
+                      'conversation-only scoping is not observable here.', file=sys.stderr)
             return 0
         except Exception as e:
             print(f"ERROR: {e}", file=sys.stderr)
             return 1
 
     try:
-        for u in mint(args.count, prefix=args.prefix, kind=args.kind,
-                       segment=args.segment, minted_by=args.minted_by):
+        minted_ids = mint(args.count, prefix=args.prefix, kind=args.kind,
+                          segment=args.segment, minted_by=args.minted_by)
+        for u in minted_ids:
             print(u)
-        return 0
     except Exception as e:
         print(f"ERROR: {e}", file=sys.stderr)
         return 1
+    if cutover_uids is None:
+        return 0
+    return _explicit_cutover(minted_ids[0], cutover_uids, args.minted_by)
+
+
+def _explicit_cutover(studio_id: str, evidence_uids: list[str], enabled_by: str) -> int:
+    """The operator-selected, one-time v2 cutover at genesis (f0153aece0df).
+
+    Genesis identity has already been minted or re-read (idempotent), so the
+    report names both facts: the identity line on stdout is unchanged, and the
+    cutover outcome is said on stderr either way. This is the Studio binding
+    its OWN local evidence, not a permission ceremony, and fixture evidence is
+    not a claim that real work qualified.
+    """
+    from lib import event_identity  # noqa: E402 -- genesis-only dependency
+
+    root = _effective_studio_root()
+    try:
+        marker = event_identity.mint_cutover_marker(
+            root, evidence_uids=evidence_uids, enabled_by=enabled_by)
+    except Exception as e:  # noqa: BLE001 -- the operator needs the reason
+        print(f"ERROR: event-ledger cutover request failed: {e}", file=sys.stderr)
+        print(f"  studio identity {studio_id} is in place; no new cutover was "
+              "established by this request.", file=sys.stderr)
+        return 1
+    print(
+        "event-ledger cutover enabled: "
+        f"{event_identity.CUTOVER_MARKER_REL.as_posix()} bound to "
+        f"dev={marker['dev_spec_uid']} test={marker['test_spec_uid']} "
+        f"audit={marker['audit_uid']}; legacy epoch frozen at "
+        f"{marker['legacy_unique_events']} event(s) / "
+        f"{marker['legacy_physical_rows']} row(s); baseline "
+        f"{marker['baseline_main_commit']}",
+        file=sys.stderr,
+    )
+    return 0
 
 
 if __name__ == "__main__":

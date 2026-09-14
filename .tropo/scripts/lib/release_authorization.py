@@ -64,6 +64,10 @@ if str(_VAULT_TOOLS) not in sys.path:
     sys.path.insert(0, str(_VAULT_TOOLS))
 from lib.release_events import RELEASE_EVENTS  # noqa: E402
 from lib.journal_event import run_journal_event_type  # noqa: E402
+from lib.governed_path import (  # noqa: E402
+    is_governed_uid_shape, resolve_governed_path,
+    AmbiguousGovernedPath, UnsafeGovernedPath,
+)
 
 VAULT_ROOT = Path(__file__).resolve().parents[3]
 PIPELINE_RUNS = VAULT_ROOT / "vault" / "pipeline-runs"
@@ -86,6 +90,24 @@ _WORK_EVENTS = ("step_completed", "verification_receipt")
 # not assumed — the structural proof the protocol was followed).
 DOC_TRIGGER_STEP = "0cf86ea5"
 TEST_TRIGGER_STEP = "4f64ec3c"
+
+# F1 step 5b (design r4.1 §5; Argus A179 r4.1 correction 2). A release run whose claim policy
+# was bound at bootstrap (5a: the engine's `policy_context_bound` row) may have NO doc/test legs
+# to fire — a patch or first-minute release binds `required_legs: []`. That answer waives the
+# cascade check for the two trigger steps, and ONLY through `lib.release_applicability.
+# bound_policy`, which validates the row against identity this module resolves independently
+# (the run folder's own run.state.json and the run's vault entry): a copied or edited row cannot
+# establish its own expected identity. The row also joins the work record so a payload edit after
+# mint moves the fingerprint (`_canonical_line`). Pre-F1 runs have no such row: their
+# fingerprints are byte-identical to before this change.
+from lib.release_applicability import (  # noqa: E402
+    CONTEXT_DRIFTED, POLICY_CONTEXT_BOUND_EVENT, bound_policy, canonical_binding_sha,
+    declared_pipeline_uid,
+)
+# The release pipeline root. The engine (9e7003b1.py RELEASE_PIPELINE_ROOT_UID) and
+# lib/release_package.py (RELEASE_PIPELINE_UID) carry the same literal; the 5b drift test pins
+# all three, so this copy cannot outlive a change to either.
+RELEASE_PIPELINE_ROOT_UID = "634913c2"
 
 
 def _verdict(e):
@@ -165,8 +187,8 @@ def _extract_run_uid(run_folder: Path) -> str:
 
     Primary source: run.state.json (pipeline_run_uid field).
     Fallback: parse the folder name — pattern dev-pipeline-<run_uid>-<date>.
-    Returns empty string if neither resolves (key is still minted; fingerprint
-    salt falls back to folder-name hash so it remains run-unique).
+    If neither resolves, the existing folder-name hash remains the last-resort
+    fingerprint salt; it is not presented as a newly minted governed identity.
     """
     state = _read_run_state(run_folder)
     if state.get("pipeline_run_uid"):
@@ -174,9 +196,9 @@ def _extract_run_uid(run_folder: Path) -> str:
     # Folder-name fallback: <type>-<run_uid>-<YYYY-MM-DD>
     parts = run_folder.name.split("-")
     # The folder format: e.g. dev-pipeline-bd21c40c-2026-07-04
-    # run_uid is a 8-hex value — find it among parts
+    # Read the existing governed shape authority, including composite mints.
     for p in parts:
-        if re.fullmatch(r"[0-9a-f]{8}", p):
+        if is_governed_uid_shape(p):
             return p
     # Last resort: hash the folder name for uniqueness
     return hashlib.sha256(run_folder.name.encode()).hexdigest()[:8]
@@ -211,8 +233,71 @@ def _get_or_create_run_nonce(run_folder: Path) -> str:
     return nonce
 
 
-def _trigger_step_satisfied(step_id: str, events: list) -> bool:
-    """True if step_id fired (step_completed) OR was legitimately skipped with authorization.
+def _bound_leg_waiver(run_folder: Path, events: list, activation_uid: "str | None") -> tuple:
+    """(trigger steps the bound claim policy waives, drift reason or None).
+
+    F1 step 5b. Both trigger steps are waived only when the run's policy binding reads VERIFIED
+    through `bound_policy` — every identity check that reader makes (event trace, activation,
+    run uid, the recomputed payload hash, the lock's snapshot, the digest) — AND that binding says
+    `required_legs == []`. The identity it is checked against is resolved HERE, never read from
+    the row: `activation_uid` comes from the caller (the mint and the gate both hold it), the run
+    uid from the run folder's own run.state.json `pipeline_run_uid` — `_extract_run_uid`'s
+    folder-name and hash fallbacks still salt the fingerprint as before but never grant an
+    exemption (Argus r4.1 correction 2: "do not rely on the folder-hash fallback as a governed run
+    identity for granting policy exemptions; no valid context means no new exemption").
+
+    DRIFTED is returned as a reason, not swallowed into "no waiver": bound evidence that no longer
+    matches cannot authorize progress (design Q7), and the caller refuses with it.
+    """
+    if not activation_uid:
+        return frozenset(), None
+    run_uid = str(_read_run_state(run_folder).get("pipeline_run_uid") or "").strip()
+    if not run_uid:
+        return frozenset(), None
+    try:
+        run_path = resolve_governed_path(run_uid, VAULT_FILES.parent.parent, home="vault/files")
+    except (UnsafeGovernedPath, AmbiguousGovernedPath) as exc:
+        return frozenset(), f"the release run cannot be resolved: {exc}"
+    fm = (_load_fm(run_path) or {}) if run_path is not None else {}
+    if not fm:
+        return frozenset(), None
+    # The release/dev decision is made against the ACTIVATION entry's own pipeline, never the
+    # run entry's mutable field (5a correction 1); the activation entry is read here, by the
+    # caller-supplied uid, the same way the run entry is.
+    try:
+        activation_path = resolve_governed_path(
+            str(activation_uid), VAULT_FILES.parent.parent, home="vault/files")
+    except (UnsafeGovernedPath, AmbiguousGovernedPath) as exc:
+        return frozenset(), f"the release activation cannot be resolved: {exc}"
+    activation_fm = (_load_fm(activation_path) or {}) if activation_path is not None else {}
+    context = bound_policy(events, fm, activation_uid=str(activation_uid), run_uid=run_uid,
+                           release_root_uid=RELEASE_PIPELINE_ROOT_UID,
+                           declared_pipeline_uid=declared_pipeline_uid(activation_fm, events) or None)
+    if context.status == CONTEXT_DRIFTED:
+        return frozenset(), context.reason
+    if not context.verified:
+        return frozenset(), None
+    if list((context.binding or {}).get("required_legs") or []):
+        return frozenset(), None
+    return frozenset({DOC_TRIGGER_STEP, TEST_TRIGGER_STEP}), None
+
+
+def _canonical_line(e: dict) -> str:
+    """One work-record line. The policy binding row hashes its RECOMPUTED payload (5b)."""
+    if e.get("event") == POLICY_CONTEXT_BOUND_EVENT:
+        # The recomputed hash, not the stored `binding_sha256` field (design §5, round 3
+        # major): editing the payload after mint moves this line, so verify refuses; editing
+        # it before mint makes the stored and recomputed hashes disagree, so `bound_policy`
+        # reads DRIFTED and the mint refuses. A named branch, because `_step`/`_verdict`
+        # would emit `policy_context_bound||` and say nothing about the payload.
+        return f"{POLICY_CONTEXT_BOUND_EVENT}|-|{canonical_binding_sha(e.get('data') or {})}"
+    return f"{e.get('event')}|{_step(e)}|{_verdict(e)}"
+
+
+def _trigger_step_satisfied(step_id: str, events: list, *, waived=frozenset()) -> bool:
+    """True if step_id fired (step_completed) OR was legitimately skipped with authorization
+    OR the run's bound claim policy waives it (F1 step 5b; `waived` comes from
+    `_bound_leg_waiver`, never from the events themselves).
 
     d2f8a91c-class fix (Talos T28, 2026-07-10): a dev-spec with no doc-pipeline-class
     deliverable (e.g. mount-gate/409ef1cc and its 3 federation siblings, all test-only)
@@ -230,6 +315,8 @@ def _trigger_step_satisfied(step_id: str, events: list) -> bool:
     the engine, not here). A step_skipped event with no matching skip_authorization (forged
     or absent) does not satisfy this and the gate still refuses.
     """
+    if step_id in waived:
+        return True
     if any(_step(e) == step_id and e.get("event") == "step_completed" for e in events):
         return True
     for sk in events:
@@ -249,8 +336,15 @@ def _trigger_step_satisfied(step_id: str, events: list) -> bool:
 
 
 def compute_fingerprint(run_folder: Path, gate: str = GATE_PRODUCE,
-                        event_limit: int = None) -> str:
+                        event_limit: int = None, *, activation_uid: "str | None" = None) -> str:
     """SHA-256 over the run's ordered work record, salted with the run folder's OWN run_nonce.
+
+    activation_uid (F1 step 5b, additive, keyword-only): the caller's independently resolved
+    activation. With it, a VERIFIED claim-policy binding that requires no release leg waives the
+    doc/test cascade check for that run (`_bound_leg_waiver`); without it — every legacy caller —
+    nothing is waived and the check is exactly what it was. The binding row itself is part of the
+    work record either way (`_canonical_line`), and a run without one hashes byte-identically to
+    before this parameter existed.
 
     S9 round-2 (v1.80 addendum, f417a577): the nonce is ALWAYS read fresh from the run_folder
     argument's own run.state.json (via _get_or_create_run_nonce) — never accepted as a
@@ -266,10 +360,10 @@ def compute_fingerprint(run_folder: Path, gate: str = GATE_PRODUCE,
 
     Requires the gate step to have completed AND the doc/test cascade to have fired — else
     the run never legitimately reached the gate and NO fingerprint is mintable (raise)."""
-    events = _read_run_events(run_folder)
-    if event_limit is not None:
-        events = events[:event_limit]
-    work = [e for e in events if e.get("event") in _WORK_EVENTS]
+    all_events = _read_run_events(run_folder)
+    events = all_events[:event_limit] if event_limit is not None else all_events
+    work = [e for e in events
+            if e.get("event") in _WORK_EVENTS or e.get("event") == POLICY_CONTEXT_BOUND_EVENT]
 
     # The run must have actually progressed (not an empty/bootstrap-only run). Minting
     # happens AT the produce gate, so we require progress + the cascade, not produce-already-
@@ -283,12 +377,22 @@ def compute_fingerprint(run_folder: Path, gate: str = GATE_PRODUCE,
     # dev-spec that genuinely has no doc-class deliverable (see _trigger_step_satisfied). This
     # is the structural proof the release protocol was followed, not shortcut. (Verified
     # against real run.jsonl event shapes.)
-    if not _trigger_step_satisfied(DOC_TRIGGER_STEP, events) or not _trigger_step_satisfied(TEST_TRIGGER_STEP, events):
+    # F1 step 5b: a VERIFIED binding that requires no leg waives both triggers. The binding is
+    # read over the FULL journal, not the mint-time slice, so a second binding appended after
+    # mint reads DRIFTED here as well as failing the post-mint allowlist.
+    waived, drift = _bound_leg_waiver(run_folder, all_events, activation_uid)
+    if drift:
+        raise ReleaseAuthorizationError(
+            f"the run's bound claim policy has drifted — {drift}. Bound evidence that no longer "
+            f"matches cannot authorize progress (design r4.1 Q7); no key")
+    if not _trigger_step_satisfied(DOC_TRIGGER_STEP, events, waived=waived) \
+            or not _trigger_step_satisfied(TEST_TRIGGER_STEP, events, waived=waived):
         raise ReleaseAuthorizationError(
             "doc/test pipeline cascade (steps 4.5/4.6) did not fire (nor was legitimately "
-            "skipped with authorization) in the run — the protocol was not followed; no key")
+            "skipped with authorization, nor waived by a verified claim-policy binding) in the "
+            "run — the protocol was not followed; no key")
 
-    canonical = "\n".join(f"{e.get('event')}|{_step(e)}|{_verdict(e)}" for e in work)
+    canonical = "\n".join(_canonical_line(e) for e in work)
     # S9 round-2 salt: the run folder's own secret nonce, read fresh — see docstring.
     nonce = _get_or_create_run_nonce(run_folder)
     salt = f"run_nonce:{nonce}"
@@ -308,7 +412,7 @@ def mint_key(activation_uid: str, gate: str = GATE_PRODUCE) -> dict:
     run_uid = _extract_run_uid(run_folder)
     _get_or_create_run_nonce(run_folder)  # ensure bootstrap has happened before minting
     minted_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-    fp = compute_fingerprint(run_folder, gate)
+    fp = compute_fingerprint(run_folder, gate, activation_uid=activation_uid)
     events = _read_run_events(run_folder)
     key = {
         "activation_uid": activation_uid,
@@ -377,6 +481,27 @@ def _has_human_signoff(run_folder: Path, activation_uid: str | None = None) -> b
                 owner_fm = _load_fm(VAULT_ROOT / "vault" / "files" / f"{owner_uid}.md") or {}
                 if owner_fm.get("principal_class") == "human":
                     executor_principal_uids.discard(owner_uid)
+    # (4) F1 step 14b (ruling f015f679b22e §2): the public fire requires coverage of
+    # ITS OWN criterion — the human criterion of the terminal leaf 3dd817cb in the
+    # run's PRESERVED declarations — never "any accepted signoff in the run". A
+    # test/encounter acceptance (cold-walk, harness) is not fire authorization. A
+    # legacy record counts only in its original scope (step 3dd817cb); a new-format
+    # answer counts only if it lists the fire criterion, still matches the snapshot
+    # it bound, and names the active candidate when the run has one. A journal that
+    # never declared the terminal leaf accepts only a legacy answer scoped to it.
+    from lib import signoff_targets as _targets  # noqa: PLC0415 — vault/tools/lib, on sys.path above
+    decls = _targets.declarations_from_rows(events)
+    fire_ids = _targets.fire_criterion_ids(decls)
+    candidate = _active_candidate_sha(events)
+    context = _targets.current_context(events, run_folder=run_folder)
+    # SETTLED HISTORY KEEPS ITS ORIGINAL READING. §2's sentence is about a PENDING
+    # outward act: "insufficient scope for a pending outward action requires an
+    # explicit correctly scoped answer". A journal whose closure is already recorded
+    # (v1.95's, whose four signoffs are on external-test and the cold-walk and whose
+    # fire step was never paused) has no pending act; re-reading it under the new
+    # rule would demand a re-signing of completed history, which "future-run source
+    # amendments do not rewrite". The pre-14b reading stands for it, and only for it.
+    settled = _outward_act_recorded(events)
     for e in events:
         if e.get("event") == "human_signoff" and _verdict(e) in ("accepted", "accepted_with_exceptions"):
             # (1) Trust ONLY ev.actor — never any self-reported field in data.
@@ -389,8 +514,62 @@ def _has_human_signoff(run_folder: Path, activation_uid: str | None = None) -> b
             # as an executor is a self-signoff (two-label spoof) — rejected.
             if signer_principal_uid in executor_principal_uids:
                 continue
+            if settled and not _targets.is_new_format(e):
+                return True
+            if fire_ids:
+                if not any(_targets.covers(e, cid, decls, candidate_sha256=candidate, context=context)[0]
+                           for cid in fire_ids):
+                    continue
+            else:
+                scoped = str((e.get("data") or {}).get("step") or e.get("step") or "")
+                if _targets.is_new_format(e) or scoped != _targets.PUBLIC_FIRE_STEP:
+                    continue
             return True
     return False
+
+
+def _outward_act_recorded(events) -> bool:
+    # Reuse the publisher-close identity recognizer. A foreign marker or an
+    # earlier publication is not permission for today's pending outward act.
+    from lib.release_close_recognition import closed_evidence
+    from lib.signoff_targets import PUBLIC_FIRE_STEP, RELEASE_PIPELINE
+    evidence, _ = closed_evidence(
+        events, {"run_status": "complete", "step_status": {PUBLIC_FIRE_STEP: "verified"}},
+        publish_steps=[PUBLIC_FIRE_STEP], publisher="tropo-publish-release.py",
+        pipeline_uid=RELEASE_PIPELINE)
+    if not evidence:
+        return False
+    close_position = events.index(evidence["event"])
+    receipt = evidence["event"]["data"]["receipt_sha256"]
+    published_position = next(i for i, e in enumerate(events[:close_position])
+                              if run_journal_event_type(e) == "tropo.release.published"
+                              and (e.get("data") or {}).get("receipt_sha256") == receipt)
+    candidate_events = {"tropo.release.candidate_built", "tropo.release.candidate_invalidated",
+                        "tropo.release.package_superseded", "tropo.release.package_frozen"}
+    if any(run_journal_event_type(e) in candidate_events for e in events[published_position + 1:]):
+        return False
+    published_candidate = _active_candidate_sha(events[:published_position + 1])
+    return bool(published_candidate and published_candidate == _active_candidate_sha(events))
+
+
+def _active_candidate_sha(events) -> str | None:
+    """The live candidate's digest from the run's own rows, or None when the run
+    has none yet. Read through the canonical resolver; a refusal there is the
+    publish door's to raise, not this gate's, so it reads as 'no candidate'."""
+    try:
+        from lib import release_package as _pkg  # noqa: PLC0415
+    except ImportError:
+        return None
+    run_uid = ""
+    for e in events:
+        if e.get("event") == "run_created":
+            run_uid = str((e.get("data") or {}).get("pipeline_run_uid") or "")
+            break
+    try:
+        active = _pkg.active_candidate(events, run_uid)
+    except Exception:  # noqa: BLE001
+        return None
+    return str((active or {}).get("candidate_sha256") or "") or None
 
 
 
@@ -438,7 +617,6 @@ _ENGINE_EVENT_TYPES = frozenset({
     "test_executed", "test_aggregate",
     "workflow_complete", "activation_superseded",
 })
-_STEP_UID_RE = re.compile(r"^[0-9a-f]{8}$")
 
 
 def _post_mint_event_allowed(ev: dict) -> bool:
@@ -506,9 +684,14 @@ def _post_mint_event_allowed(ev: dict) -> bool:
     step_uid = _step(ev)
     if not step_uid:
         return True
-    if not _STEP_UID_RE.match(str(step_uid)):
+    if not is_governed_uid_shape(step_uid):
         return False
-    step_fm = _load_fm(VAULT_FILES / f"{step_uid}.md")
+    try:
+        step_path = resolve_governed_path(
+            step_uid, VAULT_FILES.parent.parent, home="vault/files")
+    except (AmbiguousGovernedPath, UnsafeGovernedPath, OSError):
+        return False
+    step_fm = _load_fm(step_path) if step_path is not None else {}
     return bool(step_fm and step_fm.get("type") == "pipeline")
 
 
@@ -558,7 +741,8 @@ def require_release_authorization(activation_uid: str, gate: str = GATE_PRODUCE,
         # run_nonce, read fresh from its run.state.json — never over anything read from the
         # key. compute_fingerprint does this internally (it never accepts a nonce argument),
         # so there is no code path here that could accidentally trust the key's claim.
-        live = compute_fingerprint(run_folder, gate, event_limit=mint_event_count)
+        live = compute_fingerprint(run_folder, gate, event_limit=mint_event_count,
+                                   activation_uid=activation_uid)
         if not stored or stored != live:
             raise ReleaseAuthorizationError(
                 "key fingerprint does not match the run's work record "
@@ -579,8 +763,10 @@ def require_release_authorization(activation_uid: str, gate: str = GATE_PRODUCE,
                     )
         if require_human_signoff and not _has_human_signoff(run_folder, activation_uid):
             raise ReleaseAuthorizationError(
-                "public ship requires a human_signoff event in the run — none found "
-                "(the human key was not turned)")
+                "public ship requires an accepted, independent human_signoff covering the "
+                "public-fire criterion (terminal leaf 3dd817cb) on the active candidate — none "
+                "found (a test or encounter acceptance is not fire authorization; the human key "
+                "was not turned)")
         if require_human_signoff and version:
             check_changelog(version)
         return key

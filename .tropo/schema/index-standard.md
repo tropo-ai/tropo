@@ -1,5 +1,5 @@
 ---
-uid: "[8-char hex — assigned at ship time]"
+uid: "[uid — assigned at ship time]"
 title: "Index Standard"
 type: schema
 status: active

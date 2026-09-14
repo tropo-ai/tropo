@@ -3,20 +3,20 @@
   "archive_cache_reuse_disabled": true,
   "archive_record_count": 1,
   "archive_source_skip_count": 0,
-  "assembled_record_count": 505,
+  "assembled_record_count": 537,
   "authoritative_for": {
     "federation": false,
     "local": true,
     "ratchet_baseline": false,
     "release": false
   },
-  "current_record_count": 504,
+  "current_record_count": 536,
   "derived_from_uncommitted": true,
   "mode": "initial-worktree-derived",
-  "parsed_record_count": 505,
-  "run_started_at": "2026-09-09T18:10:56Z",
+  "parsed_record_count": 537,
+  "run_started_at": "2026-09-14T18:00:32Z",
   "schema_version": 2,
-  "source_inventory_sha256": "d47102c3c2de33810767583d38734753553fd3489a2a1da850c82df36f6076b6",
+  "source_inventory_sha256": "df56467aa6b8a95fecabbb5df0eb73b598adbb76d801c47e6a013bfb35ab04f6",
   "uncommitted_inputs": [
     {
       "content_sha256": "713614edfbe2477526eebd330dac2841a01d25fa28c4a8d419cdcce3c9f90ba8",
@@ -25,9 +25,147 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "32a11c3a659c1ad5a7bb1e699d9531aad02692efbe88b438eb9dd998c981a336",
+      "content_sha256": "b111d15ac87db41204c7f625dd05da7e73c00132197f9d83b63b16e09fb11ce2",
+      "mode": "100644",
+      "path": ".tropo-studio/memory/entries/1b4c7e29.md",
+      "symlink_target_sha256": null
+    },
+    {
+      "content_sha256": "cc8094f5ba7a5f20cc9dc2bab1179473be33755d857be79ba3815df7bb8126ef",
+      "mode": "100644",
+      "path": ".tropo-studio/memory/entries/1b6da940.md",
+      "symlink_target_sha256": null
+    },
+    {
+      "content_sha256": "d1e80e73743da78e2fc7266832b5953fdbfbc2539ce070950fd258c1a5d0b6a5",
+      "mode": "100644",
+      "path": ".tropo-studio/memory/entries/3285c707.md",
+      "symlink_target_sha256": null
+    },
+    {
+      "content_sha256": "86c7ac7bfa2d32216fb5bf21ed878874e11873d168b3b3bb2c02ca59d700dd43",
+      "mode": "100644",
+      "path": ".tropo-studio/memory/entries/3ad1ede1.md",
+      "symlink_target_sha256": null
+    },
+    {
+      "content_sha256": "48fd345fe608e638b969d5d4a47cc9a8799840ad271f1ae811a3f816c4ef1ee1",
+      "mode": "100644",
+      "path": ".tropo-studio/memory/entries/4b20f2ab.md",
+      "symlink_target_sha256": null
+    },
+    {
+      "content_sha256": "019948cab917564f20fd28c71c3cd80d9821be58e52d2681cda1c015365d800d",
+      "mode": "100644",
+      "path": ".tropo-studio/memory/entries/54f514e8.md",
+      "symlink_target_sha256": null
+    },
+    {
+      "content_sha256": "88a09d7d88b5252645538dcb46914f0bc99a2db3887795764e05b27818f642fb",
+      "mode": "100644",
+      "path": ".tropo-studio/memory/entries/5b141be5.md",
+      "symlink_target_sha256": null
+    },
+    {
+      "content_sha256": "4f5fe57a126e0850152f1a5fc97eba0f4acf8a274ce18e3381fa11686bf64625",
+      "mode": "100644",
+      "path": ".tropo-studio/memory/entries/5f8a1d63.md",
+      "symlink_target_sha256": null
+    },
+    {
+      "content_sha256": "99b8dfdafb4895e6f67ad0ed972fdb05a96a9f63a2e404a7a49b4788ee013730",
+      "mode": "100644",
+      "path": ".tropo-studio/memory/entries/623f47c4.md",
+      "symlink_target_sha256": null
+    },
+    {
+      "content_sha256": "97cb0368098a8a723318482ac3682167b0d7ea52aa4c3734256eccf7ba65db7b",
+      "mode": "100644",
+      "path": ".tropo-studio/memory/entries/7b69bd19.md",
+      "symlink_target_sha256": null
+    },
+    {
+      "content_sha256": "c0d81ffde971ab3ce1900cc99bddc0daa5fb97b03dbd22d621cb61ad1ce523ed",
+      "mode": "100644",
+      "path": ".tropo-studio/memory/entries/7f3b9c21.md",
+      "symlink_target_sha256": null
+    },
+    {
+      "content_sha256": "4b772af0419e074f5a07616b79901ae7b25db8bb38952375ede8d107706318f7",
       "mode": "100644",
       "path": ".tropo-studio/memory/entries/839a65f9.md",
+      "symlink_target_sha256": null
+    },
+    {
+      "content_sha256": "606478886673c61041b080c4e1063e15956f7de6d1416d10a34b0c174bfc2f69",
+      "mode": "100644",
+      "path": ".tropo-studio/memory/entries/a952bfd5.md",
+      "symlink_target_sha256": null
+    },
+    {
+      "content_sha256": "aefdf35f835ed034b6d0a831b783341962337943f45b994f98862a8c15caad86",
+      "mode": "100644",
+      "path": ".tropo-studio/memory/entries/bca49394.md",
+      "symlink_target_sha256": null
+    },
+    {
+      "content_sha256": "a036daa2e66ae3ff985434538ab3424fca5cf82925efa3fb407f2c596d06ab8e",
+      "mode": "100644",
+      "path": ".tropo-studio/memory/entries/d7b2a584.md",
+      "symlink_target_sha256": null
+    },
+    {
+      "content_sha256": "2b4e2a8286939c2a7350d4c4483adee18b6ac41ac939d464c5f0e82e63ccaf0c",
+      "mode": "100644",
+      "path": ".tropo-studio/memory/entries/deb77758.md",
+      "symlink_target_sha256": null
+    },
+    {
+      "content_sha256": "3ed3c5987abcfa71e8d577333c009f45ac4b0d1d7ca03ba9ca5be5b4c37ddfb2",
+      "mode": "100644",
+      "path": ".tropo-studio/memory/entries/e6c0fef2.md",
+      "symlink_target_sha256": null
+    },
+    {
+      "content_sha256": "a8d12b9f8fa3fdf4a8a9237e235915bcb5a1ba8a43f0a54f74a27d6b25c94f89",
+      "mode": "100644",
+      "path": ".tropo-studio/memory/entries/f0153da692c7.md",
+      "symlink_target_sha256": null
+    },
+    {
+      "content_sha256": "54da53b57d25c79e65e08c317b7a75f17f3c8fc0f4c1e9208573484f9cb16ee7",
+      "mode": "100644",
+      "path": ".tropo-studio/memory/entries/f015794903b2.md",
+      "symlink_target_sha256": null
+    },
+    {
+      "content_sha256": "2a23ec808a83a95deb49da6c6631929dafe455f4cc3286988462b772ab8bd087",
+      "mode": "100644",
+      "path": ".tropo-studio/memory/entries/f01591218f07.md",
+      "symlink_target_sha256": null
+    },
+    {
+      "content_sha256": "ed55a4be21e5b727ec8c953313757d1935a1489e7f6a9167543d28aefe6aa4fe",
+      "mode": "100644",
+      "path": ".tropo-studio/memory/entries/f015c08c02c8.md",
+      "symlink_target_sha256": null
+    },
+    {
+      "content_sha256": "a3f8262edb8fe22214d9fbdc086fb8e1bd7a3888a7078bc8be67e64231dd3c88",
+      "mode": "100644",
+      "path": ".tropo-studio/memory/entries/f015cb737702.md",
+      "symlink_target_sha256": null
+    },
+    {
+      "content_sha256": "5c328876f33f7ab4727ec6b1772e9f7631b9e381e3855893793d2e4ecbc4322f",
+      "mode": "100644",
+      "path": ".tropo-studio/memory/entries/f015eb797361.md",
+      "symlink_target_sha256": null
+    },
+    {
+      "content_sha256": "ab5091653aef27177531616a2b2a3aaa0d20186336b50af0416cfa0862a6bf28",
+      "mode": "100644",
+      "path": ".tropo-studio/memory/entries/fd8a56ef.md",
       "symlink_target_sha256": null
     },
     {
@@ -49,19 +187,19 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "7f83d40414f338b854c04b2f7a3335fcb83e9a6d077281835c9f2071c02e3d18",
+      "content_sha256": "563755565f4151f71edbb0dae90e115baf4d9ba4cfe714430014bef90f56f66c",
       "mode": "100644",
       "path": ".tropo/SELF-HEALING.md",
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "f83db0d89fca0d8e1668d5c8cfb2ce2cdf0319ac9a8e8e22d9598925611692d2",
+      "content_sha256": "6862e5cc4f103f3db5ce0c5eee214485dee4988583882ce6f6ea1ac264939a71",
       "mode": "100644",
       "path": ".tropo/TROPO-CONTROL.md",
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "4b1fb1105479fcc8af069ea7fe543204d95fc265cb1aa6e8206d5d70c876a48b",
+      "content_sha256": "5feef9d515440a8aada2a65461f317cc80ff1d6b9fdce72a99b1dac8b92f04dd",
       "mode": "100644",
       "path": ".tropo/WAKE-DISCIPLINE.md",
       "symlink_target_sha256": null
@@ -73,7 +211,7 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "1387684cc666a14703c0965ceb4e226c8566d86a991d9bdeed817afb03adfe63",
+      "content_sha256": "65814f327d81a2fceaf66237c9713b3f3e16ec687dabcc8ed670cdbb4fc1d411",
       "mode": "100644",
       "path": ".tropo/boot-config.md",
       "symlink_target_sha256": null
@@ -109,13 +247,13 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "d9526392d14f849679807cc61851d3eadc55e0f251a824bb99e6746f734a54b0",
+      "content_sha256": "91582ff820312e5eee3158e017458cef1a5f169ab85dc64a4683343379f0b2e2",
       "mode": "100644",
       "path": ".tropo/playbooks/agent-activation.playbook.md",
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "bf75b0e88f5a3333f5fce953759916c366c9f13936de53f00eedd7496505ef3e",
+      "content_sha256": "e7a101d65cda705e413c4f8b2a3fb2b2d8392323d1fa8c9b557ea64ae17081f6",
       "mode": "100644",
       "path": ".tropo/playbooks/agent-retire.playbook.md",
       "symlink_target_sha256": null
@@ -139,7 +277,7 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "bc778481411a383b58ff6817ea320bc4de2a292bc7cfd2dcb9862d8dae029778",
+      "content_sha256": "5481c94b15aa31e4fdab22f8636134b3ef5d4fbb2118a943e86ad682463d2932",
       "mode": "100644",
       "path": "AGENTS.md",
       "symlink_target_sha256": null
@@ -151,55 +289,49 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "0e19b7c8bd7ffc6ed3f2ebc94fe29f678e25f8a0565da94cface06441c7c27c9",
+      "content_sha256": "7c9f567a58e2f3bf72c4c09abb3488d7810ff5caa6258be383a22325c9ca509c",
       "mode": "100644",
       "path": "CHANGELOG.md",
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "c2c77de6aa9c9da0208e0317021f319feacca167e26d485ba135aea5abb39e52",
+      "content_sha256": "8040d0576696559e39bb932440e2ef359bc7bf9f435c80bcf36780e4a9f70a99",
       "mode": "100644",
       "path": "CLAUDE.md",
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "0f475a8b1a65d1785b88598693f51e1e80dcefbaa8b918d5fac7cb0bda247029",
+      "content_sha256": "17ea7ee64531ff01ed4bd5a32dd0fcd2bdafacccdb2bcc2a26fbdec491a16959",
       "mode": "100644",
       "path": "GEMINI.md",
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "0ef03656f59b91fd1ca767186e9d849d571bdadd43403c28726c98ee6e23201a",
+      "content_sha256": "705783bd32addf683c1c586c8375661be45baa9700694d1e7b1770ef0bcfa19e",
       "mode": "100644",
       "path": "KNOWN-LIMITATIONS.md",
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "93fffeac7b80e8321b89b0b312af69d09c6b82474647c389d89a252956a05a31",
-      "mode": "100644",
-      "path": "MANIFEST.md",
-      "symlink_target_sha256": null
-    },
-    {
-      "content_sha256": "c1985e7efb396d54543af3f88207c2f7c11c5db2123861e950fae01c0856c38f",
+      "content_sha256": "7fab687eab75fcba91fe9225f294416b4d1ca7578190ac811cbf669072c1b634",
       "mode": "100644",
       "path": "README.md",
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "392c9ed9c1d66471dd316abb114dfdf74d0d62d2645d55cfe45c541ba9b6380c",
+      "content_sha256": "689673f293c220d7cea9c3ae30a4796a8affaf1aa964929deafd6edef6723f47",
       "mode": "100644",
       "path": "RELEASING.md",
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "89a8b2c65bf1e2db95b8fb50b880f68938c460d1489bc09a42c3ff71fee22f8e",
+      "content_sha256": "3ed2f0d0f62f7e9eeb0686b5d3fa42a11d1a2bf959b94767cb19fcc1d19d3134",
       "mode": "100644",
       "path": "START-TROPO.md",
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "694f88e3c8fce0afb3b7255653e9f431ec3e4a40cbdae64162c9bb0ead9cb241",
+      "content_sha256": "480ff4b1c6ace4f388cc61241cc715289198a90a86445fbdcd385c45169e9ea7",
       "mode": "100644",
       "path": "STUDIO.md",
       "symlink_target_sha256": null
@@ -217,13 +349,19 @@
       "symlink_target_sha256": null
     },
     {
+      "content_sha256": "c87131bfafc375b6647fea8ce6085de9bb0ede5a18326d6bb80b3bd4a244360a",
+      "mode": "100644",
+      "path": "agents/CAPSULE.md",
+      "symlink_target_sha256": null
+    },
+    {
       "content_sha256": "e295b3b1c3721bc1122eeaa159731286370e5950572da49e0384555f51402ad9",
       "mode": "100644",
       "path": "agents/directors/CAPSULE.md",
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "141d06823345fdf4994f88da46b2ae478e49c3b9f2368841c5139472ef008def",
+      "content_sha256": "474792f2543be5e8c2d4974840cb159fea286cb46290926577b27405faf1a2c2",
       "mode": "100644",
       "path": "agents/sa/commission-quickref.md",
       "symlink_target_sha256": null
@@ -259,19 +397,19 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "a2fa3afdb6bef23f51e51df85bed8b935bae938461406ae9b9d50c168475ce23",
+      "content_sha256": "d15ab0b246084dc811cec2b4b9e63b76236d6f4acd28ab677d67c8d83215a323",
       "mode": "100644",
       "path": "agents/tropo/briefing-package/current-release-notes.md",
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "d3b73f4630d43eae382cadd861f028d66717ae799e396caca0478b93e549a19f",
+      "content_sha256": "0c83a66a64bd4cf86188b642629a47227fa9eabc66d02d00e78c1fe9d10480cb",
       "mode": "100644",
       "path": "docs/architecture-review-v5/tropo-l1-architecture-review.md",
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "9d8cc7aade9a63794b05a574fd7c0179606fbd1b6b479dc221baec142bd79dc2",
+      "content_sha256": "df4827bfce8b41198f54dfaaddedfa7fcdc5840f3243ed815684a03a09c619f0",
       "mode": "100644",
       "path": "docs/tropo-studio-map.md",
       "symlink_target_sha256": null
@@ -295,7 +433,7 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "e4b97a84557624c26b7fa26265053311b07b3d2d3cf649479718623cf445775b",
+      "content_sha256": "b57fde9e19895722259d539295e13e2de3b096e5b9427a6048757b4a06214158",
       "mode": "100644",
       "path": "vault/actions/tropo-create-design-brief.md",
       "symlink_target_sha256": null
@@ -355,7 +493,7 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "4e0a1ec491fe024e83d6fb62c1e2b062b8d5a6dff2fc9c18fe9c8302a486debc",
+      "content_sha256": "3b48b9b59fe3c15b7e6c3c66484eb6bde518c248c87128bcf4c7bd3d497d0ecb",
       "mode": "100644",
       "path": "vault/capsules/tropo-activation-log.capsule.md",
       "symlink_target_sha256": null
@@ -367,7 +505,7 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "4c50c7bee3c5b5298e09c272a3ccb998c8a225b556ce87c7421d6027425d99b4",
+      "content_sha256": "be199f3aa9d559f6f9fe8251319029d0c3db346c0c336430729a98d02b128a0b",
       "mode": "100644",
       "path": "vault/capsules/tropo-agent-configurator.capsule.md",
       "symlink_target_sha256": null
@@ -385,31 +523,31 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "988e781de2e9f659842d172ad32d99668fe6c76cdff1540e751d8c3fad670882",
+      "content_sha256": "c10abb921d07a402b999f74e53b122021ff36c786ffe48c36530a81b7914588a",
       "mode": "100644",
       "path": "vault/capsules/tropo-board-definition.capsule.md",
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "b43c764ace45606a259dce57861dd8637e0a99fb57803100b3bb3b02387a81d9",
+      "content_sha256": "064d75df6cc8b39745f224efcfffd6e646295e6c142a72c0f28c3468dc940cea",
       "mode": "100644",
       "path": "vault/capsules/tropo-board-snapshot.capsule.md",
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "a1587e6515e06fab1d93d1e60678485552810e18550fc48a45de618e9ca1fea2",
+      "content_sha256": "6eeeca94286047eee8c273b72e1563d19104d12f62c342c08c93b3a1b25944b4",
       "mode": "100644",
       "path": "vault/capsules/tropo-build.capsule.md",
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "9d65ef6ffc5847dcd49d9fbdb6b094fd7bff9779f3063727e94739c3fdbb8b67",
+      "content_sha256": "fb58ef074e8b5f1014cfffdeced52569757bc36e4907bbb90ae2cbb9fc8c0ca7",
       "mode": "100644",
       "path": "vault/capsules/tropo-capsule-definition.capsule.md",
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "a261682357c840f8f7ebdd7b02b9b45a6e195c30d8a707bfdb843555a56120d3",
+      "content_sha256": "33b828ccdea9bc40059666b8403da57634d46d46b51e576d497a739d6dba2453",
       "mode": "100644",
       "path": "vault/capsules/tropo-charter.capsule.md",
       "symlink_target_sha256": null
@@ -433,19 +571,19 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "a4b16c1aa97a232fbe89fca1a3c41b0b8a50a646beec143c9eb68b392de6b949",
+      "content_sha256": "eead358a76e80b58f8446da25c5af9b098697141f22ec66a19e0580dbb069050",
       "mode": "100644",
       "path": "vault/capsules/tropo-completion-report.capsule.md",
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "509df7b2a57d02e844aae77457143bcb36035ff2292c92e0f9cef7c9abe8835c",
+      "content_sha256": "2ea7f15e8d11c2084e582a3abacf878d6cac366bd7cc50e1ac9aa71fbbb650cf",
       "mode": "100644",
       "path": "vault/capsules/tropo-concept.capsule.md",
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "7d5995e5141e40b2f5ffbfd6d47fd13d698c4205628177bc09153fd548263d98",
+      "content_sha256": "ba7563e4f819c34285b591d3904d66462eb62541c3443183a6af5b409111df8b",
       "mode": "100644",
       "path": "vault/capsules/tropo-core.capsule.md",
       "symlink_target_sha256": null
@@ -457,19 +595,19 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "8590fbd4778450275aba1d2f98d02c8eeaa760ea4c29e40f75329524c831522f",
+      "content_sha256": "0a10147792dfdcc11e824ec657e11cfb5d7052b1e57874a458f5194c82a970d6",
       "mode": "100644",
       "path": "vault/capsules/tropo-design-brief.capsule.md",
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "a76973fd372dd1e77e4626fcf5bf7b32a8cd54040fe53bb0d3080db50f60315b",
+      "content_sha256": "62a3582611fd0cdfa005057d983e3395b0f0b969e2816d75a7d715f42b9e8bd0",
       "mode": "100644",
       "path": "vault/capsules/tropo-design-spec.capsule.md",
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "894020322656ef797191ac33534da8000f771a1492aaa07a396d85e6613c1b61",
+      "content_sha256": "378a22af6cab68fe2ede36380011dd14c46fb6b12c76dd7f5058f9fccbfd83b7",
       "mode": "100644",
       "path": "vault/capsules/tropo-dev-spec.capsule.md",
       "symlink_target_sha256": null
@@ -493,19 +631,19 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "a2d09f0301d0a5b4b0c81bf1656f54931787ac9854c4449905f1a35ff4e41627",
+      "content_sha256": "17994871521e7b9e8b6550ab6ccd8e37b74b769d8c718b9225630bc53dfcbb33",
       "mode": "100644",
       "path": "vault/capsules/tropo-entity.capsule.md",
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "f64c7959e1e09224c153b42ea71b6533052263a5cf8b96637957b3435668d432",
+      "content_sha256": "a742b7c6e5c27b1d0d2e164602539383d9c789bc98c670925b6408ac7829b893",
       "mode": "100644",
       "path": "vault/capsules/tropo-events.capsule.md",
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "e455cc86db03e6e7c6668964fbbfa76a49759fd8da444f48e16f1dc0d01d9e49",
+      "content_sha256": "4b35afc7b1618b8e17d7f8c84204549f1a142e026afadfef7b684a9761607daa",
       "mode": "100644",
       "path": "vault/capsules/tropo-external-artifact.capsule.md",
       "symlink_target_sha256": null
@@ -523,13 +661,13 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "22329bc3d633600b7c890b9e36fd9e95d9af38bb028364611be0a91e4ca55d18",
+      "content_sha256": "63583ca342b89c88a6fe841793c144a5372a7f28986ff1bc310714c1f3e6f990",
       "mode": "100644",
       "path": "vault/capsules/tropo-how-to.capsule.md",
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "4bd776a5fc15545222e87d79399f4a7f167feda4f119599141a52c3b16ab6168",
+      "content_sha256": "daeff3ca2ffbde35b5f286a13a095d3582ffdb7d470cda0b0560b4ac2fdae509",
       "mode": "100644",
       "path": "vault/capsules/tropo-kb-article.capsule.md",
       "symlink_target_sha256": null
@@ -541,25 +679,25 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "314e2360f1584933bf47651d844ac139af55a95893ef3b829689c50e67149360",
+      "content_sha256": "c1748fd35b8f9251d01f080d0018cb931a626e567a4771eed51bb1fde5aa2db8",
       "mode": "100644",
       "path": "vault/capsules/tropo-loop-run.capsule.md",
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "1ad117e785d32d355cd81d5de31ebfef5a8542a48f1e7f9ca0c849ed3493ccc7",
+      "content_sha256": "064dbd53e5b87b4ddb9ba6b81520ce6ce15693293e52e57fcfd90c82ac1e9a8d",
       "mode": "100644",
       "path": "vault/capsules/tropo-loop.capsule.md",
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "7c9a96fc2155ddbaa68d0d352524126060edd8c63949d301d16b2eafcbc45407",
+      "content_sha256": "06c6af74e2838a469a8e8a59d0284e8b961dbbd0c057c084adf6cba0384907d6",
       "mode": "100644",
       "path": "vault/capsules/tropo-memory.capsule.md",
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "20e8b0c45abab107e7135308a34385d9637a6ff0605b4e7ec3982c220ca6dc7c",
+      "content_sha256": "9bf8bfb495d7c43d73a6c44806c87e85bee3294e104e78494edea203fcf3ef38",
       "mode": "100644",
       "path": "vault/capsules/tropo-node.capsule.md",
       "symlink_target_sha256": null
@@ -577,19 +715,19 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "8f5d7387fab24dd8a371d9c6a1754000bae0e54851ea5f0116e57f2231bf9ed2",
+      "content_sha256": "47cf275de742fd5f29a1dc9d4dedbed0d3dd2eb2966c4ef3555d79fae72c170e",
       "mode": "100644",
       "path": "vault/capsules/tropo-os-config.capsule.md",
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "6952009dea895e201ef14afeed51cad0967d2aca59a87bd83c3e6d6a5681925c",
+      "content_sha256": "72f1a808e5d32b2996fd7592e43568185e1bb5251f6efe7da6393f39eb5c2494",
       "mode": "100644",
       "path": "vault/capsules/tropo-pipeline-run.capsule.md",
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "47abc79518d8de432ad9bea2f2bbb9a7fc650ad0bd473bc2e8f1fdd18ab43b49",
+      "content_sha256": "3b0586de7337653f3734ad81995fe51317b7fb2f29b5d15e678e194e771e10cd",
       "mode": "100644",
       "path": "vault/capsules/tropo-pipeline.capsule.md",
       "symlink_target_sha256": null
@@ -601,7 +739,7 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "9a18b6926c198546d2bdc9722a5a838a57fe410ae5b4a51c3baca030b6f41b60",
+      "content_sha256": "5e69b2fdc7023e618c1486edc39e2e861aaa5dfa450d592a424dc5c199d8e844",
       "mode": "100644",
       "path": "vault/capsules/tropo-playbook.capsule.md",
       "symlink_target_sha256": null
@@ -625,13 +763,13 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "8f00b7f08c2ced539b5b9602cfd51e400716854221df362b8be91b2a5061cb62",
+      "content_sha256": "e6944a6610037966863a0c730b950c85ef43e0250846021b932ea81695fe381d",
       "mode": "100644",
       "path": "vault/capsules/tropo-publish-pipeline.capsule.md",
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "b91be62396628af45592d93e82e7e9241f6541a3600eb3348e0842e455aff249",
+      "content_sha256": "175ecc20fad62b942d6c858ce992139a330c5d49f1c5e6bd80d7900cc5c38248",
       "mode": "100644",
       "path": "vault/capsules/tropo-reconcile-report.capsule.md",
       "symlink_target_sha256": null
@@ -643,19 +781,19 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "6d3450022482edad7a5ab8f4a89fb12f38dcf08b16add93e334691f4b67645b2",
+      "content_sha256": "0165758fba2e01aec4b91d72d87ab6d5724bcf5482f035f8bd8032d4f8497df1",
       "mode": "100644",
       "path": "vault/capsules/tropo-release-plan.capsule.md",
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "1f6c1de0dc83989993f1e2e22f12208c27a4b882be78a6c2ce6d3a58868a33d5",
+      "content_sha256": "da853225b0703afe643538323d5325c7146a6b4a8ec7c89fe8e6d7de91c5a0c5",
       "mode": "100644",
       "path": "vault/capsules/tropo-release-profile.capsule.md",
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "861461e23ed34e9d857649ec5edd3bd56c31a086c75495840807e45c1fadb42e",
+      "content_sha256": "8420305f5d4f2bfefaf363374421a0c47ef925fa4931289d5ecbb791875ce832",
       "mode": "100644",
       "path": "vault/capsules/tropo-release.capsule.md",
       "symlink_target_sha256": null
@@ -667,7 +805,13 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "1c9bdaed8956936f698e9d11495a530bcfbfaf755b65b5d740964d0a74210458",
+      "content_sha256": "c3b087c6a2c210290b31ed3b5ae7a9b2308bae1d3560520cbf7ad5182d136094",
+      "mode": "100644",
+      "path": "vault/capsules/tropo-roadmap.capsule.md",
+      "symlink_target_sha256": null
+    },
+    {
+      "content_sha256": "184afa14997b018e6e6391336b8e52c23e156a89f474c99977dabcc8459b07f8",
       "mode": "100644",
       "path": "vault/capsules/tropo-session-agent.capsule.md",
       "symlink_target_sha256": null
@@ -685,7 +829,7 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "5dd303ce1f9124a310f156f8f83c5f94eaa85cf4d533f94cf65d2518894ee2cc",
+      "content_sha256": "1ea3ddb9f6fcac2afdbfd26b50c74b4ec03c73cdd1e9c58246f9648c5f11c0d7",
       "mode": "100644",
       "path": "vault/capsules/tropo-task.capsule.md",
       "symlink_target_sha256": null
@@ -703,25 +847,25 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "bf50cf393c3e9c91698f9322896e2f0de6de2d0cfbab6ead3d23dc9c965506bc",
+      "content_sha256": "afd8475adb9d8fcfd8152f136b408178d8bc2ac14971f938ea5627ecd55e1863",
       "mode": "100644",
       "path": "vault/capsules/tropo-test-run.capsule.md",
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "ef260fdd37ffaf5985d7fa9ebb9b732c831d4fcb0f2cdaa95a11d65fe02331e2",
+      "content_sha256": "5616dff8623e43ffe1340ab3fcef9ed75dd594eba62ca1fbfba02fea64380be0",
       "mode": "100644",
       "path": "vault/capsules/tropo-test-scenario.capsule.md",
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "9334475bd25fd10bb7ba260f8fe560c6632f94de72e8746e8d3e1134ae95674b",
+      "content_sha256": "672d679dbab2c51c6d70c5ea47a816796c6b92fb99f113648a2d331a0fecf48a",
       "mode": "100644",
       "path": "vault/capsules/tropo-test-spec.capsule.md",
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "39f8071be8ddbaed116f87f9acc04b5b52d87861c8e5b070bf9e56fa29ad3a93",
+      "content_sha256": "ffee4878ffd6dc8d8cc76bc063c3efbdc6aa76f47c8cc1fda086bdb29d890679",
       "mode": "100644",
       "path": "vault/capsules/tropo-tool.capsule.md",
       "symlink_target_sha256": null
@@ -919,7 +1063,7 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "2f3e80867587fc5c7b4bf9462d07a039817815bc0ed30047893f5018b5733c44",
+      "content_sha256": "0f36fe93bfc28439f2b43a420d8adb45c25f0a7d60762a6fb7813adde56d4635",
       "mode": "100644",
       "path": "vault/files/2d4f8c91.md",
       "symlink_target_sha256": null
@@ -1489,7 +1633,7 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "06dffb5defbdbe73e591003fc4543455f47a42648bd292dafe35735d98e3f2cf",
+      "content_sha256": "c8a6d9cc494c9b5dd1398ebde39ae0e2441549ff18723f1546f751af83614251",
       "mode": "100644",
       "path": "vault/files/7de2c49f.md",
       "symlink_target_sha256": null
@@ -1831,7 +1975,7 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "8622e0912a192000945d0e32f92fc2fdca3fe3168f43c45a6bd6f9a3f6c51a03",
+      "content_sha256": "424bd4996a1c76ae45ab211a2c93036c04bd167ba7058fbae4ecda6192bf4fa6",
       "mode": "100644",
       "path": "vault/files/b8e5f3a2.md",
       "symlink_target_sha256": null
@@ -2041,7 +2185,7 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "cb7bca44789e9ad7ce4522db0e08dac681b41131afaac9c03821ceb34502a9cf",
+      "content_sha256": "5104efc6e07e02823889c28fcfd706904a0724adccc3309c1c9d893f9982d36a",
       "mode": "100644",
       "path": "vault/files/e8d2a19f.md",
       "symlink_target_sha256": null
@@ -2089,13 +2233,7 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "9188983e714ffd9c271756ef5485e8ae458185f2a7f6824401720b817eb7a90a",
-      "mode": "100644",
-      "path": "vault/files/emit-pushes-drain-fetches-the-tools-carry-the-bus-protocol-f0151812d521.md",
-      "symlink_target_sha256": null
-    },
-    {
-      "content_sha256": "aee44eceb5246703e80eabafd4f1625594632e75270b77dc232e9eba73eba515",
+      "content_sha256": "ecafbb5746646dd0232615fb698d381261dfac1207bbe11d9a8384388c9d3fe4",
       "mode": "100644",
       "path": "vault/files/f2a7d3c8.md",
       "symlink_target_sha256": null
@@ -2167,9 +2305,9 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "7c59d78779dfe9d194d3142b4b189780049d00116f6f70026270f5962790c56c",
+      "content_sha256": "cbe49a99b2234a94949d2498e479d0c354c4da197d118689d5debe5d798614ed",
       "mode": "100644",
-      "path": "vault/files/spec-lock-appends-to-the-plans-dev-spec-uids-f01592dca86d.md",
+      "path": "vault/files/release-board-the-shipped-definition-f015aeba18cf.md",
       "symlink_target_sha256": null
     },
     {
@@ -2257,7 +2395,7 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "0ad8fa06467d6579ce374cdffe01e14779a43f194c1e467725a26a6b28f39d7b",
+      "content_sha256": "c20258e5ca53568e32b0149813ea7c2581b67a29561d5415e923dd98cae8654f",
       "mode": "100644",
       "path": "vault/playbooks/99341618.md",
       "symlink_target_sha256": null
@@ -2299,7 +2437,7 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "5e56e9f6789eca253de54ed025abb3db2b924d5b172b5fb7cd51aff3cc768be8",
+      "content_sha256": "a845d6abad082e152781a5692813f14cbb67cde5160ed2580bf58786ba0c0df6",
       "mode": "100644",
       "path": "vault/playbooks/e2c7d185.md",
       "symlink_target_sha256": null
@@ -2317,9 +2455,15 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "8772b30c07359625f20912a20f180be8d811175426be69da8d105691101f7981",
+      "content_sha256": "26b1b8754a607ad5f849c1a79a55da78650a4537a99340113321c3a269eb8765",
       "mode": "100644",
       "path": "vault/playbooks/po-first-boot-orientation-f015f6f98b9b.md",
+      "symlink_target_sha256": null
+    },
+    {
+      "content_sha256": "c2730babafba31407ad3243e7cd8060d7351220bdcc7ddae4faba6545068e705",
+      "mode": "100644",
+      "path": "vault/playbooks/supervised-studio-upgrade-f015d66283d0.md",
       "symlink_target_sha256": null
     },
     {
@@ -2419,7 +2563,7 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "9c8dd0b5a064ec8af8621b05e66e290e83f95352bd8482425b4b99b220e5db54",
+      "content_sha256": "ec161c325b84e843ee2cfd5d563b09fce6fa3f20cd6b3c9d9c62b9a355ac1a67",
       "mode": "100644",
       "path": "vault/skills/tropo-channel-projection-migration.md",
       "symlink_target_sha256": null
@@ -2449,13 +2593,13 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "67d9a34404943d5f7c56840f0cb9660793d8abda26fdd06b08f077cff2811975",
+      "content_sha256": "79e6f368519c6e728b9122e08c7b3daad28e27cef0a2ca3bfcce660f60411002",
       "mode": "100644",
       "path": "vault/skills/tropo-create-governed-folder.md",
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "397e0a5daf574351624a4156b6e76e1325d6063c02301eed4ae1377366869be6",
+      "content_sha256": "8ce42c8a3c68e61d6fa5fe46359eed758e358469ff90eb151b72802b3a72cf35",
       "mode": "100644",
       "path": "vault/skills/tropo-create-snapshot.md",
       "symlink_target_sha256": null
@@ -2491,7 +2635,7 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "875ee92c771d5e3af49fe71c03d9d25b35f50b94492c4afe0dd1a291d93a5b39",
+      "content_sha256": "cd3ab4483a7f68633b928bdd7ec0aad3d292a2ed84fa0e4ee66e8ec9ed89f313",
       "mode": "100644",
       "path": "vault/skills/tropo-librarian.md",
       "symlink_target_sha256": null
@@ -2503,7 +2647,7 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "1b3d1b31304e5468973feb6409c0dde0eb45cf01348957d837987529c15fb748",
+      "content_sha256": "f034cb62786090aaecd413cd1dd829a868d38cf941d6ae74899b4d5642f2989e",
       "mode": "100644",
       "path": "vault/skills/tropo-memory-sovereignty-floor-test.md",
       "symlink_target_sha256": null
@@ -2533,7 +2677,7 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "d39b803c694126934be9b2054d1efdc525296f8680adc28209f4cdb084abd4b7",
+      "content_sha256": "ac63fbaea660833e9f2b786425da26f33964449475db880172675a5e6869ce08",
       "mode": "100644",
       "path": "vault/skills/tropo-register-file.md",
       "symlink_target_sha256": null
@@ -2557,7 +2701,7 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "4025b53dc81000f1a59b20b0db69013f311c35078580fa5505bae857dda8df78",
+      "content_sha256": "b4c6c02aa383636864117ed7871adfc2edc3cdd182d232aec6188b4b1ddb80a0",
       "mode": "100644",
       "path": "vault/skills/tropo-voice-review.md",
       "symlink_target_sha256": null
@@ -2599,7 +2743,7 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "8f17e29afd84debad1e370e62b6db6b41931e390bb218f8dbf9300a12eac1c44",
+      "content_sha256": "7c6cbe3fc1a3cee0b6d0dcc9026085a8c6cad76d89fceef275b8737ef40c36ed",
       "mode": "100644",
       "path": "vault/tools/2e5c81d3.py",
       "symlink_target_sha256": null
@@ -2659,7 +2803,7 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "169718ac9a85dddd8ab096ed6477a4336eb924ddfd49c2554e60ce281b2623d6",
+      "content_sha256": "4aa377a061e988556866ee3f758afe2e0e19eb171b3e369a96c2050f775b6cb2",
       "mode": "100644",
       "path": "vault/tools/9e7003b1.py",
       "symlink_target_sha256": null
@@ -2713,7 +2857,7 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "50f05e9a9d4c57902780eb13e3a110e3fb0fe02b315f1330b0260f6a0f2fc4c1",
+      "content_sha256": "1fcdd80c733c1e44ee28f7e9fd0a203c633bb0a9fb4a4efcbddf2c72a0ad6b4a",
       "mode": "100644",
       "path": "vault/tools/loop_metering_gateway.py",
       "symlink_target_sha256": null
@@ -2755,7 +2899,7 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "2ad15196385278450141f847ac9a807a51dbbdc2fee39077e55c96cbccc0f38b",
+      "content_sha256": "8c02a3f9cbc244ca21f56100be70d4cd58343b555182913c30ffc91d077a9736",
       "mode": "100644",
       "path": "vault/tools/tropo-apply-image.py",
       "symlink_target_sha256": null
@@ -2791,15 +2935,21 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "660f5653242153b43d5c91a1b25e163cd451bb0c377d5c271c77c35c658fa233",
+      "content_sha256": "f9b41e62e10a5a04ba96c94e9f0de12a3625653746579ea38ca5e792faaf2631",
       "mode": "100644",
       "path": "vault/tools/tropo-build-candidate-box.py",
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "0c61cc92845c07a3ddeb39c399a313ded7d0ffb48e36be75ca0bff3d9837cbd1",
+      "content_sha256": "cc3cf62d69f386639159e5dfb5c87b9306bbe3e991a7d75cf6beef8943da75c0",
       "mode": "100644",
       "path": "vault/tools/tropo-build-release.py",
+      "symlink_target_sha256": null
+    },
+    {
+      "content_sha256": "dd36b875300938af0256f8a8dc0f443dee51616d4f27dc28772c692c970d52e0",
+      "mode": "100644",
+      "path": "vault/tools/tropo-candidate-rehearsal.py",
       "symlink_target_sha256": null
     },
     {
@@ -2809,19 +2959,25 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "5848db2ac0bb04ebf1aa1af82f2fee0cd8ab6d1ffe846bf530d64586abfc53eb",
+      "content_sha256": "68bea243728be3b79bbfabeef88d8be29fbf9586c73991c88b87131a27c5cebc",
       "mode": "100644",
       "path": "vault/tools/tropo-check-events.py",
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "746ef1fd2de49cb0b346559faf1eb89a4161987b7b4f80f681771ad937b1f005",
+      "content_sha256": "2badb52467a697a1a797e8fe976c28611e6a1411d54d68b4ed6ae3260a9a3480",
       "mode": "100644",
       "path": "vault/tools/tropo-check-harness-receipt.py",
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "f22249304631574596331894b1b6cfec69dada133276832f390f0c0f1e5cb22f",
+      "content_sha256": "2854c44f8b2efbd8cac3e028ed226677b20ade73471e921b80a159a374a410fb",
+      "mode": "100644",
+      "path": "vault/tools/tropo-check-memory-freshness.py",
+      "symlink_target_sha256": null
+    },
+    {
+      "content_sha256": "2ab6dfeafef9616486513b903b19ee6bbdd05ef42ec36cf0b566dbef7c7a5ac8",
       "mode": "100644",
       "path": "vault/tools/tropo-check-one.py",
       "symlink_target_sha256": null
@@ -2845,7 +3001,7 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "a1f4f2f3745aa3af407aab5fc08402b1de28e207f854bb3cb846b448d833e5c9",
+      "content_sha256": "bc78f678bdcc15ec5363b1b45c688732bbea4f99ea97ba9ca02acd1841f516b7",
       "mode": "100644",
       "path": "vault/tools/tropo-compact-continue.py",
       "symlink_target_sha256": null
@@ -2857,7 +3013,7 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "00fbf15d3b4d293e7e7f9e95fa342af6a934897dab30a1fedda1bfbf71228544",
+      "content_sha256": "15c58a488ff80dee4ea6ee60d630c4b89a670e4c76d3570c83d9ed5ec41bc0e5",
       "mode": "100644",
       "path": "vault/tools/tropo-distiller-metered-canary.py",
       "symlink_target_sha256": null
@@ -2881,7 +3037,7 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "a53ca2ba32ea3291b674741bb6fc201076613e41d07c44a5f1823b62b53065f4",
+      "content_sha256": "18191fd574812cffeedb7720e190ad2141db682a1e1b5dd33ec292b4351d2549",
       "mode": "100644",
       "path": "vault/tools/tropo-emit-event.py",
       "symlink_target_sha256": null
@@ -2923,13 +3079,13 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "f6de3bd60a4ff875dfbbc203740ae4b7e0c3e8e7b4046e3d3313475f564d5e49",
+      "content_sha256": "a99ee68d41b3b8a8f16e1b0b1fe41507a42368d83491aa473a1432e3f70f382a",
       "mode": "100644",
       "path": "vault/tools/tropo-freeze-release-candidate.py",
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "54cde0e52ad57882cb64619884ea9dea948529f621620ac5ed08324951be89ec",
+      "content_sha256": "a8ddc29666481dfd50c93da366eebadc40ca638f568221d26ba772ac485d4537",
       "mode": "100644",
       "path": "vault/tools/tropo-gardener-body-judge.py",
       "symlink_target_sha256": null
@@ -2959,7 +3115,7 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "9e65bf06247a9aa87ccd15fc6fda296b0a3bdd45b63e3df4c5ee4ddd61181280",
+      "content_sha256": "6b0a2a1b11b0919e97f2a6e30d7015e9d10ca702d3a341dcb7dfb73618882855",
       "mode": "100644",
       "path": "vault/tools/tropo-generate-relations-header.py",
       "symlink_target_sha256": null
@@ -2971,7 +3127,7 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "f8792eeeaadfc7d59fa40a1a987d26d51aadef50ffbb2f01abff9318bfe2d3d1",
+      "content_sha256": "5cc360a0390a80efa2b99f7be772c157acdf18401e410f832bd938fd39ab74ee",
       "mode": "100644",
       "path": "vault/tools/tropo-genesis-companions.py",
       "symlink_target_sha256": null
@@ -2980,6 +3136,12 @@
       "content_sha256": "b10af4753fec49f32de22b079bf526980600b9ce4a9541122a27e44fdba12b72",
       "mode": "100644",
       "path": "vault/tools/tropo-group-authority.py",
+      "symlink_target_sha256": null
+    },
+    {
+      "content_sha256": "f6d59133168f3bde40e87cb9b1987b6d9f9dd3cd418631f393f143eda1ed2b17",
+      "mode": "100644",
+      "path": "vault/tools/tropo-haiku-cold-read.py",
       "symlink_target_sha256": null
     },
     {
@@ -3001,19 +3163,19 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "a574784d02dd7f6b6341fb738185bb19e200dde23fbb01f764e3c4552d05de8b",
+      "content_sha256": "31320e9c7df4876fcf3e21e666dbafd2435afd5069b293de24ab55760903a984",
       "mode": "100644",
       "path": "vault/tools/tropo-lineage.py",
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "beef6eb1554f3f08c805ad01048b0b1df2155e95e433dd25d94c86c7575be29e",
+      "content_sha256": "ef6f65998a0d531de4c21b3df2e4e7dbf58dff229f7ac06a099517474094f641",
       "mode": "100644",
       "path": "vault/tools/tropo-lock-dev-spec.py",
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "3edbf1c05f09e011b1d1c20355f54867cb00aef7599219813826cb1f12ec81bd",
+      "content_sha256": "99be42266a2a06c0d487bef789d04f5cbc192c53813a6320fc7420034356cb35",
       "mode": "100644",
       "path": "vault/tools/tropo-lock-release-plan.py",
       "symlink_target_sha256": null
@@ -3037,7 +3199,7 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "adc0eb27deabcc6a49f00fd9bc3daec5d785d2db54627588cc50f98343fda5fa",
+      "content_sha256": "13a817b5c6e7d49df4ab5f15d3c3e4c14f40467f5fff54c5eeb9cf0d74558f86",
       "mode": "100644",
       "path": "vault/tools/tropo-mint-id.py",
       "symlink_target_sha256": null
@@ -3061,25 +3223,25 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "b79b37ec794916bf0a900c3d83b0e7905c38abb7917db0e2b7ef66e4b4bf2dd5",
+      "content_sha256": "3c313855a6e8176cd68efb1807ef1745f5bfad10233e92aa6e4da252d0cf38a2",
       "mode": "100755",
       "path": "vault/tools/tropo-orient.py",
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "11de5a3979e0c69496c4ff7841d78a8473fd73e9567588a01b10ab7039593009",
+      "content_sha256": "29b208c612710b02dab53462217b6dc6db64e2582d6db1ab33a0dad47e79b4c3",
       "mode": "100644",
       "path": "vault/tools/tropo-precompact-snapshot.py",
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "76e7a516e67eda3da857d855b4dbd6900713da7785ea1669efbc333efc4aa92f",
+      "content_sha256": "4601806577a8aa766a35967f478d79f8c67d37c713a486e49da3b3da502f0cf9",
       "mode": "100644",
       "path": "vault/tools/tropo-preflight.py",
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "2b1b3ea5bb8d3627faf7b7dc7f481971f6a38f68f3d3b4471d629c54096d95e3",
+      "content_sha256": "0336ef168363406f9dd640eb6a3319e6c07d69f9c5b584acb9da3cb9d9a4483f",
       "mode": "100644",
       "path": "vault/tools/tropo-publish-release.py",
       "symlink_target_sha256": null
@@ -3115,7 +3277,7 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "48602c3b566dd35688b8afd5029209d95fb7fd9aacae7d9b23d1369becbbde95",
+      "content_sha256": "6b919ff49374675e4a19a38744d070dae1af0afa9fadd8c42a6b2622866f8265",
       "mode": "100644",
       "path": "vault/tools/tropo-rebuild-index.py",
       "symlink_target_sha256": null
@@ -3157,13 +3319,13 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "0fa5e247afe77e18efb1dd3df1bb797c5be95fdbf1ccce955b143cb00c8f0221",
+      "content_sha256": "95619476a833a494253172711eda665590cb85adda58e25a2127ab5a665daea9",
       "mode": "100644",
       "path": "vault/tools/tropo-release-preflight.py",
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "462812133c4434716cae6aab415bd23fafccead114e21f50d2049f3211391058",
+      "content_sha256": "9fe5a092718b57278cd28880a40ce9f682503847e5f0a87fb0124946db96a12c",
       "mode": "100644",
       "path": "vault/tools/tropo-release-run.py",
       "symlink_target_sha256": null
@@ -3175,7 +3337,7 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "f43355fb9e37b1527b051a965e05deef01136290d5d76c791fbfe6de2693c2e7",
+      "content_sha256": "34940b0f72686ff90ce7c392920cfbcde1d2e00493af29509b3d46716766a048",
       "mode": "100644",
       "path": "vault/tools/tropo-release.py",
       "symlink_target_sha256": null
@@ -3187,7 +3349,19 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "da36462547550595f87f5b86489b4e41b212e875580f1cd944b965d9929152a6",
+      "content_sha256": "9ccc98f5081a0a1d5e7364235e6a28b0d0538d1be0d989fb2f214919e0bc7356",
+      "mode": "100644",
+      "path": "vault/tools/tropo-render-backlog-board.py",
+      "symlink_target_sha256": null
+    },
+    {
+      "content_sha256": "4e07288c4874e0bc72cfe36c82b7807ddceabce0cd77a905e0f264726e0d06d7",
+      "mode": "100644",
+      "path": "vault/tools/tropo-render-roadmap.py",
+      "symlink_target_sha256": null
+    },
+    {
+      "content_sha256": "465f006ba8fd086c6741f283dd05b12fea50aa874150d77008d73503270fd0e5",
       "mode": "100644",
       "path": "vault/tools/tropo-render-studio-map.py",
       "symlink_target_sha256": null
@@ -3205,7 +3379,7 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "d726412d822c7a0c18832b97bb9123733852f866a8d522ad756aaf68e3698cff",
+      "content_sha256": "b4648c2f1a0a478a734a6cfd1499fabfbd051f6a58a4bc70a2fd4646733ddba4",
       "mode": "100644",
       "path": "vault/tools/tropo-retire-driver.py",
       "symlink_target_sha256": null
@@ -3214,6 +3388,12 @@
       "content_sha256": "6337d30efafcc02b14ee6993d17cb429dd729fb96756912def0a58fce610e410",
       "mode": "100644",
       "path": "vault/tools/tropo-retire.py",
+      "symlink_target_sha256": null
+    },
+    {
+      "content_sha256": "e22714f1a340cf0ac19ffbe960e22bdee65febb11de5aa2adcd38c61c0600b2f",
+      "mode": "100644",
+      "path": "vault/tools/tropo-roadmap.py",
       "symlink_target_sha256": null
     },
     {
@@ -3229,13 +3409,19 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "5a537cd78b2fcd185b9bc6c54854089953c223743603a7d0e3f66cb050796f31",
+      "content_sha256": "07194fdfe261d8eb368182da32c6d8d514e13805416106bed5a9db1967243266",
       "mode": "100644",
       "path": "vault/tools/tropo-scan-import-state.py",
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "e296370b24fe3a332077f1f2ffd4214859ed4bd3d39f532e1a94ac22d34b3547",
+      "content_sha256": "4d05e948f15f0c018b6a1500d5501027fdd5844a95156c5c6037cea88a2fa370",
+      "mode": "100644",
+      "path": "vault/tools/tropo-scope.py",
+      "symlink_target_sha256": null
+    },
+    {
+      "content_sha256": "6e272c18510424d2d3f754d79043cddf7b83014545008b9e9641e0917da380f9",
       "mode": "100644",
       "path": "vault/tools/tropo-ship.py",
       "symlink_target_sha256": null
@@ -3253,13 +3439,13 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "0e0f3270d2d67b92a0bf6726b2b31d698ef2aa8cfa2b582632700b68531876d0",
+      "content_sha256": "fbea5e5413908e45b20b941d8d3800656d1bb1165ac9cba577a748193813dff0",
       "mode": "100755",
       "path": "vault/tools/tropo-studio-status.py",
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "78f7aeca46aa7953174b4fbe3856f3162f09c7d712433e22c6bc770e6d3135cb",
+      "content_sha256": "d47c6a3b30bd07dd3d4a3a2afbe8d568b9f0cd93169952f74ec979fefad5fcae",
       "mode": "100644",
       "path": "vault/tools/tropo-supersede-release-package.py",
       "symlink_target_sha256": null
@@ -3313,7 +3499,7 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "10944117276e7c0970b0af407ca92c9f9b3a711eb6aab08a67893423e0b607a2",
+      "content_sha256": "c6b9d3008f8e1c86b666d3c070a08e3575e65624e1b9bd31cc057de41d5090ac",
       "mode": "100644",
       "path": "vault/tools/tropo-validate.py",
       "symlink_target_sha256": null
@@ -3343,11 +3529,34 @@
       "symlink_target_sha256": null
     }
   ],
-  "wall_clock_seconds": 2.787266292,
+  "wall_clock_seconds": 3.122097417,
   "worktree_derived": true,
   "worktree_derived_paths": [
     ".gitattributes",
+    ".tropo-studio/memory/entries/1b4c7e29.md",
+    ".tropo-studio/memory/entries/1b6da940.md",
+    ".tropo-studio/memory/entries/3285c707.md",
+    ".tropo-studio/memory/entries/3ad1ede1.md",
+    ".tropo-studio/memory/entries/4b20f2ab.md",
+    ".tropo-studio/memory/entries/54f514e8.md",
+    ".tropo-studio/memory/entries/5b141be5.md",
+    ".tropo-studio/memory/entries/5f8a1d63.md",
+    ".tropo-studio/memory/entries/623f47c4.md",
+    ".tropo-studio/memory/entries/7b69bd19.md",
+    ".tropo-studio/memory/entries/7f3b9c21.md",
     ".tropo-studio/memory/entries/839a65f9.md",
+    ".tropo-studio/memory/entries/a952bfd5.md",
+    ".tropo-studio/memory/entries/bca49394.md",
+    ".tropo-studio/memory/entries/d7b2a584.md",
+    ".tropo-studio/memory/entries/deb77758.md",
+    ".tropo-studio/memory/entries/e6c0fef2.md",
+    ".tropo-studio/memory/entries/f0153da692c7.md",
+    ".tropo-studio/memory/entries/f015794903b2.md",
+    ".tropo-studio/memory/entries/f01591218f07.md",
+    ".tropo-studio/memory/entries/f015c08c02c8.md",
+    ".tropo-studio/memory/entries/f015cb737702.md",
+    ".tropo-studio/memory/entries/f015eb797361.md",
+    ".tropo-studio/memory/entries/fd8a56ef.md",
     ".tropo/CAPSULE.md",
     ".tropo/HUMAN-NAVIGATION.md",
     ".tropo/MODES-AND-PROTOCOLS.md",
@@ -3372,13 +3581,13 @@
     "CLAUDE.md",
     "GEMINI.md",
     "KNOWN-LIMITATIONS.md",
-    "MANIFEST.md",
     "README.md",
     "RELEASING.md",
     "START-TROPO.md",
     "STUDIO.md",
     "TROPO-CAPABILITIES.md",
     "agents/AGENTS.md",
+    "agents/CAPSULE.md",
     "agents/directors/CAPSULE.md",
     "agents/sa/commission-quickref.md",
     "agents/sa/sa.channel-health-monitor/sa.channel-health-monitor.md",
@@ -3454,6 +3663,7 @@
     "vault/capsules/tropo-release-profile.capsule.md",
     "vault/capsules/tropo-release.capsule.md",
     "vault/capsules/tropo-research.capsule.md",
+    "vault/capsules/tropo-roadmap.capsule.md",
     "vault/capsules/tropo-session-agent.capsule.md",
     "vault/capsules/tropo-ship-artifact.capsule.md",
     "vault/capsules/tropo-subsystem-hub.capsule.md",
@@ -3691,7 +3901,6 @@
     "vault/files/ea9e9f61.md",
     "vault/files/ebfa7fcc.md",
     "vault/files/eca73d77.md",
-    "vault/files/emit-pushes-drain-fetches-the-tools-carry-the-bus-protocol-f0151812d521.md",
     "vault/files/f2a7d3c8.md",
     "vault/files/f3906b76.md",
     "vault/files/f3a2c819.md",
@@ -3704,7 +3913,7 @@
     "vault/files/fa3a49c8.md",
     "vault/files/fbb13cca.md",
     "vault/files/operating-agreement-public-edition-f0155ddd04f7.md",
-    "vault/files/spec-lock-appends-to-the-plans-dev-spec-uids-f01592dca86d.md",
+    "vault/files/release-board-the-shipped-definition-f015aeba18cf.md",
     "vault/playbooks/166c07db.md",
     "vault/playbooks/40ff3db1.md",
     "vault/playbooks/45d21cd8.md",
@@ -3730,6 +3939,7 @@
     "vault/playbooks/f0153a7639a2.md",
     "vault/playbooks/f01558f0ee26.md",
     "vault/playbooks/po-first-boot-orientation-f015f6f98b9b.md",
+    "vault/playbooks/supervised-studio-upgrade-f015d66283d0.md",
     "vault/session-agents/06104842.md",
     "vault/session-agents/24891f65.md",
     "vault/session-agents/24b57c2a.md",
@@ -3810,9 +4020,11 @@
     "vault/tools/tropo-boot-read-report.py",
     "vault/tools/tropo-build-candidate-box.py",
     "vault/tools/tropo-build-release.py",
+    "vault/tools/tropo-candidate-rehearsal.py",
     "vault/tools/tropo-check-doc-currency.py",
     "vault/tools/tropo-check-events.py",
     "vault/tools/tropo-check-harness-receipt.py",
+    "vault/tools/tropo-check-memory-freshness.py",
     "vault/tools/tropo-check-one.py",
     "vault/tools/tropo-check-publish-state.py",
     "vault/tools/tropo-check-spec-verifiability.py",
@@ -3840,6 +4052,7 @@
     "vault/tools/tropo-generate-update-manifest.py",
     "vault/tools/tropo-genesis-companions.py",
     "vault/tools/tropo-group-authority.py",
+    "vault/tools/tropo-haiku-cold-read.py",
     "vault/tools/tropo-import-walker.py",
     "vault/tools/tropo-join-teammate.py",
     "vault/tools/tropo-lineage-backfill.py",
@@ -3874,14 +4087,18 @@
     "vault/tools/tropo-release-validation-gate.py",
     "vault/tools/tropo-release.py",
     "vault/tools/tropo-render-architecture-review.py",
+    "vault/tools/tropo-render-backlog-board.py",
+    "vault/tools/tropo-render-roadmap.py",
     "vault/tools/tropo-render-studio-map.py",
     "vault/tools/tropo-render-systems-explorer.py",
     "vault/tools/tropo-restore.py",
     "vault/tools/tropo-retire-driver.py",
     "vault/tools/tropo-retire.py",
+    "vault/tools/tropo-roadmap.py",
     "vault/tools/tropo-run-rag-pipeline.py",
     "vault/tools/tropo-run-suites.py",
     "vault/tools/tropo-scan-import-state.py",
+    "vault/tools/tropo-scope.py",
     "vault/tools/tropo-ship.py",
     "vault/tools/tropo-sleeve-attribution.py",
     "vault/tools/tropo-smoke.py",

@@ -30,7 +30,7 @@ import json
 import os
 import sys
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 import yaml
 
@@ -79,6 +79,14 @@ def main():
     vault_root = Path(__file__).resolve().parent.parent.parent
     loop_uid = sys.argv[1]
     loop = resolve_loop(vault_root, loop_uid)
+    production = False
+    if loop_uid == '0c938a95':
+        sys.path.insert(0, str(vault_root/'vault/tools'))
+        from lib.distiller_model_policy import resolve_policy
+        policy = resolve_policy(studio_root=vault_root)
+        if not policy.production_enabled:
+            raise SystemExit('Distiller production unavailable: ' + '; '.join(policy.disabled_reasons))
+        production = True
     
     print(f"\n--- LOOP ACTIVATION: {loop['name']} (v{loop['version']}) ---")
     print(f"Goal: {loop['goal']['authored_by']} signed.")
@@ -94,12 +102,13 @@ def main():
     
     # Generate run metadata
     run_uid = str(uuid.uuid4())[:8]
-    date_str = datetime.now().strftime('%Y-%m-%d')
+    now = datetime.now(timezone.utc)
+    date_str = now.strftime('%Y-%m-%d')
     folder_name = f"{loop['name'].replace(' ', '-').lower()}-{run_uid}-{date_str}"
     run_dir = vault_root / 'vault' / 'loop-runs' / folder_name
     run_dir.mkdir(parents=True, exist_ok=True)
     
-    now_iso = datetime.now().isoformat() + 'Z'
+    now_iso = now.isoformat().replace('+00:00', 'Z')
     
     # 2. Seed run.jsonl
     run_jsonl = run_dir / 'run.jsonl'
@@ -136,6 +145,9 @@ def main():
             
         f.write(json.dumps({
             "event": "loop_contract_locked",
+            "loop": loop['uid'],
+            "loop_version": loop['version'],
+            **({'admission_mode': 'production'} if production else {}),
             "time": now_iso,
             "goal": loop['goal'],
             "verifier": loop['verifier'],
@@ -176,7 +188,17 @@ Snapshot of loop definition {loop['uid']} v{loop['version']} at run start.
     print(f"\n✓ Loop-run ACTIVATED at: vault/loop-runs/{folder_name}/")
     print(f"Brakes: {max_iters} iters / ${max_budget:.2f} / {max_mins} mins")
     print(f"\nLaunch command:")
-    print(f"  claude-code --run-dir vault/loop-runs/{folder_name}")
+    if production:
+        import shlex
+        print('  Gateway (real credential belongs only in its environment):')
+        print('  ' + shlex.join(['mitmdump','--listen-host','127.0.0.1','--listen-port','8080',
+            '-s',str(vault_root/'vault/tools/loop_metering_gateway.py'),'--set','loop_run_dir='+str(run_dir)]))
+        print('  Existing Orient preview (add the task/question and scope):')
+        print('  TROPO_RUN_UID=' + run_uid + ' ' + shlex.join(['python3',
+            str(vault_root/'vault/tools/tropo-orient.py'),'--root',str(vault_root),'--packet','--read']))
+        print('  No model call is authorized by activation. Review the exact preview, then supply --yes --quote-token only after approval.')
+    else:
+        print(f"  claude-code --run-dir vault/loop-runs/{folder_name}")
 
 if __name__ == "__main__":
     main()

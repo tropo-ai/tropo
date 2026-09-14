@@ -372,6 +372,24 @@ def today():
     return now()[:10]
 
 
+from lib.lifecycle_target import lifecycle_lock, resolve, TargetError
+
+
+def serialized(fn):
+    def call(args):
+        try:
+            # Resolve target first so missing context leaves no lock artifact.
+            if fn.__name__ == 'cmd_retire':
+                resolve(Path(args.root).resolve(), args.agent, getattr(args, 'generation', None),
+                        allow_retired=True, use_binding=not bool(getattr(args, 'generation', None)))
+            with lifecycle_lock(Path(args.root).resolve(), args.agent):
+                return fn(args)
+        except TargetError as exc:
+            raise SystemExit(str(exc)) from exc
+    return call
+
+
+@serialized
 def cmd_born(args):
     root = Path(args.root).resolve()
     path = lineage_path(root, args.agent)
@@ -431,14 +449,15 @@ def cmd_born(args):
     return 0
 
 
+@serialized
 def cmd_retire(args):
     root = Path(args.root).resolve()
     path = lineage_path(root, args.agent)
     lines = read_lines(path)
-    live = current(lines)
-    if not live:
-        raise SystemExit(f"{args.agent} has no recorded birth; nothing to retire.")
-    gen = live["gen"]
+    live = resolve(root, args.agent, getattr(args, 'generation', None), allow_retired=True,
+                   use_binding=not bool(getattr(args, 'generation', None)))
+    gen = live['gen']
+    original = live['retirement']
 
     letter_ref = None
     if args.letter:
@@ -512,19 +531,42 @@ def cmd_retire(args):
                 tmp.unlink(missing_ok=True)
         letter_ref = str(dest.relative_to(root))
 
-    record = {"t": "retired", "gen": gen, "at": now()}
-    if letter_ref:
-        record["letter"] = letter_ref
-    if args.note:
-        record["note"] = args.note
-    append(path, record)
-    sync_entry(root, args.agent,
-               {"status": "retired",
-                "last_session": f"'{today()}'",
-                "last_updated": f"'{today()}'",
-                "retired_at": f"'{record['at']}'"})
+    record = original or {"t": "retired", "gen": gen, "at": now()}
+    if not original:
+        if letter_ref:
+            record['letter'] = letter_ref
+        if args.note:
+            record['note'] = args.note
+        # Operational evidence only: never prevent the authoritative close.
+        try:
+            from lib.orient_boot_current import capture_retirement_baseline
+            record['boot_baseline'] = (capture_retirement_baseline(root, args.agent, gen, letter_ref)
+                if letter_ref else {'status': 'unavailable', 'reason': 'real retirement letter unavailable'})
+        except Exception as error:
+            record['boot_baseline'] = {'status': 'unavailable', 'reason': str(error)}
+        append(path, record)
+    elif letter_ref and not original.get('letter'):
+        practice = root / 'agents' / args.agent / 'transfers' / (gen + '.practice.jsonl')
+        if not any(r.get('letter') == letter_ref for r in read_lines(practice)):
+            append(practice, dict(t='letter_recovered', gen=gen, at=now(), letter=letter_ref,
+                                  retired_at=original['at']))
+    entry = resolve_entry(root, args.agent)
+    entry_gen = None
+    if entry:
+        match = re.search(r'^generation:\s*[\"\']?([A-Za-z]+[0-9]+)', entry.read_text(), re.M)
+        entry_gen = match.group(1) if match else None
+    projection = 'drift: entry missing, malformed or does not represent latest lineage; preserved'
+    if live['latest_generation'] != gen and entry_gen == live['latest_generation']:
+        projection = 'successor-preserved'
+    if live['latest_generation'] == gen and entry_gen == gen:
+        synced = sync_entry(root, args.agent,
+                   {"status": "retired", "last_session": f"'{record['at'][:10]}'",
+                    "last_updated": f"'{record['at'][:10]}'", "retired_at": f"'{record['at']}'"})
+        projection = "synced" if synced else "drift: lifecycle projection failed; retry this target"
     notes = []
-    told = announce(root, args.agent, record)
+    if projection.startswith("drift:"):
+        notes.append(projection)
+    told = None if original else announce(root, args.agent, record)
     if told:
         notes.append(told)
     stranded = unmerged_note(root)
@@ -534,7 +576,9 @@ def cmd_retire(args):
         print(f"note: {n}", file=sys.stderr)
 
     print(json.dumps({"generation": gen, "agent": args.agent,
-                      "letter": letter_ref, "notes": notes}))
+                      "letter": letter_ref or record.get("letter"), "notes": notes,
+                      "retired_at": record["at"], "already_retired": bool(original), "projection": projection,
+                      "identity_basis": live["identity_basis"], "latest_generation": live["latest_generation"]}))
     return 0
 
 
@@ -571,6 +615,7 @@ def main(argv=None):
 
     r = sub.add_parser("retire", help="place the letter and close the generation")
     r.add_argument("--agent", required=True)
+    r.add_argument("--generation", default=None)
     r.add_argument("--letter", default=None, help="path to the letter for the successor")
     r.add_argument("--note", default=None)
     r.set_defaults(fn=cmd_retire)

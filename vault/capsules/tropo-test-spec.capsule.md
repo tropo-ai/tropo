@@ -17,9 +17,9 @@ v1_1_amendment_note: 'v1.0 → v1.1 amendment 2026-05-28 by Argus A87 captain-mo
 tier: os
 author: argus-a80
 created: 2026-05-23
-modified: '2026-08-16'
+modified: "2026-09-10"
 created_by: argus-a80
-modified_by: talos-t44
+modified_by: "argus-a177"
 v1_1_rollup_amendment_note: '2026-06-14 Argus A114 (in-place v1.1 gap-fill; NO version bump — keeps v1.1 deliberately to avoid prematurely tripping the Check-6 v1.2 ERROR ratchet, a separate governance decision): added `locked` + `archived` to meta_status_rollup.done. Rationale: test-spec is a spec-family sibling of dev-spec + design-brief, both of which map locked→done; a test-spec locks WITH its dev-spec. The v1.71 loop-primitive lock (test-spec 18627ea6) surfaced this — a locked test-spec resolved lifecycle-N/A (M2 FAIL). Pure consistency gap-fill; no change to existing mappings.'
 status: active
 walk_completed_at: 2026-05-23
@@ -53,6 +53,7 @@ pattern_family: spec-family
 v1_0_lock_context: LOCKED v1.0 by Mike-V51 2026-05-23 after Walk Format Doctrine semantics walk with Vela V51 + Argus A80 (substrate). All 5 substantive questions Argus surfaced resolved with Mike agreement. Lock decisions in §Walk Lock Decisions. DRAFT authored by Argus A80 2026-05-23 as Phase B pre-walk Argus deliverable per v1.51 cycle brief [1feefe68 v0.2 LOCKED] + Three-Pipeline Substrate-Enforcement Architecture [c3dc9f00 v0.3] §3 sketch. Schema body authored against the precedent of dev-spec.capsule v1.0 [c3f68cb5]. Phase C (test-pipeline definition v1.0) opens now per c3dc9f00 architecture; Vela primary; Argus engine integration; Talos engineering.
 subsystem_hub:
   - 8dd772a0
+s5_uid_rule_sweep_2026_09_05: "Bounded S5 UID guidance amendment under locked spec f0152efa4cd6, implementing Mike's 2026-09-05 ruling to use the uid as minted / per core check 1. By argus-a177, 2026-09-10. Capsule versions, locks, enums, lifecycle declarations, histories and templates preserved. Prior modification attribution: {'modified': '2026-08-16', 'modified_by': 'talos-t44'}."
 ---
 
 # test-spec — Capsule Definition v1.3
@@ -79,7 +80,7 @@ subsystem_hub:
 
 A `test-spec` entry is a forward-looking, per-dev-cycle (or per-stream) commitment that the cycle's behaviors will be exercised, not box-checked. It answers four questions before a test-pipeline activation fires:
 
-1. **Which substrate does this test coverage exercise?** Enumerated dev-cycle NEW substrate identifiers (`target_substrate`): 8-hex UIDs, canonical Studio-relative paths, or exact opaque planned identifiers declared by the paired dev-spec; the strict cross-validation join with `dev-spec.committed_substrate`.
+1. **Which substrate does this test coverage exercise?** Enumerated dev-cycle NEW substrate identifiers (`target_substrate`): UIDs per core check 1, canonical Studio-relative paths, or exact opaque planned identifiers declared by the paired dev-spec; the strict cross-validation join with `dev-spec.committed_substrate`.
 2. **What behaviors does the test exercise?** Anti-box-checking gate — each `behaviors_covered` entry must declare a `verification_method` that deterministically establishes whether the behavior holds.
 3. **What coverage class is this?** regression / smoke / cold-boot / gauntlet / property — each class has semantic + verification_method defaults Vela walks Phase B.
 4. **What is the acceptance criterion for clean close?** Mike-walkable verification that the test coverage is real, not cosmetic.

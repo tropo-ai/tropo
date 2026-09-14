@@ -400,31 +400,35 @@ def prepend_release_history_row(
     Returns True if row was prepended, False if skipped via idempotency guard.
 
     **Idempotency guard (Stream B2 round 2 fold):** if `release_uid` is
-    provided AND a row referencing this release_uid already exists anywhere in
-    the file, skip the prepend (return False). This prevents partial-state
-    re-fires from producing duplicate rows: if the executor failed mid-loop on
-    a prior fire and is being re-fired, hubs that already got their row are
-    skipped; only the missing hubs get written.
+    provided AND a row with this exact release_uid already exists in the
+    frontmatter release_history array, skip the prepend (return False). This
+    prevents partial-state re-fires from producing duplicate rows: if the
+    executor failed mid-loop on a prior fire and is being re-fired, hubs that
+    already got their row are skipped; only the missing hubs get written.
 
     Preserves all existing rows + comments + ordering. Pattern matches
     `append-v1-9-1-hub-rows.py` for consistency with the three manual cycles'
     approach.
     """
     text = hub_path.read_text(encoding="utf-8")
+    _, fm_raw, _ = parse_frontmatter(hub_path)
 
     if release_uid is not None:
-        # Idempotency check: does any existing row in this file reference the
-        # given release_uid? If yes, the row was already written on a prior
-        # (possibly partial) fire — skip without modification.
-        if re.search(rf"release_uid:\s*{re.escape(release_uid)}\b", text):
+        # This identity-only view must retain scalar spelling: SafeLoader
+        # coerces unquoted legacy UIDs such as 12345678 and 01234567 to ints.
+        fm = yaml.load(fm_raw, Loader=yaml.BaseLoader) or {}
+        # Compare parsed values only in the history array: prose, unrelated
+        # metadata and a suffix such as '-draft' do not prove a prior write.
+        if any(isinstance(row, dict) and row.get("release_uid") == release_uid
+               for row in (fm.get("release_history") or [])):
             return False
 
     pattern = re.compile(r"^(release_history:\s*\n)", re.MULTILINE)
-    if not pattern.search(text):
+    if not pattern.search(fm_raw + "\n"):
         raise StepError(
             2, f"hub {hub_path.name} has no release_history field — cannot prepend row"
         )
-    new_text = pattern.sub(r"\1" + row_text, text, count=1)
+    new_text = pattern.sub(lambda match: match.group(1) + row_text, text, count=1)
     hub_path.write_text(new_text, encoding="utf-8")
     return True
 
@@ -448,14 +452,14 @@ def bump_last_release_reflected(hub_path: Path, version: str) -> None:
     pattern = re.compile(
         r'^(last_release_reflected:[ \t]*)'
         r'(?:"[^"]*"|\'[^\']*\'|null|~|[^\s"\'#][^\r\n]*?)'
-        r'[ \t]*$',
+        r'([ \t]*(?:#.*)?)$',
         re.MULTILINE,
     )
     if not pattern.search(text):
         raise StepError(
             2, f"hub {hub_path.name} has no last_release_reflected field"
         )
-    new_text = pattern.sub(rf'\1"{version}"', text, count=1)
+    new_text = pattern.sub(rf'\1"{version}"\2', text, count=1)
     hub_path.write_text(new_text, encoding="utf-8")
 
 
@@ -477,12 +481,16 @@ def append_registry_row(row: dict, registry_path: Path, dedup: bool = True) -> b
         target_subsystem = row.get("subsystem_uid")
         if target_release and target_subsystem:
             existing_text = registry_path.read_text(encoding="utf-8")
-            for line in existing_text.splitlines():
+            for line_number, line in enumerate(existing_text.splitlines(), 1):
                 if not line.strip():
                     continue
                 try:
                     existing = json.loads(line)
                 except json.JSONDecodeError:
+                    continue
+                if not isinstance(existing, dict):
+                    print(f"WARN: {registry_path}:{line_number}: non-object registry line preserved",
+                          file=sys.stderr)
                     continue
                 if (
                     existing.get("release_uid") == target_release

@@ -398,17 +398,32 @@ def _derive_rehearsal_version(run_dir: Path, studio_root: Path) -> str:
     return module._release_version_for(run_dir, studio_root) or _UNBOUND_REHEARSAL_VERSION
 
 
+#: F1 step 8: what this command IS, said where an operator reads it. Two things
+#: in this studio are called a rehearsal. THIS one drives the fire saga's
+#: checkpoints against local fakes to prove the progression; the OTHER is the
+#: three-agent candidate rehearsal (`tropo-candidate-rehearsal.py`, F1 §5), the
+#: `release-harness` instrument's real agent-mode evidence. A saga card is never
+#: instrument evidence and qualifies nothing (release_verify refuses it by name).
+SAGA_REHEARSAL_NOTICE = (
+    "saga rehearsal: the fire's checkpoint progression against LOCAL FAKES. Not the "
+    "three-agent candidate rehearsal (tropo-candidate-rehearsal.py); qualifies no "
+    "instrument; its card gates the fire's sequence only.")
+
+
 def cmd_rehearse(args) -> int:
-    """Drive every checkpoint against local fakes and score the run.
+    """Drive every checkpoint of the fire SAGA against local fakes and score the run.
 
     The point is not to prove the providers work — nothing here can. It is to
     prove the PROGRESSION works: that the machine walks from lock to complete
     without a human between, because that is the claim the scorecard makes.
+    It is not the three-agent candidate rehearsal (F1 §5) and its card is not
+    instrument evidence; see SAGA_REHEARSAL_NOTICE.
     """
     run_dir = Path(args.run_dir)
     identity = _identity(run_dir)
     journal = _journal(run_dir)
     version = args.version or _derive_rehearsal_version(run_dir, Path(args.vault))
+    print("[NOTE] " + SAGA_REHEARSAL_NOTICE)
 
     context = {
         "parent": "rehearsal-parent", "version": version, "size": "1",
@@ -611,40 +626,44 @@ REFUSAL_TELEMETRY_COVERAGE = (
 )
 
 
+def _measurement_rows(run_dir: Path, identity: Optional[Dict[str, str]] = None,
+                      vault: Optional[Path] = None):
+    """One read surface for release moments and inputs, journal first.
+
+    Lock authority is recorded on the bus so the bootstrap seed stays intact.
+    Both measurement readers consume that same run-correlated evidence. No
+    missing human event is inferred from publication or a nearby machine event.
+    """
+    yield from _rows(run_dir / "run.jsonl")
+    run_uid = str((identity or {}).get("pipeline_run_uid") or "")
+    if not run_uid or vault is None:
+        return
+    from lib.event_identity import iter_raw_event_lines
+    try:
+        for _, raw in iter_raw_event_lines(Path(vault)):
+            try:
+                row = json.loads(raw)
+            except ValueError:
+                continue
+            if not isinstance(row, dict):
+                continue
+            data = row.get("data")
+            if isinstance(data, dict) and str(data.get("pipeline_run_uid") or "") == run_uid:
+                yield row
+    except OSError as exc:
+        print("WARN: release measurement could not read the event bus: %s" % exc,
+              file=sys.stderr)
+
+
 def _journal_timestamps(run_dir: Path, identity: Optional[Dict[str, str]] = None,
                         vault: Optional[Path] = None) -> Dict[str, Any]:
-    """The four moments, read from the run rather than supplied by the caller.
+    """Read the four moments from the shared journal/bus measurement surface.
 
-    Absent is None, never a substitute value. The rehearsal path sets
-    primary_live_at and all_targets_live_at to the SAME argument, against a
-    schema that says explicitly those two differ — a real fire must not inherit
-    that shortcut, so anything this cannot observe stays None and the derived
-    verdict fails on the hole rather than hiding it.
-
-    THE FOUR MOMENTS LIVE IN TWO STORES, AND THIS USED TO READ ONE. Measured
-    across all ten release runs in this studio, counting TYPED events (a plain
-    grep also matches crew broadcasts discussing an event in prose, which is how
-    this nearly got diagnosed backwards):
-
-        scope_locked          bus 3   run-journal 0
-        orchestrator_invoked  bus 0   run-journal 1
-        completion_verified   bus 0   run-journal 1
-        published             bus 5   run-journal 4
-
-    `scope_locked` has NEVER appeared in a release run journal — not once, not
-    even in the fully-published runs. It is emitted to the canonical event bus by
-    the lock tool. So `scope_locked_at` was structurally always None, and the
-    schema types it as a non-nullable string: every real-fire scorecard was
-    therefore invalid before it was ever written, for a reason that had nothing
-    to do with the release being measured.
-
-    This is the sixteenth instance of this lineage's signature defect — one fact,
-    two readers, disagreeing where nobody looks. The cure is the same each time:
-    read where the writer actually writes. Bus events are correlated by
-    `data.pipeline_run_uid` (scope_locked carries release_plan_uid,
-    pipeline_run_uid, activation_uid AND saga_id, so this is a real join, not a
-    time-window guess), and the run journal still wins when both carry a moment.
-    (argus-a158, 2026-08-25, Mike-directed root-cause pass.)
+    The journal takes precedence; bus rows must name this run. Scope lock
+    lives on the bus by design, while orchestrator and publication moments
+    ordinarily live in the journal. Verified asset observations can also come
+    from the publication's bound receipt; publication alone never stands in for
+    them. Absent stays None.
     """
     stamps: Dict[str, Any] = {
         "scope_locked_at": None,
@@ -656,68 +675,33 @@ def _journal_timestamps(run_dir: Path, identity: Optional[Dict[str, str]] = None
         "tropo.release.scope_locked": "scope_locked_at",
         "tropo.release.orchestrator_invoked": "orchestrator_started_at",
         "tropo.release.published": "primary_live_at",
-        # all_targets_live_at had NO source event: three of the four moments were
-        # mapped and the fourth was left to be None forever, which made
-        # lock_to_all_targets_live_seconds permanently None and the verdict
-        # permanently "fail" — the scorecard could not pass for a reason that had
-        # nothing to do with the release it was measuring.
-        #
-        # completion_verified is the right source and the only one: it is written
-        # by tropo-verify-release-live's composite verifier "from the one place the
-        # fact becomes true", after every target has been independently proved
-        # live. `published` means the PRIMARY target is live; this means all of
-        # them are, which is exactly the distinction the schema draws between
-        # primary_live_at and all_targets_live_at. It lands before cmd_fire reads
-        # the scorecard, so it is available when the card is built.
-        # (argus-a158, 2026-08-25.)
         "tropo.release.completion_verified": "all_targets_live_at",
     }
-    def _absorb(row: Dict[str, Any]) -> None:
-        name = str(row.get("event") or row.get("type") or "")
-        key = by_event.get(name)
+    publication = None
+    for row in _measurement_rows(run_dir, identity, vault):
+        key = by_event.get(str(row.get("event") or row.get("type") or ""))
+        data = row.get("data") or {}
         if key and stamps[key] is None:
-            stamps[key] = (
-                row.get("ts")
-                or row.get("time")
-                or (row.get("data") or {}).get("published_at")
-            )
-
-    path = run_dir / "run.jsonl"
-    if path.is_file():
-        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                _absorb(json.loads(line))
-            except ValueError:
-                continue
-
-    # Second store: the canonical event bus, joined on pipeline_run_uid. Only
-    # consulted for moments the run journal did not carry, and only for THIS
-    # run — a bus scan without the join would happily stamp another release's
-    # lock onto this card.
-    run_uid = str((identity or {}).get("pipeline_run_uid") or "")
-    if run_uid and any(stamps[k] is None for k in stamps) and vault is not None:
-        streams = Path(vault) / "vault" / "events" / "streams"
-        if streams.is_dir():
-            for stream in sorted(streams.glob("*.jsonl")):
-                try:
-                    text = stream.read_text(encoding="utf-8", errors="replace")
-                except OSError:
-                    continue
-                for line in text.splitlines():
-                    line = line.strip()
-                    if not line:
-                        continue
-                    try:
-                        row = json.loads(line)
-                    except ValueError:
-                        continue
-                    data = row.get("data") or {}
-                    if str(data.get("pipeline_run_uid") or "") != run_uid:
-                        continue
-                    _absorb(row)
+            stamps[key] = ((data.get("published_at") if key == "primary_live_at" else None)
+                           or row.get("ts") or row.get("time"))
+            if key == "primary_live_at":
+                publication = data
+    # The publisher's hash-bound receipt records the verified asset observations
+    # before the composite completion observer can consume this scorecard. Read
+    # that existing evidence instead of waiting on a scorecard-dependent event.
+    receipt_sha = (publication or {}).get("receipt_sha256")
+    if vault is not None and receipt_sha and not stamps["all_targets_live_at"]:
+        from lib import release_receipt
+        try:
+            receipt = release_receipt.load_release_receipts(Path(vault)).get(receipt_sha)
+            if (receipt and receipt.get("schema_version") == release_receipt.SCHEMA_VERSION_V2
+                    and receipt.get("release_pipeline_run_uid")
+                    == (identity or {}).get("pipeline_run_uid")):
+                stamps["all_targets_live_at"] = receipt["verify_live_at"]
+                stamps["primary_live_at"] = receipt["published_at"]
+        except release_receipt.ReleaseReceiptError as exc:
+            print("WARN: release measurement could not read its publication receipt: %s" % exc,
+                  file=sys.stderr)
     return stamps
 
 
@@ -826,12 +810,13 @@ def _parse_ts(value: Optional[str]):
 _REQUIRED_CARD_STAMPS = ("scope_locked_at", "orchestrator_started_at")
 
 
-def _human_gesture_moments(run_dir: Path, identity: Dict[str, str]) -> Dict[str, Optional[str]]:
+def _human_gesture_moments(run_dir: Path, identity: Dict[str, str],
+                           vault: Optional[Path] = None) -> Dict[str, Optional[str]]:
     """When each PRINCIPAL input actually happened, per the declared mapping.
 
     Reads lib/release_events.HUMAN_INPUT_EVENTS — the one place this Studio
     declares which event records which human gesture — and finds each of those
-    events in this run's journal. Never infers a human moment from a machine
+    events on the shared journal/bus surface. Never infers a human moment from a machine
     one: an absent gesture stays absent rather than borrowing a nearby
     timestamp, because a scorecard that invents a gesture is worse than one
     that reports none.
@@ -846,18 +831,59 @@ def _human_gesture_moments(run_dir: Path, identity: Dict[str, str]) -> Dict[str,
         }
     wanted = {event: name for name, event in HUMAN_INPUT_EVENTS.items()}
     found: Dict[str, Optional[str]] = {name: None for name in HUMAN_INPUT_EVENTS}
-    path = run_dir / "run.jsonl"
-    if not path.is_file():
-        return found
-    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
-        try:
-            row = json.loads(line)
-        except ValueError:
-            continue
+    for row in _measurement_rows(run_dir, identity, vault):
         name = wanted.get(str(row.get("event") or row.get("type") or ""))
         if name and not found[name]:
             found[name] = row.get("ts") or row.get("time")
     return found
+
+
+def _assemble_real_fire_scorecard(
+    identity: Dict[str, str], run_dir: Path, vault: Path, version: str
+) -> Dict[str, Any]:
+    """Read-only assembly, shared by fire and the historical diagnostic CLI."""
+    stamps = _journal_timestamps(run_dir, identity, vault)
+    # D-10 (adversarial review, 2026-08-26): the third pairing used to read
+    # `primary_live_at`, which is fed by tropo.release.published — a moment
+    # the MACHINE produces. On the real v1.92 run the principal's
+    # authorization is at 20:12:36Z and `published` is at 20:13:51Z, so the
+    # instrument built to keep this Studio honest about human gestures would
+    # have timestamped the human's gesture 75 seconds late, at a machine
+    # moment. Worse: in any run where fire_authorized is absent but
+    # published is present, it would report a gesture the principal never
+    # made — the exact forgery the runner's orchestrator gate refuses to
+    # commit, committed one file away.
+    #
+    # The mapping from human input to event is DECLARED, once, in
+    # lib/release_events.HUMAN_INPUT_EVENTS. This hand-rolled its own third
+    # pairing instead of reading it. Read the declaration.
+    gestures = [
+        {"input": name, "at": at}
+        for name, at in _human_gesture_moments(run_dir, identity, vault).items()
+        if at
+    ]
+    scorecard = metrics.build_scorecard(
+        mode=metrics.REAL_FIRE,
+        saga_id=identity.get("saga_id", ""),
+        pipeline_run_uid=identity.get("pipeline_run_uid", ""),
+        release_version=version,
+        principal_inputs=gestures,
+        timestamps=stamps,
+        active_machine_seconds=None,
+        # The window is this run's own first stamped moment through the fire.
+        # Passing it is what makes the refusal count belong to THIS release
+        # rather than to all telemetry ever recorded on the studio.
+        observed_refusals=_observed_refusals(
+            identity, vault,
+            window_start=(stamps.get("scope_locked_at")
+                          or stamps.get("orchestrator_started_at")),
+            window_end=(stamps.get("all_targets_live_at")
+                        or stamps.get("primary_live_at")),
+        ),
+        baseline=metrics.load_refusal_baseline(vault),
+        refusal_coverage=REFUSAL_TELEMETRY_COVERAGE,
+    )
+    return scorecard
 
 
 def _write_real_fire_scorecard(
@@ -872,47 +898,8 @@ def _write_real_fire_scorecard(
     all targets live — was wired only to the rehearsal path.
     """
     try:
-        stamps = _journal_timestamps(run_dir, identity, vault)
-        # D-10 (adversarial review, 2026-08-26): the third pairing used to read
-        # `primary_live_at`, which is fed by tropo.release.published — a moment
-        # the MACHINE produces. On the real v1.92 run the principal's
-        # authorization is at 20:12:36Z and `published` is at 20:13:51Z, so the
-        # instrument built to keep this Studio honest about human gestures would
-        # have timestamped the human's gesture 75 seconds late, at a machine
-        # moment. Worse: in any run where fire_authorized is absent but
-        # published is present, it would report a gesture the principal never
-        # made — the exact forgery the runner's orchestrator gate refuses to
-        # commit, committed one file away.
-        #
-        # The mapping from human input to event is DECLARED, once, in
-        # lib/release_events.HUMAN_INPUT_EVENTS. This hand-rolled its own third
-        # pairing instead of reading it. Read the declaration.
-        gestures = [
-            {"input": name, "at": at}
-            for name, at in _human_gesture_moments(run_dir, identity).items()
-            if at
-        ]
-        scorecard = metrics.build_scorecard(
-            mode=metrics.REAL_FIRE,
-            saga_id=identity.get("saga_id", ""),
-            pipeline_run_uid=identity.get("pipeline_run_uid", ""),
-            release_version=version,
-            principal_inputs=gestures,
-            timestamps=stamps,
-            active_machine_seconds=None,
-            # The window is this run's own first stamped moment through the fire.
-            # Passing it is what makes the refusal count belong to THIS release
-            # rather than to all telemetry ever recorded on the studio.
-            observed_refusals=_observed_refusals(
-                identity, vault,
-                window_start=(stamps.get("scope_locked_at")
-                              or stamps.get("orchestrator_started_at")),
-                window_end=(stamps.get("all_targets_live_at")
-                            or stamps.get("primary_live_at")),
-            ),
-            baseline=metrics.load_refusal_baseline(vault),
-            refusal_coverage=REFUSAL_TELEMETRY_COVERAGE,
-        )
+        scorecard = _assemble_real_fire_scorecard(identity, run_dir, vault, version)
+        stamps = scorecard["timestamps"]
         # AC5 (05de711d): a card missing a REQUIRED stamp is not a measurement,
         # it is a malformed file at the path a reader checks. Writing it anyway
         # is how v1.92 got a scorecard that failed its own schema on
@@ -1003,7 +990,10 @@ def _fire_sequence_gate(run_dir: Path, vault: Path,
             "STEPS": "tropo-release-run.py — walk the declared steps",
             "BUILD": "tropo-build-release.py — produce and freeze the package",
             "STAGE": "tropo-publish-release.py stage",
-            "PREFLIGHT": "tropo-release-preflight.py — run every fire precondition",
+            "PREFLIGHT": ("python3 vault/tools/tropo-publish-release.py preflight "
+                          "--version %s --activation-uid %s"
+                          % (version or "<version>",
+                             identity.get("activation_uid") or "<activation-uid>")),
             "ORCHESTRATOR": "tropo-release.py --release-plan-uid <uid> (the bare orchestrator)",
         }.get(stage, "see the release engine docs")
 
@@ -1037,6 +1027,17 @@ def _fire_sequence_gate(run_dir: Path, vault: Path,
                         "sequence gate: STEPS carry failures (%s) — resolve "
                         "them before the fire; %s"
                         % (", ".join(sorted(failed)[:4]), _stage_commands("STEPS")))
+            # F1 step 8: the facade reads the SAME selected-node view the runner
+            # walks — the engine's projection — and says so. A node the bound
+            # claim policy excluded reads `not_applicable` there; its policy
+            # disclosure remains recorded. No new rule here; the receipt
+            # gate the fire asks (require_ac7_receipt_set) is the one that counts.
+            not_applicable = sorted(k for k, v in statuses.items() if str(v) == "not_applicable")
+            if not_applicable:
+                print("  sequence gate: STEPS — %d node(s) NOT APPLICABLE under this "
+                      "release's bound claim policy (%s): not executed under this "
+                      "policy; disclosed at freeze and fire"
+                      % (len(not_applicable), ", ".join(not_applicable)))
         elif stage == "BUILD":
             from lib import release_package
             try:
@@ -1117,67 +1118,63 @@ def _fire_sequence_gate(run_dir: Path, vault: Path,
                         "sequence gate: STAGE has no evidence (%s) — %s"
                         % (_why, _stage_commands("STAGE")))
         elif stage == "PREFLIGHT":
-            # The roster's own runner is the declared reader; its absence or a
-            # missing preflight journal is the refusal.
-            # The filename is IMPORTED from the writer's own module, never
-            # re-typed here. This line read "preflight-journal.jsonl" until
-            # 2026-08-31 — a name nothing ever wrote — so the gate refused
-            # every run that had actually passed preflight.
-            pf_path = run_dir / PREFLIGHT_EVIDENCE_FILENAME
-            if not pf_path.is_file():
-                return (EXIT_REFUSED,
-                        "sequence gate: PREFLIGHT has no evidence (no "
-                        "preflight journal in the run folder) — %s"
-                        % _stage_commands("PREFLIGHT"))
-            # A RECORD EXISTS IS NOT A RECORD SAYS PASS (metis-g124, 2026-09-07).
-            #
-            # Until here this gate asked only whether the file exists, and the
-            # file exists for OTHER reasons: measured on the live v1.95 run, its
-            # 143 rows are ALL `lock-static` and not one is `pre-outward-fire`.
-            # The fire preconditions of that release were written somewhere else
-            # entirely (the releases folder, by `tropo-publish-release.py
-            # preflight`), so this stage reported PREFLIGHT satisfied having seen
-            # no fire precondition at all. Six of the seven defects of the v1.95
-            # cycle were this one shape; this is the seventh place it lives.
-            #
-            # WHY THIS WARNS AND DOES NOT REFUSE, deliberately. Making it strict
-            # would demand pre-outward-fire rows in a file that, on every real
-            # run to date, nothing writes them to — an unsatisfiable gate, which
-            # is precisely the STAGE-gate defect that refused Mike's first fire
-            # paste on 2026-09-06. Mike's warn-safe ruling (deb77758) decides it:
-            # a refusal earns its existence by naming irreversible harm in one
-            # sentence, or it is a warning that proceeds and records. The harm is
-            # covered downstream — `cmd_fire` runs `run_fire_preflight` itself
-            # and refuses there — so the honest defect here is that the gate
-            # MISREPORTS, not that it lets a bad release through. It now says
-            # what it actually saw.
+            # Producer: tropo-publish-release.py:2789, run_fire_preflight calls
+            # write_evidence(_state_path(version).parent, ...). Use that same
+            # resolver and the writer's filename constant: the build run's
+            # journal carries lock-static evidence, not the publisher's fire rows.
+            # Holding 4 of the A173/G124 review: an unresolvable read warns
+            # ("I cannot see" is never "you are wrong"); a latest refusal is
+            # determinate adverse evidence at publication and refuses. The
+            # publisher still runs its live roster before any outward action.
             try:
-                _pf_rows = [json.loads(_l) for _l in
-                            pf_path.read_text(encoding="utf-8").splitlines() if _l.strip()]
-            except Exception as _pf_exc:            # unreadable evidence is unknown, never green
-                print("  [WARN] PREFLIGHT evidence unreadable (%s) — treat as unverified"
-                      % type(_pf_exc).__name__)
-                _pf_rows = []
-            _fire_rows = [r for r in _pf_rows if r.get("phase") == "pre-outward-fire"]
-            if not _fire_rows:
-                print("  [WARN] PREFLIGHT: %d evidence row(s) present but NONE from "
-                      "pre-outward-fire — this stage has seen no fire precondition. "
-                      "Run: python3 vault/tools/tropo-release-preflight.py "
-                      "--phase pre-outward-fire --run-dir %s"
-                      % (len(_pf_rows), run_dir))
-            else:
-                # Later governs earlier, per gate — the same rule tropo-ship.py
-                # applies to instrument receipts. A cured gate's newer PASS must
-                # overrule its older refusal, or every fix is invisible.
-                _latest = {}
-                for _r in sorted(_fire_rows, key=lambda r: str(r.get("ts") or "")):
-                    _latest[_r.get("gate_id")] = _r
-                _still = sorted(g for g, r in _latest.items()
-                                if r.get("verdict") == "refused")
-                if _still:
-                    print("  [WARN] PREFLIGHT: %d fire precondition(s) REFUSED on the "
-                          "latest evidence — %s. The fire will refuse on these; cure "
-                          "them before it asks." % (len(_still), ", ".join(_still)))
+                wired = _load_wired_publisher()
+                if wired is None or not version:
+                    raise ValueError("publisher or named version unavailable")
+                pf_path = wired._state_path(str(version)).parent / PREFLIGHT_EVIDENCE_FILENAME
+            except Exception as exc:
+                print("  [WARN] PREFLIGHT source unavailable (%s) — no fire "
+                      "precondition observed. Run: %s"
+                      % (exc, _stage_commands("PREFLIGHT")))
+                continue
+            try:
+                pf_rows = [json.loads(line) for line in
+                           pf_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+                if any(not isinstance(row, dict) for row in pf_rows):
+                    raise ValueError("evidence row is not an object")
+                fire_rows = [row for row in pf_rows
+                             if row.get("phase") == "pre-outward-fire"]
+                if any(not isinstance(row.get("gate_id"), str) or not row["gate_id"]
+                       for row in fire_rows):
+                    raise ValueError("fire evidence row has no gate_id")
+            except Exception as exc:
+                print("  [WARN] PREFLIGHT evidence unavailable at %s (%s) — no fire "
+                      "precondition observed. Run: %s"
+                      % (pf_path, type(exc).__name__, _stage_commands("PREFLIGHT")))
+                continue
+            if not fire_rows:
+                print("  [WARN] PREFLIGHT: %d evidence row(s) at %s but NONE from "
+                      "pre-outward-fire — no fire precondition observed. Run: %s"
+                      % (len(pf_rows), pf_path, _stage_commands("PREFLIGHT")))
+                continue
+            # Later governs earlier per gate. Stable ordering also preserves
+            # append order for two checks recorded in the same second.
+            latest = {}
+            for row in sorted(fire_rows, key=lambda row: str(row.get("ts") or "")):
+                latest[row["gate_id"]] = row
+            refused = sorted(gate for gate, row in latest.items()
+                             if row.get("verdict") == "refused")
+            if refused:
+                return (EXIT_REFUSED,
+                        "sequence gate: PREFLIGHT has %d fire precondition(s) REFUSED "
+                        "on the latest evidence at %s — %s. Cure them, then run: %s"
+                        % (len(refused), pf_path, ", ".join(refused),
+                           _stage_commands("PREFLIGHT")))
+            unverified = sorted(gate for gate, row in latest.items()
+                                if row.get("verdict") != "pass")
+            if unverified:
+                print("  [WARN] PREFLIGHT: latest evidence did not establish a pass "
+                      "for %s. Run: %s"
+                      % (", ".join(unverified), _stage_commands("PREFLIGHT")))
         elif stage == "ORCHESTRATOR":
             stamps = _journal_timestamps(run_dir, identity, vault)
             if not stamps.get("orchestrator_started_at"):
@@ -1235,25 +1232,26 @@ def _rehearsal_gate(run_dir: Path, fired_version: str) -> Optional[Tuple[int, st
     card_path = metrics.scorecard_path(run_dir, metrics.REHEARSAL)
     if not card_path.is_file():
         return (EXIT_REFUSED,
-                "no rehearsal card at %s — run `tropo-release.py rehearse "
-                "--run-dir %s --version %s` first; the fire gate reads the "
-                "card, it never runs the rehearsal for you"
+                "no saga rehearsal card at %s — run `tropo-release.py rehearse "
+                "--run-dir %s --version %s` first (the saga rehearsal against local "
+                "fakes, not the three-agent candidate rehearsal); the fire gate reads "
+                "the card, it never runs the rehearsal for you"
                 % (card_path, run_dir, fired_version or "<candidate>"))
     try:
         card = json.loads(card_path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         return (EXIT_REFUSED,
-                "rehearsal card unreadable (%s) — re-run the rehearsal: "
+                "saga rehearsal card unreadable (%s) — re-run the saga rehearsal: "
                 "tropo-release.py rehearse --run-dir %s"
                 % (exc, run_dir))
     if card.get("mode") != metrics.REHEARSAL or card.get("verdict") != "pass":
         return (EXIT_REFUSED,
-                "rehearsal verdict is %r, not pass — a failing rehearsal "
+                "saga rehearsal verdict is %r, not pass — a failing saga rehearsal "
                 "gates the fire by design; fix what it found, then re-run it"
                 % (card.get("verdict"),))
     if fired_version and str(card.get("release_version") or "") != fired_version:
         return (EXIT_REFUSED,
-                "rehearsal card names version %r; this candidate is %r — the "
+                "saga rehearsal card names version %r; this candidate is %r — the "
                 "rehearsal must be OF this release. Re-run: tropo-release.py "
                 "rehearse --run-dir %s --version %s"
                 % (card.get("release_version"), fired_version, run_dir, fired_version))
@@ -1261,7 +1259,7 @@ def _rehearsal_gate(run_dir: Path, fired_version: str) -> Optional[Tuple[int, st
     declared = len(saga.CHECKPOINTS)
     if performed is None or int(performed) != declared:
         return (EXIT_REFUSED,
-                "rehearsal performed %r of %d declared checkpoints — the "
+                "saga rehearsal performed %r of %d declared checkpoints — the "
                 "rehearsal must exercise the full checkpoint set before the "
                 "fire walks it for real" % (performed, declared))
     return None
@@ -1325,6 +1323,12 @@ def _write_scorecard_so_far(run_dir: Path, identity: Dict[str, str],
         "kind": "scorecard-so-far",
         "saga_id": identity.get("saga_id"),
         "pipeline_run_uid": identity.get("pipeline_run_uid"),
+        "principal_inputs": [
+            {"input": name, "at": at}
+            for name, at in _human_gesture_moments(run_dir, identity, vault).items()
+            if at
+        ],
+        "timestamps": _journal_timestamps(run_dir, identity, vault),
         # v1.95 (metis-g123, 2026-09-07): _journal() returns a SagaJournal, not
         # a list, so len(rows) raised TypeError and CRASHED the fire — after
         # every gate had passed, on Mike's fourth correct paste. The except
@@ -1428,13 +1432,18 @@ def main(argv=None) -> int:
     # which proceeds to the outward edge and stops there to ask — so a bare
     # invocation can never publish by itself.
     parser.add_argument("--release-plan-uid")
+    parser.add_argument("--scorecard-only", action="store_true",
+                        help="print the observed real-fire scorecard as JSON; no writes or fire")
     sub = parser.add_subparsers(dest="command", required=False)
 
     status = sub.add_parser("status", help="what is true about this release right now")
     status.add_argument("--run-dir", required=True)
     status.set_defaults(func=cmd_status)
 
-    rehearse = sub.add_parser("rehearse", help="full progression against local fakes")
+    rehearse = sub.add_parser(
+        "rehearse",
+        help="saga rehearsal: the fire's full checkpoint progression against local fakes "
+             "(not the three-agent candidate rehearsal; qualifies no instrument)")
     rehearse.add_argument("--run-dir", required=True)
     rehearse.add_argument("--version", default=None,
                           help="release version under rehearsal; default: derived from "
@@ -1463,11 +1472,23 @@ def main(argv=None) -> int:
         print("[MISUSE] no such run directory: %s" % args.run_dir, file=sys.stderr)
         return EXIT_MISUSE
 
+    if args.scorecard_only:
+        if args.command is not None:
+            parser.error("--scorecard-only cannot be combined with a subcommand")
+        run_dir, vault = Path(args.run_dir), Path(args.vault)
+        version = _derive_rehearsal_version(run_dir, vault)
+        card = _assemble_real_fire_scorecard(_identity(run_dir), run_dir, vault, version)
+        print(json.dumps(card, indent=2, sort_keys=True))
+        return EXIT_OK
+
     if getattr(args, "func", None) is None:
         # No subcommand: the orchestrator run. It reports state, then stops at
         # the outward edge for the one authorization the machine may not give
         # itself.
-        _record_orchestrator_invoked(Path(args.run_dir), _identity(Path(args.run_dir)))
+        run_dir = Path(args.run_dir)
+        identity = _identity(run_dir)
+        if _record_orchestrator_invoked(run_dir, identity):
+            _write_scorecard_so_far(run_dir, identity, Path(args.vault))
         code = cmd_status(args)
         args.authorize = False
         fire = cmd_fire(args)

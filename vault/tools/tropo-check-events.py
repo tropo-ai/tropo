@@ -22,15 +22,18 @@ input:
     raw: {type: boolean, description: "Same as --all"}
     until-answered: {type: boolean, description: "Bounded poll mode with degrading cadence until all reply_required answered"}
     json: {type: boolean, description: "Output raw JSON"}
+    sent: {type: boolean, description: "Sender view: the caller's own reply_required requests with no terminal reply; writes nothing"}
 output:
   type: object
   description: "new_events (cursor-bounded directed+broadcasts) + unanswered_reply_required (unbounded, both axes)"
 write_scope: ["vault/events/.cursor-<party_uid>.json", "vault/events/receipts/<party_uid>.jsonl"]
 created: 2026-06-11
 created_by: talos.director
-modified: 2026-07-31
-modified_by: vela-v71
-version: "1.7"
+modified: 2026-09-13
+modified_by: talos-t78
+version: "1.9"
+v1_9_note: "--sent, the sender's view (task f0158f3f07e2, dev-spec f0153aece0df AC1). Po's v1.96.0-c6 log: the drain shows only what is addressed to you, so a sender tracked six threads with a hand-rolled query. scan_unanswered_rr gains keyword-only sent=True, which flips ONLY the ownership filter from subject to source_uid on the same party/root axes; correlation, finality and the non-terminal near-miss report are shared code. The view loads the union through the no-write loader: no cursor, no receipt, no projection heal. Reply-author policy unchanged. Pinned by test_customer_event_bus.py SentView."
+v1_8_note: "--count-only, for the SessionStart hook (task f01512a26aeb, filed by metis-g130 from a miss of her own: eight hours between a reply_required and its answer, every turn starting with 'ff-pull: fast-forwarded N commit(s)' and nothing about the events those commits carried). One line, derived from the SAME functions the full drain uses (receipt-set difference for new, the unbounded both-axes scan for unanswered), and it writes nothing: no cursor, no receipt, and not the projection heal either (a separate read-only union loader, since v1.6 made every ordinary read a potential writer). The next real drain still shows the same N as new. Pinned by test_check_events_count_only.py, whose control proves the same fixture DOES write a receipt through run_once, so the no-write assertion is about this mode and not about an inert fixture."
 v1_7_note: "1f29bcfb Case 5, found by Talos T37, fixed by vela-v71 with Talos's explicit owner consent ('YES ON CASE 5. Take it.'). An instrument whose entire job is reporting whether you were answered was reporting 'no answer' while a correlated reply sat correct and pushed on main. Two causes, both closed: (1) a reply lacking final:true was discarded BEFORE the correlation lookup and never mentioned again; (2) only correlationid was read, though the emit tool accepts --causationid on the same command line, so a reply correlated that way was invisible. Metis G98 spent hours reporting zero confirmations from nine directives and drew a conclusion about the crew from a silence that was partly manufactured by this code. THE STRICTNESS IS UNCHANGED AND DELIBERATELY SO — terminal-reply semantics are defensible and only final:true closes a thread. What changed is the SILENCE: a discarded reply is now reported as '1 correlated reply seen, NOT terminal (<reason>)' naming what was discarded AND why on one line, so the asker knows to go read it and the sender learns what was missing. causationid is now accepted as a correlation source alongside correlationid and reply_to_id. The frozen numeric epoch keeps its historical rule (no event_uid: any correlated answer was terminal). Per Rule 1b: an instrument that discards an input must say so."
 v1_6_note: "Captain-mode edit (talos-owned tool; Talos notified per the A95/A106 captain-edit precedent), Mike-directed 'I want it fixed permanently' 2026-07-31. Closes the trigger gap left by v1.9: the self-heal existed only on the WRITE path, so it could only fire when something emitted. On a multi-agent day the dominant divergence source is `git merge` — another agent's stream lands in the canonical union with NO local emit — so nothing triggered the heal and every read warned until a human ran tropo-rebuild-events-sqlite.py by hand. Observed live 2026-07-31: the projection diverged three times in 40 minutes purely from integrating crew pushes. THE FIX MOVES THE TRIGGER FROM A COMMAND TO A CONDITION: event_identity.ensure_sqlite_projection() pairs detection with repair in one shared gesture, and emit / check-events / query-events all call it, so ANY touch of the log repairs a divergence regardless of what caused it — merge, fresh clone, manual copy, or emit. Safety posture is unchanged and deliberately so: still only the sanctioned full rebuild (never an incremental patch), still cooldown-gated at 300s via a marker now SHARED across all callers so concurrent agents cannot storm it, plus a subprocess-env recursion guard (TROPO_SQLITE_AUTOHEAL_ACTIVE) and an operator escape hatch (TROPO_NO_SQLITE_AUTOHEAL) for a provably side-effect-free read. Delivery semantics are untouched: the canonical JSONL union is loaded before any repair and remains the sole delivery truth, so a heal can speed up later reads but can never change what a drain delivers. Regression-pinned by test_divergent_projection_self_heals_on_read (merge shape, read-only) and test_autoheal_is_cooldown_gated_and_never_recurses. In this tool specifically, the v1.5 projection gate was explicitly diagnostic-only — it could SEE a divergence it had no way to fix. It now heals. The v1.5 delivery guarantee is preserved verbatim: the union is read before the repair and is what the drain returns."
 v1_5_note: "Projection trust hardening: cursor/drain delivery always uses the canonical legacy-plus-stream union; event_identity's shared exact identity-coverage gate is diagnostic-only and warns for an existing incomplete, divergent, or unreadable SQLite projection without changing receipt, cursor, or unanswered-thread semantics."
@@ -401,9 +404,21 @@ def scan_unanswered_rr(
     party_uid: str,
     agent_root_uid: str | None,
     event_union: list[dict] | None = None,
+    *, vault_root: Path | None = None,
+    sent: bool = False,
 ) -> list[dict]:
+    """Every reply_required request with no terminal reply yet.
+
+    Default: requests addressed TO the caller (subject on either axis).
+    ``sent=True`` (v1.9, task f0158f3f07e2): requests sent BY the caller
+    (source_uid on either axis). Only the ownership filter changes; the
+    correlation set, the terminal-reply test and the near-miss attachment are
+    the same code for both directions, so the two views cannot disagree about
+    whether a thread is closed. Who may author a closing reply is unchanged.
+    """
+    root = vault_root or VAULT_ROOT
     if event_union is None:
-        event_union = event_identity.load_event_union(VAULT_ROOT)
+        event_union = event_identity.load_event_union(root)
     ordered = event_identity.derive_display_order(
         event_union
     )
@@ -436,7 +451,7 @@ def scan_unanswered_rr(
                 ev.get("type") == "tropo.message.replied"
                 and data.get("final") is True
                 and not event_identity.terminal_reply_has_renderable_content(
-                    VAULT_ROOT,
+                    root,
                     data,
                 )
             ):
@@ -469,8 +484,8 @@ def scan_unanswered_rr(
         data = ev.get("data", {})
         if not data.get("reply_required"):
             continue
-        subj = ev.get("subject", "")
-        if subj != party_uid and not (agent_root_uid and subj == agent_root_uid):
+        owner = ev.get("source_uid", "") if sent else ev.get("subject", "")
+        if owner != party_uid and not (agent_root_uid and owner == agent_root_uid):
             continue
         identities = {_event_key(ev), str(ev.get("id", ""))}
         if identities.isdisjoint(answered_ids):
@@ -484,6 +499,79 @@ def scan_unanswered_rr(
             unanswered.append(ev)
 
     return unanswered
+
+
+def read_context_activity(studio_root: Path, *, viewer, projection,
+                          scope_uids=(), party_uid=None, agent_root_uids=()):
+    """Read-only context view of canonical event evidence and existing reply state.
+
+    Segment visibility precedes matching/counts. Only explicit record references,
+    addressed actor/root scope, and their correlated replies join the packet.
+    This never heals a projection, advances a cursor, emits or reads body_file.
+    """
+    import copy
+    from lib.event_visibility import filter_usage_events
+
+    root = Path(studio_root)
+    events = filter_usage_events(event_identity.load_event_union(root),
+                                 viewer=viewer, projection=projection)
+    scope = set(scope_uids)
+    addressed = {uid for uid in (party_uid, *agent_root_uids) if uid}
+    reference_keys = ("task_uid", "record_uid", "subject_uid", "target_uid",
+                      "dev_spec_uid", "refs", "task_uids", "record_uids")
+
+    def references(event):
+        found = {event.get("subject")} if event.get("subject") else set()
+        data = event.get("data")
+        if isinstance(data, dict):
+            for key in reference_keys:
+                value = data.get(key)
+                if isinstance(value, str):
+                    found.add(value)
+                elif isinstance(value, list):
+                    found.update(item for item in value if isinstance(item, str))
+        return found
+
+    def correlation(event):
+        data = event.get("data") or {}
+        return event.get("correlationid") or event.get("causationid") or (
+            data.get("reply_to_id") if isinstance(data, dict) else None)
+
+    selected = [event for event in events
+                if references(event) & scope or event.get("subject") in addressed]
+    roots = {str(value) for event in selected
+             for value in (_event_key(event), event.get("id")) if value is not None}
+    selected = [event for event in events
+                if event in selected or str(correlation(event)) in roots]
+    # Reuse the drain's actual terminal-reply semantics; do not write a second
+    # classifier. Include all visible replies, even those not separately scoped.
+    pending = {}
+    subjects = {event.get("subject") for event in selected
+                if isinstance(event.get("data"), dict) and event["data"].get("reply_required")}
+    for subject in subjects:
+        for event in scan_unanswered_rr(subject, None, copy.deepcopy(events), vault_root=root):
+            pending[_event_key(event)] = event
+    rows = []
+    for _order, event in event_identity.derive_display_order(selected):
+        data = event.get("data") if isinstance(event.get("data"), dict) else {}
+        key = _event_key(event)
+        state = None
+        if data.get("reply_required"):
+            state = "progress" if key in pending and pending[key].get("_nonterminal_replies") else (
+                "unanswered" if key in pending else "answered")
+        rows.append({"event_id": key, "type": event.get("type"),
+                     "time": event.get("time"), "sender": event.get("source_uid"),
+                     "subject": event.get("subject"), "correlation": correlation(event),
+                     "record_refs": sorted(references(event) & scope),
+                     "reply_required": bool(data.get("reply_required")), "request_state": state,
+                     "final": data.get("final"),
+                     "content": {key: data[key] for key in
+                         ("headline", "title", "subject_text", "body", "text", "summary", "body_file")
+                         if isinstance(data.get(key), str)},
+                     "evidence_kind": "event-statement; not source-status"})
+    return {"status": "complete", "events": rows, "count": len(rows),
+            "scope": "explicit-record-references-and-addressed-actor-roots-plus-correlated-replies",
+            "cursor_mutated": False}
 
 
 # ---------------------------------------------------------------------------
@@ -540,9 +628,20 @@ def _triage_unanswered(unanswered: list[dict], agent_name: str, model: str | Non
         sys.path.insert(0, str(_lib))
 
     try:
-        from llm import call, model_for
+        from llm import call, model_for, sdk_unavailable_reason
     except ImportError as exc:
         return f"[triage unavailable — lib/llm.py not found: {exc}]"
+
+    # f0159f2838d4: the SDK is optional. Say so before a prompt is built or a
+    # provider is asked anything; the drain above never needed it.
+    missing_sdk = sdk_unavailable_reason("event triage (--triage)")
+    if missing_sdk:
+        return (
+            f"[triage unavailable — {missing_sdk}]\n"
+            "The drain above is complete without it. Fallback: read the list above and\n"
+            "classify each item manually as REPLY (needs action this session) or\n"
+            "DEBT (pre-discipline, no reply owed)."
+        )
 
     lines = []
     for ev in unanswered:
@@ -584,6 +683,26 @@ def _triage_unanswered(unanswered: list[dict], agent_name: str, model: str | Non
         return f"[triage error: {exc} — read the list above manually]"
 
 
+def _print_open_threads(unanswered: list[dict]) -> None:
+    """One row per open request, plus any correlated non-terminal replies."""
+    for ev in unanswered:
+        print(_fmt(ev, prefix="  ⚠ "))
+        # v1.7 (Case 5): never report a bare zero when a correlated reply
+        # exists. Say what was seen AND what is missing from it, on one
+        # line, so the asker knows to go read it and the sender learns why
+        # their reply did not count.
+        for reply, reason in ev.get("_nonterminal_replies", []):
+            rid = reply.get("event_uid") or reply.get("id", "?")
+            sender = (reply.get("data", {}) or {}).get("from") \
+                or reply.get("source_uid", "?")
+            when = reply.get("time", "")[:16]
+            print(
+                f"      ↳ 1 correlated reply seen, NOT terminal "
+                f"({reason}) — [{rid}] {when} from={sender}. "
+                f"The thread stays open, but it was answered: read it."
+            )
+
+
 def _print_result(agent_name: str, party_uid: str, agent_root_uid: str | None,
                   new_events: list[dict], unanswered: list[dict],
                   triage: bool = False, triage_model: str | None = None) -> None:
@@ -591,6 +710,8 @@ def _print_result(agent_name: str, party_uid: str, agent_root_uid: str | None,
     print(f"=== check-events for {agent_name} (party={party_uid}{root_tag}) ===\n")
     if not new_events and not unanswered:
         print("✓ Inbox clear. No new events; no unanswered reply_required.")
+        if triage:
+            _print_idle_triage_note()
         return
     if new_events:
         print(f"NEW EVENTS ({len(new_events)}):")
@@ -599,27 +720,35 @@ def _print_result(agent_name: str, party_uid: str, agent_root_uid: str | None,
         print()
     if unanswered:
         print(f"UNANSWERED reply_required ({len(unanswered)}) — unbounded scan, both axes:")
-        for ev in unanswered:
-            print(_fmt(ev, prefix="  ⚠ "))
-            # v1.7 (Case 5): never report a bare zero when a correlated reply
-            # exists. Say what was seen AND what is missing from it, on one
-            # line, so the asker knows to go read it and the sender learns why
-            # their reply did not count.
-            for reply, reason in ev.get("_nonterminal_replies", []):
-                rid = reply.get("event_uid") or reply.get("id", "?")
-                sender = (reply.get("data", {}) or {}).get("from") \
-                    or reply.get("source_uid", "?")
-                when = reply.get("time", "")[:16]
-                print(
-                    f"      ↳ 1 correlated reply seen, NOT terminal "
-                    f"({reason}) — [{rid}] {when} from={sender}. "
-                    f"The thread stays open, but it was answered: read it."
-                )
+        _print_open_threads(unanswered)
         print()
         if triage:
             print("--- TRIAGE ---")
             print(_triage_unanswered(unanswered, agent_name, model=triage_model))
             print()
+    elif triage:
+        _print_idle_triage_note()
+
+
+def _print_idle_triage_note() -> None:
+    """--triage was selected and nothing is unanswered, so nothing is attempted.
+
+    Still say now if triage could not have run (f0159f2838d4): otherwise the
+    operator learns the SDK is missing only on the day an event needs triage.
+    """
+    import sys
+    from pathlib import Path
+    _lib = Path(__file__).resolve().parent / "lib"
+    if str(_lib) not in sys.path:
+        sys.path.insert(0, str(_lib))
+    try:
+        from llm import sdk_unavailable_reason
+    except ImportError as exc:
+        print(f"[triage unavailable — lib/llm.py not found: {exc}]")
+        return
+    missing_sdk = sdk_unavailable_reason("event triage (--triage)")
+    if missing_sdk:
+        print(f"[triage unavailable — {missing_sdk}]")
 
 
 def _preflight_event_rendering(events: list[dict]) -> None:
@@ -705,6 +834,101 @@ def run_once(agent_name: str, party_uid: str, agent_root_uid: str | None,
     return 0
 
 
+def _load_union_read_only() -> list[dict]:
+    """The canonical union with NO projection heal.
+
+    `--count-only` is the SessionStart hook's look at the bus (task
+    f01512a26aeb, talos-t69 2026-09-11). It must leave nothing behind: no
+    cursor, no receipt, and not the derived SQLite projection either, which the
+    full drain is allowed to heal on read. Delivery truth is the same union
+    either way; only the side effect is dropped.
+    """
+    return event_identity.load_event_union(VAULT_ROOT)
+
+
+def run_count_only(agent_name: str, party_uid: str, agent_root_uid: str | None,
+                   include_telemetry: bool = False) -> int:
+    """One line, nothing written: what the next real drain WOULD deliver.
+
+    `bus: N new for <slug>, M reply_required unanswered` or `bus: quiet`.
+    Derived from the same functions the full drain uses (receipt-set
+    difference for new, the unbounded both-axes scan for unanswered), so the
+    hook's number and the drain's list cannot disagree. Never persists: the
+    next drain still shows the same N as new. The wake discipline says fetch
+    before you listen; the hook fetched and did not listen, and an agent in a
+    long principal session had no cue that a reply was owed (metis-g130,
+    2026-09-11).
+    """
+    receipt_set = load_receipt_set(party_uid)
+    event_union = _load_union_read_only()
+    candidate_events = _query_new_events(
+        None,
+        party_uid,
+        agent_root_uid,
+        include_telemetry,
+        event_union=event_union,
+    )
+    new_count = sum(1 for ev in candidate_events if _event_key(ev) not in receipt_set)
+    unanswered = scan_unanswered_rr(
+        party_uid,
+        agent_root_uid,
+        event_union=event_union,
+    )
+    if not new_count and not unanswered:
+        print("bus: quiet")
+    else:
+        print(f"bus: {new_count} new for {agent_name}, "
+              f"{len(unanswered)} reply_required unanswered")
+    return 0
+
+
+SENT_VIEW_LABEL = "sent: your own outstanding reply_required requests"
+
+
+def run_sent(agent_name: str, party_uid: str, agent_root_uid: str | None,
+             json_output: bool) -> int:
+    """The sender's view: what am I still waiting on? A pure read.
+
+    Po's v1.96.0-c6 observation log (58ff24142d13): the drain shows only what
+    is addressed to the caller, so a sender tracked six open threads with a
+    hand-rolled query over the raw log. This lists the caller's own
+    reply_required requests that carry no terminal reply, through the SAME
+    scan the drain uses (sent=True flips ownership only).
+
+    Nothing is written: no cursor, no receipt, and no projection heal, so the
+    no-write union loader is used even when the projection is absent. What the
+    sender sees here is not delivery, and must never acknowledge anything.
+    """
+    event_union = _load_union_read_only()
+    outstanding = scan_unanswered_rr(
+        party_uid,
+        agent_root_uid,
+        event_union=event_union,
+        sent=True,
+    )
+    if json_output:
+        print(json.dumps({
+            "view": "sent",
+            "label": SENT_VIEW_LABEL,
+            "agent": agent_name,
+            "party_uid": party_uid,
+            "agent_root_uid": agent_root_uid,
+            "outstanding_sent_requests": outstanding,
+        }, indent=2, ensure_ascii=False))
+        return 0
+    _preflight_event_rendering(outstanding)
+    root_tag = f", root={agent_root_uid}" if agent_root_uid else ""
+    print(f"=== check-events --sent for {agent_name} (party={party_uid}{root_tag}) ===\n")
+    if not outstanding:
+        print("✓ Nothing outstanding. Every reply_required you sent has a terminal reply.")
+        return 0
+    print(f"SENT — your own outstanding reply_required ({len(outstanding)}), "
+          f"no terminal reply yet:")
+    _print_open_threads(outstanding)
+    print()
+    return 0
+
+
 def run_until_answered(agent_name: str, party_uid: str, agent_root_uid: str | None,
                        include_telemetry: bool, json_output: bool) -> int:
     cadence = [15, 15, 15, 15, 30, 30, 60, 60, 120]
@@ -784,11 +1008,44 @@ def main() -> int:
     p.add_argument("--type", dest="filter_type")
     p.add_argument("--id", dest="filter_id")
     p.add_argument("--party", dest="party_override")
+    p.add_argument("--count-only", action="store_true", dest="count_only",
+                   help="Print ONE line (`bus: N new for <slug>, M reply_required "
+                        "unanswered` or `bus: quiet`) and write nothing: no cursor, "
+                        "no receipt, no projection heal. The SessionStart hook's look.")
+    p.add_argument("--sent", action="store_true",
+                   help="List YOUR OWN reply_required requests that have no terminal "
+                        "reply yet (composes with --json). A pure read: no cursor, "
+                        "no receipt, no projection heal.")
     args = p.parse_args()
+
+    if args.sent:
+        # A view with its own contract: refuse flags it would otherwise ignore
+        # in silence rather than pretend they narrowed anything.
+        clashing = [
+            flag for flag, value in (
+                ("--count-only", args.count_only),
+                ("--until-answered", args.until_answered),
+                ("--triage", args.triage),
+                ("--type", args.filter_type),
+                ("--id", args.filter_id),
+                ("--party", args.party_override),
+                ("--all", args.all),
+                ("--raw", args.raw),
+            ) if value
+        ]
+        if clashing:
+            p.error(f"--sent cannot be combined with {', '.join(clashing)}")
 
     include_telemetry = args.all or args.raw
 
     party_uid, agent_root_uid = resolve_identity(args.as_name)
+
+    if args.sent:
+        return run_sent(args.as_name, party_uid, agent_root_uid, args.json_output)
+
+    if args.count_only:
+        return run_count_only(args.as_name, party_uid, agent_root_uid,
+                              include_telemetry)
 
     if args.until_answered:
         return run_until_answered(args.as_name, party_uid, agent_root_uid,

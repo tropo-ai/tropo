@@ -21,7 +21,7 @@ that was already compacted. Context pressure is not the end of a session, and
 retiring over it ends a generation the principal meant to keep. That case has
 its own verb:
 
-> If this agent session was compacted, auto-compacted, or resumed, or you no longer remember completing boot, do not activate and never run `born`. Run `python3 vault/tools/tropo-compact-continue.py --agent <slug>` before any other work.
+> If this agent session was compacted or auto-compacted, or you no longer remember completing boot, do not activate and never run `born`. Run `python3 vault/tools/tropo-compact-continue.py --agent <slug>` before any other work.
 
 Only the principal explicitly ending the session is retirement authority
 (dev-spec d5f8fe55).
@@ -33,7 +33,7 @@ operation, so keep the floor exact and small:
 2. Author one non-empty successor letter with judgment, warnings, and next
    priorities.
 3. Run
-   `python3 vault/tools/tropo-lineage.py retire --agent <slug> --letter <path> --note "<one-line summary>"`.
+   `python3 vault/tools/tropo-lineage.py retire --agent <slug> --generation <retiring-generation> --letter <path> --note "<one-line summary>"`.
 4. Confirm the command returns your generation and canonical letter path.
 5. Emit a `tropo.broadcast.crew` retirement event. Name the missing canonical
    playbook as `severity: flash`.
@@ -53,3 +53,5 @@ activation journal, or reconstruct the full ceremony from this pointer.
 
 *Kernel minimal pointer | canonical: [vault/playbooks/e2c7d185.md](../../vault/playbooks/e2c7d185.md) | S4 follow-up 2026-08-09 by Argus A147*
 *"Retire clean. The successor inherits what you verify, not what you claim."*
+
+Late retirement targets the predecessor explicitly. If a successor exists, preserve its shared entry; a repeated close must not append another retirement. Missing target information is reported before any letter placement or lifecycle write.

@@ -8,8 +8,8 @@ tier: vault
 author: argus
 created: 2026-06-14
 created_by: argus-a112
-modified: 2026-06-14
-modified_by: argus-a114
+modified: "2026-09-10"
+modified_by: "argus-a177"
 status: locked
 locked_by: mike-maziarz
 locked_at: 2026-06-14
@@ -46,6 +46,7 @@ tags:
   - brake-tripped
   - bounded-verification
   - v1.71-s1
+s5_uid_rule_sweep_2026_09_05: "Bounded S5 UID guidance amendment under locked spec f0152efa4cd6, implementing Mike's 2026-09-05 ruling to use the uid as minted / per core check 1. By argus-a177, 2026-09-10. Capsule versions, locks, enums, lifecycle declarations, histories and templates preserved. Prior modification attribution: {'modified': '2026-06-14', 'modified_by': 'argus-a114'}."
 ---
 
 # loop-run — Capsule Definition v1.0
@@ -66,7 +67,7 @@ A loop-run is the **structural sibling of [pipeline-run (5a8f3b2c)](tropo-pipeli
 
 | Field | Type | Constraint |
 |---|---|---|
-| `uid` | 8-hex | Per core. |
+| `uid` | the uid as minted | Per core. |
 | `type` | literal | `loop-run`. |
 | `name` | string | ≤120 chars; human-readable. |
 | `loop` | UID | The loop definition this run executes. Resolves to `type: loop`. |

@@ -9,8 +9,8 @@ v2_1_lock_break: "v2.0 -> v2.1 lock-break under Mike-locked v1.89 dev-spec 271d2
 tier: os
 author: tropo
 created: 2026-04-10
-modified: '2026-09-05'
-modified_by: argus-a171
+modified: "2026-09-10"
+modified_by: "argus-a177"
 v2_0_amendment_note: "Mike-approved typed-mint pilot, 2026-08-03. Defines one narrow, explicit subtype-specialization mechanism so a descendant capsule may override only named core fields in `core_field_specializations`. This records existing note/task contracts rather than forcing invented title/status/owner values into legal births. Undeclared omissions remain defects; no instance migration is implied."
 v1_9_lock_break: "v1.8 → v1.9. Adds the OPTIONAL `template_enforced_from:` field (§Optional Frontmatter) + §Governance Rule 11: a capsule carrying a `## §Template` leg declares the date that leg was authored, and the generic instance verifier grandfathers entries created on or before it for section presence. Purely additive: absent is legal; no existing required field, rule, enum, or check changes; no instance is modified. Follows the `enforced_enums` idiom exactly — the capsule declares, the validator reads it straight from the capsule, no derived registry and no runtime git dependency. Written because the Live Template + Body Shape check applied a MINT-TIME contract retroactively: every §Template leg in this vault was authored 2026-07-12..07-18 against a corpus months older, producing 1,089 MISSING-SECTION findings across 363 entries that could not have been minted from the scaffold they were judged against. The pre-existing corpus is on the protect list of the Mike-walked program brief b600698e §6 ('they gain template/verifier legs, nothing migrates') and historical migration is explicitly OUT of scope in S2 (bba40cd7)."
 current_amendment_authority: a286c210
@@ -29,6 +29,7 @@ aligned_with:
   - db0fd9b1
 subsystem_hub:
   - 8dd772a0
+s5_uid_guidance_followup_2026_09_10: "Bounded S5 UID guidance amendment under locked spec f0152efa4cd6, implementing Mike's 2026-09-05 ruling to use the uid as minted / per core check 1. By argus-a177, 2026-09-10. Capsule versions, locks, enums, lifecycle declarations, histories and templates preserved. Prior modification attribution: {'modified': '2026-09-05', 'modified_by': 'argus-a171'}."
 ---
 
 # core — Capsule Definition
@@ -53,7 +54,7 @@ Every entry MUST have:
 
 | Field | Type | Constraint |
 |-------|------|-----------|
-| `uid` | string | exactly 8 lowercase hex characters; unique across the Vault |
+| `uid` | string | the uid as minted, per core check 1; unique across the Vault |
 | `type` | string | one of the registered capsule types |
 | `status` | string | valid for the type's state machine |
 | `title` | string | ≤ 100 characters; no newlines/tabs/control chars; **human-readable display-name** (see §Title Semantics below) |
@@ -108,16 +109,16 @@ pruning:
     body_sha256: "<64 lowercase hex — T1 raw post-fence body hash>"
     start_byte: 0
     end_byte: 0
-  judge_policy_uid: "<8-hex UID of the active Gardener Pruning body-judge loop>"
+  judge_policy_uid: "<UID of the active Gardener Pruning body-judge loop>"
   judge_version: "<non-empty judge/model package identifier>"
   judge_prompt_sha256: "<64 lowercase hex, or null when the judge has no prompt>"
-  origin_studio: "<8-hex UID of the studio that produced this verdict>"
+  origin_studio: "<UID of the studio that produced this verdict>"
   judged_at: "<ISO 8601 datetime>"
   confidence: 0.0
   normalized_body_hash_judged: "<64 lowercase hex — T2 normalized-content hash>"
   override:                         # optional; human-authored only
     action: keep
-    by: "<8-hex principal UID resolving to principal_class: human>"
+    by: "<principal UID resolving to principal_class: human>"
     at: "<timezone-aware ISO 8601 datetime>"
     reason: "<non-empty rationale>"
 ```
@@ -129,8 +130,8 @@ pruning:
 3. **Canonical transforms.** T1 and T2 mean exactly the transforms in [The Three Text Transforms](../files/132fb547.md). T1 hashes post-fence bytes after collapsing trailing newlines to exactly one. T2 strips nav blocks, decodes UTF-8 with replacement, NFC-normalizes, folds line endings/trailing whitespace, and emits exactly one trailing newline before hashing.
 4. **Evidence is mandatory.** `evidence_span` is non-empty, strict UTF-8 text copied verbatim from the judged body's raw post-fence bytes. Generated nav-block regions are never eligible evidence. Invalid UTF-8 remains legal T2 input but cannot be cited as evidence.
 5. **Locator is byte-exact.** `start_byte` and `end_byte` are integers but not booleans, with `0 <= start_byte < end_byte <= raw_body_length`. They are zero-based, half-open offsets into raw on-disk post-fence body bytes from the single judgment read. The addressed bytes MUST strict-decode to exactly `evidence_span`; `body_sha256` is T1 from that read.
-6. **Provenance is typed.** `judge_policy_uid` is 8-hex and resolves in the current index to the one active `type: loop` entry implementing the `gardener-body-judge` committed substrate. That loop is the long-lived policy surface used by both first sweep and steady state; it carries the authoritative `judge_version`. `judge_version` is non-whitespace and MUST equal the loop's current value. `judged_at` and override `at` are timezone-aware ISO 8601 datetimes. `confidence` is a finite, non-boolean number in the inclusive range `0.0..1.0`; it never substitutes for evidence.
-6b. **Provenance travels ON the stamp, and is derived, never supplied.** `origin_studio` is 8-hex and names the studio that produced the verdict; `judge_prompt_sha256` is 64 lowercase hex, or `null` only when the active judge genuinely has no prompt to hash (a model-only judge — absent is honest, a fabricated hash is not). Both exist because a verdict crossing a federation mount boundary must be evaluable WITHOUT resolving back into the origin studio, whose policy file the receiving side may not be able to read: an origin-resolved hop is not available at a boundary, so judge identity and producing studio must arrive with the verdict itself. **Neither field is caller-supplied.** The writer derives `origin_studio` from the studio it is running in (`STUDIO.md`) and `judge_prompt_sha256` from the active policy's own declaration; a provenance field a caller can hand in is a gate defended with a caller-controlled value, and would let a writer mint a stamp that lies about who judged the body. Unresolvable studio identity fails closed rather than falling back to a placeholder — a verdict with a guessed origin is worse at a boundary than a verdict that refused to be written.
+6. **Provenance is typed.** `judge_policy_uid` is the uid as minted and resolves in the current index to the one active `type: loop` entry implementing the `gardener-body-judge` committed substrate. That loop is the long-lived policy surface used by both first sweep and steady state; it carries the authoritative `judge_version`. `judge_version` is non-whitespace and MUST equal the loop's current value. `judged_at` and override `at` are timezone-aware ISO 8601 datetimes. `confidence` is a finite, non-boolean number in the inclusive range `0.0..1.0`; it never substitutes for evidence.
+6b. **Provenance travels ON the stamp, and is derived, never supplied.** `origin_studio` is the uid as minted and names the studio that produced the verdict; `judge_prompt_sha256` is 64 lowercase hex, or `null` only when the active judge genuinely has no prompt to hash (a model-only judge — absent is honest, a fabricated hash is not). Both exist because a verdict crossing a federation mount boundary must be evaluable WITHOUT resolving back into the origin studio, whose policy file the receiving side may not be able to read: an origin-resolved hop is not available at a boundary, so judge identity and producing studio must arrive with the verdict itself. **Neither field is caller-supplied.** The writer derives `origin_studio` from the studio it is running in (`STUDIO.md`) and `judge_prompt_sha256` from the active policy's own declaration; a provenance field a caller can hand in is a gate defended with a caller-controlled value, and would let a writer mint a stamp that lies about who judged the body. Unresolvable studio identity fails closed rather than falling back to a placeholder — a verdict with a guessed origin is worse at a boundary than a verdict that refused to be written.
 
 7. **Judgment currency has two keys.** A verdict is current only when its T2 hash matches the body and the block's (`judge_policy_uid`, `judge_version`) pair matches that active loop. No “latest model” inference and no caller-only version claim is legal. A T2 mismatch, archived/missing policy, or policy-version change re-queues the body and excludes the verdict from current pruning gates; none is file corruption. Until the policy loop exists, production stamping fails closed while writer implementation and isolated tests may proceed.
 8. **Locator currency is separate.** When T2 still matches but T1 changed through a pruning-neutral edit, the verdict remains current only if `evidence_span` resolves uniquely in the current eligible body outside nav blocks. The validator WARNs that the locator is stale and names re-stamping as the cure. If evidence no longer resolves uniquely, validation FAILs.

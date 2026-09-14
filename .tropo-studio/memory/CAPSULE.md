@@ -40,7 +40,7 @@ An entry looks like this:
 
 ```yaml
 ---
-uid: <8-hex, minted with `python3 vault/tools/tropo-mint-id.py --kind file`>
+uid: <uid> # use the uid as minted by `python3 vault/tools/tropo-mint-id.py --kind file`
 type: memory
 subtype: feedback | procedural | semantic | architectural | relationship | reference
 scope: studio

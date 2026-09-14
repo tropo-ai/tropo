@@ -63,7 +63,7 @@ class Lineage(unittest.TestCase):
     # 4. Retire, then be born. The everyday path.
     def test_retire_then_birth(self):
         self.born()
-        c, out, err = self.run_tool("retire", "--agent", "metis")
+        c, out, err = self.run_tool("retire", "--agent", "metis", "--generation", "G1")
         self.assertEqual(c, 0, err)
         self.assertEqual(json.loads(out)["generation"], "G1")
         self.assertEqual(self.born()["generation"], "G2")
@@ -75,14 +75,14 @@ class Lineage(unittest.TestCase):
         letter = self.root / "first.md"
         letter.write_text("the real letter", encoding="utf-8")
         self.born()
-        self.run_tool("retire", "--agent", "metis", "--letter", str(letter))
+        self.run_tool("retire", "--agent", "metis", "--generation", "G1", "--letter", str(letter))
 
         placed = self.root / "agents" / "metis" / "transfers" / "G1.md"
         self.assertEqual(placed.read_text(encoding="utf-8"), "the real letter")
 
         second = self.root / "second.md"
         second.write_text("DESTROYS IT", encoding="utf-8")
-        c, _, err = self.run_tool("retire", "--agent", "metis", "--letter", str(second))
+        c, _, err = self.run_tool("retire", "--agent", "metis", "--generation", "G1", "--letter", str(second))
         self.assertNotEqual(c, 0)
         self.assertIn("already exists", err)
         self.assertEqual(placed.read_text(encoding="utf-8"), "the real letter",
@@ -258,7 +258,7 @@ class BirthClearsThePredecessorsRetiredAt(Lineage):
 
     def test_retired_genesis_is_not_claimable(self):
         self.born(by="studio-genesis")
-        code, _, err = self.run_tool("retire", "--agent", "metis")
+        code, _, err = self.run_tool("retire", "--agent", "metis", "--generation", "G1")
         self.assertEqual(code, 0, err)
         self.assertEqual(self.born()["generation"], "G2")
 
@@ -280,7 +280,7 @@ class BirthClearsThePredecessorsRetiredAt(Lineage):
     def test_retire_then_born_leaves_no_retired_at(self):
         entry = self._entry_with_pointer()
         self.born()
-        c, _, err = self.run_tool("retire", "--agent", "metis")
+        c, _, err = self.run_tool("retire", "--agent", "metis", "--generation", "G1")
         self.assertEqual(c, 0, err)
         self.assertIn("retired_at:", entry.read_text(encoding="utf-8").split("---")[1])
         self.born()

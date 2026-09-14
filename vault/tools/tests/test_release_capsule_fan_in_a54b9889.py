@@ -665,7 +665,7 @@ class ProductionEnforcementTests(unittest.TestCase):
     def test_check_one_refuses_a_build_derived_from_an_unlocked_plan(self) -> None:
         self.write("c4470003", entry(
             "c4470003", type="release-plan", status="specify",
-            release_version="1.87.0", state="active", streams=["57e00001"],
+            release_version="1.87.0", state="active",
             dev_spec_uids=["5ec10001"], fan_in_digest="d" * 64,
             fan_in_manifest_ref="vault/fan-in/c4470003.json"))
         self.write("b1d10001", entry(
@@ -682,7 +682,7 @@ class ProductionEnforcementTests(unittest.TestCase):
     def test_check_one_passes_a_valid_v187_build(self) -> None:
         self.write("c4470004", entry(
             "c4470004", type="release-plan", status="locked",
-            release_version="1.87.0", state="active", streams=["57e00001"],
+            release_version="1.87.0", state="active",
             dev_spec_uids=["5ec10001"], fan_in_digest="d" * 64,
             fan_in_manifest_ref="vault/fan-in/c4470004.json",
             release_activation_uid="ac7c4474", release_pipeline_run_uid="0bbc4474"))
@@ -758,7 +758,7 @@ class BuildDerivationTests(unittest.TestCase):
     PLAN = {
         "uid": "c447e001", "type": "release-plan", "status": "locked",
         "release_version": "1.87.0", "state": "active",
-        "streams": ["57e00001"], "dev_spec_uids": ["5ec10001"],
+        "dev_spec_uids": ["5ec10001"],
         "fan_in_manifest_ref": "vault/fan-in/c447e001.json",
         "fan_in_digest": "d" * 64,
     }
@@ -781,7 +781,6 @@ class BuildDerivationTests(unittest.TestCase):
             "version mismatch": dict(self.PLAN, release_version="1.86.0"),
             "empty fan-in": dict(self.PLAN, dev_spec_uids=[]),
             "no digest": {k: v for k, v in self.PLAN.items() if k != "fan_in_digest"},
-            "no project overlap": dict(self.PLAN, streams=["99999999"]),
         }
         for name, plan in cases.items():
             with self.subTest(case=name):
@@ -810,6 +809,17 @@ class BuildDerivationTests(unittest.TestCase):
                 resolve=lambda uid: {"type": "design-spec", "status": "locked"}),
             [],
             "a pre-v1.87 build lost its grandfathered derivation")
+
+    def test_legacy_project_overlap_still_refuses(self) -> None:
+        plan = {"uid": "b1a00099", "type": "release-plan", "status": "locked",
+                "release_version": "1.53.0", "streams": ["57e00009"],
+                "basis_spec": "826ee57b"}
+        build = {"uid": "b1d10099", "type": "build", "build_version": "1.53.0",
+                 "derived_from": ["826ee57b"], "member_of": ["57e00010"]}
+        problems = contract().check_build_derivation(
+            build, plan, resolve=lambda uid: {"type": "design-spec", "status": "locked"})
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("no project-scope overlap", problems[0])
 
     def test_a_new_plan_may_not_fall_back_to_the_legacy_branch(self) -> None:
         """Compatibility is a branch for old plans, not an escape hatch."""

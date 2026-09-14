@@ -620,7 +620,16 @@ def _default_sdk_check() -> None:
     try:
         importlib.import_module("anthropic")
     except ImportError as exc:
-        raise DistillerCanaryError("anthropic package is not importable") from exc
+        try:  # f0159f2838d4: the install command requirements.txt declares
+            from lib import llm
+
+            install = llm.sdk_install_command()
+        except Exception:  # never let the remedy lookup replace the verdict
+            install = "python3 -m pip install --user anthropic"
+        raise DistillerCanaryError(
+            "anthropic package is not importable (optional for the Studio, "
+            f"required for this canary). Install: {install}"
+        ) from exc
 
 
 def _default_gateway_check() -> None:

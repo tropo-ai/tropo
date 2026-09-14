@@ -63,6 +63,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
+if __package__:
+    from .test_compact_continue import fixture_env
+else:
+    from test_compact_continue import fixture_env
+
 ROOT = Path(__file__).resolve().parents[3]
 TOOLS = ROOT / "vault" / "tools"
 if str(TOOLS) not in sys.path:
@@ -162,7 +167,7 @@ class LifecycleEndToEnd(unittest.TestCase):
             [sys.executable, str(LINEAGE), "--root", str(self.root),
              "born", "--agent", self.AGENT, "--by", by,
              "--prefix", self.PREFIX],
-            capture_output=True, text=True, timeout=60,
+            capture_output=True, text=True, timeout=60, env=fixture_env(),
         )
         self.assertEqual(
             proc.returncode, 0,
@@ -171,12 +176,12 @@ class LifecycleEndToEnd(unittest.TestCase):
         )
         return json.loads(proc.stdout)
 
-    def _retire(self, letter: Path | None) -> subprocess.CompletedProcess:
+    def _retire(self, generation: str, letter: Path | None) -> subprocess.CompletedProcess:
         cmd = [sys.executable, str(LINEAGE), "--root", str(self.root),
-               "retire", "--agent", self.AGENT]
+               "retire", "--agent", self.AGENT, "--generation", generation]
         if letter is not None:
             cmd += ["--letter", str(letter)]
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=60, env=fixture_env())
 
     def _lineage_lines(self) -> list[dict]:
         path = self.root / "agents" / self.AGENT / "lineage.jsonl"
@@ -234,7 +239,7 @@ class LifecycleEndToEnd(unittest.TestCase):
         # Retire, with the letter that cannot be reconstructed.
         letter = self.workspace / "letter.md"
         letter.write_text("# T1 -> T2\n\nWhat I learned.\n", encoding="utf-8")
-        proc = self._retire(letter)
+        proc = self._retire(born["generation"], letter)
         self.assertEqual(proc.returncode, 0,
                          f"retire refused: {proc.stdout}\n{proc.stderr}")
         placed = self.root / "agents" / self.AGENT / "transfers" / f"{self.PREFIX}1.md"
@@ -250,15 +255,15 @@ class LifecycleEndToEnd(unittest.TestCase):
 
     def test_the_letter_is_never_overwritten(self) -> None:
         """The one artifact whose loss is permanent. Create-only, by link()."""
-        self._born()
+        born = self._born()
         first = self.workspace / "a.md"
         first.write_text("the original letter\n", encoding="utf-8")
-        self.assertEqual(self._retire(first).returncode, 0)
+        self.assertEqual(self._retire(born["generation"], first).returncode, 0)
 
         # A second retire of the same generation must not replace it.
         second = self.workspace / "b.md"
         second.write_text("a different letter\n", encoding="utf-8")
-        proc = self._retire(second)
+        proc = self._retire(born["generation"], second)
         placed = self.root / "agents" / self.AGENT / "transfers" / f"{self.PREFIX}1.md"
         self.assertIn("the original letter", placed.read_text(encoding="utf-8"))
         self.assertNotEqual(

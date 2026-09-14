@@ -13,10 +13,23 @@ Invariant under test (per aaf96178 + Talos's fix, 2026-07-05):
           BEFORE any write happens.
     It must never reach exit 0 having written something without saying so.
 
-This suite exercises EVERY entry in the CLI dispatch table's mutating-action set:
-bootstrap, step-start, step-complete, verify-step, step-fail, skip-request,
-authorize-skip, apply-skip, pause, resume, terminal-verify, amend-step-criteria,
-trigger-step, complete-workflow, mark-superseded.
+This suite exercises these subcommands: bootstrap, step-start, step-complete,
+verify-step, step-fail, skip-request, authorize-skip, apply-skip, pause, resume,
+terminal-verify, amend-step-criteria, trigger-step, complete-workflow,
+mark-superseded.
+
+IT IS NOT A COMPLETE ROSTER, and it used to say it was. Measured 2026-09-12
+against the parser: 23 subcommands are registered and 8 of them are absent from
+the list above — apply-policy-skip, close-out, close-release, human-signoff,
+reopen-step, resume-from-log, reverify-step, step-redeclare. The claim of
+completeness was the defect, not the coverage: a reader trusting it would
+believe --dry-run was proven safe on actions nothing here drives, and adding a
+mutating action left the sentence quietly false. apply-policy-skip's dry-run
+contract is proven instead in vault/tools/tests/f1_s4_cases.py, which asserts
+the whole studio is byte-identical after a dry run.
+
+If you add a subcommand that writes, add it here AND correct the two counts
+above, or state where its dry-run contract is proven instead.
 
 Uses temp copies of real vault/files + real pipeline-run folders (never touches the
 live vault). Two fixtures are used:

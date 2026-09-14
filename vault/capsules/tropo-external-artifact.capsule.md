@@ -33,9 +33,9 @@ extraction_scope: ship
 author: argus
 owner: argus
 created: 2026-05-13
-modified: 2026-08-02
+modified: "2026-09-10"
 created_by: argus-a60
-modified_by: argus-a144
+modified_by: "argus-a177"
 governed_by: 222873b9
 aligned_with:
   - 2b49ba79
@@ -55,6 +55,7 @@ tags:
   - original-styles-at-import
 subsystem_hub:
   - 8dd772a0
+s5_uid_rule_sweep_2026_09_05: "Bounded S5 UID guidance amendment under locked spec f0152efa4cd6, implementing Mike's 2026-09-05 ruling to use the uid as minted / per core check 1. By argus-a177, 2026-09-10. Capsule versions, locks, enums, lifecycle declarations, histories and templates preserved. Prior modification attribution: {'modified': '2026-08-02', 'modified_by': 'argus-a144'}."
 ---
 
 # external-artifact — Capsule Definition v1.4
@@ -185,7 +186,7 @@ Core checks inherited from core.capsule v1.1. In addition:
 12. **[enforced; check_original_styles_structure — v1.1 NEW per arch-spec §3.10 check 7]** If `original_styles:` is present on an external-artifact entry, its structure conforms to the `extracted_styles` schema declared in arch-spec §3.4 (page / default_font / theme / named_styles / headers_footers / sections_count / special_features). Severity: WARN — `original_styles:` is opportunistic (not load-bearing for governance); validator surfaces structural drift but does not refuse the build. Implemented at v1.28.0 Stream D.
 13. **[enforced at mounted-folder reconcile; v1.3]** Projection and index availability agree. An unavailable/ambiguous projection retains its UID but contains no source path, source link, membership/relations, or source-derived body edge. Re-finding the sidecar restores `available` on the same UID.
 14. **[enforced at index derivation; v1.4]** Mounted FTS and body-derived edges resolve through authoritative mount metadata and are availability-gated. Non-available or unreadable sources produce an empty FTS body and no source-derived outgoing edges.
-15. **[enforced at index derivation; v1.4]** Wikilinks—including `[[8hex]]`—resolve from retained candidate sets of provenance-verified, entries-backed projections within one mount or produce a named deterministic observation with sorted candidates and no edge. Invalid projections are neither alias source nor target and cannot create ambiguity. Cross-mount, global-UID, and first-candidate fallback are forbidden. Alias-changing incrementals atomically rederive every mounted record in affected mounts.
+15. **[enforced at index derivation; v1.4]** Wikilinks—including `[[uid]]`—resolve from retained candidate sets of provenance-verified, entries-backed projections within one mount or produce a named deterministic observation with sorted candidates and no edge. Invalid projections are neither alias source nor target and cannot create ambiguity. Cross-mount, global-UID, and first-candidate fallback are forbidden. Alias-changing incrementals atomically rederive every mounted record in affected mounts.
 16. **[enforced at live template validation; v1.4]** Template/body-shape exemption requires a canonical `type: external-artifact`, `projection_authority: derived-only` stub owned by a registered adopted mount. Available projections use the indexer's shared binding verifier and require exactly one matching same-UID authoritative sidecar plus a consistent mount-relative path; duplicate same-UID candidates are ambiguous. Unavailable/ambiguous tombstones require the UID and exact projection hash in registry ownership plus a verified source-free stub. Attached, unknown, invalid/duplicate-sidecar, authored, mounted-note, and spoofed projections emit a provenance finding and remain checked. No structural validator exemption follows from this rule.
 17. **[enforced at index derivation; v1.4]** The folder-mount registry and exact no-follow regular-file bytes consumed for mounted FTS/edges are transaction-bound manifest inputs under portable names. Incremental and removal writes compare current mounted virtuals with the trusted pre-transaction manifest and refuse changes outside every mount rederived by that transaction. Concurrent registry/source changes, symlinks, special files, path swaps, and over-4-MiB bodies fail closed without a partial index write or stale certification.
 18. **[enforced at index derivation; v1.4]** Mounted source reads and aliases require a canonical derived `external-artifact` projection bound to one same-UID authoritative sidecar in a registered adopted mount, with sidecar location/source path and projection mount-relative path consistent. Unverified rows contribute no body or outgoing edge and emit a named provenance observation. Removing a mounted projection captures its mount from the pre-removal union and atomically rederives every surviving same-mount row, FTS body, edge, and observation under the same index seal.

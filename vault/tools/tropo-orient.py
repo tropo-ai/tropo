@@ -53,6 +53,7 @@ USAGE
     python3 vault/tools/tropo-orient.py --task af6c53df --k 12 --as argus
     python3 vault/tools/tropo-orient.py --task af6c53df --board
     python3 vault/tools/tropo-orient.py --task af6c53df --read   # spends money
+    python3 vault/tools/tropo-orient.py --task af6c53df --packet --read --structured-read
 
 Checkpoint 5e6652ac. Metis G98, 2026-08-01; reading landed 2026-08-01.
 """
@@ -246,6 +247,7 @@ def resolve_question_anchor(
     studio_root: Optional[Path] = None,
     files_root: Optional[Path] = None,
     records: Optional[Mapping[str, Mapping[str, Any]]] = None,
+    visible_uids=None,
 ) -> dict[str, Any]:
     """Resolve prose through FTS, then current mounted extracted bodies.
 
@@ -267,12 +269,18 @@ def resolve_question_anchor(
     target = Path(index_path or INDEX_SQLITE)
     try:
         with sqlite3.connect(f"file:{target}?mode=ro", uri=True) as conn:
+            visible_clause = ""
+            if visible_uids is not None:
+                visible_uids = frozenset(visible_uids)
+                conn.execute("CREATE TEMP TABLE orient_anchor_visible(uid TEXT PRIMARY KEY)")
+                conn.executemany("INSERT INTO orient_anchor_visible VALUES (?)", ((uid,) for uid in visible_uids))
+                visible_clause = " AND uid IN (SELECT uid FROM temp.orient_anchor_visible)"
             frequencies = []
             for term in terms:
                 expression = f'"{term.replace(chr(34), chr(34) * 2)}"'
                 count = conn.execute(
                     "SELECT count(*) FROM entries_fts "
-                    "WHERE entries_fts MATCH ?",
+                    "WHERE entries_fts MATCH ?" + visible_clause,
                     (expression,),
                 ).fetchone()[0]
                 if count:
@@ -281,8 +289,8 @@ def resolve_question_anchor(
                 _count, anchor_term, expression = min(frequencies)
                 rows = conn.execute(
                     "SELECT uid, bm25(entries_fts) AS score "
-                    "FROM entries_fts WHERE entries_fts MATCH ? "
-                    "ORDER BY score, uid LIMIT 20",
+                    "FROM entries_fts WHERE entries_fts MATCH ? " + visible_clause +
+                    " ORDER BY score, uid LIMIT 20",
                     (expression,),
                 ).fetchall()
             else:
@@ -314,6 +322,7 @@ def resolve_question_anchor(
         if (
             not governed_path.is_governed_uid_shape(str(uid))
             or record.get("type") != "external-artifact"
+            or (visible_uids is not None and uid not in visible_uids)
         ):
             continue
         try:
@@ -442,6 +451,7 @@ class MeteredEdge:
     clock: Any = None
     reservation_id_factory: Any = None
     environment: Optional[Mapping[str, str]] = None
+    response_observer: Any = None
 
 
 @dataclass(frozen=True)
@@ -463,7 +473,7 @@ class _TaskSource:
     body_bytes_total: int
 
 
-def _imported(uid: str, rec: dict) -> bool:
+def _imported(uid: str, rec: dict, *, source_bytes=None) -> bool:
     """Did this entry's words come from outside the studio?
 
     THIS IS NOT ``extraction_scope``, and keeping the two apart is the point.
@@ -496,10 +506,15 @@ def _imported(uid: str, rec: dict) -> bool:
         return True
     if (rec.get("extraction_scope") or "").strip().casefold() == "external":
         return True
-    path = FILES / f"{uid}.md"
-    if not path.is_file():
-        return False
-    head = path.read_text(errors="ignore")[:8192]
+    if source_bytes is not None:
+        head = source_bytes.decode('utf-8', errors='ignore')[:8192]
+        if rec.get('source_hash'):
+            return True
+    else:
+        path = FILES / f"{uid}.md"
+        if not path.is_file():
+            return False
+        head = path.read_text(errors="ignore")[:8192]
     if not head.startswith("---"):
         return False
     fence = head.find("\n---", 3)
@@ -507,7 +522,7 @@ def _imported(uid: str, rec: dict) -> bool:
     return any(mark.search(front) for mark in _IMPORTED_MARKS)
 
 
-def egress_class(uid: str, records: dict) -> str:
+def egress_class(uid: str, records: dict, *, reader=None) -> str:
     """The policy segment class Stage C's egress gate reads for ``uid``.
 
     Handed to Stage C as its independent ``segment_class_of``. Outside origin
@@ -521,6 +536,12 @@ def egress_class(uid: str, records: dict) -> str:
     before this is ever consulted.
     """
 
+    if reader is not None:
+        try:
+            reader.source(uid)
+        except (OSError, ValueError):
+            return "private"
+        return vp.OS_SEGMENT
     rec = records.get(uid) or {}
     source_path = _text(rec.get("source_path")).strip()
     if not (FILES / f"{uid}.md").is_file() and not source_path:
@@ -528,7 +549,7 @@ def egress_class(uid: str, records: dict) -> str:
     return vp.OS_SEGMENT
 
 
-def _read_set(items: list, records: dict) -> tuple[list, list]:
+def _read_set(items: list, records: dict, *, reader=None) -> tuple[list, list]:
     """Split the ranked survivors into what can be read and what cannot.
 
     Returns ``(uids, dropped)``. Outside-origin records survive this split and
@@ -544,14 +565,20 @@ def _read_set(items: list, records: dict) -> tuple[list, list]:
     for item in items:
         uid = item["uid"]
         rec = records.get(uid) or {}
-        if not (FILES / f"{uid}.md").is_file() and not _text(
-            rec.get("source_path")
-        ).strip():
-            dropped.append({**_named(item, records), "reason": DROP_UNGOVERNED})
+        if reader is not None:
+            try:
+                reader.source(uid)
+                present = True
+            except (OSError, ValueError):
+                present = False
+        else:
+            present = (FILES / f"{uid}.md").is_file() or bool(_text(rec.get("source_path")).strip())
+        if not present:
+            dropped.append({**_named(item, records, reader=reader), "reason": DROP_UNGOVERNED})
         else:
             keep.append(item)
     for item in keep[K_READ:]:
-        dropped.append({**_named(item, records), "reason": DROP_BATCH})
+        dropped.append({**_named(item, records, reader=reader), "reason": DROP_BATCH})
     return [item["uid"] for item in keep[:K_READ]], dropped
 
 
@@ -577,7 +604,7 @@ def _mounted_real_path(rec: Mapping[str, Any]) -> str:
     return str(source) if source.exists() else ""
 
 
-def _named(item: dict, records: dict) -> dict:
+def _named(item: dict, records: dict, *, reader=None) -> dict:
     """Name the thing, then cite it from the current + archive union.
 
     ``archived`` travels as a field rather than a suffix on the title, so the
@@ -621,13 +648,19 @@ def _named(item: dict, records: dict) -> dict:
     if not where and (FILES / f"{uid}.md").is_file():
         where = f"vault/files/{uid}.md"
     content_class = _text(rec.get("content_class")).strip() or "unclassified"
+    source_bytes = None
+    if reader is not None:
+        try:
+            source_bytes = reader.source(uid).source_bytes
+        except (OSError, ValueError):
+            source_bytes = b''
     return {
         "uid": uid,
         "title": title,
         "where": where,
         "archived": bool(rec) and index_surfaces.is_archive_record(rec),
         "content_class": content_class,
-        "outside_origin": _imported(uid, rec),
+        "outside_origin": _imported(uid, rec, source_bytes=source_bytes) if reader is not None else _imported(uid, rec),
     }
 
 
@@ -652,6 +685,7 @@ def _admission_quote(
     *,
     system: str,
     max_tokens: int,
+    response_format: str | None = None,
 ) -> AdmissionQuote:
     """Price one request through the shipped metered-edge arithmetic.
 
@@ -676,6 +710,7 @@ def _admission_quote(
         system=system,
         model=model,
         ceiling_nano_usd=ceiling,
+        response_format=response_format,
     )
     return AdmissionQuote(
         task=task,
@@ -697,6 +732,7 @@ def _admits(
     *,
     system: str,
     max_tokens: int,
+    response_format: str | None = None,
 ) -> bool:
     """Compatibility bool, projected from the shared admission quote."""
 
@@ -705,6 +741,7 @@ def _admits(
         payload,
         system=system,
         max_tokens=max_tokens,
+        response_format=response_format,
     ).admitted
 
 
@@ -749,7 +786,7 @@ def _fit(uid: str, title: str, body: str, links: tuple) -> Optional[_TaskSource]
                        len(kept.encode("utf-8")), total)
 
 
-def _affordable(task_uid: str, uids: list, bodies: dict) -> tuple[list, list]:
+def _affordable(task_uid: str, uids: list, bodies: dict, source_windows=None, response_format=None) -> tuple[list, list]:
     """Trim the batch from the tail until the one C2 call admits.
 
     Dropping the lowest-ranked first is the only ordering that does not throw
@@ -760,10 +797,10 @@ def _affordable(task_uid: str, uids: list, bodies: dict) -> tuple[list, list]:
 
     kept, cut = list(uids), []
     while kept:
-        payload = _c2_preview_payload(task_uid, kept, bodies)
+        payload = _c2_preview_payload(task_uid, kept, bodies, source_windows)
         if _admits(stage_c.C2_TASK_CLASS, payload,
                    system=stage_c.C2_SYSTEM_PROMPT,
-                   max_tokens=stage_c.C2_MAX_OUTPUT_TOKENS):
+                   max_tokens=stage_c.C2_MAX_OUTPUT_TOKENS,response_format=response_format):
             break
         cut.append(kept.pop())
     return kept, cut
@@ -778,13 +815,14 @@ def _affordable(task_uid: str, uids: list, bodies: dict) -> tuple[list, list]:
 _C2_PREVIEW_BRIEF_PLACEHOLDER = "x" * stage_c.RESPONSE_MAX_BYTES
 
 
-def _c2_preview_payload(task_uid: str, uids: list, bodies: dict) -> dict:
+def _c2_preview_payload(task_uid: str, uids: list, bodies: dict, source_windows=None) -> dict:
     return {
         "brief": _C2_PREVIEW_BRIEF_PLACEHOLDER,
         "task_uid": task_uid,
         "survivors": [
-            {"uid": uid, "body": stage_c.capped_body(bodies[uid])}
-            for uid in uids
+            stage_c.model_copy_payload(uid, bodies[uid], stage_c.canonical_copy_windows(
+                bodies[uid], source_windows[uid] if source_windows is not None
+                else stage_c.select_source_windows(bodies[uid]))[0]) for uid in uids
         ],
     }
 
@@ -834,6 +872,9 @@ class ReadPreparation:
     preview: dict
     refusal: Optional[str] = None
     detail: Optional[str] = None
+    source_bound: bool = False
+    source_windows: Optional[Mapping] = None
+    response_format: Optional[str] = None
 
 
 def prepare_read(
@@ -842,13 +883,17 @@ def prepare_read(
     items: list,
     *,
     question: Optional[str] = None,
+    records: Optional[dict] = None,
+    reader: Optional[stage_c.StudioBodyReader] = None,
+    response_format: Optional[str] = None,
 ) -> ReadPreparation:
     """Build and price the exact local body set before any provider call."""
 
-    records = _all_records()
+    source_bound = reader is not None
+    records = _all_records() if records is None else records
     task_title = question or (records.get(task_uid) or {}).get("title") or task_title
-    uids, dropped = _read_set(items, records)
-    reader = stage_c.studio_body_reader(ROOT, FILES, records)
+    uids, dropped = _read_set(items, records, reader=reader) if source_bound else _read_set(items, records)
+    reader = reader or stage_c.studio_body_reader(ROOT, FILES, records)
     if not uids:
         preview = {
             "status": "nothing-readable",
@@ -881,6 +926,14 @@ def prepare_read(
                 "the task/question identity alone overruns the brief route ceiling"
             )
         bodies = {uid: reader(uid) for uid in uids}
+        selected_windows = {uid: stage_c.select_source_windows(body, question, source_title=(records.get(uid) or {}).get("title"))
+                            for uid, body in bodies.items()}
+        copy_plans = {uid: stage_c.canonical_copy_windows(body, selected_windows[uid])
+                      for uid, body in bodies.items()}
+        windows = {uid: plan[0] for uid,plan in copy_plans.items()}
+        dropped.extend({**item,"reason":"no-copyable-source-runs"} for item in items
+                       if item["uid"] in windows and not windows[item["uid"]])
+        uids = [uid for uid in uids if windows[uid]]
     except (OSError, ValueError, stage_c.BodySourceError) as error:
         preview = {
             "status": "unavailable",
@@ -908,10 +961,10 @@ def prepare_read(
             preview["detail"],
         )
 
-    affordable, priced_out = _affordable(task_uid, uids, bodies)
+    affordable, priced_out = _affordable(task_uid, uids, bodies, windows,response_format)
     by_uid = {item["uid"]: item for item in items}
     dropped.extend(
-        {**_named(by_uid[uid], records), "reason": DROP_SPEND}
+        {**_named(by_uid[uid], records, reader=reader if source_bound else None), "reason": DROP_SPEND}
         for uid in priced_out
     )
     bodies = {uid: bodies[uid] for uid in affordable}
@@ -932,14 +985,15 @@ def prepare_read(
             ),
             _admission_quote(
                 stage_c.C2_TASK_CLASS,
-                _c2_preview_payload(task_uid, affordable, bodies),
+                _c2_preview_payload(task_uid, affordable, bodies, windows),
                 system=stage_c.C2_SYSTEM_PROMPT,
                 max_tokens=stage_c.C2_MAX_OUTPUT_TOKENS,
+                response_format=response_format,
             ),
         )
     named = []
     for uid in affordable:
-        entry = _named(by_uid[uid], records)
+        entry = _named(by_uid[uid], records, reader=reader if source_bound else None)
         entry["where"] = reader.citation_path(uid)
         named.append(entry)
     worst = sum(quote.worst_case_nano_usd for quote in quotes)
@@ -966,12 +1020,24 @@ def prepare_read(
             }
             for quote in quotes
         ],
+        "source_window_policy": stage_c.SOURCE_WINDOW_POLICY,
+        "source_copy_policy": stage_c.SOURCE_COPY_POLICY,
+        "source_copy_omissions": {uid:copy_plans[uid][1] for uid in copy_plans if copy_plans[uid][1]},
+        "original_window_selection": {uid:stage_c.source_window_payload(uid,bodies[uid],selected_windows[uid])["source_windows"]
+                                      for uid in affordable},
+        "copyable_spans": {uid:stage_c.source_copy_payload(uid,bodies[uid],windows[uid])["copyable_spans"]
+                           for uid in affordable},
+        "model_copyable_spans": {uid:stage_c.model_copy_payload(uid,bodies[uid],windows[uid])["copyable_spans"]
+                                 for uid in affordable},
+        "source_section_intent": {uid: stage_c.source_window_sections(windows[uid]) for uid in affordable},
+        "source_windows": {uid: stage_c.source_window_payload(uid, bodies[uid], windows[uid])["source_windows"]
+                           for uid in affordable},
         "quote_token": _quote_identity(
             task_uid, question, affordable, bodies, quotes
         ),
         # W5 AC5, third finding (Argus A166 ruling
         # evt_b51c083be28ac6fe_00000350): the declared call shape is C1 + C2
-        # plus at most one guard-repair call (MODEL_CALL_CEILING = 3); this
+        # plus one shared response-contract or guard repair (ceiling = 3); this
         # figure prices only the first two. Disclosed rather than silently
         # under-shown.
         "priced_calls": 2,
@@ -979,10 +1045,20 @@ def prepare_read(
         "pricing_disclosure": (
             "This figure covers C1 + first-pass C2 only (2 of up to "
             f"{stage_c.MODEL_CALL_CEILING} possible calls); Stage C may make "
-            "one additional C2-shaped guard-repair call if the first pass "
-            "needs correction, and that call is not priced here."
+            "one additional C2-shaped repair call for JSON/schema/UID or "
+            "source-span validation failure, sharing one repair allowance; "
+            "that call is not priced here."
         ),
     }
+    format_refusal=None
+    if response_format is not None:
+        from lib import llm
+        preview['response_format']={'id':response_format,'schema_sha256':llm.STAGE_C_SCHEMA_SHA256}
+        try:
+            metered_model.validate_response_format_policy(stage_c.C2_TASK_CLASS,response_format,metered_model.resolve_policy(studio_root=ROOT))
+        except Exception as error:
+            format_refusal=str(error)
+            preview.update(admitted=False,refusal='RESPONSE_FORMAT_NOT_ENABLED',detail=format_refusal)
     return ReadPreparation(
         records=records,
         uids=tuple(affordable),
@@ -992,6 +1068,11 @@ def prepare_read(
         source=source,
         quotes=quotes,
         preview=preview,
+        source_bound=source_bound,
+        source_windows={uid: windows[uid] for uid in affordable},
+        response_format=response_format,
+        refusal='RESPONSE_FORMAT_NOT_ENABLED' if format_refusal else None,
+        detail=format_refusal,
     )
 
 
@@ -1173,7 +1254,9 @@ def read_block(task_uid: str, task_title: str, items: list,
             # The exact bytes priced and previewed above. Stage C reads this
             # mapping once and shares that read with its model and span guard.
             body_reader=lambda uid: prepared.bodies[uid],
-            segment_class_of=lambda uid: egress_class(uid, records),
+            source_windows=prepared.source_windows,
+            response_format=prepared.response_format,
+            segment_class_of=lambda uid: egress_class(uid, records, reader=prepared.reader) if prepared.source_bound else egress_class(uid, records),
             run_binding=binding,
             provider_call=edge.provider_call,
             policy_resolver=resolve,
@@ -1181,7 +1264,13 @@ def read_block(task_uid: str, task_title: str, items: list,
             reservation_id_factory=edge.reservation_id_factory,
             environment=edge.environment,
             c2_approved_ceiling_nano_usd=c2_approved_ceiling_nano_usd,
+            **({'response_observer':edge.response_observer} if edge.response_observer is not None else {}),
         )
+        if edge.response_observer is not None:
+            from dataclasses import asdict
+            edge.response_observer({'kind':'stage-replay-artifacts',
+                'artifacts':[asdict(artifact) for artifact in stage.replay_artifacts],
+                'model_calls':[asdict(receipt) for receipt in stage.model_calls]})
     except stage_c.StageCRefusal as refusal:
         block["status"] = "refused"
         block["refusal"] = refusal.reason
@@ -1207,13 +1296,16 @@ def read_block(task_uid: str, task_title: str, items: list,
     ]
     block["spans"] = [
         {
-            **_named(by_uid[span.uid], records),
+            **_named(by_uid[span.uid], records, reader=prepared.reader if prepared.source_bound else None),
             "where": prepared.reader.citation_path(span.uid),
             # The source's own bytes. The guard threw the model's copy away.
             "text": span.span_text,
             "char_start": span.locator.char_start,
             "char_end": span.locator.char_end,
             "body_sha256": span.locator.body_sha256,
+            "source_revision_sha256": prepared.reader.source(span.uid).revision_sha256,
+            "domain": "raw-post-frontmatter" if prepared.reader.source(span.uid).source_kind == "governed-body" else "extracted-text",
+            "unit": "unicode-codepoint",
         }
         for span in stage.spans
     ]
@@ -1336,9 +1428,7 @@ def _one_hop_roster(task_uid: str, governed_ranks: Optional[Mapping] = None) -> 
 
 
 #: Tokens too generic to carry a keyword query on their own.
-_TERM_STOPWORDS = frozenset(
-    "the a an and or of for to in on with is are this that from into over".split()
-)
+_TERM_STOPWORDS = distiller_query.QUERY_STOPWORDS
 
 #: Keyword hits carried in --json. The COUNT is always honest (``total``); the
 #: list is bounded so a generic term cannot balloon the answer. Loud, not silent.
@@ -1819,6 +1909,11 @@ def render_librarian_feed(answer: dict, body_budget: int) -> str:
     NAMED, never silently dropped. Deterministic given the index snapshot:
     same inputs, byte-identical artifact."""
 
+    if "packet" in answer:
+        from lib.orient_context import ContextPacket, render_packet_feed
+        payload = answer["packet"]
+        return render_packet_feed(ContextPacket(json.dumps(payload["evidence"]),
+                                                json.dumps(payload["observations"])))
     parts = [
         "# LIBRARIAN FEED — orientation evidence + governed bodies\n",
         f"task: {answer['task']} · {answer.get('task_title', '')}\n",
@@ -2007,6 +2102,10 @@ def render_text(answer: dict) -> str:
         lines.append("  Nothing above was read. This is where to look and why, which is not")
         lines.append("  the same thing as an answer. Checkpoint 5e6652ac.")
     lines.append("")
+    suggestion = answer.get('read_suggestion') or {}
+    if suggestion.get('status') == 'suggested':
+        lines[3:3] = ['', '  Optional model-assisted reading', '  '+suggestion['message'],
+                      '  Preview: '+suggestion['action']['cli_command'], '']
     return "\n".join(lines)
 
 
@@ -2111,7 +2210,7 @@ def _board_read(read: dict) -> str:
 
 def render_board(answer: dict) -> str:
     rows = "\n".join(
-        f'<li><a href="../../vault/files/{html.escape(str(it["uid"]), quote=True)}.md">'
+        f'<li><a href="{html.escape(str(it.get("where") or "../../vault/files/" + str(it["uid"]) + ".md"), quote=True)}">'
         f'<b>{html.escape(str(it["title"]))}</b></a>'
         f'<span class="m">{html.escape(str(it["type"]))}'
         f'{html.escape(" · " + str(it["status"])) if it["status"] else ""}'
@@ -2163,6 +2262,31 @@ def render_board(answer: dict) -> str:
             + html.escape(_usd(answer["read"]["spend"]["spent_nano_usd"]), quote=False)
             + " spent"
         )
+    if "packet" in answer:
+        evidence = answer["packet"]["evidence"]
+        read += "<section><h2>Captured source context</h2>" + "".join(
+            '<h3><a href="' + html.escape(block["locator"], quote=True) + '">'
+            + html.escape(block["uid"]) + '</a></h3><p>'
+            + html.escape(block["source_kind"] + " · " + block["revision_sha256"])
+            + '</p>'
+            + ('<p>Chunk: ' + html.escape(block['chunk_id']) + '</p>' if block.get('chunk_id') else '')
+            + '<p>Preceding context: ' + html.escape((block.get('context_window') or {}).get('preceding', '')) + '</p>'
+            + '<pre style="white-space:pre-wrap">' + html.escape(block["text"]) + '</pre>'
+            + '<p>Following context: ' + html.escape((block.get('context_window') or {}).get('following', '')) + '</p>'
+            for block in evidence["blocks"]) + "</section>"
+        footer = (f"Complete available-index recall: {evidence['recall']['complete']}; "
+                  f"{evidence['recall']['total']} candidates. Source completeness/freshness unknown.<br>"
+                  f"Pruning: {html.escape(evidence['pruning']['status'])} for selected bodies; "
+                  f"{evidence['pruning'].get('unexamined_count', 'unknown')} inventory entries unexamined; "
+                  f"body_rot_screened={evidence['pruning']['body_rot_screened']}.<br>"
+                  + ("Model read status: " + html.escape(answer['read']['status'])
+                     + ". See the read result and spend above."
+                     if 'read' in answer else "No model was called."))
+    suggestion = answer.get('read_suggestion') or {}
+    if suggestion.get('status') == 'suggested':
+        read = ('<section data-orient-read-suggestion><h2>Optional model-assisted reading</h2><p>'
+                + html.escape(suggestion['message']) + '</p><pre>'
+                + html.escape(suggestion['action']['cli_command']) + '</pre></section>') + read
     return f"""<!doctype html>
 <html lang="en" data-theme="dark"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -2215,6 +2339,8 @@ def _preview_lines(preview: Mapping[str, Any]) -> list[str]:
         f"{preview.get('token_estimate', 0):,} estimated tokens · "
         f"{_usd(int(preview.get('worst_case_nano_usd', 0)))} worst-case",
     ]
+    if preview.get('response_format'):
+        lines.append('  Response format: constrained JSON with the fixed source-span schema.')
     for document in preview.get("documents", ()):
         lines.append(
             f"    · {document['title']} [{document.get('content_class', 'unclassified')}]"
@@ -2222,6 +2348,8 @@ def _preview_lines(preview: Mapping[str, Any]) -> list[str]:
         lines.append(f"      {document['where']}")
     if not preview.get("admitted"):
         lines.append("  The shared admission result refuses this request.")
+        if preview.get('refusal'):
+            lines.append(f"  {preview['refusal']}: {preview.get('detail','')}")
     return lines
 
 
@@ -2235,10 +2363,429 @@ def _approval_from_tty(preview: Mapping[str, Any]) -> bool:
     return answer.strip() == "YES"
 
 
+def current_question_anchor(root, question, principal):
+    """Legacy resolver over the current visible UID set, before FTS counts/rank."""
+    from lib import orient_context as oc
+    projection = vp.ViewerProjection.from_repo_root(root)
+    viewer = vp.Viewer(principal_uid=principal)
+    with sqlite3.connect(f"file:{Path(root)/'vault/00-index.sqlite'}?mode=ro", uri=True) as conn:
+        candidates = tuple(row[0] for row in conn.execute("SELECT uid FROM entries"))
+        visible = projection.filter_visible_uids(candidates, viewer)
+        if not visible.ok:
+            raise AnchorResolutionError('current question authority unavailable')
+        records = oc._records(conn, frozenset(visible.value))
+    resolved = resolve_question_anchor(question, index_path=Path(root)/'vault/00-index.sqlite',
+        studio_root=root, files_root=Path(root)/'vault/files', records=records,
+        visible_uids=visible.value)
+    if resolved['uid'] not in visible.value:
+        raise AnchorResolutionError('current question has no visible anchor')
+    return resolved['uid']
+
+
+def model_read_suggestion(args, principal, *, packet=None, answer=None):
+    """A discoverability hint only: never price, reserve, contact or invoke a model."""
+    import shlex
+    result = {'status':'not_offered', 'reason':'no-readable-governed-selection',
+              'governed_source_count':0, 'pricing':'not_requested', 'action':None}
+    if args.boot or not (args.task or args.question):
+        result['reason'] = 'task-or-question-required'
+        return result
+    readable = set()
+    if packet is not None:
+        ev = packet.evidence
+        if ev['anchor'].get('status') != 'resolved' or not ev['anchor'].get('uid'):
+            result['reason'] = 'visible-governed-anchor-required'
+            return result
+        selected = set(ev['selected_uids'])
+        captured = {row['uid'] for row in ev['body_states'] if row['status']=='captured'}
+        readable = {block['uid'] for block in ev['blocks']
+            if block.get('delivery_tier')=='governed' and block.get('uid') in selected & captured
+            and isinstance(block.get('text'),str) and block['text'].strip()}
+    elif answer and answer.get('ok'):
+        # Legacy CLI keeps its existing answer/ranking. Reuse the source reader
+        # only for visible selected bodies; failure to read never fails retrieval.
+        try:
+            projection = vp.ViewerProjection.from_repo_root(ROOT)
+            viewer = vp.Viewer(principal_uid=principal)
+            selected = [row['uid'] for row in answer.get('items', [])]
+            visible = projection.filter_visible_uids(selected, viewer)
+            reader = stage_c.StudioBodyReader(ROOT, FILES, _all_records())
+            for uid in visible.value if visible.ok else ():
+                try:
+                    if reader.source(uid).body.strip(): readable.add(uid)
+                except (OSError, ValueError): pass
+        except (OSError, ValueError, sqlite3.Error): pass
+    if not readable:
+        return result
+    command = ['python3', str(Path(__file__).resolve()), '--as', args.as_agent, '--read']
+    if packet is not None:
+        command += ['--root', str(ROOT), '--packet']
+    else:
+        command += ['--json']
+    command += ['--task', args.task] if args.task else ['--question', args.question]
+    command += ['--k', str(args.k), '--body-budget', str(args.body_budget)]
+    if args.terms: command += ['--terms', args.terms]
+    if packet is not None:
+        for uid in args.include_uid: command += ['--include-uid', uid]
+        for uid in args.exclude_uid: command += ['--exclude-uid', uid]
+        if args.history: command += ['--history']
+        if args.ranking_time: command += ['--ranking-time', args.ranking_time]
+        if args.reach_source: command += ['--reach-source', args.reach_source, '--reach-corpus', args.reach_corpus]
+    elif args.draw_budget is not None:
+        command += ['--draw-budget', str(args.draw_budget)]
+    result.update(status='suggested', reason='readable-governed-context', governed_source_count=len(readable),
+        message=f'Model-assisted reading may help select relevant passages from these {len(readable)} readable source(s). Preview availability, exact documents and estimated cost first; a model runs only after you approve.',
+        action={'kind':'preview', 'requires_approval':True, 'cli_command':shlex.join(command)})
+    return result
+
+
+def prepare_packet_read(packet, *, response_format=None):
+    """Price only the packet's captured/pruning-approved governed body set."""
+    from lib import orient_context as oc
+    context = oc.current_read_context(packet)
+    ev = packet.evidence
+    task_uid = ev['anchor']['uid']
+    if not task_uid or ev['anchor']['status'] != 'resolved':
+        raise ValueError('packet read requires a real visible governed anchor')
+    captured = {row['uid'] for row in ev['body_states'] if row['status'] == 'captured'}
+    if not ev.get('query') and task_uid not in captured:
+        raise ValueError('task brief body was not captured in this packet; include its context before read')
+    selected = [row for row in ev['inventory'] if row['uid'] in ev['selected_uids'] and row['uid'] in captured]
+    prepared = prepare_read(task_uid, (context.records.get(task_uid) or {}).get('title') or task_uid,
+        selected, question=ev.get('query'), records=context.records, reader=context.reader,response_format=response_format)
+    # The existing quote already binds exact model request bytes and ceilings.
+    # Add only this selected set's source/pruning/scope semantics, never activity,
+    # the unselected index inventory or transient invocation observations.
+    relevant = set(prepared.uids) | ({task_uid} if not ev.get('query') else set())
+    claim = {'version':'orient-packet-read/1', 'provider_quote':prepared.preview.get('quote_token'),
+        'task_uid':task_uid, 'query':ev.get('query'), 'viewer':ev['viewer'],
+        'scope':ev['scope'], 'k':ev['k'], 'body_budget':ev['body_budget'],
+        'sources':[{ 'uid':uid, 'revision_sha256':context.captures[uid].revision_sha256,
+                    'pruning':next((d for d in ev['pruning']['decisions'] if d['uid']==uid), None)}
+                   for uid in sorted(relevant)]}
+    if prepared.preview.get('quote_token'):
+        prepared.preview['quote_token'] = hashlib.sha256(json.dumps(claim,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+    prepared.preview['packet_scope'] = {'include_uids':ev['scope']['include_uids'],
+        'exclude_uids':ev['scope']['exclude_uids'], 'history':ev['scope']['history']}
+    external = ev.get('external_blocks', []) + [b for b in ev.get('blocks', []) if b.get('delivery_tier') != 'governed']
+    prepared.preview['external_excluded'] = {'count':len(external),
+        'reason':'External reach grants permit local reading only; these blocks are not included in the provider read.'}
+    prepared.preview['source_revalidation'] = 'required-at-approval'
+    return prepared, selected, context
+
+
+class _ReadArtifactLog:
+    """Explicit private operational JSONL, containing native ReplayArtifact values."""
+    def __init__(self, requested, packet):
+        from lib.orient_session import _cache_path
+        self.path = _cache_path(ROOT, requested)
+        self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        fd = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os,'O_NOFOLLOW',0), 0o600)
+        self.handle = os.fdopen(fd,'w',encoding='utf-8')
+        self.failed = False
+        self.responses = 0
+        ev = packet.evidence
+        try:
+            self._write({'schema':'orient-stage-c-artifacts/1', 'kind':'source-context',
+                'request_id':json.loads(packet.observations_json)['request_id'],
+                'task':ev['anchor'], 'query':ev.get('query'), 'viewer':ev['viewer'],
+                'scope':ev['scope'], 'snapshot':ev['snapshot'], 'selected_uids':ev['selected_uids'],
+                'pruning':ev['pruning'], 'external_source_count':len(ev.get('external_blocks',[]))})
+        except Exception:
+            self.handle.close()
+            raise
+
+    def _write(self, row):
+        try:
+            self.handle.write(json.dumps(row,sort_keys=True,ensure_ascii=False,allow_nan=False)+'\n')
+            self.handle.flush();os.fsync(self.handle.fileno())
+        except Exception:
+            self.failed = True
+            raise
+
+    def observe(self, value):
+        from dataclasses import asdict
+        value = dict(value)
+        try:
+            if value.get('kind') == 'model-response':
+                text = value.pop('text')
+                if not isinstance(value.get('response_model'),str):
+                    value['response_model'] = {'invalid_type':type(value.get('response_model')).__name__}
+                # Invalid usage still belongs to the original response evidence;
+                # retain its scalar representation without changing edge validation.
+                if isinstance(value.get('usage'),dict):
+                    for key, item in list(value['usage'].items()):
+                        numeric = key not in ('service_tier','inference_geo')
+                        if (numeric and type(item) not in (int,float,bool)) or (not numeric and not isinstance(item,str)):
+                            value['usage'][key] = {'invalid_type':type(item).__name__}
+                            continue
+                        try: json.dumps(item,allow_nan=False)
+                        except (TypeError,ValueError):
+                            value['usage'][key] = {'invalid_type':type(item).__name__,
+                                'value':str(item) if isinstance(item,(float,int,bool)) else None}
+                if isinstance(text,str):
+                    artifact = stage_c.ReplayArtifact(
+                        kind='c1_response' if value['task']==stage_c.C1_TASK_CLASS else 'c2_response',
+                        text=text, sha256=hashlib.sha256(text.encode('utf-8')).hexdigest())
+                    value['artifact'] = asdict(artifact)
+                else:
+                    value['artifact'] = {'status':'no-text-response','observed_type':type(text).__name__}
+                self._write(value)
+                self.responses += 1
+            else:
+                self._write(value)
+        except Exception:
+            self.failed = True
+            raise
+
+    def finish(self, result):
+        read = result.get('read') or {}
+        try:
+            self._write({'kind':'outcome', 'status':read.get('status','not-executed'),
+                'refusal':read.get('refusal') or result.get('read_preflight_refusal'),
+                'detail':read.get('detail'), 'spend':read.get('spend'), 'responses':self.responses})
+        except Exception:
+            pass
+        finally:
+            try: self.handle.close()
+            except OSError: self.failed = True
+        digest = None
+        try: digest = hashlib.sha256(self.path.read_bytes()).hexdigest()
+        except OSError: self.failed = True
+        return {'status':'failed' if self.failed else 'recorded', 'path':str(self.path),
+                'sha256':digest, 'responses':self.responses}
+
+
+def current_packet_paid_read(packet, args):
+    """Same approval/quote/gateway/metered edge, over the one captured packet."""
+    from lib import orient_context as oc, orient_usage
+    result = {}
+    artifacts = None
+    try:
+        if getattr(args,'read_artifacts',None) and args.yes:
+            artifacts = _ReadArtifactLog(args.read_artifacts, packet)
+        from lib import llm
+        prepared, items, context = prepare_packet_read(packet,
+            response_format=llm.STAGE_C_JSON_FORMAT if getattr(args,'structured_read',False) else None)
+        preview = prepared.preview
+        result.update(read_preview=preview, approval_required=bool(preview.get('approval_required')))
+        if artifacts is not None:
+            artifacts._write({'kind':'preview', 'preview':preview})
+        preview_text = '\n'.join(_preview_lines(preview))
+        if args.yes:
+            print(preview_text, file=sys.stderr)
+        quote_matches = not args.yes or (isinstance(args.quote_token,str) and isinstance(preview.get('quote_token'),str)
+            and secrets.compare_digest(args.quote_token,preview['quote_token']))
+        if not quote_matches:
+            result['read_preflight_refusal'] = 'The provider preview is missing, stale, or tampered; request and approve a fresh quote. No model was called or spend reserved.'
+            return result
+        approved = args.yes and quote_matches
+        # Packet/JSON is the machine path: no implicit terminal prompt or read.
+        if not args.packet and not args.json and not args.yes and preview.get('admitted'):
+            print(preview_text)
+            approved = bool(preview.get('approval_required')) and _approval_from_tty(preview)
+        if approved and preview.get('admitted'):
+            oc.validate_read_context(packet)
+            import socket
+            try:
+                socket.create_connection(('127.0.0.1',8080),timeout=1.0).close()
+            except OSError:
+                result['read_preflight_refusal'] = 'The local metering gateway is unavailable; no model was called or spend reserved.'
+                return result
+            # Do not rerank or reopen bodies after approval. The existing Stage C
+            # guard receives the same reader/bytes and original circle/viewer.
+            oc.validate_read_context(packet)
+            if artifacts is not None:
+                artifacts._write({'kind':'source-window-inputs', 'policy':stage_c.SOURCE_WINDOW_POLICY,
+                    'source_copy_policy':stage_c.SOURCE_COPY_POLICY,
+                    'sources':[{**stage_c.source_window_payload(uid, prepared.bodies[uid], prepared.source_windows[uid]),
+                        **stage_c.source_copy_payload(uid, prepared.bodies[uid], prepared.source_windows[uid]),
+                        'model_payload':stage_c.model_copy_payload(uid, prepared.bodies[uid], prepared.source_windows[uid]),
+                        'source_section_intent':stage_c.source_window_sections(prepared.source_windows[uid]),
+                        'source_revision_sha256':prepared.reader.source(uid).revision_sha256,
+                        'domain':'raw-post-frontmatter' if prepared.reader.source(uid).source_kind == 'governed-body' else 'extracted-text',
+                        'unit':'unicode-codepoint'} for uid in prepared.uids]})
+            ev = packet.evidence
+            result['read'] = read_block(ev['anchor']['uid'], (context.records.get(ev['anchor']['uid']) or {}).get('title') or '',
+                items, context.viewer, context.deterministic, ev['snapshot']['identity'],
+                MeteredEdge(studio_root=ROOT, **({'response_observer':artifacts.observe} if artifacts else {})),
+                question=ev.get('query'), preparation=prepared)
+            result['approval_required'] = False
+            orient_usage.record_observation(ROOT, principal=context.viewer.principal_uid, caller=args.caller,
+                event='tier-executed', request_id=json.loads(packet.observations_json)['request_id'],
+                task_uid=ev['anchor']['uid'], details={'tier':'stage-c','status':result['read']['status'],
+                    'spend':result['read']['spend']})
+    except (ValueError, OSError, sqlite3.Error) as error:
+        result['read_preflight_refusal'] = str(error)
+        result.setdefault('approval_required',False)
+    finally:
+        if artifacts is not None:
+            result['read_artifacts'] = artifacts.finish(result)
+    return result
+
+
+def _current_packet_output(args, principal, extra_terms):
+    """Current deterministic consumer path; all requested outputs share one capture."""
+    from lib.orient_context import assemble_packet, compatibility_answer, render_packet_feed, ContextPacket, _canonical
+    from lib import orient_usage
+    request_id = None
+    try:
+        if principal == args.as_agent:
+            from lib.orient_boot_current import principal_for
+            try:
+                principal = principal_for(ROOT, args.as_agent)
+            except ValueError:
+                pass  # An explicit principal UID is also a supported viewer.
+        if (args.reach_source or args.reach_corpus) and (args.boot or args.session_action or args.feedback_json is not None or args.feedback_file is not None):
+            raise ValueError('reach selection is supported on explicit task/question packets only')
+        if args.feedback_json is not None or args.feedback_file is not None:
+            raw = args.feedback_json if args.feedback_json is not None else (
+                sys.stdin.read() if args.feedback_file == '-' else Path(args.feedback_file).read_text())
+            feedback = json.loads(raw)
+            if not isinstance(feedback, dict) or set(feedback) != {'request_id', 'used_chunk_uids', 'unused_chunk_uids'}:
+                raise ValueError('feedback requires exactly request_id, used_chunk_uids and unused_chunk_uids')
+            result = orient_usage.submit_feedback(ROOT, principal=principal, **feedback)
+            print(json.dumps(result, indent=1))
+            return 1 if result['status'] == 'unavailable' else 0
+        # Bind a single request timestamp here, not inside the deterministic ranker.
+        # A replay-supplied date is retained verbatim as an explicit input.
+        from datetime import datetime, timezone
+        ranking_time = args.ranking_time if args.ranking_time is not None else datetime.now(timezone.utc).isoformat()
+        ranking_time_source = 'caller-supplied' if args.ranking_time is not None else 'request-start'
+        task_uid = args.task
+        if args.question and not task_uid:
+            try:
+                task_uid = current_question_anchor(ROOT, args.question, principal)
+            except AnchorResolutionError:
+                pass  # Retrieval remains useful; feedback will name its missing anchor.
+        admitted_task = None
+        if task_uid:
+            visible_task = vp.ViewerProjection.from_repo_root(ROOT).filter_visible_uids((task_uid,), vp.Viewer(principal_uid=principal))
+            if visible_task.ok and task_uid in visible_task.value:
+                admitted_task = task_uid
+        invocation = orient_usage.record_observation(ROOT, principal=principal, caller=args.caller,
+            event='invoked', task_uid=admitted_task, details={'action':args.session_action or ('boot' if args.boot else 'packet'),
+                'ranking_reference_time':ranking_time,'ranking_reference_time_source':ranking_time_source})
+        request_id = invocation['request_id']
+        packet = None
+        no_packet = args.session_action in ('cache-lookup', 'cache-invalidate', 'cache-close', 'librarian-ask', 'librarian-close')
+        if args.boot:
+            from lib.orient_boot_current import orient_current_boot, record_boot_delivery
+            packet = orient_current_boot(ROOT, agent=args.as_agent, generation=args.generation,
+                k=args.k, body_budget=args.body_budget, ranking_time=ranking_time)
+        elif not no_packet:
+            if not (args.task or args.question):
+                raise ValueError('this session action requires --task, --question or --boot')
+            packet = assemble_packet(ROOT, task_uid=task_uid, question=args.question,
+                principal=principal, terms=extra_terms, include_uids=args.include_uid,
+                exclude_uids=args.exclude_uid, history=args.history, k=args.k,
+                body_budget=args.body_budget, ranking_time=ranking_time,
+                reach_source=args.reach_source, reach_corpus=args.reach_corpus, capture_read_context=args.read,
+                explicit_task_context=bool(args.task))
+        if packet is not None:
+            obs = json.loads(packet.observations_json)
+            obs['request_id'] = request_id
+            obs['ranking_reference_time_source'] = ranking_time_source
+            packet = ContextPacket(packet.evidence_json, _canonical(obs), packet._chunk_snapshot, packet._read_context)
+        if args.boot:
+            principal = packet.evidence['viewer']['principal_uid']
+        if args.session_action:
+            from lib.orient_session import dispatch_session
+            result = dispatch_session(ROOT, action=args.session_action, session_id=args.session,
+                principal=principal, packet=packet, query=args.session_query,
+                cache_path=args.cache_path, codex_executable=args.codex_executable)
+            print(json.dumps(result, indent=1))
+            return 0 if result.get('status') not in ('error', 'unsupported', 'unavailable') else 1
+    except (ValueError, sqlite3.Error, OSError) as error:
+        orient_usage.record_observation(ROOT, principal=principal, caller=args.caller, event='error',
+            request_id=request_id, task_uid=locals().get('admitted_task'), details={'error_type':type(error).__name__})
+        answer = {"ok": False, "error": str(error)}
+        print(json.dumps(answer) if args.json or args.packet else render_text(answer))
+        return 1
+    try:
+        paid = current_packet_paid_read(packet, args) if args.read else {}
+        if paid.get('read'):
+            obs = json.loads(packet.observations_json)
+            obs.update(model_calls=None, stage_c={'status':paid['read']['status'], 'spend':paid['read']['spend']})
+            packet = ContextPacket(packet.evidence_json, _canonical(obs), packet._chunk_snapshot, packet._read_context)
+        packet = orient_usage.record_packet_delivery(ROOT, packet, caller='boot' if args.boot else args.caller, prepared=True)
+        answer = compatibility_answer(packet)
+        answer.update(paid)
+        answer['packet'].update(paid)
+        suggestion = model_read_suggestion(args, principal, packet=packet) if not args.read else None
+        if suggestion:
+            answer['read_suggestion'] = suggestion
+            answer['packet']['read_suggestion'] = suggestion
+        feed = render_packet_feed(packet)
+        if suggestion and suggestion['status']=='suggested':
+            feed = ('## Optional model-assisted reading\n\n' + suggestion['message'] + '\n\nPreview: `' + suggestion['action']['cli_command'] + '`\n\n') + feed
+        if paid.get('read'):
+            feed += '\n' + '\n'.join(_read_lines(paid['read']))
+        elif paid.get('read_preview'):
+            feed += '\n' + '\n'.join(_preview_lines(paid['read_preview']))
+        if paid.get('read_preflight_refusal'):
+            feed += '\nProvider read unavailable: ' + paid['read_preflight_refusal'] + '\n'
+
+        if args.boot:
+            feed = '# Current boot context\n\n```json\n' + json.dumps(packet.evidence['current_boot'], indent=2) + '\n```\n\n' + feed
+        if args.for_librarian:
+            path = Path(args.for_librarian)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(feed, encoding="utf-8")
+            answer["packet"]["observations"]["feed_written"] = str(path)
+        if args.board:
+            path = ROOT / "boards" / "metis" / f"orient-{answer['task'] or 'question'}.html"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            page = render_board(answer)
+            if args.boot:
+                page = page.replace('</body>', '<section><h2>Current boot</h2><pre>' + html.escape(json.dumps(packet.evidence['current_boot'], indent=2)) + '</pre></section></body>')
+            path.write_text(page, encoding="utf-8")
+            answer["packet"]["observations"]["board_written"] = str(path)
+        if args.packet:
+            output = answer["packet"]
+            if args.inventory_limit is not None:
+                page = packet.page(args.inventory_offset, args.inventory_limit)
+                output["evidence"]["inventory"] = page["items"]
+                output["inventory_page"] = {key: value for key, value in page.items() if key != "items"}
+            print(json.dumps(output, indent=1))
+        elif args.json:
+            print(json.dumps(answer, indent=1))
+        else:
+            print(feed)
+        sys.stdout.flush()
+        orient_usage.record_observation(ROOT, principal=principal, caller='boot' if args.boot else args.caller,
+            event='packet-delivered', request_id=request_id, task_uid=locals().get('admitted_task'))
+        if args.boot:
+            record_boot_delivery(ROOT, packet)
+        return 0
+    except (OSError, ValueError) as error:
+        orient_usage.record_observation(ROOT, principal=principal, caller=args.caller, event='error',
+            request_id=request_id, task_uid=locals().get('admitted_task'), details={'error_type':type(error).__name__})
+        print(json.dumps({'ok':False,'error':str(error)}), file=sys.stderr)
+        return 1
+
+
 def main() -> int:
+    global ROOT
     parser = argparse.ArgumentParser(
         description="Ask the studio where a piece of work stands.")
-    anchor = parser.add_mutually_exclusive_group(required=True)
+    anchor = parser.add_mutually_exclusive_group(required=False)
+    anchor.add_argument("--boot", action="store_true", help="current generation boot context; no historical reconstruction")
+    parser.add_argument("--generation", help="issued generation; otherwise requires actual session binding")
+    parser.add_argument("--root", type=Path, help="explicit Studio root for current packet consumers")
+    feedback = parser.add_mutually_exclusive_group()
+    feedback.add_argument("--feedback-json", help="explicit request_id and ordered used/unused chunk lists")
+    feedback.add_argument("--feedback-file", help="same feedback JSON from a file, or '-' for stdin")
+    parser.add_argument("--read-artifacts", help="explicit private create-only JSONL for native original responses, hashes and receipts (including failed parses); writes only with --packet --read --yes; ordinary output returns a descriptor only")
+    parser.add_argument("--structured-read",action="store_true",help="request the policy-enabled fixed Stage C JSON format with --packet --read")
+    parser.add_argument("--caller", choices=('orient', 'cockpit', 'boot', 'scope'), default='orient')
+    parser.add_argument("--session")
+    parser.add_argument("--session-action", choices=("cache-open", "cache-refresh", "cache-lookup", "cache-invalidate", "cache-close", "librarian-start", "librarian-refresh", "librarian-ask", "librarian-close"))
+    parser.add_argument("--session-query")
+    parser.add_argument("--cache-path")
+    parser.add_argument("--reach-source", help="explicit installed local export source; requires --reach-corpus")
+    parser.add_argument("--reach-corpus", help="explicit installed export corpus; never grants access")
+    parser.add_argument("--codex-executable", help="explicit host executable; only used by requested Librarian actions")
     anchor.add_argument("--task", help="uid of the work to orient on")
     anchor.add_argument(
         "--question",
@@ -2250,6 +2797,15 @@ def main() -> int:
     parser.add_argument("--board", action="store_true",
                         help="also write a readable board under boards/<agent>/")
     parser.add_argument("--json", action="store_true", help="machine-readable output")
+    parser.add_argument("--packet", action="store_true", help="current source-bound deterministic packet")
+    parser.add_argument("--include-uid", action="append", default=[], help="include a visible UID in this retrieval")
+    parser.add_argument("--exclude-uid", action="append", default=[], help="exclude a visible UID from this read selection")
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--history", action="store_true", help="include historical records as history")
+    scope.add_argument("--current", action="store_true", help="current read selection (default packet scope)")
+    parser.add_argument("--ranking-time", help="fixed ISO reference for replay; otherwise bound once at request start")
+    parser.add_argument("--inventory-offset", type=int, default=0)
+    parser.add_argument("--inventory-limit", type=int, help="page packet inventory; never limits discovery")
     parser.add_argument(
         "--read", action="store_true",
         help="PREVIEWS a provider read and asks before any call. Off by default.")
@@ -2279,6 +2835,18 @@ def main() -> int:
         help="--for-librarian only: total body characters included before the "
              "cap names what it excluded (default 400000).")
     args = parser.parse_args()
+    if args.root:
+        ROOT = args.root.resolve()
+    if not (args.task or args.question or args.boot or args.session_action or args.feedback_json is not None or args.feedback_file is not None):
+        parser.error("one of --task, --question, --boot or --session-action is required")
+    if args.session_action and not args.session:
+        parser.error("--session-action requires --session")
+    if args.codex_executable and not (args.session_action or '').startswith('librarian-'):
+        parser.error("--codex-executable requires an explicit Librarian action")
+    if args.read_artifacts and (not args.read or not args.packet):
+        parser.error("--read-artifacts requires the current --packet --read path")
+    if args.structured_read and not (args.packet and args.read):
+        parser.error("--structured-read requires --packet --read")
     if args.yes and not args.read:
         parser.error("--yes is valid only with --read")
     if args.quote_token and not args.yes:
@@ -2290,6 +2858,19 @@ def main() -> int:
     people.setdefault("mike", "7b921d17")
     principal = people.get(args.as_agent, args.as_agent)
     extra_terms = tuple(t for t in (s.strip() for s in args.terms.split(",")) if t)
+    current_packet = (args.feedback_json is not None or args.feedback_file is not None or args.reach_source or args.reach_corpus or args.boot or args.session_action or args.packet or args.include_uid or args.exclude_uid or args.history
+                      or args.current or args.ranking_time or args.for_librarian
+                      or args.inventory_limit is not None)
+    if args.root and not current_packet:
+        parser.error("--root is supported on the current packet/boot/session path; add --packet")
+    if current_packet:
+        if args.read and (args.boot or args.session_action or args.feedback_json is not None or args.feedback_file is not None):
+            parser.error("paid reads require a current task/question packet; boot/session/feedback never invoke a paid read")
+        if args.inventory_offset < 0 or (args.inventory_limit is not None and args.inventory_limit < 1):
+            parser.error("inventory offset must be nonnegative and limit positive")
+        if args.draw_budget is not None:
+            parser.error("--draw-budget is the legacy circle bound; current packets enumerate full recall and use inventory pagination")
+        return _current_packet_output(args, principal, extra_terms)
     question = args.question.strip() if args.question else None
     if question is not None:
         try:
@@ -2382,6 +2963,8 @@ def main() -> int:
                 )
                 answer["read_preview"] = preview
                 answer["approval_required"] = False
+    if not args.read and answer.get('ok'):
+        answer['read_suggestion'] = model_read_suggestion(args, principal, answer=answer)
     if args.json:
         print(json.dumps(answer, indent=1))
         return 0 if answer["ok"] else 1

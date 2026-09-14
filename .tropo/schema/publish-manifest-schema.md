@@ -45,7 +45,7 @@ refs:
 
 ```json
 {
-  "team_vault_uid": "<8-hex>",
+  "team_vault_uid": "<uid>",
   "team_vault_root": "<path>",
   "remote": "<url-or-path>",
   "branch": "team-main",

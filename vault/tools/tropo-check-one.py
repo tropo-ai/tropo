@@ -49,11 +49,16 @@ if str(_TOOLS_DIR) not in sys.path:
 from lib import governed_path, index_surfaces, pruning_contract, template_leg  # noqa: E402 -- must follow the sys.path insert above
 
 # Map entry type → lib module + function
-DISPATCHER: dict[str, tuple[str, str]] = {
+DISPATCHER: "dict[str, tuple[str, str] | list[tuple[str, str]]]" = {
     "test-spec":   ("test_spec_validators",         "run_all_test_spec_checks"),
     "dev-spec":    ("dev_spec_validators",           "run_all_dev_spec_checks"),
     "doc-spec":    ("doc_spec_validators",           "run_all_doc_spec_checks"),
-    "release":     ("release_validators",            "check_release_required_fields"),
+    # F1 step 7: a `type: release` entry answers to TWO families — the v1.59
+    # required-field check and Rule 10a (`run_all_release_checks`), which had
+    # shipped with the capsule saying "Enforced by check_rule_10" and no caller.
+    # A list runs each in turn; a tuple is one family, as before.
+    "release":     [("release_validators",            "check_release_required_fields"),
+                    ("lib.release_capsule_contract",  "run_all_release_checks")],
     "action":      ("action_validators",             "run_all_action_checks"),
     "tool":        ("tool_validators",               "run_all_tool_checks"),
     "loop":        ("loop_validators",               "run_all_loop_checks"),
@@ -321,10 +326,20 @@ def run_generic_mint_checks(uid: str, entry_type: str, vault: Path) -> list[str]
             f"\"{placeholder_text}\""
         )
 
+    # f0153f767778 (Po's Finding 8b): this said "(tool defect, not an authoring
+    # gap)", the inverse of the case that hit it -- a token quoted in a code
+    # sample, nothing wrong with the minter. Quoted code is not scanned, so a
+    # token that reaches this line sits in unquoted prose: an unfilled slot in
+    # the instance, and the file is where to look.
+    try:
+        instance_label = instance_path.relative_to(vault.resolve()).as_posix()
+    except ValueError:
+        instance_label = str(instance_path)
     for stray in template_leg.find_stray_mint_tokens(instance_text, entry_type):
         findings.append(
             f"[ERROR] {uid} ({entry_type}): MALFORMED-MINT — stray {stray} token survived "
-            f"(tool defect, not an authoring gap)"
+            f"(an unfilled slot in {instance_label}: fill it, or put it in a code span "
+            f"or fence if the file is quoting the token)"
         )
 
     identity_expected = {
@@ -425,12 +440,20 @@ def run_checks(
     if str(LIB_DIR) not in sys.path:
         sys.path.insert(0, str(LIB_DIR))
 
-    mod_name, fn_name = DISPATCHER.get(entry_type, (None, None))
+    families = DISPATCHER.get(entry_type, (None, None))
+    if isinstance(families, tuple):
+        families = [families]
+    #: Named once, up front, instead of read off the loop variable afterwards
+    #: (sa.skeptic record 152, objection 9: an empty family list would NameError).
+    has_family = any(mod is not None for mod, _fn in families)
     dispatcher_findings: list[str] = []
 
-    if mod_name is not None:
+    for mod_name, fn_name in families:
+        if mod_name is None:
+            continue
         try:
             import importlib
+            import inspect
             mod = importlib.import_module(mod_name)
             fn = getattr(mod, fn_name)
         except (ImportError, AttributeError) as e:
@@ -438,12 +461,16 @@ def run_checks(
             sys.exit(2)
 
         try:
-            result = fn(vault)
+            #: A family that can narrow itself to the one entry being checked is
+            #: asked to (sa.skeptic record 152, objection 10: the single-entry
+            #: path had become O(every release entry's journal)).
+            wants_only = "only" in inspect.signature(fn).parameters
+            result = fn(vault, only={uid}) if wants_only else fn(vault)
             # Normalise return: (findings, total, defects) OR (findings, defects) or just findings
             if isinstance(result, tuple) and len(result) >= 2:
-                dispatcher_findings = result[0]
+                dispatcher_findings.extend(result[0])
             elif isinstance(result, list):
-                dispatcher_findings = result
+                dispatcher_findings.extend(result)
         except Exception as e:
             print(f"check-one: check-family {fn_name} raised {e}", file=sys.stderr)
             sys.exit(2)
@@ -460,7 +487,7 @@ def run_checks(
         pruning_result is not None and pruning_result.has_pruning
     )
 
-    if mod_name is None and not generic_findings and not pruning_applied:
+    if not has_family and not generic_findings and not pruning_applied:
         try:
             template_leg.load_verifier_template(vault, entry_type)
             has_leg = True

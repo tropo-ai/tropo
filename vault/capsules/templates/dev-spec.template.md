@@ -32,6 +32,8 @@ acceptance_criteria:
 
 # <<MINT:title>>
 
+<!-- Before substantive authoring, run python3 vault/tools/tropo-scope.py --existing <this-uid> --as <slug> --json and read its current source-bound packet. For a new spec, --new dev-spec --title "<actual work>" --author <agent-generation> --as <slug> --context <existing-uid> uses the native minter. A failed retrieval preserves any successful birth; retry the existing draft. Delivery is not comprehension and adds no lock gate. -->
+
 ## Intent
 <!-- REQUIRED: Explain why this capability matters, who benefits, and what human or operational outcome it serves. State what judgment should optimize for when implementation details force a choice the specification did not anticipate. -->
 

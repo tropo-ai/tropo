@@ -9,7 +9,7 @@ So this file pins the four things the render gained and the one thing it must
 never do quietly:
 
   (a) the visual is GENERATED — nine labeled subsystem boxes, read from the
-      index at render time, not written down in the generator;
+      governed files at render time, not written down in the generator;
   (b) --box carries no path from the building machine and no customer studio;
   (c) --overlay names this studio's own agents;
   (d) staleness covers EVERY input: the pass/fail/pass pair around an edit to
@@ -17,9 +17,9 @@ never do quietly:
   (e) a missing resources file REFUSES and names the file — the failure mode
       Mike's ask has is a Resources section that silently isn't there.
 
-Fixtures are temp studios built from THIS studio's real Map, real index, and
-real resources file, so (d) can mutate the resources file without touching the
-governed original. (a) runs against the studio itself, because "render on this
+Fixtures are temp studios built from THIS studio's real Map, the real governed
+files the render projects from, and real resources file, so (d) can mutate the
+resources file without touching the governed original. (a) runs against the studio itself, because "render on this
 studio" is the criterion's own wording and the artifact it leaves behind is
 the fresh render the criterion wants anyway.
 
@@ -30,6 +30,14 @@ The classes from DerivedSectionsArePresent down pin, per section: it lands
 with its derived-caption when its source exists, it is ABSENT when its source
 is not, a --box render carries no crew and no path, and every new fingerprint
 label is the ONLY label that sees an edit to its own source.
+
+f015bd6183c8 (2026-09-12) — the subsystem, count and capsule sections are a
+projection of the governed source files (render_map.build_projection), never a
+read of vault/00-index.jsonl. So the fixtures copy the governed files that feed
+the projection instead of an index, the census helpers read the fixture's
+governed records, an edit is made to a source FILE rather than to an index row,
+and the tests that used to prove the index was read now prove it is ignored.
+The new contract's own tests live in test_studio_map_projection_f015bd6183c8.py.
 """
 from __future__ import annotations
 
@@ -99,8 +107,11 @@ COUNTS_RE = re.compile(r"\d+ tools · \d+ capsules · \d+ playbooks · \d+ skill
 
 #: The fingerprint labels the derived sections add, as PREFIXES: the capsules
 #: label carries a `[N]` count suffix the way the subsystems label already does.
-LABEL_HUB_COUNTS = f"hub-counts@{INDEX_REL.as_posix()}"
-LABEL_CAPSULES = f"capsules@{INDEX_REL.as_posix()}["
+#: f015bd6183c8: the three projection labels name the governed sources the
+#: render projects from, never vault/00-index.jsonl (a per-machine product).
+LABEL_SUBSYSTEMS = f"subsystems@{render_map.PROJECTION_LABEL}["
+LABEL_HUB_COUNTS = f"hub-counts@{render_map.PROJECTION_LABEL}"
+LABEL_CAPSULES = f"capsules@{render_map.PROJECTION_LABEL}["
 LABEL_REGISTRY = REGISTRY_REL.as_posix()
 LABEL_CONTROL = CONTROL_REL.as_posix()
 LABEL_DIGEST = DIGEST_REL.as_posix()
@@ -117,28 +128,57 @@ DERIVED_LABELS = (
 )
 
 
+_PROJECTION_SOURCES: "list[str] | None" = None
+
+
+def projection_sources() -> "list[str]":
+    """Every governed file whose record feeds THIS studio's projection: the
+    subsystem hubs, every counted record tagging one of them, every capsule
+    definition. Read once per process (one full pass over the tree), then
+    copied into each fixture, so a fixture carries the real nine hubs, their
+    real counts and the real capsules without the ~6,000 files that feed
+    nothing on the Map (f015bd6183c8)."""
+    global _PROJECTION_SOURCES
+    if _PROJECTION_SOURCES is None:
+        records = render_map.governed_records(ROOT)
+        hubs = {s["uid"] for s in render_map.subsystems_of(records)}
+        keep: "set[str]" = set()
+        for row in records:
+            is_hub = row.get("type") == "project" and row.get("uid") in hubs
+            counted = row.get("type") in render_map.COUNT_TYPES and bool(set(_hubs(row)) & hubs)
+            if is_hub or counted or row.get("type") == "capsule-definition":
+                keep.add(str(row["path"]))
+        _PROJECTION_SOURCES = sorted(keep)
+    return _PROJECTION_SOURCES
+
+
 def make_studio(
     tmp: Path,
     with_resources: bool = True,
     with_agents: bool = True,
     with_derived: bool = False,
 ) -> Path:
-    """A temp studio carrying the real inputs: the Map, the index (so the nine
-    hubs are the real nine), and the resources file. `with_derived` adds the
-    sources the derived sections read (kernel control, boot digest, version,
-    subsystem registry, crew brief, the architecture review and its SVGs)."""
+    """A temp studio carrying the real inputs: the Map, the governed files the
+    projection reads (so the nine hubs, their counts and the capsules are the
+    real ones — no index is copied, because the render no longer reads one,
+    f015bd6183c8), and the resources file. `with_derived` adds the sources the
+    derived sections read (kernel control, boot digest, version, subsystem
+    registry, crew brief, the architecture review and its SVGs)."""
     studio = tmp / "studio"
     (studio / "docs").mkdir(parents=True)
     (studio / "vault").mkdir(parents=True)
     shutil.copy2(ROOT / "docs" / "tropo-studio-map.md", studio / "docs" / "tropo-studio-map.md")
-    shutil.copy2(ROOT / "vault" / "00-index.jsonl", studio / "vault" / "00-index.jsonl")
+    for rel in projection_sources():
+        target = studio / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ROOT / rel, target)
     if with_resources:
         (studio / RESOURCES_REL).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / RESOURCES_REL, studio / RESOURCES_REL)
     if with_agents:
         for slug in ("po", "metis"):
             home = studio / "agents" / slug
-            home.mkdir(parents=True)
+            home.mkdir(parents=True, exist_ok=True)
             (home / f"{slug}-activation.md").write_text(
                 f'---\ncharter_uid: "0000{slug[:4]}"\n---\n\n# {slug}\n',
                 encoding="utf-8",
@@ -186,14 +226,6 @@ def derived_caption(section: str) -> "str | None":
     return html.unescape(re.sub(r"<[^>]+>", "", m.group(1))) if m else None
 
 
-def index_lines(studio: Path) -> "list[str]":
-    return [
-        line
-        for line in (studio / INDEX_REL).read_text(encoding="utf-8").splitlines()
-        if line.strip()
-    ]
-
-
 def _row(line: str) -> "dict | None":
     try:
         row = json.loads(line)
@@ -202,33 +234,55 @@ def _row(line: str) -> "dict | None":
     return row if isinstance(row, dict) else None
 
 
-def filter_index(studio: Path, keep) -> int:
-    """Rewrite the fixture index with only the rows `keep` accepts; returns the
-    number dropped. Lines are carried byte-identical, never re-serialized."""
-    kept, dropped = [], 0
-    for line in index_lines(studio):
-        row = _row(line)
-        if row is not None and not keep(row):
+def _hubs(row: dict) -> "list[str]":
+    value = row.get("subsystem_hub")
+    if isinstance(value, str):
+        return [value]
+    return [str(v) for v in value] if isinstance(value, list) else []
+
+
+def source_records(studio: Path) -> "list[dict]":
+    """The fixture's current governed records, through the indexer's own
+    readers (f015bd6183c8). The index rows these helpers read before were that
+    same indexer's output, so the census below keeps its footing: it is
+    recomputed here from the fixture, never taken from the renderer's
+    hub_counts or capsule_rows."""
+    return render_map.governed_records(studio)
+
+
+def remove_sources(studio: Path, drop) -> int:
+    """Delete every fixture source file whose record `drop` accepts; returns the
+    number deleted. The file goes, so the record goes, as in a real tree."""
+    dropped = 0
+    for row in source_records(studio):
+        if drop(row):
+            (studio / row["path"]).unlink()
             dropped += 1
-            continue
-        kept.append(line)
-    (studio / INDEX_REL).write_text("\n".join(kept) + "\n", encoding="utf-8")
     return dropped
 
 
-def edit_index_row(studio: Path, match, mutate) -> dict:
-    """Re-serialize ONE line of the fixture index — the first row `match`
-    accepts, after `mutate` — leaving every other line byte-identical, so an
-    edit meant for one derived input cannot leak into another by accident."""
-    lines = index_lines(studio)
-    for i, line in enumerate(lines):
-        row = _row(line)
-        if row is not None and match(row):
-            mutate(row)
-            lines[i] = json.dumps(row, ensure_ascii=False)
-            (studio / INDEX_REL).write_text("\n".join(lines) + "\n", encoding="utf-8")
-            return row
-    raise AssertionError("no index row matched the edit")
+def retitle(path: Path, new_title: str) -> bool:
+    """Rewrite the one-line `title:` of a governed file's FRONTMATTER as a YAML
+    double-quoted scalar; True when it did. Never a body line (capsules carry
+    `title:` lines in their schema examples) and never a block-scalar title,
+    whose continuation lines a one-line rewrite would orphan."""
+    text = path.read_text(encoding="utf-8")
+    if not text.startswith("---\n"):
+        return False
+    end = text.find("\n---\n", 4)
+    if end == -1:
+        return False
+    front, count = re.subn(
+        r"^title:(?![ \t]*[|>]).*$",
+        lambda _m: "title: " + json.dumps(new_title, ensure_ascii=False),
+        text[:end],
+        count=1,
+        flags=re.MULTILINE,
+    )
+    if count != 1:
+        return False
+    path.write_text(front + text[end:], encoding="utf-8")
+    return True
 
 
 #: The per-hub census the subsystems table and the boxes carry, in the
@@ -246,13 +300,12 @@ COUNT_TYPES = (
 
 
 def hub_census(studio: Path, hub_uid: str) -> "list[str]":
-    """How many index rows of each COUNT_TYPES type tag `hub_uid` as a
-    subsystem_hub — computed here, from the fixture, never from the tool."""
+    """How many governed records of each COUNT_TYPES type tag `hub_uid` as a
+    subsystem_hub — computed here, from the fixture's records, never from the
+    tool's hub_counts."""
     counts = {t: 0 for t in COUNT_TYPES}
-    for row in (_row(line) for line in index_lines(studio)):
-        if row is None or row.get("type") not in counts:
-            continue
-        if hub_uid in (row.get("subsystem_hub") or []):
+    for row in source_records(studio):
+        if row.get("type") in counts and hub_uid in _hubs(row):
             counts[row["type"]] += 1
     return [str(counts[t]) for t in COUNT_TYPES]
 
@@ -268,27 +321,26 @@ def cell_texts(row_html: str) -> "list[str]":
 def capsule_titles(studio: Path) -> "list[str]":
     return [
         str(row.get("title") or row.get("uid"))
-        for row in (_row(line) for line in index_lines(studio))
-        if row is not None and row.get("type") == "capsule-definition"
+        for row in source_records(studio)
+        if row.get("type") == "capsule-definition"
     ]
 
 
 def hubs_with_capsules(studio: Path) -> "set[str]":
-    hub_uids = {s["uid"] for s in render_map.read_subsystems(studio)}
+    records = source_records(studio)
+    hub_uids = {s["uid"] for s in render_map.subsystems_of(records)}
     found: "set[str]" = set()
-    for row in (_row(line) for line in index_lines(studio)):
-        if row is not None and row.get("type") == "capsule-definition":
-            found.update(h for h in (row.get("subsystem_hub") or []) if h in hub_uids)
+    for row in records:
+        if row.get("type") == "capsule-definition":
+            found.update(h for h in _hubs(row) if h in hub_uids)
     return found
 
 
 def capsules_without_a_hub(studio: Path) -> int:
     return sum(
         1
-        for row in (_row(line) for line in index_lines(studio))
-        if row is not None
-        and row.get("type") == "capsule-definition"
-        and not row.get("subsystem_hub")
+        for row in source_records(studio)
+        if row.get("type") == "capsule-definition" and not _hubs(row)
     )
 
 
@@ -357,18 +409,20 @@ def review_caption(studio: Path, svg_name: str) -> str:
 
 
 def derived_inputs(studio: Path) -> "list[tuple[str, str]]":
-    """fingerprint_inputs(...) with the root passed, as the render calls it."""
+    """fingerprint_inputs(...) over the fixture's projection, as the render
+    calls it."""
     return render_map.fingerprint_inputs(
         studio / render_map.SOURCE_REL,
         studio / RESOURCES_REL,
-        render_map.read_subsystems(studio),
+        render_map.build_projection(studio),
         root=studio,
     )
 
 
 class TheVisualAndTheResources(unittest.TestCase):
     """(a) — rendered on this studio: the generated visual and the declared
-    resources both land, and the visual names every hub the index declares."""
+    resources both land, and the visual names every hub the governed files
+    declare."""
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -525,18 +579,28 @@ class StalenessCoversEveryInput(unittest.TestCase):
             self.assertIn("FRESH", third.stdout)
             self.assertIn("A late arrival", (studio / OUTPUT_REL).read_text(encoding="utf-8"))
 
-    def test_a_subsystem_rename_in_the_index_also_makes_it_stale(self) -> None:
+    def test_a_subsystem_rename_in_its_hub_file_makes_it_stale_and_an_index_edit_does_not(self) -> None:
+        """f015bd6183c8: the hub FILE is the input. The same rename written only
+        into a (per-machine) index leaves the render FRESH; written into the
+        hub file, it makes the render STALE."""
         with tempfile.TemporaryDirectory() as tmp_str:
             studio = make_studio(Path(tmp_str))
             self.assertEqual(run_tool("--vault-path", str(studio)).returncode, 0)
-            index = studio / "vault" / "00-index.jsonl"
             before = render_map.read_subsystems(studio)
-            index.write_text(
-                index.read_text(encoding="utf-8").replace(
-                    "Tropo Rendering", "Tropo Renderings"
-                ),
+            hub = next(s for s in before if s["title"] == "Tropo Rendering")
+            (studio / INDEX_REL).write_text(
+                json.dumps(
+                    dict(hub, type="project", title="Tropo Renderings",
+                         member_of=[render_map.SUBSYSTEMS_ROOT_UID])
+                ) + "\n",
                 encoding="utf-8",
             )
+            self.assertEqual(
+                run_tool("--vault-path", str(studio), "--check-stale").returncode,
+                0,
+                "a rename that exists only in the index must not make the render stale",
+            )
+            self.assertTrue(retitle(studio / hub["path"], "Tropo Renderings"), "the hub file declares no title")
             self.assertNotEqual(
                 render_map.subsystems_fingerprint(before),
                 render_map.subsystems_fingerprint(render_map.read_subsystems(studio)),
@@ -749,25 +813,23 @@ class DerivedSectionsAreAbsentWithoutTheirSource(unittest.TestCase):
         )
         return html_text
 
-    def test_no_subsystem_hubs_in_the_index_means_no_map_subsystems(self) -> None:
+    def test_no_subsystem_hub_files_means_no_map_subsystems(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_str:
             studio = make_studio(Path(tmp_str), with_derived=True)
             root = render_map.SUBSYSTEMS_ROOT_UID
-            dropped = filter_index(
+            dropped = remove_sources(
                 studio,
-                lambda r: not (
-                    r.get("type") == "project" and root in (r.get("member_of") or [])
-                ),
+                lambda r: r.get("type") == "project" and root in (r.get("member_of") or []),
             )
             self.assertEqual(dropped, 9, "the nine hub projects, and only those")
             self.assertEqual(render_map.read_subsystems(studio), [])
             self._assert_absent(studio, "subsystems")
 
-    def test_no_capsule_rows_in_the_index_means_no_map_types(self) -> None:
+    def test_no_capsule_definition_files_means_no_map_types(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_str:
             studio = make_studio(Path(tmp_str), with_derived=True)
             self.assertGreater(
-                filter_index(studio, lambda r: r.get("type") != "capsule-definition"), 0
+                remove_sources(studio, lambda r: r.get("type") == "capsule-definition"), 0
             )
             html_text = self._assert_absent(studio, "types")
             self.assertTrue(has_section_class(html_text, "rules"), "only map-types should go")
@@ -853,7 +915,7 @@ class DerivedFingerprintLabels(unittest.TestCase):
             # The three Wave-1 labels are still first in line.
             self.assertEqual(labels[0], render_map.SOURCE_REL.as_posix())
             self.assertEqual(labels[1], RESOURCES_REL.as_posix())
-            self.assertTrue(labels[2].startswith(f"subsystems@{INDEX_REL.as_posix()}["), labels)
+            self.assertTrue(labels[2].startswith(LABEL_SUBSYSTEMS), labels)
             self.assertFalse(
                 [label for label in labels if "crew-brief" in label],
                 "the crew brief is live state and must not be fingerprinted",
@@ -865,25 +927,40 @@ class DerivedFingerprintLabels(unittest.TestCase):
             )
 
     def test_a_label_is_omitted_when_its_source_is_removed(self) -> None:
+        def unlink(rel: Path):
+            return lambda studio: (studio / rel).unlink()
+
+        def an_index_appears(studio: Path) -> None:
+            # f015bd6183c8: an operator index is never an input, so one showing
+            # up (stale, here) may not add or drop a single label.
+            (studio / INDEX_REL).write_text(
+                '{"uid": "99ed55fd", "type": "project", "title": "stale"}\n', encoding="utf-8"
+            )
+
         removals = (
-            (INDEX_REL, {LABEL_HUB_COUNTS, LABEL_CAPSULES}),
-            (REGISTRY_REL, {LABEL_REGISTRY}),
-            (CONTROL_REL, {LABEL_CONTROL}),
-            (DIGEST_REL, {LABEL_DIGEST}),
-            (VERSION_REL, {LABEL_VERSION}),
-            (REVIEW_REL, {LABEL_FIGURES}),
+            ("a stale vault/00-index.jsonl appearing", an_index_appears, set()),
+            (
+                "every capsule-definition file",
+                lambda studio: remove_sources(studio, lambda r: r.get("type") == "capsule-definition"),
+                {LABEL_CAPSULES},
+            ),
+            (REGISTRY_REL.as_posix(), unlink(REGISTRY_REL), {LABEL_REGISTRY}),
+            (CONTROL_REL.as_posix(), unlink(CONTROL_REL), {LABEL_CONTROL}),
+            (DIGEST_REL.as_posix(), unlink(DIGEST_REL), {LABEL_DIGEST}),
+            (VERSION_REL.as_posix(), unlink(VERSION_REL), {LABEL_VERSION}),
+            (REVIEW_REL.as_posix(), unlink(REVIEW_REL), {LABEL_FIGURES}),
         )
-        for rel, gone in removals:
-            with self.subTest(removed=rel.as_posix()), tempfile.TemporaryDirectory() as tmp_str:
+        for name, remove, gone in removals:
+            with self.subTest(removed=name), tempfile.TemporaryDirectory() as tmp_str:
                 studio = make_studio(Path(tmp_str), with_derived=True)
-                (studio / rel).unlink()
+                remove(studio)
                 labels = [label for label, _digest in derived_inputs(studio)]
                 for prefix in DERIVED_LABELS:
                     present = any(label.startswith(prefix) for label in labels)
                     if prefix in gone:
-                        self.assertFalse(present, f"{prefix} listed although {rel.as_posix()} is gone: {labels}")
+                        self.assertFalse(present, f"{prefix} listed although {name} is gone: {labels}")
                     else:
-                        self.assertTrue(present, f"{prefix} dropped although only {rel.as_posix()} is gone: {labels}")
+                        self.assertTrue(present, f"{prefix} dropped although only {name} changed: {labels}")
 
     def test_the_crew_brief_is_live_state_and_never_makes_the_render_stale(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_str:
@@ -907,25 +984,39 @@ def _append_a_character(rel: Path):
 
 
 def _move_one_tool_to_another_hub(studio: Path) -> None:
-    hub_uids = [s["uid"] for s in render_map.read_subsystems(studio)]
-
-    def mutate(row: dict) -> None:
-        current = row["subsystem_hub"]
-        row["subsystem_hub"] = [next(uid for uid in hub_uids if uid not in current)]
-
-    edit_index_row(
-        studio,
-        lambda r: r.get("type") == "tool" and bool(r.get("subsystem_hub")),
-        mutate,
-    )
+    """Re-tag ONE tool's source file from its hub to another hub. Only a file
+    that names its single hub uid exactly once is used, so nothing else in it
+    moves (f015bd6183c8: the file is the input; there is no index row to edit)."""
+    records = source_records(studio)
+    hub_uids = [s["uid"] for s in render_map.subsystems_of(records)]
+    for row in sorted(records, key=lambda r: str(r.get("path"))):
+        hubs = _hubs(row)
+        if row.get("type") != "tool" or len(hubs) != 1 or hubs[0] not in hub_uids:
+            continue
+        path = studio / row["path"]
+        text = path.read_text(encoding="utf-8")
+        if text.count(hubs[0]) != 1:
+            continue
+        other = next(uid for uid in hub_uids if uid != hubs[0])
+        path.write_text(text.replace(hubs[0], other), encoding="utf-8")
+        return
+    raise AssertionError("no tool source file names exactly one hub uid exactly once")
 
 
 def _rename_one_capsule(studio: Path) -> None:
-    edit_index_row(
-        studio,
-        lambda r: r.get("type") == "capsule-definition",
-        lambda r: r.__setitem__("title", f"{r.get('title', '')} (renamed)"),
-    )
+    """Retitle ONE capsule-definition source file whose frontmatter declares a
+    one-line `title:` (some capsules carry none and take a derived title), and
+    confirm the projection now shows the new title."""
+    for row in sorted(source_records(studio), key=lambda r: str(r.get("path"))):
+        if row.get("type") != "capsule-definition":
+            continue
+        new_title = f"{row.get('title', '')} (renamed)"
+        if not retitle(studio / row["path"], new_title):
+            continue
+        if new_title not in [r.get("title") for r in source_records(studio)]:
+            raise AssertionError(f"{row['path']} was retitled but the projection still shows the old title")
+        return
+    raise AssertionError("the fixture has no capsule-definition file with a frontmatter title: line")
 
 
 def _edit_one_figure_caption(studio: Path) -> None:
@@ -1006,73 +1097,70 @@ class EachDerivedLabelSeesOnlyItsOwnEdit(unittest.TestCase):
         self._assert_label_sees_only_its_edit(LABEL_FIGURES, _edit_one_figure_caption)
 
 
+def _write_agents_hub(studio: Path, home: "str | None") -> None:
+    """Replace the fixture's Tropo Agents hub file with a minimal one declaring
+    `home` (or no home key at all)."""
+    hub = next(s for s in render_map.read_subsystems(studio) if s["uid"] == "99ed55fd")
+    home_line = f"subsystem_home: {home}   # the folder this subsystem lives in\n" if home else ""
+    (studio / hub["path"]).write_text(
+        "---\nuid: 99ed55fd\ntype: project\ntitle: Tropo Agents\nmember_of:\n- "
+        f"{render_map.SUBSYSTEMS_ROOT_UID}\n{home_line}---\n\n# Tropo Agents\n",
+        encoding="utf-8",
+    )
+
+
+def _write_stale_agents_row(studio: Path, home: str) -> None:
+    """An operator index whose Tropo Agents row claims `home`."""
+    (studio / INDEX_REL).write_text(
+        json.dumps(
+            {"uid": "99ed55fd", "type": "project", "title": "Tropo Agents",
+             "member_of": [render_map.SUBSYSTEMS_ROOT_UID], "subsystem_home": home}
+        ) + "\n",
+        encoding="utf-8",
+    )
+
+
 class TheFileWinsOverAStaleRow(unittest.TestCase):
     """Metis G121, 2026-09-05, measured on her own clone: the hub file said
     `vault/` (the default) and the --only-written index row still said `boards/`;
     the first cut used the default as its absent-sentinel and took the row. The
-    file is the source; the row is consulted only when the file has no key."""
+    file was made the source then; since f015bd6183c8 the row is not read at
+    all, so a stale row can neither win a tie-break nor fill a gap."""
 
     def test_file_home_equal_to_default_beats_a_stale_row(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_str:
             studio = make_studio(Path(tmp_str))
-            index = studio / "vault" / "00-index.jsonl"
-            rows = [json.loads(l) for l in index.read_text(encoding="utf-8").splitlines() if l.strip()]
-            hub = next(r for r in rows if r.get("uid") == "99ed55fd")
-            hub["subsystem_home"] = "boards/"  # the stale row
-            index.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
-            hub_path = studio / str(hub.get("path") or "vault/files/99ed55fd.md")
-            hub_path.parent.mkdir(parents=True, exist_ok=True)
-            hub_path.write_text(
-                "---\nuid: 99ed55fd\ntype: project\nsubsystem_home: vault/   # equals the default on purpose\n---\n\n# Tropo Agents\n",
-                encoding="utf-8",
-            )
+            _write_agents_hub(studio, "vault/")
+            _write_stale_agents_row(studio, "boards/")
             subs = {s["uid"]: s for s in render_map.read_subsystems(studio)}
             self.assertEqual(subs["99ed55fd"]["home"], "vault/", "the file's vault/ must win over the row's boards/")
             self.assertEqual(render_map.band_of(subs["99ed55fd"]["home"]), "primitives")
 
-    def test_row_is_used_only_when_the_file_has_no_key(self) -> None:
+    def test_a_stale_row_never_fills_in_for_a_file_without_the_key(self) -> None:
+        """Before f015bd6183c8 the row was the fallback for a file with no key;
+        a row is per-machine, so that fallback made the band depend on the
+        clone. A file without the key now takes the contract's default."""
         with tempfile.TemporaryDirectory() as tmp_str:
             studio = make_studio(Path(tmp_str))
-            index = studio / "vault" / "00-index.jsonl"
-            rows = [json.loads(l) for l in index.read_text(encoding="utf-8").splitlines() if l.strip()]
-            hub = next(r for r in rows if r.get("uid") == "99ed55fd")
-            hub["subsystem_home"] = "agents/"
-            index.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
-            hub_path = studio / str(hub.get("path") or "vault/files/99ed55fd.md")
-            hub_path.parent.mkdir(parents=True, exist_ok=True)
-            hub_path.write_text("---\nuid: 99ed55fd\ntype: project\n---\n\n# Tropo Agents\n", encoding="utf-8")
+            _write_agents_hub(studio, None)
+            _write_stale_agents_row(studio, "agents/")
             subs = {s["uid"]: s for s in render_map.read_subsystems(studio)}
-            self.assertEqual(subs["99ed55fd"]["home"], "agents/", "no key in the file: the row is the fallback")
+            self.assertEqual(
+                subs["99ed55fd"]["home"], render_map.DEFAULT_HOME, "no key in the file: the default, never the row"
+            )
 
 
 class TheHomeComesFromTheHubFile(unittest.TestCase):
-    """Metis G121, 2026-09-05, measured: a full index rebuild does not project
-    `subsystem_home`, so a renderer that reads the key from the index ROW ships
-    a picture with every hub collapsed into the vault band. The governed truth
-    is the hub file's frontmatter; the index only finds the hub."""
+    """Metis G121, 2026-09-05, measured: a full index rebuild did not carry
+    `subsystem_home` into every row, so a renderer reading rows shipped a
+    picture with every hub collapsed into the vault band. The governed truth is
+    the hub file's frontmatter, and since f015bd6183c8 it is the only thing
+    read."""
 
-    def test_an_index_row_without_the_key_still_lands_in_its_band_by_its_file(self) -> None:
+    def test_a_hub_file_s_declared_home_places_its_box(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_str:
             studio = make_studio(Path(tmp_str))
-            index = studio / "vault" / "00-index.jsonl"
-            rows = [json.loads(l) for l in index.read_text(encoding="utf-8").splitlines() if l.strip()]
-            hub = next(r for r in rows if r.get("uid") == "99ed55fd")
-            # The fixture index is built from the LIVE index, whose rows carry the
-            # key on a clone that registered the hubs with --only and lack it on a
-            # clone that ran a full rebuild (Metis G121 measured both, 2026-09-05).
-            # A test must not depend on which machine runs it: strip the key here
-            # so the fixture always models the full-rebuild shape this test is about.
-            for r in rows:
-                r.pop("subsystem_home", None)
-                r.pop("home_folder", None)
-            index.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
-            self.assertNotIn("subsystem_home", hub, "the fixture index must lack the key for this test to mean anything")
-            hub_path = studio / str(hub.get("path") or "vault/files/99ed55fd.md")
-            hub_path.parent.mkdir(parents=True, exist_ok=True)
-            hub_path.write_text(
-                "---\nuid: 99ed55fd\ntype: project\nsubsystem_home: agents/   # the folder this subsystem lives in\n---\n\n# Tropo Agents\n",
-                encoding="utf-8",
-            )
+            _write_agents_hub(studio, "agents/")
             subs = {s["uid"]: s for s in render_map.read_subsystems(studio)}
             self.assertEqual(subs["99ed55fd"]["home"], "agents/", "home must come from the hub file, not the row")
             self.assertEqual(render_map.band_of(subs["99ed55fd"]["home"]), "apps")

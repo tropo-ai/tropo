@@ -11,8 +11,8 @@ member_of:
   - "8dd772a0"
 created: '2026-08-27'
 created_by: metis-g113
-modified: '2026-09-09'
-modified_by: metis-g127   # the four Architecture Review links repointed v4 → v5 (v4 stopped shipping, Mike-ruled 2026-09-09); rows not re-verified, as_of unchanged
+modified: '2026-09-10'
+modified_by: metis-g130   # two moment-index rows added (the roadmap record; the three doors for bringing knowledge in) and §6 names the roadmap as the source of placements, after the A2 whiteboard; rows not re-verified, as_of unchanged. Prior: metis-g127 2026-09-09 repointed the four Architecture Review links v4 → v5
 as_of: '2026-09-05'   # the date every hand-written row below was last verified against the tree; the render prints it (v1.95 A5 accuracy plan)
 as_of_release: '1.95.0'
 schema_version: 2
@@ -65,6 +65,8 @@ is machine-guaranteed and the human verifies results at defined gates. Full stat
 | Use a capability | The catalogs: [tools](../.tropo/tool-catalog.md) · [skills](../.tropo/skill-catalog.md) · [session agents](../.tropo/sa-agent-catalog.md) · [toolbelt](../.tropo/toolbelt.md). The rule: if it exists, use it |
 | Find anything | `python3 vault/tools/tropo-vault-search.py "<query>"` (add `--include-archive` for history) · SQLite edges+FTS at `vault/00-index.sqlite` · project tree `vault/00-project-tree.jsonl` |
 | Create a governed file | `python3 vault/tools/tropo-mint-id.py` for the uid · the folder's CAPSULE for the rules · `tropo-rebuild-index.py --only <uid>` to register |
+| Place, move or size work on a release | The roadmap record ([`f0150d09d5a7`](../vault/files/tropo-roadmap-v197-v198-and-later-f0150d09d5a7.md), one living map per Studio): a row moves with one edit and the record's label follows; `python3 vault/tools/tropo-roadmap.py {add\|move\|set\|remove\|horizon\|show\|board}` does the moving, and the [generated release board](../boards/roadmap.html) is its picture — rendered from the roadmap after every write, so a hand edit to the record leaves it stale until `tropo-roadmap.py board` runs. The [v1.97 release board](../boards/metis/v197-release-board.md) is Metis's authored narrative, which the generated one does not replace. The five stages of the work model: [How Tropo Work Works](../vault/files/2d4f8c91.md) |
+| Bring knowledge into a Studio | Three doors, never a fourth: mount a published knowledgebase pinned and read-only (`python3 vault/tools/tropo-mount.py`), ingest an ungoverned corpus as drafts through the [import walker](../vault/playbooks/4a2f6dbd.md) under an intake policy, or reach an external store at query time without writing. The brain's design: [the A2 brief](../vault/files/studios-curate-the-company-composes-the-mindbridge-company-f015ad935473.md) |
 | Delete anything governed | `python3 vault/tools/tropo-recycle.py <uid> --reason "…"` — never `rm` |
 | Message another agent | `tropo-emit-event.py` at their **party UID** — and land the assignment on the governing record in the same gesture; an agent's queue is built from records, not messages |
 | Collaborate live this session | Arm an origin watch per the [wake discipline](../.tropo/WAKE-DISCIPLINE.md): fetch before you listen; a wake is never authority |
@@ -117,7 +119,9 @@ any sa.*: [commission-quickref](../agents/sa/commission-quickref.md).
 ## 6 · Where the work is
 
 Current cycle and crew: [00-crew-brief](../00-crew-brief.md) (auto-rendered from lineage) ·
-boards at `boards/` · a project's `01-inbox`, where it keeps one, walks up to the
+the roadmap record ([`f0150d09d5a7`](../vault/files/tropo-roadmap-v197-v198-and-later-f0150d09d5a7.md)),
+the source every placement is read from, with boards at `boards/` as its picture · a project's
+`01-inbox`, where it keeps one, walks up to the
 [studio inbox](../vault/files/2d5f9b04.md) · pipelines and runs in the index
 (`type: pipeline`, `type: pipeline-run`) · the release process:
 [How We Build Software](how-we-build-software.html).
@@ -138,3 +142,5 @@ against the live substrate on its own dated schedule.
 2026-08-26) | refreshed every release or two, Metis-line, Mike-commissioned | it points, it never
 restates | fingerprint-gated into the boot digest so drift fails loud | replaces the retired
 kernel index and the hand-maintained sa.* indexes (2026-08-27 consolidation).*
+
+Current authoring context: [tropo-scope](../vault/tools/tropo-scope.py) wraps existing-work retrieval or native new task/design-brief/dev-spec creation, with an explicit source-bound packet and failure diagnostic. Current boot uses [tropo-orient](../vault/tools/tropo-orient.py) `--boot --as <slug> --generation <issued-generation> --packet` after fetch/drain. These callers observe delivery, not understanding or unrecorded conversational scoping.

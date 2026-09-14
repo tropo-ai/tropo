@@ -33,6 +33,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import git_env  # noqa: E402  (contained git for the one-commit fixture)
+from test_compact_continue import fixture_env  # noqa: E402
 
 TOOLS = Path(__file__).resolve().parents[1]
 if str(TOOLS) not in sys.path:
@@ -108,7 +109,7 @@ class DriverIsAReaderNotAWriterOfStep8(unittest.TestCase):
     def _run_lineage(self, *args):
         p = subprocess.run(
             [sys.executable, str(LINEAGE_TOOL), "--root", str(self.root), *args],
-            capture_output=True, text=True, timeout=30)
+            capture_output=True, text=True, timeout=30, env=fixture_env())
         return p.returncode, p.stdout, p.stderr
 
     def _broadcast_count(self) -> int:
@@ -128,7 +129,7 @@ class DriverIsAReaderNotAWriterOfStep8(unittest.TestCase):
         self.assertEqual(c, 0, err)
         gen = json.loads(out)["generation"]
 
-        c, out, err = self._run_lineage("retire", "--agent", AGENT)
+        c, out, err = self._run_lineage("retire", "--agent", AGENT, "--generation", gen)
         self.assertEqual(c, 0, err)
         self.assertEqual(self._broadcast_count(), 1, "close's own announce() must be the sole writer")
 
@@ -415,11 +416,14 @@ class TheDriverItselfEmitsNothing(DriverIsAReaderNotAWriterOfStep8):
 
         # A bus that already carries the close's notice — the state a driver
         # actually runs against.
-        self._run_lineage("born", "--agent", AGENT, "--by", "t", "--model", "m")
-        self._run_lineage("retire", "--agent", AGENT)
+        code, output, error = self._run_lineage("born", "--agent", AGENT, "--by", "t", "--model", "m")
+        self.assertEqual(code, 0, error)
+        gen = json.loads(output)["generation"]
+        code, _, error = self._run_lineage("retire", "--agent", AGENT, "--generation", gen)
+        self.assertEqual(code, 0, error)
 
         before = self._broadcast_count()
-        driver.run_driver(self.root, AGENT, "F1", perform_acts=False)
+        driver.run_driver(self.root, AGENT, gen, perform_acts=False)
         after = self._broadcast_count()
 
         self.assertEqual(

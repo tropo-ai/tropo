@@ -8,9 +8,9 @@ supersedes_version: '1.0'
 tier: os
 author: vela
 created: 2026-04-20
-modified: 2026-06-09
+modified: "2026-09-10"
 created_by: vela-v32
-modified_by: argus-a105
+modified_by: "argus-a177"
 status: locked
 locked_by: vela-v32
 locked_at: 2026-04-20
@@ -29,6 +29,7 @@ aligned_with: ae0b2ee5
 composes_with: ae0b2ee5
 subsystem_hub:
   - 8dd772a0
+s5_uid_rule_sweep_2026_09_05: "Bounded S5 UID guidance amendment under locked spec f0152efa4cd6, implementing Mike's 2026-09-05 ruling to use the uid as minted / per core check 1. By argus-a177, 2026-09-10. Capsule versions, locks, enums, lifecycle declarations, histories and templates preserved. Prior modification attribution: {'modified': '2026-06-09', 'modified_by': 'argus-a105'}."
 ---
 
 # test-scenario — Capsule Definition v1.1 (LOCKED)
@@ -176,7 +177,7 @@ In addition to core checks:
 
 ### Procedures
 
-- **Authoring a new scenario.** (1) Pick the next `scenario_id` (`T-NN` format; never reuse). (2) **Generate a UID** via `openssl rand -hex 4` (or any random-hex source). (3) Author at `vault/files/<uid>.md` with `type: test-scenario`, `stage: draft`. (4) Fill all 7 required body sections. (5) Set `applies_to: vault-agnostic` (default) — use role-based placeholders, not Argo UIDs, in Execution Steps. (6) Get owner-plus-one-reviewer approval (record by file edit by the reviewer + a one-line ack via a `tropo.broadcast.crew` event (`channels/ops.md` was retired with the channels surface), or by review entry in the file's Regression History section). (7) Flip `stage: draft → active`. The scenario is now in the harness.
+- **Authoring a new scenario.** (1) Pick the next `scenario_id` (`T-NN` format; never reuse). (2) **Generate a UID** via `python3 vault/tools/tropo-mint-id.py --kind file`; use the uid as minted. (3) Author at `vault/files/<uid>.md` with `type: test-scenario`, `stage: draft`. (4) Fill all 7 required body sections. (5) Set `applies_to: vault-agnostic` (default) — use role-based placeholders, not Argo UIDs, in Execution Steps. (6) Get owner-plus-one-reviewer approval (record by file edit by the reviewer + a one-line ack via a `tropo.broadcast.crew` event (`channels/ops.md` was retired with the channels surface), or by review entry in the file's Regression History section). (7) Flip `stage: draft → active`. The scenario is now in the harness.
 - **Revising an active scenario.** Flip `stage: active → draft` to pause runs while reshaping. Edit. Flip back to `active`. The `scenario_id` stays put — it's immutable.
 - **Archiving a scenario.** Flip `stage: active → archived`. Body must add a "Reason for Archival" note + link to a successor scenario if one exists.
 - **Quoting all UIDs.** All UID-type frontmatter values (`uid:`, `relationships.to:`, `depends_on:` entries) MUST be quoted strings. Bare 8-hex tokens are coerced to `Infinity` by some YAML parsers (validated against real index corruption — sa.release-test-harness record 001, 2026-04-20).

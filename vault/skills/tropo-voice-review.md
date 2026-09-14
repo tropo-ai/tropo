@@ -96,11 +96,11 @@ The skill operationalizes the three-layer Voice Review Definition from [doc-spec
 
  **Scope guidance:** runs at every step-boundary on long-running activations (multi-step pipelines; cycles spanning ≥2 turns). For single-turn cycles, the discipline is trivial (no coordination window for sibling agents to post against). Composes with Step 4.5 v1.1 substrate-verify-twice — canonical-state check + coordination-state check together form the Layer 1 / Layer 1.5 discipline pair.
 
-5. **Author voice-review-notes entry.** Create `vault/files/<uid>.md` (8-hex UID) with frontmatter:
+5. **Author voice-review-notes entry.** Create `vault/files/<uid>.md` (UID per core check 1) with frontmatter:
 
  ```yaml
  ---
- uid: <8-hex>
+ uid: <uid>
  type: note
  subtype: voice-review-notes
  title: "Voice review notes — <doc title> (<doc-uid>)"

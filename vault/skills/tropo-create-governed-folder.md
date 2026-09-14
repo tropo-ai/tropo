@@ -39,7 +39,7 @@ Use this whenever you create a new folder that will contain files.
  write_access: [<who can write here>]
  read_access: all
  purpose: "<one line — what is this folder for?>"
- uid: <generate with openssl rand -hex 4>
+ uid: <uid> # use the output of `python3 vault/tools/tropo-mint-id.py --kind file`
  ---
  ```
  Write a 1-3 sentence body describing the folder's purpose. Only add `## Operating Logic` or `## Override Declarations` sections if this folder has rules that differ from `STUDIO.md` defaults.

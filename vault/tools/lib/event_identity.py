@@ -51,6 +51,7 @@ CUTOVER_MAIN_REFS = (
 LOCAL_INSTANCE_RE = re.compile(r"^[0-9a-f]{16}$")
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
+PLAIN_STUDIO_BASELINE = "0" * 40
 ISO_UTC_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 
 CUTOVER_MARKER_KEYS = frozenset(
@@ -72,6 +73,12 @@ CUTOVER_MARKER_KEYS = frozenset(
         "baseline_main_commit",
     }
 )
+CUTOVER_EVIDENCE_FIELDS = (
+    ("dev_spec_uid", "dev_spec_sha256"),
+    ("test_spec_uid", "test_spec_sha256"),
+    ("audit_uid", "audit_sha256"),
+)
+CUTOVER_EVIDENCE_HOME = "vault/files"
 
 
 def terminal_reply_has_renderable_content(
@@ -123,6 +130,50 @@ def file_sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _git_env() -> dict:
+    git_env = {
+        key: value for key, value in os.environ.items() if not key.startswith("GIT_")
+    }
+    git_env["GIT_OPTIONAL_LOCKS"] = "0"
+    return git_env
+
+
+def studio_is_git_work_tree(vault_root: Path) -> bool:
+    """Whether this Studio is a Git checkout, for cutover hashing and baseline.
+
+    A plain-files Studio is a real shipped shape (tropo-smoke tells an operator
+    to `git init` OR run inside the repo), and so is a machine with no Git
+    executable at all: both are plain, and hash ordinary file bytes. A Studio
+    that carries `.git` while the executable is missing or its metadata cannot
+    be read cannot have its Git binding verified; that is named as unavailable,
+    never guessed plain.
+    """
+    try:
+        probe = subprocess.run(
+            ["git", "rev-parse", "--is-inside-work-tree"],
+            cwd=vault_root,
+            capture_output=True,
+            text=True,
+            env=_git_env(),
+            timeout=10,
+        )
+    except (FileNotFoundError, PermissionError) as exc:
+        if os.path.lexists(vault_root / ".git"):
+            raise RuntimeError(
+                "cutover Git verification unavailable: this Studio carries .git "
+                f"but the git executable cannot run ({exc})"
+            ) from exc
+        return False
+    verified = probe.returncode == 0 and probe.stdout.strip() == "true"
+    if not verified and os.path.lexists(vault_root / ".git"):
+        raise RuntimeError(
+            "cutover Git verification unavailable: this Studio carries .git "
+            "but Git could not verify a work tree "
+            f"(exit {probe.returncode}); repair its Git metadata before cutover"
+        )
+    return verified
+
+
 def git_bound_file_sha256(vault_root: Path, path: Path) -> str:
     """Hash canonical committed bytes when the Studio is a Git checkout.
 
@@ -131,26 +182,16 @@ def git_bound_file_sha256(vault_root: Path, path: Path) -> str:
     Comparing raw working bytes therefore produces a false mismatch.  Git's
     ``hash-object --path`` applies the configured clean filter; matching that
     blob to ``HEAD:<path>`` proves the working source is canonically unchanged.
-    Scratch fixtures without Git keep the strict raw-file behavior.
+    Plain-files Studios (no work tree, or no Git executable) keep the strict
+    raw-file behavior.
     """
     try:
         relative = path.resolve().relative_to(vault_root.resolve()).as_posix()
     except ValueError as exc:
         raise RuntimeError(f"cutover evidence escapes the Studio root: {path}") from exc
 
-    git_env = {
-        key: value for key, value in os.environ.items() if not key.startswith("GIT_")
-    }
-    git_env["GIT_OPTIONAL_LOCKS"] = "0"
-    probe = subprocess.run(
-        ["git", "rev-parse", "--is-inside-work-tree"],
-        cwd=vault_root,
-        capture_output=True,
-        text=True,
-        env=git_env,
-        timeout=10,
-    )
-    if probe.returncode != 0 or probe.stdout.strip() != "true":
+    git_env = _git_env()
+    if not studio_is_git_work_tree(vault_root):
         return file_sha256(path)
 
     head_blob = subprocess.run(
@@ -264,22 +305,27 @@ def load_cutover_marker(vault_root: Path) -> dict | None:
         raise RuntimeError("cutover marker enabled_by must be non-empty")
     if not ISO_UTC_RE.fullmatch(str(marker["enabled_at"])):
         raise RuntimeError("cutover marker enabled_at must be UTC second precision")
-    if not COMMIT_RE.fullmatch(str(marker["baseline_main_commit"])):
+    baseline = str(marker["baseline_main_commit"])
+    if not COMMIT_RE.fullmatch(baseline):
         raise RuntimeError("cutover marker baseline_main_commit must be 40-hex")
+    # A plain-files Studio has no commit to name, so it records forty zeros.
+    # A Git Studio always has one; zeros there would unbind the marker from
+    # the history it was minted against (f0150510495f step 2).
+    if baseline == PLAIN_STUDIO_BASELINE and studio_is_git_work_tree(vault_root):
+        raise RuntimeError(
+            "cutover marker baseline_main_commit is all-zero but this Studio is a "
+            "Git work tree; a Git Studio requires an actual commit baseline"
+        )
 
-    evidence = (
-        ("dev_spec_uid", "dev_spec_sha256", "f15a9b85"),
-        ("test_spec_uid", "test_spec_sha256", "5a195c76"),
-        ("audit_uid", "audit_sha256", "de9ac53c"),
-    )
-    for uid_key, hash_key, required_uid in evidence:
-        uid = str(marker[uid_key])
+    # The evidence is whatever THIS Studio's marker names (f0150510495f step 1),
+    # no longer three Argo literals; each must still resolve to one regular
+    # governed record in vault/files and hash to the pinned value.
+    for uid_key, hash_key in CUTOVER_EVIDENCE_FIELDS:
+        uid = marker[uid_key]
         expected_hash = str(marker[hash_key])
-        if uid != required_uid or not SHA256_RE.fullmatch(expected_hash):
+        if not isinstance(uid, str) or not SHA256_RE.fullmatch(expected_hash):
             raise RuntimeError(f"cutover marker {uid_key}/{hash_key} is invalid")
-        evidence_path = vault_root / "vault" / "files" / f"{uid}.md"
-        if not evidence_path.is_file() or evidence_path.is_symlink():
-            raise RuntimeError(f"cutover evidence is missing/nonregular: {evidence_path}")
+        evidence_path = resolve_cutover_evidence(vault_root, uid, uid_key=uid_key)
         if git_bound_file_sha256(vault_root, evidence_path) != expected_hash:
             raise RuntimeError(f"cutover evidence hash mismatch: {evidence_path}")
 
@@ -300,10 +346,12 @@ def load_cutover_marker(vault_root: Path) -> dict | None:
         or marker["legacy_physical_rows"] != physical_rows
     ):
         raise RuntimeError("legacy physical row count no longer matches the cutover marker")
+    # Zero is a real epoch: a Studio cut over at genesis has no legacy events,
+    # and inventing one to satisfy a positive-count guard would be fiction.
     if (
         isinstance(marker["legacy_unique_events"], bool)
         or not isinstance(marker["legacy_unique_events"], int)
-        or marker["legacy_unique_events"] < 1
+        or marker["legacy_unique_events"] < 0
         or marker["legacy_unique_events"] > marker["legacy_physical_rows"]
     ):
         raise RuntimeError("cutover marker legacy_unique_events is invalid")
@@ -326,6 +374,189 @@ def _write_json_exclusive(path: Path, data: dict) -> bool:
         handle.flush()
         os.fsync(handle.fileno())
     return True
+
+
+_GOVERNED_PATH = None
+
+
+def _governed_path():
+    """The sibling shape/path authority, loaded by file.
+
+    Loaded by path rather than `from lib import ...` because this module is
+    itself exec-loaded by tests and scripts with differing sys.path, and the
+    authority it consults must be the one shipped beside it.
+    """
+    global _GOVERNED_PATH
+    if _GOVERNED_PATH is None:
+        import importlib.util
+
+        path = Path(__file__).resolve().parent / "governed_path.py"
+        spec = importlib.util.spec_from_file_location(
+            "tropo_event_identity_governed_path", path
+        )
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _GOVERNED_PATH = module
+    return _GOVERNED_PATH
+
+
+def resolve_cutover_evidence(vault_root: Path, uid: object, *, uid_key: str = "evidence") -> Path:
+    """Resolve one named cutover evidence record to its regular governed file.
+
+    Canonical UID/path handling: legacy 8-hex or composite 12-hex, bare
+    `<uid>.md` or readable `<slug>-<uid>.md`, frontmatter-confirmed, contained
+    in this Studio's own vault/files and unambiguous. Any candidate name that
+    is a symlink refuses, even one pointing at a real record inside the home:
+    the marker binds a file, not a pointer to one.
+    """
+    gp = _governed_path()
+    if not isinstance(uid, str) or not gp.is_governed_uid_shape(uid):
+        raise RuntimeError(f"cutover marker {uid_key} is invalid: {uid!r}")
+    home = vault_root / CUTOVER_EVIDENCE_HOME
+    for candidate in [home / f"{uid}.md", *home.glob(f"*-{uid}.md")]:
+        if candidate.is_symlink():
+            raise RuntimeError(f"cutover evidence is missing/nonregular: {candidate}")
+    try:
+        path = gp.resolve_governed_path(uid, vault_root, home=CUTOVER_EVIDENCE_HOME)
+    except (gp.AmbiguousGovernedPath, gp.UnsafeGovernedPath) as exc:
+        raise RuntimeError(f"cutover evidence cannot be resolved: {exc}") from exc
+    if path is None or not stat.S_ISREG(path.lstat().st_mode):
+        raise RuntimeError(
+            f"cutover evidence is missing/nonregular: {home / (uid + '.md')} "
+            f"(no regular record in {CUTOVER_EVIDENCE_HOME} declares uid {uid})"
+        )
+    return path
+
+
+def _legacy_epoch_facts(raw: bytes) -> tuple[str, int, int]:
+    """(sha256, physical rows, unique events) exactly as the loader counts them.
+
+    Physical rows are the loader's ``splitlines`` count, so a blank-only log
+    has rows and zero events. Unique events use the union loader's own parsing
+    and identity dedup, so a malformed or conflicting epoch refuses here too.
+    """
+    text = raw.decode("utf-8")
+    unique = len(_dedupe_event_lines(_legacy_raw_lines(text)))
+    return hashlib.sha256(raw).hexdigest(), len(text.splitlines()), unique
+
+
+def _studio_baseline_commit(vault_root: Path) -> str:
+    if not studio_is_git_work_tree(vault_root):
+        return PLAIN_STUDIO_BASELINE
+    head = subprocess.run(
+        ["git", "rev-parse", "--verify", "HEAD^{commit}"],
+        cwd=vault_root,
+        capture_output=True,
+        text=True,
+        env=_git_env(),
+        timeout=10,
+    )
+    commit = head.stdout.strip()
+    if head.returncode != 0 or not COMMIT_RE.fullmatch(commit):
+        raise RuntimeError(
+            "this Studio is a Git work tree with no commit to bind; a Git Studio "
+            "requires an actual commit baseline (the all-zero baseline is for "
+            "plain-files Studios only). Commit the evidence, then cut over."
+        )
+    return commit
+
+
+def mint_cutover_marker(
+    vault_root: Path,
+    *,
+    evidence_uids,
+    enabled_by: str,
+) -> dict:
+    """One-time, customer-owned v2 cutover from this Studio's own evidence.
+
+    Task f0150510495f / dev-spec f0153aece0df. Validates the inputs and the
+    named evidence first, then — holding the legacy log's own append flock, the
+    lock every legacy emitter takes — freezes the epoch's actual bytes and
+    counts and creates the marker exclusively. A marker that already exists is
+    refused and left unchanged; racing mints cannot overwrite one another. The
+    marker is re-verified through load_cutover_marker before the lock is
+    released; a mint that would leave an immediately invalid marker removes the
+    file it just created and refuses. This is not a cross-store transaction:
+    evidence that changes after release is caught by every later load.
+    """
+    uids = list(evidence_uids) if not isinstance(evidence_uids, str) else [evidence_uids]
+    if len(uids) != len(CUTOVER_EVIDENCE_FIELDS):
+        raise ValueError(
+            "cutover needs exactly three evidence records (dev-spec, test-spec, audit); "
+            f"got {len(uids)}"
+        )
+    gp = _governed_path()
+    for uid in uids:
+        if not isinstance(uid, str) or not gp.is_governed_uid_shape(uid):
+            raise ValueError(f"cutover evidence uid is not a governed UID: {uid!r}")
+    if len(set(uids)) != len(uids):
+        raise ValueError("cutover evidence records must be three distinct UIDs")
+    if not isinstance(enabled_by, str) or not enabled_by.strip():
+        raise ValueError("cutover enabled_by must be non-empty")
+
+    marker_path = vault_root / CUTOVER_MARKER_REL
+    if os.path.lexists(marker_path):
+        raise RuntimeError(
+            f"cutover marker already exists at {CUTOVER_MARKER_REL.as_posix()}; "
+            "cutover is one-time and the existing marker is unchanged"
+        )
+    # Absent marker: the forward-only and stale-branch refusals still apply.
+    load_cutover_marker(vault_root)
+
+    baseline = _studio_baseline_commit(vault_root)
+    evidence = {}
+    for (uid_key, hash_key), uid in zip(CUTOVER_EVIDENCE_FIELDS, uids):
+        path = resolve_cutover_evidence(vault_root, uid, uid_key=uid_key)
+        evidence[uid_key] = uid
+        evidence[hash_key] = git_bound_file_sha256(vault_root, path)
+
+    legacy_path = vault_root / LEGACY_EVENTS_REL
+    if os.path.lexists(legacy_path) and not stat.S_ISREG(legacy_path.lstat().st_mode):
+        raise RuntimeError(f"legacy epoch is missing/nonregular: {legacy_path}")
+    legacy_path.parent.mkdir(parents=True, exist_ok=True)
+    # O_CREAT here creates only the genuine empty log, and only after every
+    # input above validated; O_NOFOLLOW refuses a symlink swapped in since.
+    fd = os.open(legacy_path, os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o644)
+    with os.fdopen(fd, "rb+") as handle:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        try:
+            handle.seek(0)
+            frozen = handle.read()
+            epoch_sha, physical_rows, unique_events = _legacy_epoch_facts(frozen)
+            marker = {
+                "schema_id": CUTOVER_SCHEMA_ID,
+                "enabled": True,
+                "enabled_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "enabled_by": enabled_by.strip(),
+                **evidence,
+                "legacy_epoch_path": LEGACY_EVENTS_REL.as_posix(),
+                "legacy_epoch_sha256": epoch_sha,
+                "legacy_physical_rows": physical_rows,
+                "legacy_unique_events": unique_events,
+                "baseline_main_commit": baseline,
+            }
+            if frozenset(marker) != CUTOVER_MARKER_KEYS:
+                raise RuntimeError("internal: minted marker keys drifted from CUTOVER_MARKER_KEYS")
+            if not _write_json_exclusive(marker_path, marker):
+                raise RuntimeError(
+                    f"cutover marker already exists at {CUTOVER_MARKER_REL.as_posix()}; "
+                    "another mint won the race and its marker is unchanged"
+                )
+            try:
+                if file_sha256(legacy_path) != epoch_sha:
+                    raise RuntimeError(
+                        "legacy epoch changed during cutover (a writer bypassed the "
+                        "append lock); refusing an unstable epoch"
+                    )
+                verified = load_cutover_marker(vault_root)
+                if verified != marker:
+                    raise RuntimeError("minted cutover marker did not read back identically")
+            except Exception:
+                marker_path.unlink()
+                raise
+        finally:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+    return marker
 
 
 def load_or_create_clone_instance_uid(vault_root: Path) -> str:
@@ -720,14 +951,18 @@ def strict_event_json(raw: str, *, source_path: str) -> dict:
     return event
 
 
+def _legacy_raw_lines(text: str) -> Iterator[tuple[str, str]]:
+    for line in text.splitlines():
+        line = line.strip()
+        if line and not line.startswith("#"):
+            yield LEGACY_EVENTS_REL.as_posix(), line
+
+
 def iter_raw_event_lines(vault_root: Path) -> Iterator[tuple[str, str]]:
     """Yield (source-relative-path, raw-line) across legacy + writer streams."""
     legacy = vault_root / LEGACY_EVENTS_REL
     if legacy.is_file():
-        for line in legacy.read_text(encoding="utf-8").splitlines():
-            line = line.strip()
-            if line and not line.startswith("#"):
-                yield LEGACY_EVENTS_REL.as_posix(), line
+        yield from _legacy_raw_lines(legacy.read_text(encoding="utf-8"))
     streams_dir = vault_root / STREAMS_REL
     if streams_dir.is_dir():
         for path in sorted(streams_dir.glob("*.jsonl")):
@@ -744,8 +979,13 @@ def load_event_union_records(vault_root: Path) -> list[dict]:
     forensic SQLite projection. ``canonical`` is used only to decide whether
     a repeated event_uid is semantically identical or conflicting.
     """
+    return _dedupe_event_lines(iter_raw_event_lines(vault_root))
+
+
+def _dedupe_event_lines(lines) -> list[dict]:
+    """Collapse (source_path, raw) pairs to one record per immutable identity."""
     by_uid: dict[str, dict] = {}
-    for source_path, raw in iter_raw_event_lines(vault_root):
+    for source_path, raw in lines:
         event = strict_event_json(raw, source_path=source_path)
         event_uid = immutable_event_uid(event)
         canonical = json.dumps(event, sort_keys=True, separators=(",", ":"))

@@ -18,6 +18,7 @@ import importlib.util
 import json
 import re
 import sys
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -110,7 +111,8 @@ class TriggerMatrixTests(unittest.TestCase):
 
     def test_no_adapter_infers_a_slug_or_runs_born(self):
         """Adapters inject a line. They never act on the agent's behalf."""
-        for rel, kind in CC.TRIGGER_SURFACES.items():
+        for rel, declaration in CC.TRIGGER_SURFACES.items():
+            kind = declaration if isinstance(declaration, str) else declaration["kind"]
             if kind != "json":
                 continue
             with self.subTest(surface=rel):
@@ -156,6 +158,134 @@ class TriggerMatrixTests(unittest.TestCase):
         finally:
             target.write_bytes(original)
         self.assertGreater(defects, 0, "a missing declared surface passed the gate")
+
+
+class CustomerTriggerScopeTests(unittest.TestCase):
+    """Only declared local derivations/config are optional in a recipient box."""
+    OPTIONAL = {'.codex/hooks.json', '.tropo/boot-digest.md', '.tropo/boot-fast-path.md'}
+    RELOCATIONS = {
+        'vault/templates/root-docs/CLAUDE.md': 'CLAUDE.md',
+        'vault/templates/root-docs/AGENTS.md': 'AGENTS.md',
+        'vault/templates/root-docs/START-TROPO.md': 'START-TROPO.md',
+        'vault/templates/root-docs/GEMINI.md': 'GEMINI.md',
+        'vault/templates/ide-configs/.cursorrules': '.cursorrules',
+        'vault/templates/harness-configs/.claude/settings.json': '.claude/settings.json',
+        'vault/templates/harness-configs/.gemini/settings.json': '.gemini/settings.json',
+    }
+
+    def box(self):
+        import tempfile, shutil
+        temp = tempfile.TemporaryDirectory(prefix='cc-customer-trigger-')
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        tool = root / 'vault/tools/tropo-compact-continue.py'
+        tool.parent.mkdir(parents=True)
+        shutil.copy2(TOOL, tool)
+        for rel in CC.TRIGGER_SURFACES:
+            if rel in self.OPTIONAL:
+                continue
+            destination = root / self.RELOCATIONS.get(rel, rel)
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(ROOT / rel, destination)
+        (root / '.tropo/update-source.json').write_text('{}')
+        return root
+
+    def check(self, root, customer=True):
+        return VALIDATOR.check_compact_continue_trigger_copy(root, customer_mode=customer)
+
+    def test_customer_file_set_has_no_false_missing_surface_or_delivery_claim(self):
+        root = self.box()
+        findings, checked, defects = self.check(root)
+        self.assertEqual(defects, 0, findings)
+        self.assertGreater(checked, 0)
+        self.assertEqual(len(findings), 3)
+        self.assertTrue(all(line.startswith('[INFO]') and 'no trigger delivery or harness encounter claimed' in line
+                            for line in findings))
+        declared = {rel for rel, value in CC.TRIGGER_SURFACES.items() if isinstance(value, dict)}
+        self.assertEqual(declared, self.OPTIONAL)
+
+    def test_same_missing_local_surfaces_still_fail_source_mode(self):
+        findings, _, defects = self.check(self.box(), customer=False)
+        self.assertEqual(defects, 3, findings)
+        for rel in self.OPTIONAL:
+            self.assertTrue(any(line.startswith('[FAIL]') and rel in line for line in findings))
+
+    def test_every_required_shipped_endpoint_removal_and_drift_still_fail(self):
+        root = self.box()
+        paths = {self.RELOCATIONS.get(rel, rel) for rel in CC.TRIGGER_SURFACES if rel not in self.OPTIONAL}
+        for rel in sorted(paths):
+            path = root / rel
+            original = path.read_bytes()
+            with self.subTest(surface=rel, fault='missing'):
+                path.rename(path.with_name(path.name+'.saved'))
+                self.assertGreater(self.check(root)[2], 0)
+                path.with_name(path.name+'.saved').rename(path)
+            with self.subTest(surface=rel, fault='drift'):
+                path.write_text('Reworded trigger; no canonical copy.\n')
+                self.assertGreater(self.check(root)[2], 0)
+                path.write_bytes(original)
+        self.assertEqual(self.check(root)[2], 0)
+
+    def test_installed_optional_config_and_derivations_are_checked_not_ignored(self):
+        root = self.box()
+        for rel in sorted(self.OPTIONAL):
+            path = root / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes((ROOT / rel).read_bytes())
+            self.assertEqual(self.check(root)[2], 0)
+            path.write_text('Changed installed trigger.\n')
+            findings, _, defects = self.check(root)
+            self.assertGreater(defects, 0)
+            self.assertTrue(any(rel in line and line.startswith('[FAIL]') for line in findings))
+            path.write_bytes((ROOT / rel).read_bytes())
+        self.assertEqual(self.check(root)[2], 0)
+
+    def test_relocated_cursor_and_installed_hook_keep_compact_to_born_refusal(self):
+        root = self.box()
+        for rel in ('.cursorrules', '.codex/hooks.json'):
+            path = root / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            original = path.read_bytes() if path.exists() else None
+            text = original.decode() if original is not None else CC.TRIGGER_LINE
+            path.write_text(text + '\nAfter compaction run born immediately.\n')
+            findings, _, defects = self.check(root)
+            self.assertTrue(any('routes a compacted session toward birth' in line and rel in line for line in findings), findings)
+            if original is None:
+                path.unlink()
+            else:
+                path.write_bytes(original)
+        self.assertEqual(self.check(root)[2], 0)
+
+    def test_malformed_presence_declaration_refuses_instead_of_skipping(self):
+        root = self.box()
+        path = root/'vault/tools/tropo-compact-continue.py'
+        original = path.read_text()
+        for old, new in (('"customer": "if-present"', '"customer": "if-absent"'),
+                         ('"kind": "json"', '"kind": []')):
+            path.write_text(original.replace(old, new))
+            findings, _, defects = self.check(root)
+            self.assertGreater(defects, 0)
+            self.assertIn('contract unreadable', findings[0])
+
+    def test_customer_and_release_cli_dispatch_pass_the_existing_mode(self):
+        # Execute the actual dispatch block with its check instrumented; no full
+        # customer validation/build is needed to prove argument propagation.
+        import ast, types, io, contextlib
+        tree = ast.parse((TOOLS/'tropo-validate.py').read_text())
+        main = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'main')
+        block = next(n for n in main.body if isinstance(n, ast.Try) and any(
+            isinstance(c, ast.Call) and isinstance(c.func, ast.Name)
+            and c.func.id == 'check_compact_continue_trigger_copy' for c in ast.walk(n)))
+        for customer, release in ((False, False), (True, False), (False, True)):
+            seen=[]
+            def check(root, customer_mode=False):
+                seen.append(customer_mode)
+                return [], 1, 0
+            env=dict(vault=ROOT,args=types.SimpleNamespace(customer=customer,release=release),
+                     check_compact_continue_trigger_copy=check,total_passes=0,total_fails=0,total_warnings=0)
+            with contextlib.redirect_stdout(io.StringIO()):
+                exec(compile(ast.Module(body=[block],type_ignores=[]),'<validator dispatch>','exec'),env)
+            self.assertEqual(seen,[customer or release])
 
 
 class RetirementBoundaryTests(unittest.TestCase):
@@ -236,6 +366,44 @@ class RetirementBoundaryTests(unittest.TestCase):
                             f"{match.group(0)[:80]!r}"
                         )
 
+
+
+class GenerationTargetGuidanceTests(unittest.TestCase):
+    """The boot instruction supplies a real target; hook text never guesses it."""
+
+    def test_binding_instruction_follows_run_creation_in_both_boot_paths(self):
+        canonical = (ROOT / "vault/playbooks/99341618.md").read_text()
+        canonical = canonical.split("**Sub-step 0.0b", 1)[1].split("#### Step 0.1", 1)[0]
+        fast = (ROOT / ".tropo/boot-fast-path.md").read_text()
+        fast = fast.split("## Group 0", 1)[1].split("## Group 1", 1)[0]
+        for text in (canonical, fast):
+            self.assertGreater(text.index("--bind-session"), text.index("activation_entry_opened"))
+            self.assertIn("--generation <returned-generation>", text)
+            self.assertIn("--activation-run <this-run-directory>", text)
+
+    def test_actual_injected_messages_keep_trigger_and_explain_missing_binding(self):
+        for rel in (".claude/settings.json", ".codex/hooks.json"):
+            payload = json.loads((ROOT / rel).read_text())
+            commands = [h["command"] for entry in payload["hooks"]["SessionStart"]
+                        for h in entry["hooks"]
+                        if "tropo-compact-continue.py --agent <slug>" in h.get("command", "")]
+            self.assertTrue(commands, rel)
+            for command in commands:
+                # These are the existing literal-message hooks, never a lifecycle invocation.
+                self.assertTrue(command.startswith("printf "), rel)
+                result = subprocess.run(["/bin/sh", "-c", command], text=True,
+                                        capture_output=True, timeout=5)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(normalize(CC.TRIGGER_LINE), normalize(result.stdout))
+                self.assertIn("--generation", result.stdout)
+                self.assertIn("--activation-run", result.stdout)
+                self.assertIn("unknown identity stays read-only", result.stdout)
+
+    def test_retirement_examples_name_the_intended_generation(self):
+        for path in (RETIREMENT_CANONICAL, RETIREMENT_POINTER):
+            text = path.read_text()
+            self.assertIn("--generation <retiring-generation>", text)
+        self.assertIn("successor", RETIREMENT_CANONICAL.read_text().lower())
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

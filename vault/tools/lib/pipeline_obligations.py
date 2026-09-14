@@ -17,6 +17,15 @@ WAIVED_BY_SKIP = "waived_by_skip"
 UNSATISFIED = "unsatisfied"
 UNAUTHORIZED_SKIP = "unauthorized_skip"
 
+#: F1 build-plan step 5 (design r4.1, Argus A179 PROCEED 2026-09-12). A node a
+#: release's bound claim policy excludes, once materialized and behind satisfied
+#: upstream, carries the DERIVED step status `not_applicable` — produced only by
+#: the engine's policy overlay, never journaled, never on a dev run. The
+#: resolver reads the status like every other reader of step_status and answers
+#: SATISFIED_BY_POLICY; it holds no policy logic of its own.
+SATISFIED_BY_POLICY = "satisfied_by_policy"
+NOT_APPLICABLE_STATUS = "not_applicable"
+
 _HANDLE_RE = re.compile(
     r"^(?P<handle>triggered_(?:doc|test)_(?:spec|activation)"
     r"|dev_spec\.triggered_(?:doc|test)_(?:spec|activation)_uids"
@@ -141,6 +150,7 @@ def build_activation_replay_index(
     ownership, ambiguous_producers = build_producer_ownership(decls)
 
     skip_requests: dict[str, dict] = {}
+    request_spans: dict[str, set] = {}
     skip_auths: dict[str, dict] = {}
     skip_applied: dict[str, dict] = {}
     latest_receipts: dict[str, dict] = {}
@@ -167,6 +177,14 @@ def build_activation_replay_index(
                 "requested_by": data.get("requested_by"),
                 "reason": data.get("reason"),
             }
+            #: Every request span for the step, not only the last: an
+            #: authorization is ordered when it parents ANY request for its step.
+            #: Keeping only the last request meant one extra `skip-request` (a
+            #: command with no guard) retroactively orphaned a standing
+            #: authorization in an append-only journal (B1 v2 recovery critic,
+            #: 2026-09-13).
+            if ev.get("span_id"):
+                request_spans.setdefault(step, set()).add(ev.get("span_id"))
         elif et == "skip_authorization" and step:
             skip_auths[step] = {
                 "event": ev,
@@ -214,17 +232,30 @@ def build_activation_replay_index(
         applied = skip_applied.get(step_id)
         ordered_ok = True
         if auth and req:
-            # Authorization must parent the request span.
-            if auth.get("parent_span_id") and req.get("span_id"):
+            # Authorization must parent a request span for this step — any of
+            # them, so a later request never revokes an earlier authorization.
+            spans = request_spans.get(step_id) or set()
+            if auth.get("parent_span_id") and spans:
+                ordered_ok = auth["parent_span_id"] in spans
+            elif auth.get("parent_span_id") and req.get("span_id"):
                 ordered_ok = auth["parent_span_id"] == req["span_id"]
         elif auth and not req:
             ordered_ok = False
+        #: `authorized` is THE read-time predicate for a human skip, and it
+        #: matches this module's own write-time gate: `require_ordered_skip_chain`
+        #: refuses an authorization with no `authorized_by`, so a chain nobody is
+        #: named on is not authorized here either. Until the F1 step 5a B1 fix
+        #: (talos-t74, 2026-09-12) this accepted an ordered but nameless
+        #: authorization, which only an edited journal can carry, and the two
+        #: disclosure surfaces that had moved onto this predicate then disagreed
+        #: with the dependency rule about the same chain.
+        named = bool(str((auth or {}).get("authorized_by") or "").strip())
         chains[step_id] = {
             "request": req,
             "authorization": auth,
             "skipped": applied,
             "ordered": ordered_ok,
-            "authorized": bool(auth) and ordered_ok,
+            "authorized": bool(auth) and ordered_ok and named,
         }
 
     return {
@@ -289,6 +320,11 @@ def resolve_obligation(
                                rationale="authorized skip satisfies step terminality")
             return _record(UNAUTHORIZED_SKIP, sid,
                            rationale="step skipped without ordered authorization")
+        if status == NOT_APPLICABLE_STATUS:
+            return _record(
+                SATISFIED_BY_POLICY, sid,
+                rationale=("not applicable under the run's bound claim policy; "
+                           "nothing ran and nobody excused it"))
         return _record(UNSATISFIED, sid, rationale=f"step status={status!r}")
 
     if kind == "dependency":
@@ -305,6 +341,14 @@ def resolve_obligation(
                                rationale="authorized producer skip satisfies dependency readiness")
             return _record(UNAUTHORIZED_SKIP, producer_step,
                            rationale="producer skipped without authorization")
+        if status == NOT_APPLICABLE_STATUS:
+            #: Only the engine's policy overlay produces this status, and only
+            #: for a declared node behind already-satisfied upstream (F1 step 5
+            #: design §2), so this branch cannot unblock past an unrun producer.
+            return _record(
+                SATISFIED_BY_POLICY, producer_step,
+                rationale=("producer not applicable under the run's bound claim "
+                           "policy; its own upstream was satisfied first"))
         # vc:false completed is handled by caller via decl; treat as unsatisfied here.
         return _record(UNSATISFIED, producer_step, rationale=f"producer status={status!r}")
 
@@ -344,6 +388,15 @@ def resolve_obligation(
             return _record(UNAUTHORIZED_SKIP, producer,
                            rationale="producer skipped without authorization")
 
+        if producer and step_status.get(producer) == NOT_APPLICABLE_STATUS:
+            #: F1 ruling §1: policy applicability is NOT artifact presence. The
+            #: row is satisfied for control flow and says so in its own fields
+            #: (criterion_result_from_obligation), never as a plain pass.
+            return _record(
+                SATISFIED_BY_POLICY, producer,
+                rationale=(f"producer {producer} not applicable under the run's "
+                           f"bound claim policy; criterion not claimed present"))
+
         if raw_verdict == "fail":
             return _record(UNSATISFIED, producer, rationale="criterion failed on substrate")
         if raw_verdict == "error":
@@ -355,15 +408,24 @@ def resolve_obligation(
 
 
 def criterion_result_from_obligation(obligation: dict[str, Any]) -> dict[str, Any]:
-    """Map an obligation into a verification_receipt per_criterion row."""
+    """Map an obligation into a verification_receipt per_criterion row.
+
+    SATISFIED_BY_POLICY reads `pass` for control flow, exactly as the two skip
+    dispositions do, because every consumer aggregates on the verdict. What
+    keeps it from being mistaken for execution, excusal or presence is three
+    fields ONLY this disposition carries (F1 ruling §1: "Preserve those
+    distinctions in criterion_result_from_obligation and all disclosure
+    readers"). Adding them to no other row keeps every dev-run receipt
+    byte-identical.
+    """
     disposition = obligation["disposition"]
-    if disposition in (SATISFIED, SATISFIED_BY_SKIP, WAIVED_BY_SKIP):
+    if disposition in (SATISFIED, SATISFIED_BY_SKIP, WAIVED_BY_SKIP, SATISFIED_BY_POLICY):
         verdict = "pass"
     elif disposition == UNAUTHORIZED_SKIP:
         verdict = "error"
     else:
         verdict = "fail"
-    return {
+    row = {
         "criterion": obligation.get("criterion"),
         "verdict": verdict,
         "disposition": disposition,
@@ -373,6 +435,11 @@ def criterion_result_from_obligation(obligation: dict[str, Any]) -> dict[str, An
         "rationale": obligation.get("rationale"),
         "substrate_state_at_check": None,
     }
+    if disposition == SATISFIED_BY_POLICY:
+        row["applicability"] = "not_applicable"
+        row["basis"] = "claim-policy"
+        row["claimed_present"] = False
+    return row
 
 
 def require_ordered_skip_chain(replay: dict[str, Any], step_uid: str) -> str:

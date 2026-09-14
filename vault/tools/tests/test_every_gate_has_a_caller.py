@@ -36,6 +36,7 @@ import ast
 import re
 import sys
 import unittest
+from functools import lru_cache
 from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parents[1]
@@ -54,6 +55,17 @@ WATCHED_LIBS = (
     "release_package.py",
     "release_verify.py",
     "release_closure.py",
+    # Added F1 step 3 (talos-t70): the qualification ledger is new in this
+    # step and its public surface must be held to the same wiring rule.
+    # release_capsule_contract.py is deliberately NOT here: six of its ten
+    # public functions are wired in ways this AST scan cannot see -- four are
+    # called internally (in_fan_in_era, check_build_derivation and the two the
+    # run_all_* pair drive) and run_all_release_plan_checks/run_all_build_checks
+    # are dispatched by string key from tropo-check-one.py:63-64. Watching it
+    # would red the gate on six false positives whose only cure is six
+    # DECLARED_UNWIRED entries that each say "not yet wired" about wired code --
+    # a permanently-red check, which is the thing this file warns against.
+    "release_qualification.py",
 )
 
 #: Public functions that are intentionally not wired yet, with the reason and
@@ -69,29 +81,53 @@ DECLARED_UNWIRED = {
         "rather than left silent because a silently-unwired gate is exactly the "
         "defect this file exists to catch."
     ),
-    "candidate_built_payload": (
-        "Builds the data block for tropo.release.candidate_built. Its producer "
-        "is the build step of the release orchestrator, which lands with "
-        "2fae6312 steps 6-8; the payload shape landed early because the event "
-        "vocabulary and the freeze node both specify it (step 5 authorizes it, "
-        "step 4's node consumes the receipts it leads to). Declared rather than "
-        "wired to a convenient caller: inventing a production call site to "
-        "satisfy this check would be the gaming it exists to catch."
+    # -- release_package.py -------------------------------------------------
+    #
+    # candidate_built_payload, candidate_invalidated_payload and
+    # active_candidate stood here and were REMOVED by F1 S2 (talos-t69,
+    # 2026-09-11): all three now have real production callers —
+    # tropo-build-release.py:3726 and :3706, tropo-supersede-release-package.py
+    # :236, and 9e7003b1.py:1636/3236/3334/3626/3917 — so
+    # `test_the_declared_exceptions_are_still_actually_unwired` was red on them.
+    # A declaration that outlives its reason is a lie in the record.
+    #
+    # package_frozen_payload and reconcile_existing_freeze stood here next and
+    # were REMOVED by F1 S6 (talos-t76, 2026-09-13), exactly as the entries
+    # said they would be: the freeze step's executor
+    # (tropo-freeze-release-candidate.py) now builds its event body through the
+    # one builder (`_frozen_event_body`) and decides criterion 4 through the one
+    # reconciler, because §1 binds the evaluated claim policy INTO that payload
+    # and a bound fact must not have two writers' shapes.
+
+    # -- release_verify.py, F1 S2 ------------------------------------------
+    #
+    # S2 is the POLICY LAYER and deliberately has no production callers of its
+    # own: §1 says "Extend release_verify.py with the authoritative policy
+    # function; other consumers pass the locked plan/run context rather than
+    # their own lists", and those consumers are S3-S13. Wiring any of these to a
+    # convenient call site now would be the gaming this file exists to catch —
+    # the selection has to arrive at freeze and fire through the lock, not
+    # through whichever reader was edited first. Each entry names the step.
+    "qualified_instruments": (
+        "The frozenset `select_instruments(qualified=...)` may be given, "
+        "derived from qualification_report. F1 S6's freeze computes it from the "
+        "run journal and hands it to the selector; nothing before S6 holds both "
+        "the journal and the evidence resolvers, and a caller that invented the "
+        "set would be the trust boundary §3 names."
     ),
-    "candidate_invalidated_payload": (
-        "Same producer and same stage as candidate_built_payload. It exists "
-        "separately because invalidating a candidate and superseding a frozen "
-        "package are different public facts, and 2fae6312 forbids collapsing "
-        "them; the shape is declared now so the orchestrator cannot quietly "
-        "conflate the two when it arrives."
+    "instrument_contract_versions": (
+        "The live {excludable instrument: contract version} map that §1 binds "
+        "into the frozen payload so a §3 scenario strengthening cannot leave a "
+        "byte-identical binding. F1 S3's lock snapshot and S6's freeze payload "
+        "are the writers; it is reached internally today through "
+        "ClaimSelection.as_dict, which those two steps call."
     ),
-    "active_candidate": (
-        "Observes which candidate is live for a run. Its consumer is the freeze "
-        "step's executor (7de2c49f), which is not yet wired — the same gap is "
-        "logged in that node's Known Enforcement Gaps table, so this is one gap "
-        "recorded in two places rather than two gaps. Arrives with 2fae6312 "
-        "steps 6-8."
-    ),
+    # assert_policy_unchanged stood here and was REMOVED by F1 S6 (talos-t76,
+    # 2026-09-13): the freeze's retry pass now calls it against the policy the
+    # active package_frozen carries, which is the "S6's re-freeze path calls it
+    # on retry" half of its own entry. The fire (S7) is its second caller and
+    # is not built yet; that half is named in the S7 seam test, not here, since
+    # this file can only say whether a function has a caller at all.
 }
 
 #: Not gates: pure formatting and construction helpers whose only job is to
@@ -105,23 +141,50 @@ def _public_functions(path: Path) -> list:
             if isinstance(n, ast.FunctionDef) and not n.name.startswith("_")]
 
 
-def _called_outside(name: str, defining_lib: str) -> bool:
-    """Called from production code that is neither its own module nor a test."""
-    pattern = re.compile(rf"\b{re.escape(name)}\s*\(")
+@lru_cache(maxsize=None)
+def _production_sources() -> tuple:
+    """Every production .py in the tree, read ONCE, as (basename, text) pairs.
+
+    Same selection the per-call walk made — everything under vault/tools and
+    .tropo that is not in a tests/ path — hoisted out of `_called_outside`
+    because that function is asked the same question hundreds of times in one
+    run: once per watched public function, and then once per function in a
+    watched module while computing that module's entry points. At 280 files and
+    9MB the walk was 0.2s and the file ran in five and a half minutes; the
+    declarations this build adds would have multiplied that by the size of
+    DECLARED_UNWIRED. Nothing about WHAT is scanned changes — the tree does not
+    move during a run, so reading it once and reading it n times give the same
+    answer, and a check too slow to run is a check nobody runs (deb77758).
+    """
+    sources = []
     for base in (TOOLS, ROOT / ".tropo"):
         if not base.is_dir():
             continue
-        for candidate in base.rglob("*.py"):
-            if "tests" in candidate.parts or candidate.name == defining_lib:
+        for candidate in sorted(base.rglob("*.py")):
+            if "tests" in candidate.parts:
                 continue
             try:
-                if pattern.search(candidate.read_text(encoding="utf-8", errors="replace")):
-                    return True
+                sources.append((candidate.name,
+                                candidate.read_text(encoding="utf-8",
+                                                    errors="replace")))
             except OSError:
                 continue
+    return tuple(sources)
+
+
+@lru_cache(maxsize=None)
+def _called_outside(name: str, defining_lib: str) -> bool:
+    """Called from production code that is neither its own module nor a test."""
+    pattern = re.compile(rf"\b{re.escape(name)}\s*\(")
+    for filename, text in _production_sources():
+        if filename == defining_lib:
+            continue
+        if pattern.search(text):
+            return True
     return False
 
 
+@lru_cache(maxsize=None)
 def _internal_call_graph(path: Path) -> dict:
     """Which functions each function in this module calls."""
     tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -141,6 +204,7 @@ def _internal_call_graph(path: Path) -> dict:
     return graph
 
 
+@lru_cache(maxsize=None)
 def _import_time_references(path: Path) -> set:
     """Function names referenced outside any function body — decorators,
     default factories, module-level tables. These run at import."""

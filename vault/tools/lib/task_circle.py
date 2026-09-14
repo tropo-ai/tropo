@@ -576,6 +576,7 @@ def draw_circle(
     projection: ViewerProjection,
     index: StructuralIndex,
     query_seeds: Optional[PrevalidatedQuerySeeds] = None,
+    complete_recall: bool = False,
 ) -> Result:
     """``Result[Circle, GraphError]`` — draw the relevant-domain circle for a task.
 
@@ -627,6 +628,37 @@ def draw_circle(
                     "query seeds do not match the circle viewer/index_as_of",
                 )
             )
+
+    if complete_recall:
+        # Current recall is one full visible hop, not a K-bounded walk. Keep
+        # terminal/decayed records in the inventory; read eligibility is separate.
+        observations = _ReferenceObservationCollector()
+        members = {}
+        visible_task = projection.filter_visible_uids((task_uid,), viewer)
+        if not visible_task.ok:
+            return visible_task
+        if visible_task.value and index.structure(task_uid) is not None:
+            struct = index.structure(task_uid)
+            neighbors = projection.adjacency(task_uid, viewer)
+            if not neighbors.ok:
+                return neighbors
+            for uid in neighbors.value:
+                relation, distance = _classify_direct(uid, struct)
+                if index.structure(uid) is None:
+                    observations.offer(uid, distance, relation, task_uid)
+                else:
+                    members[uid] = CircleMember(uid, distance, relation, task_uid)
+            # Required task context participates in the same ranker/inventory.
+            members[task_uid] = CircleMember(task_uid, 0, REL_REF, task_uid)
+        if query_seeds is not None:
+            visible = projection.filter_visible_uids(query_seeds.uids, viewer)
+            if not visible.ok:
+                return visible
+            for uid in visible.value:
+                if index.structure(uid) is not None:
+                    members.setdefault(uid, CircleMember(uid, 1, REL_QUERY_SEED, task_uid))
+        return Result.success(Circle(task_uid, tuple(sorted(members.values(),
+            key=lambda member: member._sort_key())), observations.values()))
 
     observations = _ReferenceObservationCollector()
     seeds_result = derive_seeds(

@@ -7,8 +7,8 @@ version: '1.0'
 tier: os
 author: argus
 created: 2026-05-31
-modified: 2026-05-31
-modified_by: argus-a89
+modified: "2026-09-10"
+modified_by: "argus-a177"
 created_by: argus-a89
 status: retired
 schema_version: 2
@@ -26,6 +26,7 @@ subsystem_hub:
 retired_at: '2026-07-12'
 retired_by: argus-a130
 retired_via: "Type Disposition walk 5dcbadbd (Mike-verdicted 2026-07-12, S2 activation 0d9f89bc) — zero instances ever authored; retired on the how-to precedent (v1.60, 'never earned itself empirically'). Verified no live convention references before retirement (grep 2026-07-12: historical mentions only). Tombstone-in-place per the how-to pattern; a future need re-enters via the closed registry (propose capsule → Mike locks)."
+s5_uid_rule_sweep_2026_09_05: "Bounded S5 UID guidance amendment under locked spec f0152efa4cd6, implementing Mike's 2026-09-05 ruling to use the uid as minted / per core check 1. By argus-a177, 2026-09-10. Capsule versions, locks, enums, lifecycle declarations, histories and templates preserved. Prior modification attribution: {'modified': '2026-05-31', 'modified_by': 'argus-a89'}."
 ---
 
 # completion-report.capsule
@@ -49,8 +50,8 @@ The data already exists in `run.jsonl`. This capsule governs the *shape* of the 
 | Field | Type | Meaning |
 |---|---|---|
 | `type` | string | `completion-report` |
-| `run_uid` | string (8-hex) | The pipeline-run this report renders |
-| `pipeline_uid` | string (8-hex) | The pipeline definition |
+| `run_uid` | string (per core check 1) | The pipeline-run this report renders |
+| `pipeline_uid` | string (per core check 1) | The pipeline definition |
 | `overall_verdict` | enum | `complete` / `complete-with-authorized-skips` / `incomplete-gaps` / `blocked` |
 | `rendered_at` | ISO date | When the report was rendered |
 | `rendered_by` | string | `pipeline-runtime` (engine) or the rendering agent |

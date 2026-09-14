@@ -49,7 +49,8 @@ _INDEPENDENT_ACTOR = "mike-maziarz"  # registered human principal, distinct from
 _UNREGISTERED_ACTOR = "totally-unregistered-actor-xyz-does-not-exist"
 
 
-def _make_run(root: Path, activation_uid: str, *, signoff_actor, signoff_via_data_field=False) -> Path:
+def _make_run(root: Path, activation_uid: str, *, signoff_actor, signoff_via_data_field=False,
+              signoff_step: str = "3dd817cb") -> Path:
     """Real-runtime-shaped run.jsonl (verified against vault/pipeline-runs/ output): the run's
     executor (whoever ran step_completed) is _EXECUTOR_ACTOR throughout, matching how a real
     dev-pipeline run looks (one agent executes the whole run). The doc/test cascade fires (so
@@ -72,15 +73,22 @@ def _make_run(root: Path, activation_uid: str, *, signoff_actor, signoff_via_dat
                    "trace_id": activation_uid, "data": {}})
     events.append({"event": "verification_receipt", "step": ra.DOC_TRIGGER_STEP,
                    "trace_id": activation_uid, "data": {"verdict": "pass"}})
+    # F1 step 14b (ruling f015f679b22e §2): the public-fire gate requires coverage of the
+    # terminal leaf's OWN human criterion. The fixture declares that leaf and scopes every
+    # signoff to it (`signoff_step`), so each case below isolates exactly the property it
+    # names — identity, registration, independence — and not the scope rule as well.
+    events.append({"event": "step_declared", "trace_id": activation_uid,
+                   "data": {"step_id": "3dd817cb", "verification_class": True,
+                            "exit_criteria": ["human: Mike approves the fire; publication is never automatic"]}})
     if signoff_via_data_field:
         # The forge variant that smuggles identity through a self-reported data field instead
         # of the engine-stamped actor — must NOT be trusted (no top-level actor at all).
-        events.append({"event": "human_signoff", "trace_id": activation_uid,
-                       "data": {"verdict": "accepted", "signed_by": signoff_actor,
+        events.append({"event": "human_signoff", "trace_id": activation_uid, "step": signoff_step,
+                       "data": {"verdict": "accepted", "signed_by": signoff_actor, "step": signoff_step,
                                 "signer_principal_uid": _resolve_principal_uid(signoff_actor, VAULT_ROOT)}})
     else:
-        events.append({"event": "human_signoff", "actor": signoff_actor,
-                       "trace_id": activation_uid, "data": {"verdict": "accepted"}})
+        events.append({"event": "human_signoff", "actor": signoff_actor, "step": signoff_step,
+                       "trace_id": activation_uid, "data": {"verdict": "accepted", "step": signoff_step}})
     (folder / "run.jsonl").write_text("\n".join(json.dumps(e) for e in events) + "\n")
     return folder
 
@@ -138,6 +146,19 @@ def main():
             check("AC-2: independent registered signer (Mike) -> AUTHORIZED", True)
         except ra.ReleaseAuthorizationError as e:
             check("AC-2: independent registered signer (Mike) -> AUTHORIZED", False)
+
+        # AC-2b (F1 step 14b, ruling f015f679b22e §2): the SAME independent registered
+        # signer, scoped to a test/encounter acceptance (the cold-walk leaf) rather than
+        # the fire criterion -> REFUSED. "Public-fire scope is always distinct from
+        # test/encounter acceptance, even when both use an accepted verdict."
+        f2b = _make_run(tmp, "act-testscope", signoff_actor=_INDEPENDENT_ACTOR, signoff_step="c6b61fb9")
+        ra.mint_key("act-testscope")
+        try:
+            ra.require_release_authorization("act-testscope", require_human_signoff=True)
+            check("AC-2b: independent signer scoped to a test acceptance, not the fire -> REFUSED", False)
+        except ra.ReleaseAuthorizationError as e:
+            check("AC-2b: independent signer scoped to a test acceptance, not the fire -> REFUSED",
+                  "signoff" in str(e).lower())
 
         # AC-3: an unregistered/bare actor -> clean REFUSAL, not a crash.
         f3 = _make_run(tmp, "act-unregistered", signoff_actor=_UNREGISTERED_ACTOR)

@@ -12,7 +12,7 @@ spawnable_by:
   - all-executives
 transport: cli
 implementation_kind: python-script
-cli_command: "python3 vault/tools/tropo-compact-continue.py --agent <slug> [--json] [--studio PATH] [--attest]"
+cli_command: "python3 vault/tools/tropo-compact-continue.py --agent <slug> [--generation GEN] [--activation-run PATH] [--json] [--studio PATH] [--attest|--bind-session]"
 script_path: vault/tools/tropo-compact-continue.py
 belt: true
 belt_invocation: "python3 vault/tools/tropo-compact-continue.py --agent <slug>"
@@ -29,10 +29,11 @@ input:
 destructive: false
 audit_required: false
 writes_scope:
-  - .tropo-studio/compact-continue/**
+  - playbook-runs/*/continuation/**
+  - .tropo/flags/lifecycle-locks/**
   - vault/events/**
 governance_category: lifecycle
-description: "One-command same-generation recovery after a context compaction. Reads the live generation from tropo-lineage.py who, corroborates it against the exact completed activation run, fetches before draining events, and prints the identity card (party uid, root uid, unified entry, sleeve, clone, remote, branch, git discipline, the correlationid emit shape) plus the machine-derived ordered read list with the not-to-read rollback files named beside it (f015fcaf29b9 items 2+4). The re-anchor broadcast is HELD until --attest: the continuation run reports NOT re-anchored with N reads outstanding, and only the attest gesture — after the reads, with real per-source fingerprints written to the activation file refresh_state() reads — emits it (item 3). It has no path to born and writes no lineage."
+description: "One-command same-generation recovery after a context compaction. Resolves an explicit generation or observed Claude session binding against lineage and its exact completed activation run, fetches before draining events, and prints the identity card (party uid, root uid, unified entry, sleeve, clone, remote, branch, git discipline, the correlationid emit shape) plus the machine-derived ordered read list with the not-to-read rollback files named beside it (f015fcaf29b9 items 2+4). The re-anchor broadcast is HELD until --attest: the continuation run reports NOT re-anchored with N reads outstanding, and only the attest gesture — after the reads, with real per-source fingerprints written to the activation file refresh_state() reads — emits it (item 3). It has no path to born and writes no lineage."
 domain_tags:
   - compact-continue
   - re-anchor
@@ -83,6 +84,7 @@ Deliberate absences, each one a named risk in the spec:
 * no boot replay, milestone, memory append, or agent-voice edit.
 """
 
+import shlex
 import argparse
 import hashlib
 import json
@@ -103,10 +105,16 @@ DEV_SPEC_UID = "d5f8fe55"
 # harness surface; the validator compares against this constant, so a reworded
 # copy is a build failure rather than a surface that quietly stops working.
 TRIGGER_LINE = (
-    "If this agent session was compacted, auto-compacted, or resumed, or you no "
-    "longer remember completing boot, do not activate and never run `born`. Run "
+    "If this agent session was compacted or auto-compacted, or you no longer "
+    "remember completing boot, do not activate and never run `born`. Run "
     "`python3 vault/tools/tropo-compact-continue.py --agent <slug>` before any other work."
 )
+# "or resumed" left this sentence 2026-09-10 at Mike's word (metis-g130). A resume
+# replays the transcript; the agent remembers boot and needs a fetch, which the
+# SessionStart resume hook already does. Only a compaction discards context, and
+# Claude Code fires SessionStart(compact) for manual and auto compaction alike.
+# Wiring the trigger to `resume` made every idle-and-return in a cloud session run
+# a false re-anchor and broadcast "compacted" to the crew when nothing was.
 
 # Every surface that must carry TRIGGER_LINE, and what kind of copy it is.
 #
@@ -116,6 +124,12 @@ TRIGGER_LINE = (
 #
 #   markdown — the line appears as prose or a blockquote in the document;
 #   json     — the line appears inside a hook command/instruction string.
+# A mapping adds an explicit customer presence rule; strings stay required in
+# every mode. Source validation requires ALL declared surfaces. The two local
+# boot derivations are intentionally excluded by KERNEL_EXCLUDE_PATTERNS; the
+# Codex hook is installed Studio config, not a shipped template. In a customer
+# box these three are checked when present, without claiming installation or
+# a real harness encounter. Required shipped front doors remain mandatory.
 TRIGGER_SURFACES: dict = {
     # Live Argo surfaces (dogfood).
     "CLAUDE.md": "markdown",
@@ -132,6 +146,18 @@ TRIGGER_SURFACES: dict = {
     "vault/templates/ide-configs/.cursorrules": "markdown",
     "vault/templates/harness-configs/.claude/settings.json": "json",
     "vault/templates/harness-configs/.gemini/settings.json": "json",
+    # Kernel and doctrine copies (added 2026-09-10, metis-g130): the Architecture
+    # Review recorded on 2026-09-07 that the kernel pointer carried a drifted copy
+    # the gate could not see because it was not listed here. Every surface that
+    # repeats the sentence is a reader of it.
+    ".codex/hooks.json": {"kind": "json", "customer": "if-present"},
+    ".tropo/boot-config.md": "markdown",
+    ".tropo/boot-digest.md": {"kind": "markdown", "customer": "if-present"},
+    ".tropo/boot-fast-path.md": {"kind": "markdown", "customer": "if-present"},
+    ".tropo/playbooks/agent-activation.playbook.md": "markdown",
+    ".tropo/playbooks/agent-retire.playbook.md": "markdown",
+    "vault/playbooks/99341618.md": "markdown",
+    "vault/playbooks/e2c7d185.md": "markdown",
 }
 
 # Wording that would route a compacted session into a new generation. A surface
@@ -155,6 +181,10 @@ RECENT_COMMIT_DEFAULT = 5
 GEN_RE = re.compile(r"^[A-Za-z]+\d+$")
 
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from lib import lifecycle_target as targets
+
+
 class ContinueRefusal(Exception):
     """A request that must not be answered with a continuation packet."""
 
@@ -164,8 +194,8 @@ class Packet:
     status: str = "continued"
     agent: str = ""
     generation: str = ""
-    same_session: bool = True
-    same_generation: bool = True
+    same_session: bool = False
+    same_generation: bool = False
     continuation_uid: str = ""
     identity: dict = field(default_factory=dict)
     activation_run: dict = field(default_factory=dict)
@@ -240,196 +270,74 @@ def _tool(root: Path, name: str) -> Path:
 # Identity — the half that must never guess                                     #
 # --------------------------------------------------------------------------- #
 
-def read_live_generation(root: Path, slug: str) -> dict:
-    """The live generation per lineage, or a refusal. Never births."""
-    lineage = _tool(root, "tropo-lineage.py")
-    if not lineage.is_file():
-        raise ContinueRefusal(f"lineage tool not found at {lineage}")
-    proc = run([sys.executable, lineage, "who", "--agent", slug], root)
-    if proc.returncode != 0:
-        raise ContinueRefusal(
-            f"no live generation for {slug!r}: `tropo-lineage.py who` exited "
-            f"{proc.returncode}. {(proc.stderr or proc.stdout).strip()[:400]}. "
-            "Continue recovers a session that already exists; it never creates one."
-        )
+def read_live_generation(root: Path, slug: str, generation=None, activation_run=None) -> dict:
     try:
-        record = json.loads(proc.stdout.strip() or "{}")
-    except json.JSONDecodeError as exc:
-        raise ContinueRefusal(f"`who` output is not JSON: {exc}") from exc
-    if not isinstance(record, dict) or not record.get("gen"):
-        raise ContinueRefusal(
-            f"`who --agent {slug}` reports no live generation. Continue refuses: "
-            "an agent that was never born cannot be continued, and this tool "
-            "will not birth one."
-        )
-    if record.get("retired"):
-        raise ContinueRefusal(
-            f"{slug} {record.get('gen')} is RETIRED. A retired generation is not "
-            "a compacted session. Continue refuses rather than reanimating it."
-        )
-    return record
+        return targets.resolve(root, slug, generation, activation_run, recovery=True)
+    except targets.TargetError as exc:
+        raise ContinueRefusal(str(exc)) from exc
 
 
-def find_activation_run(root: Path, slug: str, generation: str) -> dict:
-    """The exact completed activation run corroborating this generation.
+def find_activation_run(root, slug, generation, activation_run=None):
+    try:
+        return targets.activation(root, slug, generation, activation_run)
+    except targets.TargetError as exc:
+        raise ContinueRefusal(str(exc)) from exc
 
-    Corroboration of the requested session, not proof compaction happened.
-    Zero matches refuse. Multiple complete matches refuse as ambiguous unless
-    they carry the same ``run_uid`` — mtime is never identity.
-    """
-    generation = str(generation).strip()
-    if not GEN_RE.match(generation):
-        raise ContinueRefusal(f"unusable generation {generation!r} from lineage")
-    runs_dir = root / "playbook-runs"
-    # metis-g111 2026-08-23 (self-heal after a machine reboot): run folders are named with the
-    # lowercase generation (agent-activation-metis-g111-...), lineage returns "G111", and
-    # pathlib.glob is case-sensitive here — so Continue refused a completed run it was
-    # looking straight at. Match both casings.
-    #
-    # v1.93 CORRECTION (argus-a161): the comment above said "Match both casings" and the code
-    # lowercased ONLY THE PATTERN, so it matched exactly one casing — the lowercase one. Any
-    # agent whose run folder carries the generation as the boot playbook actually tells you to
-    # write it (playbook 99341618 line 163 stamps the value `born` returned, e.g. "A161") was
-    # invisible to this tool. PROVEN ON MY OWN LIVE SESSION: with
-    # playbook-runs/agent-activation-argus-A161-2026-08-28/ complete on disk, this refused with
-    # "no completed activation run for argus A161 on this machine".
-    #
-    # WHY IT WAS A SHIP BLOCKER RATHER THAN AN ANNOYANCE, per the v1.93 release harness: five
-    # front-door documents (CLAUDE.md, START-TROPO.md, GEMINI.md, .tropo/boot-config.md and the
-    # playbook) bind the agent to run THIS TOOL FIRST after a compaction and to never run `born`.
-    # The refusal's only offered exit was "use normal activation", and normal activation IS
-    # `born` — so the box contradicted itself and pushed the recovering agent toward writing a
-    # phantom generation into permanent lineage. The diagnostic compounded it: the folder is
-    # present and complete, and the tool called it "stale or missing".
-    #
-    # Now case-insensitive on BOTH sides, which is what the comment always claimed. Globbing a
-    # slug-only pattern and filtering in Python keeps this independent of filesystem case
-    # semantics, which differ across the platforms a portable Studio is meant to survive.
-    wanted_prefix = f"agent-activation-{slug.lower()}-{generation.lower()}-"
-    complete: list[dict] = []
-    partial: list[str] = []
-    candidates = [
-        c for c in sorted(runs_dir.glob("agent-activation-*"))
-        if c.name.lower().startswith(wanted_prefix)
-    ] if runs_dir.is_dir() else []
-    for candidate in candidates:
-        run_path = candidate / "run.jsonl"
-        if not run_path.is_file():
-            continue
-        saw_active = False
-        saw_complete = False
-        run_uid = ""
-        for line in run_path.read_text(encoding="utf-8", errors="replace").splitlines():
-            if not line.strip():
-                continue
-            try:
-                row = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if not isinstance(row, dict):
-                continue
-            run_uid = str(row.get("run_uid") or run_uid)
-            if "Active" in str(row.get("milestone") or ""):
-                saw_active = True
-            if str(row.get("run_status") or "") == "complete":
-                saw_complete = True
-        if saw_active and saw_complete:
-            complete.append(
-                {
-                    "run_uid": run_uid or candidate.name,
-                    "path": str(candidate.relative_to(root)),
-                }
-            )
-        else:
-            partial.append(candidate.name)
-    if not complete:
-        detail = (
-            f" Incomplete run(s) present: {', '.join(partial)}." if partial else ""
-        )
-        raise ContinueRefusal(
-            f"no completed activation run for {slug} {generation} on this "
-            f"machine.{detail} A stale or missing run folder is not a current "
-            "session: Continue refuses to claim compaction recovery. Use normal "
-            "activation and human judgement."
-        )
-    distinct = {entry["run_uid"] for entry in complete}
-    if len(distinct) > 1:
-        raise ContinueRefusal(
-            f"ambiguous activation runs for {slug} {generation}: "
-            f"{', '.join(sorted(distinct))}. Continue refuses rather than "
-            "choosing by modification time."
-        )
-    return complete[0]
+
+def recovery_path(root, identity, name):
+    return root / identity['activation_run']['path'] / 'continuation' / name
+
+
+def valid_artifact(data, identity):
+    return (data.get('agent') == identity['agent'] and data.get('generation') == identity['gen']
+            and data.get('activation_run_uid') == identity['activation_run']['run_uid']
+            and data.get('run_identity_hash') == identity['activation_run']['run_identity_hash'])
 
 
 # --------------------------------------------------------------------------- #
 # Local continuation journal — operational crash state, never lineage           #
 # --------------------------------------------------------------------------- #
 
-def journal_path(root: Path, slug: str, generation: str) -> Path:
-    return root / JOURNAL_REL / f"{slug}-{generation}.pending.json"
+def journal_path(root, slug, generation, activation=None):
+    activation = activation or find_activation_run(root, slug, generation)
+    return root / activation['path'] / 'continuation' / 'pending.json'
 
 
-def acquire_lock(root: Path, slug: str, generation: str, *, timeout: float = 10.0):
-    """Per-agent lock so two Continues cannot interleave their journals."""
-    lock_dir = root / JOURNAL_REL / f"{slug}-{generation}.lock"
-    lock_dir.parent.mkdir(parents=True, exist_ok=True)
-    deadline = time.time() + timeout
-    while True:
-        try:
-            lock_dir.mkdir()
-            return lock_dir
-        except FileExistsError:
-            if time.time() >= deadline:
-                raise ContinueRefusal(
-                    f"another Continue holds {lock_dir}; refusing to interleave"
-                )
-            time.sleep(0.05)
+def acquire_lock(root, slug, generation, *, activation=None, timeout=10.0):
+    activation = activation or find_activation_run(root, slug, generation)
+    lock = targets.file_lock(root / activation['path'] / 'continuation' / 'recovery.lock')
+    lock.__enter__()
+    return lock
 
 
-def release_lock(lock_dir: Path) -> None:
-    try:
-        lock_dir.rmdir()
-    except OSError:
-        pass
+def release_lock(lock):
+    lock.__exit__(None, None, None)
 
 
-def load_or_open_journal(root: Path, slug: str, generation: str, run_uid: str) -> dict:
-    """Resume an incomplete continuation, or open a new one."""
-    path = journal_path(root, slug, generation)
+def load_or_open_journal(root, slug, generation, run_uid, activation=None):
+    activation = activation or find_activation_run(root, slug, generation)
+    path = journal_path(root, slug, generation, activation)
     if path.is_file():
-        try:
-            record = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            record = None
-        if isinstance(record, dict) and record.get("continuation_uid"):
-            record["resumed"] = True
-            return record
-    return {
-        "continuation_uid": secrets.token_hex(16),
-        "agent": slug,
-        "generation": generation,
-        "activation_run_uid": run_uid,
-        "started": _now(),
-        "phases": [],
-        "resumed": False,
-    }
+        record = json.loads(path.read_text())
+        if (record.get('agent') != slug or record.get('generation') != generation
+                or record.get('activation_run_uid') != run_uid
+                or record.get('run_identity_hash') != activation['run_identity_hash']
+                or not record.get('continuation_uid')):
+            raise ContinueRefusal('mismatched continuation journal')
+        record['resumed'] = True
+        return record
+    return dict(continuation_uid=secrets.token_hex(16), agent=slug, generation=generation,
+                activation_run_uid=run_uid, run_identity_hash=activation['run_identity_hash'],
+                started=_now(), phases=[], resumed=False)
 
 
-def save_journal(root: Path, slug: str, generation: str, record: dict) -> None:
-    path = journal_path(root, slug, generation)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
+def save_journal(root, slug, generation, record, activation=None):
+    targets.atomic_write(journal_path(root, slug, generation, activation),
+                         json.dumps(record, indent=2, sort_keys=True) + '\n')
 
 
-def clear_journal(root: Path, slug: str, generation: str) -> None:
-    path = journal_path(root, slug, generation)
-    try:
-        path.unlink()
-    except FileNotFoundError:
-        pass
+def clear_journal(root, slug, generation, activation=None):
+    journal_path(root, slug, generation, activation).unlink(missing_ok=True)
 
 
 def _now() -> str:
@@ -580,25 +488,29 @@ def drain_events(root: Path, slug: str, *, local_only: bool) -> tuple[dict, dict
 # before any fresh truth is derived, so the delta is visible.                #
 # --------------------------------------------------------------------------- #
 
-def read_snapshot(root: Path, slug: str) -> dict:
+def read_snapshot(root: Path, slug: str, identity) -> dict:
     """The machine-knowable half of a transfer, captured pre-compaction.
 
     Written by tropo-precompact-snapshot.py under the agent's workspace.
     Absence is recorded honestly — a snapshot that never fired is signal,
     not noise. Malformed degrades to a reason, never a crash.
     """
-    rel = Path("agents") / slug / ".tropo-capsule" / "workspace" / "precompact-snapshot.json"
+    rel = recovery_path(root, identity, "precompact-snapshot.json").relative_to(root)
     path = root / rel
     if not path.is_file():
+        legacy = Path('agents') / slug / '.tropo-capsule/workspace/precompact-snapshot.json'
         return {
-            "present": False,
-            "path": str(rel),
-            "reason": "no snapshot — the PreCompact hook did not fire or is unwired",
+            'present': False, 'path': str(rel),
+            'reason': 'no snapshot for this activation run',
+            'legacy_context': ({'path': str(legacy), 'identity_basis': 'unbound-historical-context'}
+                               if (root / legacy).is_file() else None),
         }
     try:
         data = json.loads(path.read_text(encoding="utf-8", errors="replace"))
     except json.JSONDecodeError as exc:
         return {"present": False, "path": str(rel), "reason": f"malformed: {exc}"}
+    if not valid_artifact(data, identity):
+        raise ContinueRefusal('snapshot identity does not match activation target')
     return {"present": True, "path": str(rel), "data": data}
 
 
@@ -643,7 +555,7 @@ def continuation_kind(snapshot: dict, continuation_uid: str) -> dict:
     }
 
 
-def mark_snapshot_consumed(root: Path, slug: str, continuation_uid: str) -> None:
+def mark_snapshot_consumed(root: Path, slug: str, continuation_uid: str, identity) -> None:
     """Stamp this continuation into the snapshot so it is claimed only once.
 
     Best-effort: a failure here must never break a continuation. The cost of
@@ -651,15 +563,17 @@ def mark_snapshot_consumed(root: Path, slug: str, continuation_uid: str) -> None
     direction — over-reporting a compaction wastes a read, under-reporting one
     skips it.
     """
-    rel = Path("agents") / slug / ".tropo-capsule" / "workspace" / "precompact-snapshot.json"
+    rel = recovery_path(root, identity, "precompact-snapshot.json").relative_to(root)
     path = root / rel
     try:
         data = json.loads(path.read_text(encoding="utf-8", errors="replace"))
+        if not valid_artifact(data, identity):
+            raise ContinueRefusal('snapshot identity mismatch before consumption')
         if data.get("consumed_by"):
             return
         data["consumed_by"] = continuation_uid
         data["consumed_at"] = _now()
-        path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+        targets.atomic_write(path, json.dumps(data, indent=2) + "\n")
     except (OSError, json.JSONDecodeError):
         pass
 
@@ -697,6 +611,8 @@ def identity_card(root: Path, slug: str, identity: dict) -> dict:
     card: dict = {
         "slug": slug,
         "generation": identity.get("gen"),
+        "identity_basis": identity.get("identity_basis"),
+        "latest_generation": identity.get("latest_generation"),
         "party_uid": None,
         "agent_root_uid": None,
         "unified_entry": None,
@@ -732,7 +648,7 @@ def identity_card(root: Path, slug: str, identity: dict) -> dict:
             efm = _frontmatter(entry_path)
             card["party_uid"] = efm.get("party_uid")
             card["agent_root_uid"] = efm.get("agent_root_uid")
-            card["sleeve"] = efm.get("model") or card["sleeve"]
+            # Sleeve belongs to the requested birth, not the shared successor entry.
     if not card["sleeve"]:
         lineage_file = root / "agents" / slug / "lineage.jsonl"
         if lineage_file.is_file():
@@ -860,8 +776,8 @@ def derive_read_list(root: Path, slug: str, identity: dict, card: dict) -> tuple
                 "why": (
                     "your predecessor's handover letter"
                     if present
-                    else "absent — your predecessor retired before the 2026-08-04 "
-                    "cutover; read §Living-Transfer-from-Predecessor in the memory "
+                    else "predecessor letter unavailable; read "
+                    "§Living-Transfer-from-Predecessor in the memory "
                     "surface instead (absence is not evidence no letter existed)"
                 ),
             }
@@ -886,6 +802,11 @@ def derive_read_list(root: Path, slug: str, identity: dict, card: dict) -> tuple
                     "path": rel,
                     "why": "v1/v2 legacy — retained rollback, never boot-read",
                 })
+    for item in read_list:
+        item['present'] = (root / item['path']).is_file()
+        if not item['present']:
+            item['unavailable_reason'] = 'source file is absent; it cannot be read or attested'
+            item['why'] = f"unavailable — {item['unavailable_reason']}; expected role: {item['why']}"
     return read_list, not_to_read
 
 
@@ -897,7 +818,7 @@ def _file_sha(path: Path) -> Optional[str]:
     return h.hexdigest()
 
 
-def reads_outstanding(root: Path, slug: str, read_list: list) -> int:
+def reads_outstanding(root: Path, slug: str, read_list: list, identity, continuation_uid) -> int:
     """Reads not yet attested: absent attestation, unattested files, or drift.
 
     The attestation file is the one refresh_state() already reads
@@ -905,10 +826,18 @@ def reads_outstanding(root: Path, slug: str, read_list: list) -> int:
     outstanding when its file exists, is not recorded there, or its hash
     has changed since it was.
     """
-    attest = root / "agents" / slug / f"{slug}-compact-continue-activation.md"
+    attest = recovery_path(root, identity, "attestation.md")
     attested: dict = {}
     if attest.is_file():
         text = attest.read_text(encoding="utf-8", errors="replace")
+        try:
+            artifact = json.loads(text.splitlines()[1])
+        except (ValueError, IndexError):
+            raise ContinueRefusal('invalid attestation identity')
+        if not valid_artifact(artifact, identity) or not artifact.get('continuation_uid'):
+            raise ContinueRefusal('attestation identity mismatch')
+        if artifact.get('continuation_uid') != continuation_uid:
+            return sum(_file_sha(root / item['path']) is not None for item in read_list)
         # Paired lines: `source: <rel>` (what refresh_state parses) beside
         # `source_hash: <rel> <sha256>` (what the outstanding-check parses).
         # The bare form stays authoritative for presence; the hash line adds
@@ -933,13 +862,21 @@ def reads_outstanding(root: Path, slug: str, read_list: list) -> int:
 # Refresh — Phase-2 seam, interface only                                        #
 # --------------------------------------------------------------------------- #
 
-def refresh_state(root: Path, slug: str) -> dict:
+def refresh_state(root: Path, slug: str, identity, continuation_uid) -> dict:
     """``absent | stale | fresh``. Phase 1 never creates or edits the file."""
-    rel = Path("agents") / slug / f"{slug}-compact-continue-activation.md"
+    rel = recovery_path(root, identity, "attestation.md").relative_to(root)
     path = root / rel
     if not path.is_file():
         return {"status": "absent", "path": None, "sources_checked": []}
     text = path.read_text(encoding="utf-8", errors="replace")
+    try:
+        artifact = json.loads(text.splitlines()[1])
+    except (ValueError, IndexError):
+        raise ContinueRefusal('invalid attestation identity')
+    if not valid_artifact(artifact, identity) or not artifact.get('continuation_uid'):
+        raise ContinueRefusal('attestation identity mismatch')
+    if artifact.get('continuation_uid') != continuation_uid:
+        return {'status': 'absent', 'path': str(rel), 'sources_checked': []}
     fingerprints = re.findall(
         r"^\s*-?\s*sources_fingerprint:\s*([0-9a-f]{64})\s*$", text, re.M
     )
@@ -1016,6 +953,10 @@ def emit_broadcast(root: Path, slug: str, packet: Packet) -> tuple[str, str]:
     if not tool.is_file():
         return "pending", f"{tool} not found"
     kind = continuation_kind(packet.snapshot or {}, packet.continuation_uid)
+    unavailable_sources = [item['path'] for item in packet.read_list if not item.get('present', True)]
+    attested_sources = [item['path'] for item in packet.read_list if item.get('present', True)]
+    read_claim = ('reads attested for available sources; '
+                  f'{len(unavailable_sources)} unavailable')
     payload = {
         "category": "crew-state",
         "t": "continued",
@@ -1026,13 +967,19 @@ def emit_broadcast(root: Path, slug: str, packet: Packet) -> tuple[str, str]:
         "fetch_status": packet.git.get("fetch_status", "fetched"),
         "refresh": packet.refresh.get("status", "absent"),
         "reads_attested": True,
+        "attestation_scope": "available sources only",
+        "attested_sources": attested_sources,
+        "unavailable_sources": unavailable_sources,
+        "identity_basis": packet.identity.get("identity_basis"),
+        "activation_run": packet.activation_run,
+        "observed_at": _now(),
         "continuation_kind": kind["kind"],
         "kind_evidence": kind["why"],
         "headline": (
-            f"{slug} {packet.generation} compacted and re-anchored (reads attested)"
+            f"{slug} {packet.generation} compacted and re-anchored ({read_claim})"
             if kind["kind"] == "compaction"
             else f"{slug} {packet.generation} re-anchored on resume — NO compaction "
-                 f"detected (reads attested); {kind['why']}"
+                 f"detected ({read_claim}); {kind['why']}"
         ),
     }
     proc = run(
@@ -1121,107 +1068,66 @@ def _attestation_header_and_body(
     return header, body
 
 
-def write_attestation(root: Path, slug: str, identity: dict, read_list: list) -> Path:
-    """Write the activation file refresh_state() already looks for.
-
-    Real fingerprints: every existing read-list file hashed at attest time.
-    The gesture is the agent's own claim that the reads happened; the file
-    records WHAT was attested, at which bytes, so drift afterwards is
-    detectable by the next run's outstanding-check.
-
-    GOVERNANCE-PRESERVING (f0153f5ac5a6, 2026-09-07): this path can be
-    occupied by a real governed vault artifact minted here before compact-
-    continue ever existed (it was, for talos: uid 4d1c8a37, a how-to entry,
-    destroyed in place by this function's old unconditional overwrite on
-    2026-09-07 -- the incident this fix exists to close). When the existing
-    file declares a uid, its content and frontmatter are read as raw text
-    and never touched -- no parse-and-reserialize, which is exactly the
-    lossy step that caused the incident. The attestation is instead
-    appended after whatever is already there, inside its own delimiters
-    (or, on a later re-attest, replaced in place between those same
-    delimiters, so re-attesting a governed file never grows it unbounded).
-    Only when nothing governed occupies this path is the file written
-    fresh, in the original simple shape -- unchanged behavior for the
-    common case this incident was never about.
-    """
-    rel = Path("agents") / slug / f"{slug}-compact-continue-activation.md"
-    path = root / rel
-    existing = path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""
+def write_attestation(root, slug, identity, read_list, continuation_uid):
+    path = recovery_path(root, identity, 'attestation.md')
     header, body = _attestation_header_and_body(slug, identity, root, read_list)
-
-    if _governed_uid(existing) is not None:
-        section = "\n".join(
-            [_ATTEST_BEGIN, "", "## Compact-continue read attestation", "",
-             "Written by `--attest` after the derived read list was actually "
-             "read. refresh_state() reads the source lines below; the paired "
-             "source_hash lines give the outstanding-check its drift "
-             "detection.", ""]
-            + header + [""] + body
-            + [_ATTEST_END]
-        ) + "\n"
-        begin_at = existing.find(_ATTEST_BEGIN)
-        end_marker_at = existing.find(_ATTEST_END, begin_at) if begin_at != -1 else -1
-        if begin_at != -1 and end_marker_at != -1:
-            after = end_marker_at + len(_ATTEST_END)
-            new_text = existing[:begin_at] + section + existing[after:].lstrip("\n")
-        else:
-            separator = "\n" if existing.endswith("\n") else "\n\n"
-            new_text = existing + separator + section
-        path.write_text(new_text, encoding="utf-8")
-        return path
-
-    lines = (
-        ["---", f"agent: {slug}", f"generation: {identity.get('gen')}"]
-        + header
-        + ["---", "", "# Compact-continue read attestation", "",
-           "Written by `--attest` after the derived read list was actually read.",
-           "refresh_state() reads the source lines below; the paired source_hash",
-           "lines give the outstanding-check its drift detection.", ""]
-        + body
-        + [""]
-    )
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    record = dict(agent=slug, generation=identity['gen'],
+                  activation_run_uid=identity['activation_run']['run_uid'],
+                  run_identity_hash=identity['activation_run']['run_identity_hash'],
+                  continuation_uid=continuation_uid)
+    targets.atomic_write(path, '\n'.join(['# Compact-continue read attestation',
+                         json.dumps(record, sort_keys=True)] + header + body) + '\n')
     return path
 
 
-def attest_reads(root: Path, slug: str) -> Packet:
+def attest_reads(root: Path, slug: str, generation=None, activation_run=None) -> Packet:
     """`--attest`: record the reads, then and only then emit the broadcast.
 
     Refuses when there is no continuation journal to attest against — an
     attestation with no continuation behind it is just a broadcast license.
     """
     slug = slug.strip().lower()
-    identity = read_live_generation(root, slug)
+    identity = read_live_generation(root, slug, generation, activation_run)
     generation = str(identity["gen"]).strip()
-    activation = find_activation_run(root, slug, generation)
+    activation = identity["activation_run"]
 
-    lock = acquire_lock(root, slug, generation)
+    prepared_git = git_state(root)
+    prepared_events = drain_events(root, slug, local_only=prepared_git['fetch_status'] != 'fetched')
+    lifecycle = targets.lifecycle_lock(root, slug)
+    lifecycle.__enter__()
+    lock = None
     try:
-        journal = load_or_open_journal(root, slug, generation, activation["run_uid"])
+        identity = read_live_generation(root, slug, generation, activation['path'])
+        lock = acquire_lock(root, slug, generation, activation=activation)
+        if not journal_path(root, slug, generation, activation).is_file():
+            raise ContinueRefusal('no pending continuation to attest; run the target continuation first')
+        snapshot = read_snapshot(root, slug, identity)
+        journal = load_or_open_journal(root, slug, generation, activation["run_uid"], activation)
         packet = Packet(
             agent=slug,
             generation=generation,
             continuation_uid=journal["continuation_uid"],
             activation_run=activation,
+            same_session=identity["identity_basis"] == "observed-session-binding",
+            same_generation=identity["identity_basis"] == "observed-session-binding",
         )
-        packet.snapshot = read_snapshot(root, slug)
-        packet.git = git_state(root)
+        packet.snapshot = snapshot
+        packet.git = prepared_git
         packet.identity = identity_card(root, slug, identity)
         packet.read_list, packet.not_to_read = derive_read_list(
             root, slug, identity, packet.identity
         )
-        packet.refresh = refresh_state(root, slug)
+        packet.refresh = refresh_state(root, slug, identity, packet.continuation_uid)
 
-        write_attestation(root, slug, identity, packet.read_list)
-        packet.reads_outstanding = reads_outstanding(root, slug, packet.read_list)
+        write_attestation(root, slug, identity, packet.read_list, packet.continuation_uid)
+        packet.refresh = refresh_state(root, slug, identity, packet.continuation_uid)
+        packet.reads_outstanding = reads_outstanding(root, slug, packet.read_list, identity, packet.continuation_uid)
         if packet.reads_outstanding:
             packet.status = "attest-refused-drift"
             packet.broadcast = "held"
             return packet
 
-        summary, _raw = drain_events(
-            root, slug, local_only=packet.git["fetch_status"] != "fetched"
-        )
+        summary, _raw = prepared_events
         packet.events = summary
         state, detail = emit_broadcast(root, slug, packet)
         packet.broadcast = state
@@ -1229,51 +1135,60 @@ def attest_reads(root: Path, slug: str) -> Packet:
             # Claim the snapshot so a later resume cannot inherit this
             # compaction's evidence and re-announce a compaction that already
             # happened. Stamped only after the broadcast actually lands.
-            mark_snapshot_consumed(root, slug, packet.continuation_uid)
+            mark_snapshot_consumed(root, slug, packet.continuation_uid, identity)
             packet.status = "attested"
-            clear_journal(root, slug, generation)
+            clear_journal(root, slug, generation, activation)
         else:
             packet.status = "attested-degraded"
             journal["broadcast_pending"] = detail
-            save_journal(root, slug, generation, journal)
+            save_journal(root, slug, generation, journal, activation)
         return packet
     finally:
-        release_lock(lock)
+        if lock is not None:
+            release_lock(lock)
+        lifecycle.__exit__(None, None, None)
 
 
 # --------------------------------------------------------------------------- #
 # The gesture                                                                   #
 # --------------------------------------------------------------------------- #
 
-def continue_session(root: Path, slug: str) -> Packet:
+def continue_session(root: Path, slug: str, generation=None, activation_run=None) -> Packet:
     slug = slug.strip().lower()
-    identity = read_live_generation(root, slug)
+    identity = read_live_generation(root, slug, generation, activation_run)
     generation = str(identity["gen"]).strip()
-    activation = find_activation_run(root, slug, generation)
+    activation = identity["activation_run"]
 
-    lock = acquire_lock(root, slug, generation)
+    prepared_git = git_state(root)
+    prepared_events = drain_events(root, slug, local_only=prepared_git['fetch_status'] != 'fetched')
+    lifecycle = targets.lifecycle_lock(root, slug)
+    lifecycle.__enter__()
+    lock = None
     try:
-        journal = load_or_open_journal(root, slug, generation, activation["run_uid"])
-        save_journal(root, slug, generation, journal)
+        identity = read_live_generation(root, slug, generation, activation['path'])
+        lock = acquire_lock(root, slug, generation, activation=activation)
+        snapshot = read_snapshot(root, slug, identity)
+        journal = load_or_open_journal(root, slug, generation, activation["run_uid"], activation)
+        save_journal(root, slug, generation, journal, activation)
 
         packet = Packet(
             agent=slug,
             generation=generation,
             continuation_uid=journal["continuation_uid"],
             activation_run=activation,
+            same_session=identity["identity_basis"] == "observed-session-binding",
+            same_generation=identity["identity_basis"] == "observed-session-binding",
         )
-        packet.snapshot = read_snapshot(root, slug)
-        packet.git = git_state(root)
+        packet.snapshot = snapshot
+        packet.git = prepared_git
         journal["phases"].append("git")
-        save_journal(root, slug, generation, journal)
+        save_journal(root, slug, generation, journal, activation)
 
-        summary, raw = drain_events(
-            root, slug, local_only=packet.git["fetch_status"] != "fetched"
-        )
+        summary, raw = prepared_events
         # Durable spool BEFORE any later phase can crash the process.
         journal["events_raw"] = raw
         journal["phases"].append("events")
-        save_journal(root, slug, generation, journal)
+        save_journal(root, slug, generation, journal, activation)
         packet.events = summary
 
         packet.recent_commits = recent_commits(root, slug, generation)
@@ -1281,14 +1196,14 @@ def continue_session(root: Path, slug: str) -> Packet:
         packet.read_list, packet.not_to_read = derive_read_list(
             root, slug, identity, packet.identity
         )
-        packet.reads_outstanding = reads_outstanding(root, slug, packet.read_list)
-        packet.refresh = refresh_state(root, slug)
+        packet.reads_outstanding = reads_outstanding(root, slug, packet.read_list, identity, packet.continuation_uid)
+        packet.refresh = refresh_state(root, slug, identity, packet.continuation_uid)
         packet.pointers = {
             "retirement_playbook": RETIREMENT_PLAYBOOK,
             "event_mechanics": EVENT_MECHANICS_POINTER,
             "attest_command": (
                 f"python3 vault/tools/tropo-compact-continue.py "
-                f"--agent {slug} --attest"
+                f"--agent {slug} --generation {generation} --activation-run {shlex.quote(activation['path'])} --attest"
             ),
         }
 
@@ -1311,10 +1226,12 @@ def continue_session(root: Path, slug: str) -> Packet:
         packet.status = "continued" if attested_current else "continued-pending-attest"
         journal["broadcast_pending"] = "awaiting --attest (reads outstanding)"
         journal["phases"].append("broadcast-held")
-        save_journal(root, slug, generation, journal)
+        save_journal(root, slug, generation, journal, activation)
         return packet
     finally:
-        release_lock(lock)
+        if lock is not None:
+            release_lock(lock)
+        lifecycle.__exit__(None, None, None)
 
 
 def render_human(packet: Packet) -> str:
@@ -1324,7 +1241,7 @@ def render_human(packet: Packet) -> str:
     lines = [
         "=" * 72,
         f"Compact-Continue — {packet.agent} {packet.generation} "
-        f"({'same session, same generation' if packet.same_session else '?'})",
+        f"({'same session, same generation' if packet.same_session else 'explicit target; session unobserved'})",
         "=" * 72,
         "",
         "PRECOMPACT SNAPSHOT (what this session knew when compaction hit):",
@@ -1342,10 +1259,14 @@ def render_human(packet: Packet) -> str:
         lines.append("  (the delta between this and the fresh state below is yours to read)")
     else:
         lines.append(f"  {snap.get('reason', 'absent')} — {snap.get('path', '')}")
+    if snap.get('legacy_context'):
+        lines.append(f"  Historical snapshot (unbound; not caller identity): {snap['legacy_context']['path']}")
     lines += [
         "",
         "IDENTITY CARD (who and where you are — read this first):",
         f"  agent:         {packet.agent} ({packet.generation})",
+        f"  identity_basis: {ident.get('identity_basis')}",
+        f"  latest generation: {ident.get('latest_generation')} (context only)",
         f"  party uid:     {ident.get('party_uid') or 'UNRESOLVED — resolve before emitting'}",
         f"  root uid:      {ident.get('agent_root_uid') or 'unknown'}",
         f"  unified entry: {ident.get('unified_entry') or 'unknown'}",
@@ -1388,7 +1309,8 @@ def render_human(packet: Packet) -> str:
     lines.append("")
     lines.append("READ LIST — these specific files, in order (then attest):")
     for item in packet.read_list:
-        lines.append(f"  read:    {item['path']}")
+        label = 'read' if item.get('present', True) else 'unavailable'
+        lines.append(f"  {label}:    {item['path']}")
         lines.append(f"           ({item['why']})")
     for item in packet.not_to_read:
         lines.append(f"  NOT read: {item['path']} — {item['why']}")
@@ -1422,6 +1344,9 @@ def main(argv: Optional[list] = None) -> int:
     )
     # Required for a continuation, but --print-trigger is a pure read that
     # harness authors and the trigger-copy validator call without an agent.
+    parser.add_argument("--generation")
+    parser.add_argument("--activation-run")
+    parser.add_argument("--bind-session", action="store_true")
     parser.add_argument("--agent", default=None, help="agent slug (required)")
     parser.add_argument("--json", action="store_true", help="emit the packet as JSON")
     parser.add_argument("--studio", default=None, help="studio root (default: auto)")
@@ -1449,12 +1374,16 @@ def main(argv: Optional[list] = None) -> int:
 
     try:
         root = resolve_studio_root(args.studio)
+        if args.bind_session:
+            result = targets.bind(root, args.agent, args.generation, args.activation_run)
+            print(json.dumps(result))
+            return 0
         packet = (
-            attest_reads(root, args.agent)
+            attest_reads(root, args.agent, args.generation, args.activation_run)
             if args.attest
-            else continue_session(root, args.agent)
+            else continue_session(root, args.agent, args.generation, args.activation_run)
         )
-    except ContinueRefusal as exc:
+    except (ContinueRefusal, targets.TargetError) as exc:
         if args.json:
             print(json.dumps({"status": "refused", "reason": str(exc)}, indent=2))
         else:

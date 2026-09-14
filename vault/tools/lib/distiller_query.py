@@ -22,6 +22,11 @@ from lib.viewer_projection import Viewer, ViewerProjection
 
 
 DEFAULT_QUERY_SEED_LIMIT = 16
+# The existing Orient question stopwords, now shared without changing legacy normalization.
+QUERY_STOPWORDS = frozenset(
+    "the a an and or of for to in on with is are this that from into over".split()
+)
+
 PARSE_QUERY_MAX_TOKENS = 256
 # accepts-both (UID_SHAPES): a model-proposed structural UID naming post-flip
 # governed content used to raise ValueError because this only accepted 8-hex.
@@ -114,7 +119,9 @@ class ParseQueryModelAdapter:
             **kwargs,
         )
         if isinstance(result, metered_model.ModelRefusal):
-            raise RuntimeError(f"parse-query model refused: {result.code}")
+            raise RuntimeError(
+                f"parse-query model refused: {result.code}: {result.message}"
+            )
         if not isinstance(result, metered_model.MeteredModelResult):
             raise RuntimeError("parse-query model returned the wrong result type")
         try:
@@ -246,6 +253,25 @@ class SqliteQueryIndex(QueryIndex):
             ) from error
         return tuple(row[0] for row in rows)
 
+    def search_body_uids(self, terms: tuple[str, ...]) -> tuple[str, ...]:
+        """Complete current/archive body-FTS channel; caller projects before use."""
+        if not terms:
+            return ()
+        expression = " OR ".join(
+            f'body : "{term.replace(chr(34), chr(34) * 2)}"' for term in terms)
+        try:
+            rows = self._connection().execute(
+                "SELECT uid FROM entries_fts WHERE entries_fts MATCH ?", (expression,)).fetchall()
+        except sqlite3.Error as error:
+            raise QueryError(QueryErrorCode.INDEX_UNAVAILABLE, "body FTS unavailable") from error
+        return tuple(row[0] for row in rows)
+
+    def visible_body_term_hits(self, terms, visible_uids):
+        """Per-term membership only; no global BM25/IDF or pre-visibility bound."""
+        allowed = frozenset(visible_uids)
+        return {term: frozenset(uid for uid in self.search_body_uids((term,)) if uid in allowed)
+                for term in terms}
+
 
 def normalize_query_terms(intent: object) -> tuple[str, ...]:
     """NFKC/casefold freeform prose into sorted, unique FTS-safe terms."""
@@ -255,6 +281,70 @@ def normalize_query_terms(intent: object) -> tuple[str, ...]:
     normalized = unicodedata.normalize("NFKC", intent).casefold()
     # Word characters are extracted rather than interpreted as FTS syntax.
     return tuple(sorted(set(re.findall(r"[^\W_]+", normalized, flags=re.UNICODE))))
+
+
+def ordered_query_terms(value):
+    """The existing word grammar, preserving order for literal named intent."""
+    if not isinstance(value, str):
+        return ()
+    return tuple(re.findall(r"[^\W_]+", unicodedata.normalize("NFKC", value).casefold(), flags=re.UNICODE))
+
+
+def named_query_evidence(question, record):
+    """Names in the original query, never body text or an inferred anchor.
+
+    This is retrieval evidence, not explicit selection or permission. Multiple
+    records may honestly match the same name and remain in the ordinary ranker.
+    """
+    query = ordered_query_terms(question)
+    if not query:
+        return {"titles": [], "tags": []}
+    title = record.get("title")
+    titles = []
+    if isinstance(title, str):
+        core = re.split(r"\s+[—–]\s+|:\s+", title, maxsplit=1)[0]
+        for kind, candidate in (("full", title), ("core", core)):
+            phrase = ordered_query_terms(candidate)
+            content = [word for word in phrase if word not in QUERY_STOPWORDS]
+            if len(content) < 2 or len(" ".join(phrase)) < 12:
+                continue
+            if any(query[i:i+len(phrase)] == phrase for i in range(len(query)-len(phrase)+1)):
+                titles.append({"kind": kind, "text": candidate, "tokens": list(phrase)})
+                break
+    tags = record.get("tags") or ()
+    if isinstance(tags, str):
+        # Accept native frontmatter lists and adapters that serialize those lists.
+        # Neither representation changes the authored label.
+        try:
+            decoded = json.loads(tags)
+        except (ValueError, TypeError):
+            decoded = None
+        tags = decoded if isinstance(decoded, list) else (tags,)
+    normalized_question = unicodedata.normalize("NFKC", question).casefold()
+    matched_tags, tag_matches = [], []
+    if isinstance(tags, (list, tuple)):
+        for tag in tags:
+            if not isinstance(tag, str):
+                continue
+            normalized = unicodedata.normalize("NFKC", tag).casefold().strip()
+            candidates = [("whole-tag", normalized)]
+            if '-' in normalized:
+                candidates.append(("leading-topic", normalized.split('-', 1)[0]))
+            for basis, label in candidates:
+                words = ordered_query_terms(label)
+                if (len(words) == 1 and label == words[0]
+                        and any(c.isalpha() for c in label)
+                        and any(c.isdigit() for c in label)
+                        and re.search(r"(?<![\w./-])" + re.escape(label) + r"(?![\w/-]|\.[\w])", normalized_question)):
+                    matched_tags.append(tag)
+                    tag_matches.append({"authored_tag": tag, "matched_label": label, "basis": basis})
+                    break
+    return {"titles": titles, "tags": sorted(set(matched_tags)), "tag_matches": tag_matches}
+
+
+def content_query_terms(intent):
+    """Original question content terms using the existing safe normalizer/stopwords."""
+    return tuple(term for term in normalize_query_terms(intent) if term not in QUERY_STOPWORDS)
 
 
 def _parse_proposals(parse_double, intent: str, viewer: Viewer):

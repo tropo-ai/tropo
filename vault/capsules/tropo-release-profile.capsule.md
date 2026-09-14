@@ -8,8 +8,8 @@ tier: os
 author: argus
 created: 2026-08-24
 created_by: argus-a156
-modified: '2026-08-26'
-modified_by: vela-v74
+modified: "2026-09-10"
+modified_by: "argus-a177"
 status: locked
 locked_by: mike
 locked_at: '2026-08-26'
@@ -46,6 +46,7 @@ meta_status_rollup:
     - locked
     - archived
     - retired
+s5_uid_rule_sweep_2026_09_05: "Bounded S5 UID guidance amendment under locked spec f0152efa4cd6, implementing Mike's 2026-09-05 ruling to use the uid as minted / per core check 1. By argus-a177, 2026-09-10. Capsule versions, locks, enums, lifecycle declarations, histories and templates preserved. Prior modification attribution: {'modified': '2026-08-26', 'modified_by': 'vela-v74'}."
 ---
 
 # release-profile — Capsule Definition v1.0
@@ -84,9 +85,9 @@ Extends `core` (uid, type, status, state, owner).
 | Field | Type | Required | Purpose |
 |---|---|---|---|
 | `product` | string | yes | What this profile ships. Lowercase-hyphen. Unique across active profiles. |
-| `pipeline_uid` | 8-hex | yes | The root pipeline this profile drives. One profile, one pipeline. |
+| `pipeline_uid` | the uid as minted | yes | The root pipeline this profile drives. One profile, one pipeline. |
 | `slots` | list of slot objects | yes | Exactly one entry per declared slot value (§3). |
-| `supersedes_profile` | 8-hex \| null | no | Forward-pointer discipline when a profile is replaced. |
+| `supersedes_profile` | the uid as minted \| null | no | Forward-pointer discipline when a profile is replaced. |
 
 ### The slot object
 
@@ -103,7 +104,7 @@ it is that type:
 
 | Field | Required | Notes |
 |---|---|---|
-| `step_uid` | yes | 8-hex leaf of `pipeline_uid`. The uid is the address; a rename cannot orphan it. |
+| `step_uid` | yes | UID of a leaf of `pipeline_uid`. The uid is the address; a rename cannot orphan it. |
 | `kind` | yes | `tool` (deterministic — the machine performs it) or `playbook` (judgment — a named executor performs it). |
 | `entry` | yes | tool: `<script>:<callable>` or a command. playbook: the procedure's uid. |
 | `executor` | **iff `kind: playbook`** | The executor CLASS — an agent role, or `human`. Forbidden on `kind: tool`. |

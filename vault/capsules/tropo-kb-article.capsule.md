@@ -8,8 +8,8 @@ tier: os
 author: argus-a55
 created: 2026-05-11
 created_by: argus-a55
-modified: 2026-06-06
-modified_by: argus-a101
+modified: "2026-09-10"
+modified_by: "argus-a177"
 v1_1_completion_note: 'v1.1 member_of DISAMBIGUATE completed 2026-06-06 by Argus A101 per spec 6f5bb2cb (Mike-A100-approved 9 lock-breaks) + core.capsule v1.5 Rule 9. The v1.1 §2 table swap (subsystem_hub carries hub membership; member_of = true parent only) was applied but the body §4 ERROR validation rule + §5 Composes-With prose were left keyed on member_of-as-hub. A101 finished the reconciliation so the body matches the table. Data already conforms (all 26 kb-articles use subsystem_hub). No version re-bump: same v1.1 logical change, applied across two passes (table prior gen; body+check A101).'
 status: active
 enforced_enums:
@@ -47,6 +47,7 @@ tags:
 subsystem_hub:
   - f87e33f0
   - 8dd772a0
+s5_uid_rule_sweep_2026_09_05: "Bounded S5 UID guidance amendment under locked spec f0152efa4cd6, implementing Mike's 2026-09-05 ruling to use the uid as minted / per core check 1. By argus-a177, 2026-09-10. Capsule versions, locks, enums, lifecycle declarations, histories and templates preserved. Prior modification attribution: {'modified': '2026-06-06', 'modified_by': 'argus-a101'}."
 ---
 
 # kb-article — Capsule Definition v1.0
@@ -67,7 +68,7 @@ Required frontmatter fields:
 
 | Field | Type | Notes |
 |---|---|---|
-| `uid` | string (8-hex) | UID-addressed; unique across vault |
+| `uid` | string (per core check 1) | UID-addressed; unique across vault |
 | `type` | `"kb-article"` | exact value |
 | `title` | string | ≤80 chars |
 | `description` | string | one-line summary; ≤120 chars |
@@ -79,7 +80,7 @@ Required frontmatter fields:
 | `modified` | date | ISO `YYYY-MM-DD` |
 | `modified_by` | string | agent UID |
 | `schema_version` | integer | `2` (current) |
-| `governed_by` | string (8-hex UID) | this capsule's UID (`4cb20382`) |
+| `governed_by` | string (UID per core check 1) | this capsule's UID (`4cb20382`) |
 | `subsystem_hub` | list[string] | at least one subsystem hub UID — the subsystem(s) this article documents **(v1.1 member_of DISAMBIGUATE: moved here from `member_of`; all 26 kb-articles already conform)** |
 | `member_of` | list[string] | optional; true organizational parent (non-hub) |
 | `extraction_scope` | enum | `ship` / `argo-reference` / `argo-private`. **`ship`** = article ships in every Tropo Studio (canonical how-it-works explainers; most KB articles); **`argo-reference`** = article is reference-only for the Argo dev Studio (internal documentation); **`argo-private`** = article is Argo-private historical record (rarely used for kb articles; common for capsule-history files). Default `ship` unless the article is dev-Studio-internal. |
@@ -91,7 +92,7 @@ Recommended (not required) frontmatter:
 | `audience` | string | comma-separated audience tags (agentic-builders, agents, strangers, etc.) |
 | `category` | enum | `how-to` / `reference` / `concept` / `glossary` / `decision-support` |
 | `tags` | list[string] | searchable tags |
-| `supersedes` | string (8-hex UID) | if this article replaces a prior one |
+| `supersedes` | string (UID per core check 1) | if this article replaces a prior one |
 
 Body structure (3 sections; agent-read performant):
 

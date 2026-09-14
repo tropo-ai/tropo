@@ -34,15 +34,18 @@ output:
   type: object
   properties:
     id: {type: string, description: "Immutable event identity (legacy epoch remains 8-digit numeric)"}
-    event_uid: {type: string, description: "Immutable event join key"}
+    event_uid: {type: string, description: "Immutable event join key; present ONLY when the persisted event carries it (v2 streams)"}
+    event_uid_derived: {type: string, description: "Computed legacy label (legacy_<id>) for a legacy event that persists no event_uid; never a persisted field"}
     display_seq: {type: integer, description: "Derived human-friendly global order"}
     ts: {type: string, description: "ISO 8601 emission timestamp"}
 write_scope: [vault/events/]
 created: 2026-05-26
 created_by: talos-t10
-modified: 2026-07-31
-modified_by: vela-v71
-version: "1.11"
+modified: 2026-09-13
+modified_by: talos-t78
+version: "1.13"
+v1_13_note: "Legacy mode rechecked under the append lock (dev-spec f0153aece0df AC3, task f0150510495f). A customer Studio can now cut over at genesis, and tropo-mint-id freezes the legacy epoch while holding this log's flock. An emitter that read legacy mode before blocking on that lock would otherwise append to the frozen epoch the moment the mint released it and invalidate the marker; it now re-reads the mode once it holds the lock and writes through the v2 stream writer if the Studio cut over while it waited. Pinned by test_customer_event_bus.py CustomerCutover (paused-emitter interleaving)."
+v1_12_note: "Stdout truth (task f0158f3f07e2, dev-spec f0153aece0df AC2; Po Finding 11). The print came from immutable_event_uid(), which computes legacy_<id> for an event that persists no event_uid, so every legacy send claimed a field the ledger lacked. _stdout_payload() prints event_uid only when the persisted event carries one and puts the computed label under event_uid_derived otherwise. Pinned by test_customer_event_bus.py StdoutTruth."
 v1_11_note: "1f29bcfb Case 5, door half — Talos-consented, vela-v71. The terminality guard checked ONLY correlationid, so a reply carrying --causationid passed the door with no final: flag and was then silently discarded by check-events hours later. Talos's own watch confirmation was lost exactly this way. Both flags are correlation sources now, on the read side and here, so both are held to the same requirement — his framing: either read it or refuse it at the door, never accept silently and drop silently. This build does both (check-events v1.7 reads causationid; this guard refuses an untermed reply on either axis). ALSO: _is_reply_required_task() now resolves against the CANONICAL event union instead of the derived SQLite cache. The cache version returned False on any miss — a request emitted minutes earlier, or any divergence — so the lock quietly disengaged and the guard never fired. A door whose lock fails open in silence is not a door, and it was the same blind-instrument class as the finding it serves. It still fails open on a genuine read error, but it now says so on stderr instead of deciding in silence."
 v1_10_note: "Captain-mode edit (talos-owned tool; Talos notified per the A95/A106 captain-edit precedent), Mike-directed 'I want it fixed permanently' 2026-07-31. Closes the trigger gap left by v1.9: the self-heal existed only on the WRITE path, so it could only fire when something emitted. On a multi-agent day the dominant divergence source is `git merge` — another agent's stream lands in the canonical union with NO local emit — so nothing triggered the heal and every read warned until a human ran tropo-rebuild-events-sqlite.py by hand. Observed live 2026-07-31: the projection diverged three times in 40 minutes purely from integrating crew pushes. THE FIX MOVES THE TRIGGER FROM A COMMAND TO A CONDITION: event_identity.ensure_sqlite_projection() pairs detection with repair in one shared gesture, and emit / check-events / query-events all call it, so ANY touch of the log repairs a divergence regardless of what caused it — merge, fresh clone, manual copy, or emit. Safety posture is unchanged and deliberately so: still only the sanctioned full rebuild (never an incremental patch), still cooldown-gated at 300s via a marker now SHARED across all callers so concurrent agents cannot storm it, plus a subprocess-env recursion guard (TROPO_SQLITE_AUTOHEAL_ACTIVE) and an operator escape hatch (TROPO_NO_SQLITE_AUTOHEAL) for a provably side-effect-free read. Delivery semantics are untouched: the canonical JSONL union is loaded before any repair and remains the sole delivery truth, so a heal can speed up later reads but can never change what a drain delivers. Regression-pinned by test_divergent_projection_self_heals_on_read (merge shape, read-only) and test_autoheal_is_cooldown_gated_and_never_recurses. In this tool specifically, _maybe_autorebuild_sqlite() is now a thin alias over the shared implementation so the private copy cannot drift from the read path's."
 v1_9_note: "Captain-mode edit (talos-owned tool; Talos notified per the A95/A106 captain-edit precedent), Mike-directed 'fix the root cause' 2026-07-25. The SQLite dual-write projection had sat silently diverged for ~2 days (6625/7578 events, ~953 missing) because the v1.7 fail-closed gate has no self-heal: it correctly refuses to extend a divergent projection, but nothing then repairs it — a human has to notice the stderr warning and run tropo-rebuild-events-sqlite.py by hand, which nobody had. v1.9 adds `_maybe_autorebuild_sqlite()`: on gate failure, attempt ONE full rebuild via the same sanctioned recovery script (never an incremental patch — same safety posture as v1.7), rate-limited by a cooldown marker (`.sqlite-autorebuild-cooldown.json`, 300s window) so a recurring divergence cause can't trigger a rebuild storm. If the rebuild lands, the projection is re-checked so the SAME emit call can still dual-write. Paired with a backstop check in sa.daily-vault-health.md (Event-Log Health) that verifies projection completeness independent of any emit call — needed because if nothing emits for a while, this auto-heal never gets a chance to fire. Root cause of the ORIGINAL divergence not identified (the SQLite file is gitignored, no history to inspect, multiple concurrent writers active in the window) — this closes the 'nobody notices for days' gap, not the single race that first caused it."
@@ -147,6 +150,42 @@ REGISTERED_TYPES = {
 }
 
 VALID_LIFECYCLE = {"evergreen", "ephemeral"}  # per events.capsule v1.1 §2 (query-filter semantics; NOT cycle-phase)
+
+# The inline body cap the events capsule (72ef5ffe) has documented twice since
+# v1.1 -- line 183 for tropo.message.sent, line 494 for tropo.broadcast.crew,
+# both as "# <=500 chars inline; else use body_file" -- and that nothing has
+# ever measured. Po found four events over it accepted silently on the
+# v1.96.0-c6 box (516, 525, 543, 530 chars; observation log 58ff24142d13
+# finding 12), so the cap held only where a caller chose to honour it.
+#
+# Scoped to these two types deliberately. tropo.message.replied also carries a
+# body (capsule line 204) and the capsule declares NO cap for it; a blanket
+# check on data.body would warn falsely on terminal replies, which are the
+# longest bodies on the bus. Task f015474ddf77 (board row B3).
+BODY_CAP_CHARS = 500
+BODY_CAPPED_TYPES = {"tropo.message.sent", "tropo.broadcast.crew"}
+
+
+def body_cap_warning(event_type: str, data: object) -> str | None:
+    """Return the over-cap warning text, or None when there is nothing to say.
+
+    Split out of ``emit()`` so the rule can be exercised without writing to the
+    append-only bus. The row's verification is manual, and a check that only
+    ever runs by hand is the shape this task exists to close: the capsule has
+    stated this cap since v1.1 and nothing measured it for four releases.
+    """
+
+    if event_type not in BODY_CAPPED_TYPES or not isinstance(data, dict):
+        return None
+    body = data.get("body")
+    if not isinstance(body, str) or len(body) <= BODY_CAP_CHARS:
+        return None
+    return (
+        f"{event_type} body is {len(body)} chars, over the "
+        f"{BODY_CAP_CHARS}-character inline cap documented in "
+        f"events.capsule (72ef5ffe); put the overflow in data.body_file"
+    )
+
 USAGE_EVENT_TYPE = "tropo.distill.usage.recorded"
 USAGE_DATA_KEYS = {
     "task_uid",
@@ -551,6 +590,13 @@ def emit(event_type: str, source: str, source_uid: str, lifecycle: str,
     # tried to emit an event via --as <name>.
     if not is_governed_uid_shape(source_uid):
         raise ValueError(f"source_uid must be a governed UID; got {source_uid!r}")
+    # Warn only, and never raise -- not even under strict. strict has been the
+    # default since the v1.60 ratchet, and every caller currently over the cap
+    # would stop emitting the moment this landed. The row asks for a warning;
+    # a refusal here would be a gate that costs more than the defect (deb77758).
+    _body_cap_warning_msg = body_cap_warning(event_type, data)
+    if _body_cap_warning_msg is not None:
+        print(f"WARN: {_body_cap_warning_msg}", file=sys.stderr)
     _validate_segment_contract(
         event_type,
         lifecycle,
@@ -607,7 +653,7 @@ def emit(event_type: str, source: str, source_uid: str, lifecycle: str,
     if data:
         ev["data"] = data
 
-    if event_identity.streams_enabled(VAULT_ROOT):
+    def _append_v2(ev: dict) -> tuple[dict, str]:
         activation_uid = ""
         if isinstance(data, dict):
             for key in ("activation_uid", "pipeline_run_uid"):
@@ -623,21 +669,34 @@ def emit(event_type: str, source: str, source_uid: str, lifecycle: str,
             activation_uid=activation_uid,
         )
         ev = event_identity.append_stream_event(VAULT_ROOT, writer_uid, ev)
-        raw = json.dumps(ev, ensure_ascii=False)
+        return ev, json.dumps(ev, ensure_ascii=False)
+
+    if event_identity.streams_enabled(VAULT_ROOT):
+        ev, raw = _append_v2(ev)
     else:
+        cut_over_while_waiting = False
         with open(JSONL_PATH, "a+", encoding="utf-8") as f:
             fcntl.flock(f.fileno(), fcntl.LOCK_EX)
             try:
-                f.seek(0)
-                lines = f.readlines()
-                event_id = _next_id(lines)
-                ev["id"] = event_id
-                raw = json.dumps(ev, ensure_ascii=False)
-                f.write(raw + "\n")
-                f.flush()
-                os.fsync(f.fileno())
+                # v1.12 (f0153aece0df): a customer cutover freezes the epoch
+                # under THIS lock. An emitter that chose legacy before waiting
+                # must re-read the mode once it holds the lock, or it appends
+                # to an epoch the marker has already hash-frozen.
+                if event_identity.streams_enabled(VAULT_ROOT):
+                    cut_over_while_waiting = True
+                else:
+                    f.seek(0)
+                    lines = f.readlines()
+                    event_id = _next_id(lines)
+                    ev["id"] = event_id
+                    raw = json.dumps(ev, ensure_ascii=False)
+                    f.write(raw + "\n")
+                    f.flush()
+                    os.fsync(f.fileno())
             finally:
                 fcntl.flock(f.fileno(), fcntl.LOCK_UN)
+        if cut_over_while_waiting:
+            ev, raw = _append_v2(ev)
 
     display_seq = _insert_sqlite_event(
         ev,
@@ -648,6 +707,28 @@ def emit(event_type: str, source: str, source_uid: str, lifecycle: str,
         ev["display_seq"] = display_seq
 
     return ev
+
+
+def _stdout_payload(ev: dict) -> dict:
+    """What emit prints: only fields the persisted record actually carries.
+
+    Po's Finding 11 (58ff24142d13): every legacy send printed
+    ``"event_uid": "legacy_00000013"`` while zero persisted records carried an
+    event_uid, and --not-final is honoured only on events that do. An agent
+    reading the print trusted a field the ledger did not have. ``event_uid``
+    now appears only when the event carries a real one; a legacy event gets the
+    computed label under ``event_uid_derived``, a name that cannot be mistaken
+    for the field. immutable_event_uid() itself is unchanged.
+    """
+    payload: dict = {"id": ev["id"]}
+    persisted = ev.get("event_uid")
+    if isinstance(persisted, str) and persisted:
+        payload["event_uid"] = persisted
+    else:
+        payload["event_uid_derived"] = event_identity.immutable_event_uid(ev)
+    payload["display_seq"] = ev.get("display_seq")
+    payload["ts"] = ev["time"]
+    return payload
 
 
 def _wake_loop_reminder(source_uid: str, subject: str) -> str:
@@ -767,12 +848,7 @@ def main() -> int:
                   subject=args.subject, data=data, correlationid=args.correlationid,
                   causationid=args.causationid,
                   strict=not args.no_strict)  # v1.60 R-ratchet: strict=True is now default
-        print(json.dumps({
-            "id": ev["id"],
-            "event_uid": event_identity.immutable_event_uid(ev),
-            "display_seq": ev.get("display_seq"),
-            "ts": ev["time"],
-        }))
+        print(json.dumps(_stdout_payload(ev)))
         # Wake-loop reminder (v1.1 — Mike-A93 directive): when an agent emits a
         # reply_required message to another agent, remind them to consider a bounded
         # self-wake loop. Suggestion only; agent decides. stderr keeps stdout parse-clean.

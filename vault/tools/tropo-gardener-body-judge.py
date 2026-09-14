@@ -1192,6 +1192,14 @@ def run_synthetic_canary(
     phase = "preflight"
     score: dict | None = None
     try:
+        if model_call is None:
+            # f0159f2838d4: the provider SDK is optional for the Studio and
+            # required here; refuse before any policy, spend or model step.
+            missing_sdk = llm.sdk_unavailable_reason(
+                "the Gardener metered synthetic canary (--synthetic-canary)"
+            )
+            if missing_sdk:
+                raise SyntheticCanaryError(missing_sdk)
         policy = _load_current_canary_policy(root)
         run_uid, _contract = _load_canary_run_contract(governed_run)
         _check_runtime_preconditions(governed_run, run_uid)

@@ -13,8 +13,8 @@ tier: os
 author: argus
 created: 2026-06-14
 created_by: argus-a112
-modified: 2026-08-04
-modified_by: argus-a145
+modified: "2026-09-10"
+modified_by: "argus-a177"
 v1_3_amendment_note: 'v1.2→v1.3 (Argus A124 2026-07-04, inside the v1.80 activation ea6983be per Mike-locked dev-spec be1979b6 S11 — Mike walked decision Q2 2026-07-03: loop-cost rides v1.80 so Po quotes MEASUREMENTS at the consent moment; origin flag Orpheus 00005419): (1) codifies the MAINTENANCE-REGISTRY field set the v1.79 S7 build put live on four loop entries without a capsule declaration (cadence / last_run / runner / consent_mode — schema drift now closed); (2) adds last_run_cost — per-run cost capture stamped by the dispatching agent in the same gesture as last_run (the boot-fast-path v0.5 stamp rule), all members null-honest; the Po voice-template reads the measured figure when present and falls back to the provenance-marked estimate when absent; (3) cures the last_run typing contract explicitly: date or bare YAML null, never the string "null". Talos wires the recording hook (his S11 piece). In-place amendment to a locked capsule authorized by the Mike-locked dev-spec stream, per the agent.capsule v2.1 precedent.'
 v1_2_amendment_note: 'v1.1→v1.2 (Argus A114 2026-06-14, Mike-A114 ''human launch gate'' direction): (1) adds the ACTIVATION GATE (§3.1) — before a loop-run starts, a human sets/confirms the brake ceilings via a launch prompt with easy defaults; (2) reintroduces max_iterations as a COOPERATIVE human-set HARD STOP (default 5: run at most N, then STOP and return to the human), distinct from the un-forgeable auto-kill that stays deferred — the human-set stop + the $/time hard floor cover the practical case (un-forgeable OTEL iteration needed only for fully-autonomous-no-human); (3) fixes §7 check #3, which still required the deferred max_iterations-as-auto-kill, leaving the validator demanding a field v1.1 had removed — now requires (max_iterations OR human_checkpoint_every) AND (max_budget_usd OR max_wall_clock_min). Realizes the Mike-A114 walk; locks with dev-spec v0.6. Build (Talos): the launch prompt + terminal hard-stop-at-N runtime; brake fields + fail-closed contract exist today.'
 v1_1_amendment_note: 'v1.0→v1.1 (Argus A113 2026-06-14, Mike-directed ''practical not industrial''): the iteration brake is reframed from an un-forgeable hard auto-kill (the OTEL ground-truth machinery — overkill for L1) to a HUMAN-IN-THE-LOOP checkpoint: after human_checkpoint_every iterations (configurable, default 5) the loop HALTS for explicit human confirmation. The HARD auto-kill brakes remain spend (gateway 429) + wall-clock (run-folder ctime) — they bound any runaway by money + time, so cooperative iteration counting is SAFE (a mis-count costs a few iterations before $/time catch it). max_iterations hard-auto-kill + the OTEL un-forgeable iteration source + the no_progress auto-trip are DEFERRED (only needed for fully-autonomous-no-human; revisit if that becomes a requirement). no-progress is reviewed by the human at the checkpoint.'
@@ -54,6 +54,7 @@ tags:
   - agentic-tools
   - agent-decided-next-step
   - v1.71-s1
+s5_uid_rule_sweep_2026_09_05: "Bounded S5 UID guidance amendment under locked spec f0152efa4cd6, implementing Mike's 2026-09-05 ruling to use the uid as minted / per core check 1. By argus-a177, 2026-09-10. Capsule versions, locks, enums, lifecycle declarations, histories and templates preserved. Prior modification attribution: {'modified': '2026-08-04', 'modified_by': 'argus-a145'}."
 ---
 
 # loop — Capsule Definition v1.6
@@ -76,7 +77,7 @@ Before creating a loop: is this work actually a loop? See §6 (When-to-loop). If
 
 | Field | Type | Constraint |
 |---|---|---|
-| `uid` | 8-hex | Per core. |
+| `uid` | the uid as minted | Per core. |
 | `type` | literal | `loop`. |
 | `name` | string | ≤120 chars. Human-readable. |
 | `version` | semver | Increments on any structural edit; loop-runs pin the version at start. |

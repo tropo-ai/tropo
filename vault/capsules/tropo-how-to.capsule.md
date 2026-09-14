@@ -8,8 +8,8 @@ supersedes_version: '1.4'
 tier: os
 author: argus
 created: 2026-04-20
-modified: 2026-05-29
-modified_by: argus-a87
+modified: "2026-09-10"
+modified_by: "argus-a177"
 created_by: argus-a28
 status: retired
 retired_at: 2026-05-29
@@ -34,6 +34,7 @@ tags:
   - v1.19.0-stream-c-refactored
 subsystem_hub:
   - 76bab75f
+s5_uid_rule_sweep_2026_09_05: "Bounded S5 UID guidance amendment under locked spec f0152efa4cd6, implementing Mike's 2026-09-05 ruling to use the uid as minted / per core check 1. By argus-a177, 2026-09-10. Capsule versions, locks, enums, lifecycle declarations, histories and templates preserved. Prior modification attribution: {'modified': '2026-05-29', 'modified_by': 'argus-a87'}."
 ---
 
 # how-to — Capsule Definition v1.4
@@ -62,7 +63,7 @@ Parallels session-agent.capsule's 8-slot convention. Legacy synonym acceptance p
 
 | Field | Type | Constraint |
 |---|---|---|
-| `uid` | string (8-hex) | Registry key. Tropo moat. |
+| `uid` | string (per core check 1) | Registry key. Tropo moat. |
 | `name` | string | Dispatch name. MUST equal filename stem (e.g., `register-file` for `register-file.skill.md`). **Accept `skill` and `skill_id` as legacy synonyms indefinitely** — existing 14 skills use them; no forced rename. |
 | `type` | string | Must be `"how-to"`. Type discriminator. |
 | `status` | enum | `draft` / `active` / `deprecated` / `superseded`. **Accept `published` as legacy synonym for `active`** (Dialect B). No forced rename at Phase 1. |
@@ -106,7 +107,7 @@ For `status: draft` skills: only Preamble required. Others optional during draft
 
 ### Inheritance from core — explicit reconciliation
 
-Skill files live at `vault/skills/tropo-<name>.md` and are **kernel infrastructure artifacts, not vault entries**. They declare `extends: core` for conceptual alignment + UID governance, but are not subject to core's vault-check-in validation in the same way. Mirrors session-agent.capsule treatment. The validator for skills is THIS capsule's validation check list, not core's. Specifically: `uid` enforced (8-hex, unique, immutable); `type: how-to` discriminator; `status` state machine; `title` NOT required (`name` + `purpose` serve catalog role); `owner` required going forward; `created` (or legacy) provenance pair; `modified` (or legacy `updated`) optional at Phase 1.
+Skill files live at `vault/skills/tropo-<name>.md` and are **kernel infrastructure artifacts, not vault entries**. They declare `extends: core` for conceptual alignment + UID governance, but are not subject to core's vault-check-in validation in the same way. Mirrors session-agent.capsule treatment. The validator for skills is THIS capsule's validation check list, not core's. Specifically: `uid` enforced (the uid as minted, unique, immutable); `type: how-to` discriminator; `status` state machine; `title` NOT required (`name` + `purpose` serve catalog role); `owner` required going forward; `created` (or legacy) provenance pair; `modified` (or legacy `updated`) optional at Phase 1.
 
 ---
 

@@ -8,8 +8,8 @@ supersedes_version: '1.0'
 tier: os
 author: argus
 created: 2026-04-23
-modified: 2026-04-27
-modified_by: argus-a37
+modified: "2026-09-10"
+modified_by: "argus-a177"
 status: locked
 locked_by: argus-a32
 locked_at: 2026-04-24
@@ -18,6 +18,7 @@ governed_by: 222873b9
 aligned_with: f2e8a7b1
 subsystem_hub:
   - 8dd772a0
+s5_uid_rule_sweep_2026_09_05: "Bounded S5 UID guidance amendment under locked spec f0152efa4cd6, implementing Mike's 2026-09-05 ruling to use the uid as minted / per core check 1. By argus-a177, 2026-09-10. Capsule versions, locks, enums, lifecycle declarations, histories and templates preserved. Prior modification attribution: {'modified': '2026-04-27', 'modified_by': 'argus-a37'}."
 ---
 
 # entity — Capsule Definition v1.0
@@ -52,7 +53,7 @@ v2 replaces the asymmetry with a uniform primitive. Every actor — human, AI ag
 
 | Field | Type | Constraint |
 |---|---|---|
-| `uid` | 8-hex | Per core. |
+| `uid` | the uid as minted | Per core. |
 | `type` | literal | `entity`. |
 | `subtype` | enum | One of: `person` / `agent` / `team` / `department` / `company` / `vault` / `marketplace`. Drives specialization via subtype capsules. |
 | `name` | string | ≤ 100 chars. Human-readable name. May contain dots for namespaced agent patterns (e.g., `sa.cold-boot`, `d.pm`). |

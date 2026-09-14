@@ -12,7 +12,7 @@ spawnable_by:
   - all-executives
 transport: cli
 implementation_kind: python-script
-cli_command: "python3 vault/tools/tropo-precompact-snapshot.py [--agent <slug>] [--trigger manual|auto] [--studio PATH] [--json]"
+cli_command: "python3 vault/tools/tropo-precompact-snapshot.py [--agent <slug>] [--generation GEN] [--activation-run PATH] [--trigger manual|auto] [--studio PATH] [--json]"
 script_path: vault/tools/tropo-precompact-snapshot.py
 belt: true
 belt_invocation: "python3 vault/tools/tropo-precompact-snapshot.py"
@@ -22,7 +22,7 @@ input:
   properties:
     agent:
       type: string
-      description: "Agent slug to snapshot. Optional — defaults to .tropo/flags/resident.json. The real hook invocation never passes this: the command is written once in settings.json with no way to know ahead of time which agent is resident."
+      description: "Agent slug to snapshot. Optional with an observed session binding. The native hook supplies session_id and cwd; resident markers never establish caller identity."
     trigger:
       type: string
       description: "manual | auto | unknown — read from the PreCompact hook's own stdin JSON (session_id/transcript_path/cwd/hook_event_name/trigger/custom_instructions), recorded not interpreted. --trigger overrides this for manual testing; the real hook invocation pipes stdin and never passes the flag."
@@ -32,7 +32,7 @@ input:
 destructive: false
 audit_required: false
 writes_scope:
-  - agents/*/.tropo-capsule/workspace/precompact-snapshot.json
+  - playbook-runs/*/continuation/precompact-snapshot.json
 governance_category: lifecycle
 description: "f015fcaf29b9 item 5. Writes agents/<slug>/.tropo-capsule/workspace/precompact-snapshot.json: identity card, git state (local reads only — no fetch), recent self-attributed commits, every open reply_required id (local event union, no fetch), any pipeline-run this agent is the most recent actor on with its current step, and origin-watch state (honestly recorded as unknowable — watches are ephemeral background processes with no persistent record; see WAKE-DISCIPLINE.md). tropo-compact-continue.py reads this back and prints it FIRST, before re-deriving fresh truth, so the next boot can see the delta between what this session knew at compaction and what changed since. Deliberately network-free and best-effort: a hook that can time out or whose exit code besides 2 never blocks compaction must not gate on git fetch or a heavy drain, and a partial snapshot beats none — every section degrades to a recorded reason rather than raising."
 domain_tags:
@@ -330,7 +330,11 @@ def origin_watch_state() -> dict:
     }
 
 
-def build_snapshot(root: Path, slug: str, trigger: str) -> dict:
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from lib import lifecycle_target as targets
+
+
+def build_snapshot(root: Path, slug: str, trigger: str, target_identity) -> dict:
     compact_mod = _load_sibling(
         root, "tropo-compact-continue.py", "compact_continue_for_snapshot")
     check_events_mod = _load_sibling(
@@ -341,7 +345,7 @@ def build_snapshot(root: Path, slug: str, trigger: str) -> dict:
                                "card unavailable"}
     if compact_mod is not None:
         try:
-            live = compact_mod.read_live_generation(root, slug)
+            live = target_identity
             generation = str(live.get("gen") or "") or None
             identity = compact_mod.identity_card(root, slug, live)
         except Exception as exc:  # noqa: BLE001 — best-effort, never raise
@@ -360,7 +364,12 @@ def build_snapshot(root: Path, slug: str, trigger: str) -> dict:
         "tool_uid": TOOL_UID,
         "written_at": _now(),
         "agent": slug,
-        "generation": generation,
+        "generation": target_identity["gen"],
+        "identity_basis": target_identity["identity_basis"],
+        "latest_generation": target_identity["latest_generation"],
+        "activation_run": target_identity["activation_run"]["path"],
+        "activation_run_uid": target_identity["activation_run"]["run_uid"],
+        "run_identity_hash": target_identity["activation_run"]["run_identity_hash"],
         "trigger": trigger,
         "identity": identity,
         "git": local_git_state(root),
@@ -373,24 +382,18 @@ def build_snapshot(root: Path, slug: str, trigger: str) -> dict:
 
 
 def write_snapshot(root: Path, slug: str, snapshot: dict) -> Path:
-    agent_dir = root / "agents" / slug
-    if not agent_dir.is_dir():
-        # Never mint a phantom agent folder from a mistyped --agent. An
-        # unresolvable identity already degraded every other section above;
-        # refusing the write is the one thing this function does that is not
-        # "record a reason and continue" -- because continuing here means
-        # creating governed-adjacent structure for an identity that does not
-        # exist, which is worse than a missing snapshot.
-        raise LookupError(f"no agents/{slug}/ on disk — refusing to create one")
-    workspace = agent_dir / ".tropo-capsule" / "workspace"
-    workspace.mkdir(parents=True, exist_ok=True)
-    target = workspace / "precompact-snapshot.json"
-    # Atomic write: a hook that gets killed mid-write must never leave a
-    # truncated snapshot that reads as valid JSON with half its fields gone.
-    staged = target.with_name("." + target.name + ".tmp")
-    staged.write_text(json.dumps(snapshot, indent=2, sort_keys=True) + "\n",
-                       encoding="utf-8")
-    staged.replace(target)
+    identity = targets.resolve(root, slug, snapshot['generation'], snapshot['activation_run'],
+                               recovery=True, completed=False)
+    with targets.lifecycle_lock(root, slug):
+        identity = targets.resolve(root, slug, snapshot['generation'], snapshot['activation_run'],
+                                   recovery=True, completed=False)
+        directory = root / identity['activation_run']['path'] / 'continuation'
+        with targets.file_lock(directory / 'recovery.lock'):
+            if (snapshot['activation_run_uid'] != identity['activation_run']['run_uid'] or
+                    snapshot['run_identity_hash'] != identity['activation_run']['run_identity_hash']):
+                raise targets.TargetError('snapshot activation identity changed')
+            target = directory / 'precompact-snapshot.json'
+            targets.atomic_write(target, json.dumps(snapshot, indent=2, sort_keys=True) + '\n')
     return target
 
 
@@ -477,6 +480,8 @@ def main(argv: Optional[list] = None) -> int:
         help="override the trigger instead of reading it from the hook's "
              "own stdin JSON (manual testing only -- a real hook invocation "
              "never passes this either, it pipes stdin)")
+    parser.add_argument("--generation")
+    parser.add_argument("--activation-run")
     parser.add_argument("--studio", default=None, help="studio root (default: auto)")
     parser.add_argument("--json", action="store_true",
                         help="also print the snapshot to stdout as JSON")
@@ -486,12 +491,15 @@ def main(argv: Optional[list] = None) -> int:
 
     try:
         root = resolve_studio_root(args.studio)
-        agent_slug = args.agent or _resolve_resident_agent(root)
+        root = targets.native_work_root(root, hook_payload or None, args.agent)
+        identity = targets.resolve(root, args.agent, args.generation, args.activation_run,
+                                   recovery=True, completed=False, payload=hook_payload or None)
+        agent_slug = identity['agent']
         trigger = args.trigger or hook_payload.get("trigger") or "unknown"
         if trigger not in ("manual", "auto", "unknown"):
             trigger = "unknown"
         agent_slug = agent_slug.strip().lower()
-        snapshot = build_snapshot(root, agent_slug, trigger)
+        snapshot = build_snapshot(root, agent_slug, trigger, identity)
         target = write_snapshot(root, agent_slug, snapshot)
     except (Exception, SystemExit) as exc:  # noqa: BLE001 — never block a hook, not even
         # on the SystemExit resolve_studio_root raises when a studio root

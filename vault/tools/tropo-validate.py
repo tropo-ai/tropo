@@ -7326,6 +7326,7 @@ def check_enforced_enum_compliance(vault: Path, baseline: dict = None) -> tuple[
     # 1. Build type → {field: {canonical, aliases}} map from type capsules
     capsules_dir = vault / 'vault' / 'capsules'
     type_enums: dict[str, dict[str, dict]] = {}
+    advisory_roadmap_status = False
 
     for capsule_path in sorted(capsules_dir.glob('*.capsule.md')):
         try:
@@ -7354,6 +7355,13 @@ def check_enforced_enum_compliance(vault: Path, baseline: dict = None) -> tuple[
         )
         if parsed_enums:
             type_enums[type_name] = parsed_enums
+        if type_name == 'roadmap':
+            policy = parsed.get('roadmap_validation')
+            advisory_roadmap_status = (
+                isinstance(policy, dict)
+                and policy.get('planning_value_drift') == 'WARN'
+                and policy.get('ratchet') is False
+            )
 
     if not type_enums:
         findings.append('[WARN] No type capsules with enforced_enums found — check skipped')
@@ -7430,7 +7438,20 @@ def check_enforced_enum_compliance(vault: Path, baseline: dict = None) -> tuple[
                         entry_type, field, raw_str,
                         _enum_contract_sha256(field_def),
                     )
-                    if signature in known:
+                    # R1: only scalar roadmap status drift is permanent
+                    # planning advice. State, malformed values and other types
+                    # retain the existing structural/enum grades.
+                    if (
+                        entry_type == 'roadmap' and field == 'status'
+                        and isinstance(raw_val, str) and advisory_roadmap_status
+                    ):
+                        findings.append(
+                            f'  [WARN] {rel_path} — {entry_type}.{field} = '
+                            f'"{raw_str}" not in enforced set {field_def["canonical"]} '
+                            f'(roadmap planning drift; no ratchet)'
+                        )
+                        n_warn += 1
+                    elif signature in known:
                         findings.append(
                             f'  [WARN] {rel_path} — {entry_type}.{field} = '
                             f'"{raw_str}" not in enforced set '
@@ -8518,6 +8539,19 @@ def _load_compact_continue_contract(vault: Path):
         return None, None, 'TRIGGER_LINE missing from the tool'
     if not isinstance(surfaces, dict) or not surfaces:
         return None, None, 'TRIGGER_SURFACES missing or empty'
+    for rel, definition in surfaces.items():
+        if not isinstance(rel, str) or not rel:
+            return None, None, 'TRIGGER_SURFACES has an invalid path'
+        if isinstance(definition, str):
+            valid = definition in {'markdown', 'json'}
+        else:
+            valid = (isinstance(definition, dict)
+                     and set(definition) == {'kind', 'customer'}
+                     and isinstance(definition['kind'], str)
+                     and definition['kind'] in {'markdown', 'json'}
+                     and definition['customer'] == 'if-present')
+        if not valid:
+            return None, None, f'TRIGGER_SURFACES has an invalid declaration for {rel}'
     return trigger, surfaces, ''
 
 
@@ -8537,13 +8571,17 @@ def _normalize_trigger_text(text: str) -> str:
     return _re.sub(r'\s+', ' ', stripped).strip()
 
 
-def check_compact_continue_trigger_copy(vault: Path) -> tuple[list[str], int, int]:
+def check_compact_continue_trigger_copy(vault: Path, customer_mode: bool = False) -> tuple[list[str], int, int]:
     """Compact-Continue trigger copy + no compact-to-born routing (d5f8fe55 §1/§7).
 
     One canonical trigger lives in the tool. Every declared live and shipped
     harness surface must carry it exactly (modulo markdown quoting), and no boot
     or retirement surface may tell a compacted session to activate or run
     ``born`` — that is the phantom-generation P0 this stream exists to close.
+
+    Customer/release mode honors only explicitly declared if-present surfaces:
+    installed copies still fail on drift, required shipped copies still fail on
+    absence. Source mode keeps the original all-surfaces-required contract.
 
     Returns (findings, total_checked, defects).
     """
@@ -8558,6 +8596,7 @@ def check_compact_continue_trigger_copy(vault: Path) -> tuple[list[str], int, in
         return ([f'[FAIL] Compact-Continue trigger contract unreadable: {error}'], 0, 1)
 
     wanted = _normalize_trigger_text(trigger)
+    resolved_surfaces = set()
     recipient_relocations = {
         "vault/templates/root-docs/CLAUDE.md": "CLAUDE.md",
         "vault/templates/root-docs/AGENTS.md": "AGENTS.md",
@@ -8569,12 +8608,19 @@ def check_compact_continue_trigger_copy(vault: Path) -> tuple[list[str], int, in
         "vault/templates/harness-configs/.gemini/settings.json":
             ".gemini/settings.json",
     }
-    for rel, kind in sorted(surfaces.items()):
-        total_checked += 1
+    for rel, definition in sorted(surfaces.items()):
+        kind = definition if isinstance(definition, str) else definition['kind']
         path = vault / rel
+        if (customer_mode and isinstance(definition, dict)
+                and definition['customer'] == 'if-present'
+                and not path.exists() and not path.is_symlink()):
+            findings.append(f'[INFO] {rel} — optional local Compact-Continue surface not installed; '
+                            'no trigger delivery or harness encounter claimed')
+            continue
+        total_checked += 1
         if (
             not path.is_file()
-            and _is_recipient_package(vault)
+            and (customer_mode or _is_recipient_package(vault))
             and rel in recipient_relocations
         ):
             path = vault / recipient_relocations[rel]
@@ -8585,6 +8631,7 @@ def check_compact_continue_trigger_copy(vault: Path) -> tuple[list[str], int, in
             )
             defects += 1
             continue
+        resolved_surfaces.add(path.relative_to(vault).as_posix())
         try:
             text = path.read_text(errors='replace')
         except OSError as exc:
@@ -8610,6 +8657,7 @@ def check_compact_continue_trigger_copy(vault: Path) -> tuple[list[str], int, in
         '.tropo/boot-fast-path.md',
         '.tropo/boot-digest.md',
         *surfaces,
+        *resolved_surfaces,
     ]
     patterns = [
         _re.compile(p, _re.I)
@@ -9454,7 +9502,7 @@ _NONWORK_TYPES = frozenset({
     'kb-article', 'pipeline', 'playbook', 'project', 'project-plan',
     'reconcile-report', 'registry', 'session-agent', 'ship-artifact',
     'subsystem-hub', 'tool', 'capsule-definition', 'document', 'release',
-    'pipeline-run', 'release-plan',
+    'pipeline-run', 'release-plan', 'roadmap',
 })
 
 _TERMINAL_STATUSES = frozenset({
@@ -15469,7 +15517,8 @@ def main() -> int:
     # --- Compact-Continue trigger copy + boot routing (dev-spec d5f8fe55) ---
     print('\n--- Compact-Continue Trigger Copy (d5f8fe55 §1/§7; ERROR) ---')
     try:
-        cc_findings, cc_checked, cc_defects = check_compact_continue_trigger_copy(vault)
+        cc_findings, cc_checked, cc_defects = check_compact_continue_trigger_copy(
+            vault, customer_mode=(args.customer or args.release))
         if cc_defects == 0:
             print(f'[PASS] {cc_checked} surface(s) carry the canonical trigger; '
                   f'no compact-to-born routing')
@@ -16138,6 +16187,43 @@ def main() -> int:
                 total_warnings += (len(rv_findings) - 10)
     except ImportError as e:
         print(f'[WARN] release_validators import failed: {e}; Lane B checks skipped')
+        total_warnings += 1
+
+    # --- F1 step 7: Rule 10a over every fan-in-era release entry (the selected set's receipts
+    #     over one frozen package). `check_rule_10` shipped with the capsule saying "Enforced by"
+    #     it and no caller; this is the caller. A run or journal not beside this vault is a WARN
+    #     naming what could not be read (warn-safe, deb77758), never a FAIL over an absent journal.
+    print('\n--- release.capsule Rule 10a: the selected instruments\' receipts over the frozen package (F1 step 7) ---')
+    try:
+        from lib.release_capsule_contract import run_all_release_checks
+        r10_findings, r10_checked, r10_defects = run_all_release_checks(vault)
+        if r10_checked == 0:
+            print('[INFO] No fan-in-era release entries found — skipping')
+        elif not r10_findings:
+            print(f'[PASS] {r10_checked} release entry(ies) checked — Rule 10a holds')
+            total_passes += 1
+        else:
+            fails = [line for line in r10_findings if line.startswith('[FAIL]')]
+            warns = [line for line in r10_findings if line.startswith('[WARN]')]
+            #: [INFO] is a pending state (a pre-ship release ahead of its freeze):
+            #: printed, counted as neither a failure nor a warning.
+            infos = [line for line in r10_findings if not line.startswith(('[FAIL]', '[WARN]'))]
+            head = 'FAIL' if fails else ('WARN' if warns else 'INFO')
+            print(f'[{head}] {r10_checked} release entry(ies) checked; '
+                  f'{len(fails)} Rule 10a failure(s), {len(warns)} warning(s), {len(infos)} pending')
+            #: Every [FAIL] is printed — the exit code is derived from printed lines
+            #: (sa.skeptic record 152, objection 8: the eleventh finding vanished) —
+            #: and only the WARN and INFO tails are elided.
+            for line in fails + warns[:10] + infos[:5]:
+                print(line)
+            if len(warns) > 10:
+                print(f'  ... and {len(warns) - 10} more warning(s)')
+            if len(infos) > 5:
+                print(f'  ... and {len(infos) - 5} more pending line(s)')
+            total_fails += len(fails)
+            total_warnings += len(warns)
+    except ImportError as e:
+        print(f'[WARN] release_capsule_contract import failed: {e}; Rule 10a checks skipped')
         total_warnings += 1
 
     # --- v1.58 M.1: Lane V Layer 3 meta-validator (schema-to-implementation coherence; WARN at v1.58) ---

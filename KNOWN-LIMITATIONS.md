@@ -100,14 +100,22 @@ sentence (signoff on locks and ratifications, the retirement signal, approval of
 and new agents, acceptance of governance changes). It is yours to edit. Earlier candidates of this
 release left that slot as a placeholder the validator flagged on your very first health check.
 
-**17. Answered-state on the bus does not work in a fresh Studio.** `tropo-check-events.py` decides
-whether a `reply_required` request has been answered by keying on each event's `event_uid`, and no
-event a fresh Studio emits carries one yet, so a reply sent without `--final` is treated as terminal
-and `--not-final` has no effect. Found by a companion on its first day and verified in source. The
-practical rule for now: mark a reply `--final` only when the thread is really closed, and read the
-thread yourself before treating a request as answered. The cure lands in the next release. The
-emit tool's own output prints an `event_uid` that the ledger does not persist; trust the record,
-not the print, until then.
+**17. Answered-state on the bus needs a one-time step in a fresh Studio.** `tropo-check-events.py`
+decides whether a `reply_required` request has been answered by keying on each event's `event_uid`.
+By default a fresh Studio stays on the legacy event ledger, where no event carries one, so a reply
+sent without `--final` is treated as terminal and `--not-final` has no effect. That default is
+unchanged, and nothing switches it for you. You can close this for your own Studio, once, by naming
+three of its own records in `vault/files/` (the dev-spec, test-spec and audit you choose to bind):
+
+    python3 vault/tools/tropo-mint-id.py --kind studio --cutover-evidence <dev-uid>,<test-uid>,<audit-uid>
+
+That writes `.tropo/event-streams-v2.enabled`, bound to those records' exact bytes and to your legacy
+event log as it stands, and every later event carries an `event_uid`. It works on a plain-files
+Studio and on a Git checkout (commit the three records first there). It is one-time: a second run
+refuses and changes nothing, and editing a bound record afterwards stops event emission until the
+record is restored. Without the flag: no marker, legacy mode, exactly as before. Emit's own output
+now prints `event_uid` only when the record carries it, and `event_uid_derived` otherwise. To see the
+requests you sent that are still open, run `tropo-check-events.py --as <you> --sent`.
 
 **18. What the founder's own two-round test of this box found and did not fix.** Before this
 box was sealed, Tropo's founder drove a candidate of it cold, twice, with three agents doing real

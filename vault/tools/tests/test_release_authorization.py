@@ -38,7 +38,15 @@ def _make_run(root: Path, activation_uid="act-legit", *, cascade=True, signoff=F
         events.append({"event": "step_completed", "actor": "argus", "step": ra.DOC_TRIGGER_STEP, "trace_id": activation_uid, "data": {}})
         events.append({"event": "verification_receipt", "step": ra.DOC_TRIGGER_STEP, "trace_id": activation_uid, "data": {"verdict": "pass"}})
     if signoff:
-        events.append({"event": "human_signoff", "actor": signoff_actor, "trace_id": activation_uid, "data": {"verdict": "accepted"}})
+        # F1 step 14b (ruling f015f679b22e §2): the public-fire gate requires coverage of
+        # the terminal leaf's OWN human criterion, never any accepted signoff in the run.
+        # The legitimate fixture therefore declares that leaf and scopes the answer to it
+        # (a legacy step-scoped record, which stays readable in its original scope).
+        events.append({"event": "step_declared", "trace_id": activation_uid,
+                       "data": {"step_id": "3dd817cb", "verification_class": True,
+                                "exit_criteria": ["human: Mike approves the fire; publication is never automatic"]}})
+        events.append({"event": "human_signoff", "actor": signoff_actor, "step": "3dd817cb",
+                       "trace_id": activation_uid, "data": {"verdict": "accepted", "step": "3dd817cb"}})
     (folder / "run.jsonl").write_text("\n".join(json.dumps(e) for e in events) + "\n")
     return folder
 

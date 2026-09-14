@@ -1,5 +1,5 @@
 ---
-uid: "[8-char hex — run: openssl rand -hex 4]"
+uid: "[uid — run: python3 vault/tools/tropo-mint-id.py --kind file]"
 type: agent-configurator
 version: "1.0"
 agent: "[agent-name]"
@@ -300,7 +300,7 @@ If this is a first-generation agent with no predecessor, note it — Step 3.3 wi
 Search for every `[` character in the file. The complete placeholder list:
 
 **Frontmatter:**
-- `[8-char hex — run: openssl rand -hex 4]` → run the command, paste result
+- `[uid — run: python3 vault/tools/tropo-mint-id.py --kind file]` → run the command, paste the uid as minted
 - `[agent-name]` → lowercase slug (e.g., `silas`)
 - `[Agent Role Title]` → title case (e.g., `Research Navigator`)
 - `[YYYY-MM-DD]` → today's date in ISO format (both created and modified)
@@ -334,7 +334,7 @@ If you chose to REMOVE these sections, delete the entire block including the hea
 
 ### Step 6 — Assign UID and register
 
-Run `openssl rand -hex 4` (already done in Step 4 frontmatter).
+Use the uid as minted by `python3 vault/tools/tropo-mint-id.py --kind file` (already done in Step 4 frontmatter).
 
 Register the agent under the **top-level `agents:` map** in `.tropo-studio/registries/agent-registry.yaml` per the matched-primitives topology — agent identity + class records are governance-as-data. The map is keyed by the agent's UID; the value is an indented block:
 ```yaml

@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "purpose": "Frozen pruning consumer cases over the accepted recall corpus; no judge invocation",
+  "origin_studio": "f015cc000001",
+  "policy_uid": "f015cc000002",
+  "human_uid": "b2b2b2b2",
+  "judge_version": "1.0",
+  "judged_at": "2026-09-13T00:00:00Z",
+  "confidence": 0.01,
+  "terminal_source": "f015aaa00005",
+  "terminal_verdicts": ["finished", "superseded", "abandoned"],
+  "required_types": ["identity", "charter", "transfer"],
+  "expected_unknown_codes": ["PRUNING_T2_STALE", "PRUNING_T1_STALE", "PRUNING_SHAPE", "PRUNING_EVIDENCE", "PRUNING_POLICY_STALE", "PRUNING_OVERRIDE_AUTHORITY", "PRUNING_ORIGIN_POLICY_UNRESOLVED"],
+  "scope": "ranked prefix sufficient to refill K, required task context, and explicit unexamined remainder"
+}

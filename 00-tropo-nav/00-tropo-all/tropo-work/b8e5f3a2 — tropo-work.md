@@ -9,13 +9,13 @@ state: active
 priority: P0
 schema_version: 2
 extraction_scope: ship
-governed_by: <project-capsule-uid>
+governed_by: 34e4cb0b
 owner: 7f5b1d83
 member_of: []
 created: 2026-05-04
-modified: 2026-05-04
+modified: 2026-09-13
 created_by: argus-a44
-modified_by: argus-a44
+modified_by: argus-a180
 schema_version_doc: 2
 substrate_role: l0-work-root
 sub_pattern: l0-root-project
@@ -31,15 +31,6 @@ refs:
   - 2d5f9b04
   - 7f5b1d83
   - 3a9d6c5e
-relationships:
-  - kind: ships-in
-    description: 'Every Tropo Studio ships with a tropo-work L0 root project as substrate primitive. extraction_scope: ship.'
-  - kind: aligned-with
-    description: 'Tropo Work v3 spec 8b3f1d92 + tropo-work-v3-overview.md library doc + tropo-work-v3-walkthrough.md. tropo-work L0 root and Tropo Work v3 substrate vocabulary align: this project is the graph-level anchor for the work-management substrate that Tropo Work governs at the type/process level.'
-  - kind: implements-pattern
-    description: 'L0 root project sub-pattern (b6f1e9c4 Decision 2): permanent active; no status transitions; pure-hierarchy use case; no required board or collection. Documented in project.capsule §Workshop signage as Stream A.2 of v1.6.'
-  - kind: enables
-    description: Substrate invariant 'Everything is a child of the project' (Mike directive 2026-05-04). At dev-pipeline level, every activation's outputs compose member_of upward through the activation root project, then to the pipeline (cd1fcd25), then to tropo-work. The graph composes upward; nothing escapes.
 tags:
   - tropo-work
   - l0-root
@@ -56,6 +47,26 @@ file_ext: md
 *Tropo-OS L0 work-substrate root. Every Tropo Studio ships with one. Authored 2026-05-04 by Argus A44 as Stream A.1 of v1.6 cycle (dev-pipeline activation [`c4f7e2a1`](../../agents/dev-pipeline/activations/c4f7e2a1/run.jsonl)).*
 
 ---
+
+## Historical relationship notes
+
+The original 2026-05-04 relationship descriptions are preserved verbatim below.
+They describe the project but declare no target UIDs, so they are historical
+prose rather than structured graph edges. The existing `refs` remain unchanged.
+The former `governed_by` placeholder now resolves to the existing
+[project capsule](../capsules/tropo-project.capsule.md).
+
+```yaml
+relationships:
+  - kind: ships-in
+    description: 'Every Tropo Studio ships with a tropo-work L0 root project as substrate primitive. extraction_scope: ship.'
+  - kind: aligned-with
+    description: 'Tropo Work v3 spec 8b3f1d92 + tropo-work-v3-overview.md library doc + tropo-work-v3-walkthrough.md. tropo-work L0 root and Tropo Work v3 substrate vocabulary align: this project is the graph-level anchor for the work-management substrate that Tropo Work governs at the type/process level.'
+  - kind: implements-pattern
+    description: 'L0 root project sub-pattern (b6f1e9c4 Decision 2): permanent active; no status transitions; pure-hierarchy use case; no required board or collection. Documented in project.capsule §Workshop signage as Stream A.2 of v1.6.'
+  - kind: enables
+    description: Substrate invariant 'Everything is a child of the project' (Mike directive 2026-05-04). At dev-pipeline level, every activation's outputs compose member_of upward through the activation root project, then to the pipeline (cd1fcd25), then to tropo-work. The graph composes upward; nothing escapes.
+```
 
 ## What this project is
 

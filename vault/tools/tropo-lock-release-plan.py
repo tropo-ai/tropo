@@ -99,7 +99,26 @@ RELEASE_PIPELINE_UID = "634913c2"
 # lib/release_capsule_contract beside the capsule's enum; this name is kept so
 # every reader in this file and its tests stays valid.
 from lib.release_capsule_contract import LOCKABLE_STATUSES  # noqa: E402
+# F1 (f01534a55e2b) §1 — the claim policy the ignition freezes. Three modules,
+# three jobs, and none of them duplicates another: `release_capsule_contract`
+# validates the DECLARATION's shape (the same function check-one runs),
+# `release_verify` evaluates the POLICY (pure, no I/O), and
+# `release_qualification` computes the §3 ledger this lock evaluates against
+# (the I/O `release_verify` refuses to own). This tool composes them and writes
+# the answer; it decides none of it itself.
+from lib import release_capsule_contract as rcc  # noqa: E402
+from lib import release_qualification  # noqa: E402
+from lib import release_verify  # noqa: E402
 UID_RE = re.compile(r"^[0-9a-f]{8}(?:[0-9a-f]{4})?$")  # accepts-both (3d430852)
+
+#: The managed block the lock renders under the plan's §Ship Gates (§1: "render
+#: the declared claim reasons under Ship Gates"). Delimited rather than appended
+#: so a second lock REPLACES it instead of stacking a second copy, and so the
+#: author's own prose around it is never inside the machine's edit window.
+CLAIM_BLOCK_BEGIN = ("<!-- TROPO:CLAIM-SELECTION BEGIN — rendered by the "
+                     "release lock from the plan's declared claims; do not hand-edit -->")
+CLAIM_BLOCK_END = "<!-- TROPO:CLAIM-SELECTION END -->"
+_SHIP_GATES_HEADING = re.compile(r"^##\s+Ship Gates\s*$", re.MULTILINE)
 
 
 class LockRefused(Exception):
@@ -550,6 +569,63 @@ def _patch_plan_frontmatter(raw: str, fields: dict) -> str:
     return "---\n" + rendered + "\n---" + parts[2]
 
 
+def _patch_plan_ship_gates(raw: str, summary_lines: list) -> str:
+    """Render the evaluated claim selection under the plan's §Ship Gates (§1).
+
+    §1: "Validate shape in the shared capsule reader and render the declared
+    claim reasons under Ship Gates." The WORDING is not authored here — it comes
+    from `release_verify.selection_summary_lines`, the same function the freeze
+    summary and the requirements view print from, so the plan body and the gate
+    cannot come to describe one evaluation two ways.
+
+    IDEMPOTENT BY CONSTRUCTION, not by luck: the block is delimited, and a
+    re-render REPLACES the existing one. An append-only version would stack a
+    second copy on the first re-lock and leave the reader two claim sets with no
+    way to tell which one the run holds.
+
+    A plan with no §Ship Gates heading is left untouched rather than refused,
+    but it is NO LONGER SILENT. The heading is a capsule body requirement
+    (Check 13 — `## Ship Gates` carries a REQUIRED placeholder, so it is in
+    `template_leg.required_sections()` and both `tropo-validate.py` and
+    `tropo-check-one.py` enforce it). Failing the IGNITION on it would make this
+    renderer a second, differently-worded body gate over a body this
+    transaction has no authority to rewrite — so it warns instead, per the
+    warn-safe default: a refusal must name an irreversible harm, and this one
+    has a reader that already catches it.
+
+    What was wrong was the silence, not the non-refusal. The claim block simply
+    did not appear, and neither `--check` nor the lock said so, leaving the
+    operator to discover at ship time that the reasons they declared were never
+    rendered where the next reader looks.
+    """
+    block = "\n".join([CLAIM_BLOCK_BEGIN]
+                      + [f"- {line}" for line in summary_lines]
+                      + [CLAIM_BLOCK_END])
+    start = raw.find(CLAIM_BLOCK_BEGIN)
+    if start != -1:
+        end = raw.find(CLAIM_BLOCK_END, start)
+        if end == -1:
+            raise LockRefused(
+                "the release-plan's §Ship Gates carries an unterminated "
+                f"{CLAIM_BLOCK_BEGIN!r} block. Re-rendering it would swallow "
+                "whatever follows; repair the marker by hand first.")
+        return raw[:start] + block + raw[end + len(CLAIM_BLOCK_END):]
+    heading = _SHIP_GATES_HEADING.search(raw)
+    if heading is None:
+        print(
+            "  [WARN] the release-plan body carries no '## Ship Gates' heading, "
+            "so the declared claim reasons have nowhere to render and this lock "
+            "is committing without them. The body shape is Check 13's subject "
+            "(tropo-validate.py / tropo-check-one.py), not the ignition's, so "
+            "this proceeds per warn-safe — but nothing downstream will show an "
+            "operator which instruments these claims selected. Add a "
+            "'## Ship Gates' section and re-render.",
+            file=sys.stderr,
+        )
+        return raw
+    return raw[:heading.end()] + "\n\n" + block + raw[heading.end():]
+
+
 def _refuse_duplicate_keys(frontmatter_text: str) -> None:
     """A duplicate top-level key is refused rather than silently last-wins.
 
@@ -600,12 +676,21 @@ def _require_lock_time_field(fm: dict, field: str, plan_uid: str):
 def _render_release_entry(
     release_uid: str, plan_uid: str, plan_fm: dict, actor: str, saga_id: str,
     activation_uid: str, run_uid: str, root_uid: str,
+    selection=None, policy_binding=None, binding_digest: str = '',
 ) -> str:
     """The pre-ship release entry, derived entirely from the locked plan.
 
     Born at lock so the release has one identity from the beginning. Ship-only
     fields are absent rather than invented; the release capsule's v1.89
     amendment says exactly which those are.
+
+    F1 ruling 3: the claim policy here is A PROJECTION OF THE RUN'S BOUND FACT,
+    "not an independent selection calculation." It carries the same evaluated
+    binding and the SAME digest the run carries — computed once, in
+    `plan_release_lock`, from the run's declaration digest — so Rule 10's reader
+    can hold the entry beside `release_pipeline_run_uid:`'s run and see one
+    answer twice rather than two answers. Recomputing the selection here would
+    be the second opinion §1 puts in one module to avoid.
     """
     today = time.strftime("%Y-%m-%d")
     version = _require_lock_time_field(plan_fm, "release_version", plan_uid)
@@ -622,6 +707,13 @@ def _render_release_entry(
     members = [plan_uid] + [
         str(u) for u in (plan_fm.get("release_program_projects") or [])
     ]
+    #: The entry projects the POLICY, not the ledger: `qualification_at_lock`
+    #: is the run's record of what its own evaluation read, and duplicating it
+    #: onto a second governed record would create a second place for it to be
+    #: edited without the digest noticing.
+    claim_lines = _claim_snapshot_lines(
+        selection, policy_binding or {}, binding_digest, None,
+        include_qualification=False)
     return (
         "---\n"
         "uid: {uid}\n"
@@ -642,6 +734,7 @@ def _render_release_entry(
         "foundation: {foundation}\n"
         "ratchet_targets: {ratchets}\n"
         "hub_summaries: {hubs}\n"
+        "{claim_lines}\n"
         "member_of: {members}\n"
         "created: {today}\n"
         "modified: {today}\n"
@@ -664,6 +757,7 @@ def _render_release_entry(
         capabilities=json.dumps(capabilities), kernel=json.dumps(kernel),
         foundation=json.dumps(foundation), ratchets=json.dumps(ratchets),
         hubs=json.dumps(hubs), members=json.dumps(members),
+        claim_lines=claim_lines,
         today=json.dumps(today), title_plain=title,
     )
 
@@ -722,6 +816,75 @@ def _refuse_on_unmet_preconditions(release_plan_uid, fm, files_dir) -> None:
     )
 
 
+def _claims_probe(release_plan_uid: str, fm: dict) -> list:
+    """Would this plan's claim declaration survive its own lock? (§1, ruling 4)
+
+    Asks `release_capsule_contract.check_plan_claims` the question the LOCK
+    asks, by handing it the plan as it will be a moment later: `status: locked`.
+    The pre-lock plan sits at `design`/`specify`, where an absent declaration is
+    legal, so probing the plan as it stands would answer a different question
+    and let an F1-era plan lock over no claims at all.
+
+    One function, three doors: check-in runs it through `check_release_plan`,
+    `--check` runs it here, and the lock transaction runs it again in the pure
+    phase. A malformed declaration therefore refuses at the keyboard, at the
+    dry run, and at the ignition, in the same words.
+    """
+    probe = dict(fm)
+    probe.update({"uid": release_plan_uid, "type": "release-plan", "status": "locked"})
+    return rcc.check_plan_claims(probe)
+
+
+def _current_qualification(files_dir: Path) -> tuple:
+    """§3's ledger for this studio: (qualified names, per-run reports).
+
+    WARN-SAFE IN THE STRICT DIRECTION, which is the opposite of
+    `_refuse_on_unmet_preconditions`'s warn-safe and deliberately so. A gate
+    that cannot run must not refuse the lock; a LEDGER that cannot run must not
+    grant anything, because its whole output is permission to leave an
+    instrument out. An empty answer means every claim-excludable contract stays
+    REQUIRED (`select_instruments` treats unqualified as required), so a broken
+    ledger costs a redundant instrument run — never a silently unverified
+    release.
+    """
+    studio_root = Path(files_dir).resolve().parents[1]
+    try:
+        return release_qualification.current_qualification(studio_root)
+    except Exception as exc:  # noqa: BLE001 — operational, never a verdict
+        print(
+            f"  [WARN] the first-run qualification ledger could not be computed "
+            f"({type(exc).__name__}: {exc}); locking with NOTHING qualified, so "
+            f"every claim-excludable instrument stays required. A ledger that "
+            f"cannot run does not grant exclusions.",
+            file=sys.stderr,
+        )
+        return frozenset(), {}
+
+
+def _evaluate_claim_policy(release_plan_uid: str, fm: dict, files_dir: Path) -> tuple:
+    """The declared policy, evaluated against the live ledger. (§1 + §3)
+
+    Returns `(ClaimSelection, qualification_binding)`. Refuses rather than
+    defaulting on a malformed declaration: §1 puts the claim on the release
+    owner, and a lock that repaired a bad declaration would be making the claim
+    for them.
+    """
+    problems = _claims_probe(release_plan_uid, fm)
+    if problems:
+        raise LockRefused(
+            f"release-plan {release_plan_uid} cannot lock over its claim "
+            f"declaration:\n  " + "\n  ".join(problems))
+
+    qualified, reports = _current_qualification(files_dir)
+    try:
+        selection = release_verify.resolve_selection(plan=fm, qualified=qualified)
+    except release_verify.VerifyRefusal as refusal:
+        raise LockRefused(
+            f"release-plan {release_plan_uid} claim policy did not evaluate: "
+            f"{refusal}") from refusal
+    return selection, release_qualification.qualification_binding(reports)
+
+
 def _load_preflight(studio_root: Path):
     import importlib.util
 
@@ -770,6 +933,11 @@ def check_release_lock(
         _refuse_on_unmet_preconditions(release_plan_uid, fm, files_dir)
     except LockRefused as exc:
         problems.append(str(exc))
+    # F1 §1: the claim declaration is a lock precondition like any other, so it
+    # is named HERE with the rest rather than discovered at the ignition. The
+    # pure phase refuses on it too; this probe is what puts it in the one report
+    # --check exists to produce.
+    problems.extend(_claims_probe(release_plan_uid, fm))
     # The lock-time fields the release entry is born from (2fae6312): each one
     # named on its own, not the first missing one.
     for field in ("release_version", "capabilities_touched", "kernel_substrate_touched",
@@ -880,6 +1048,20 @@ def plan_release_lock(
         read_bytes=_entry_bytes,
     )
 
+    # F1 §1: "Capture the chosen policy in the existing run snapshot at lock."
+    # Beside the declaration snapshot because they are the two halves of one
+    # freeze — that one records WHICH PIPELINE this run executes, this one
+    # records WHICH CHECKS this release owes — and because ruling 3 draws the
+    # line between them: "Keep declaration-snapshot.json for the immutable
+    # pipeline declarations; do not repurpose its shared dev/release schema."
+    # The claims therefore go onto the governed pipeline-run frontmatter and
+    # NEVER into declaration-snapshot.json, which the dev-spec lock writes
+    # verbatim from the same producer.
+    selection, qualification = _evaluate_claim_policy(release_plan_uid, fm, files_dir)
+    policy_binding = release_verify.policy_binding(selection)
+    binding_digest = rcc.policy_binding_digest(
+        snapshot.digest, policy_binding, release_plan_uid)
+
     minter = mint or _mint_uid
     root_uid = minter(files_dir)
     activation_uid = minter(files_dir, exclude={root_uid})
@@ -922,17 +1104,34 @@ def plan_release_lock(
         release_entry_uid=release_uid,
     )
     plan.create(files_dir / f"{activation_uid}.md", activation_text, governed=True)
-    plan.create(files_dir / f"{run_uid}.md",
-                _render_run(run_uid, activation_uid, release_plan_uid, locked_by,
-                            run_name, snapshot, release_uid, saga_id, root_uid),
-                governed=True)
+    run_text = _render_run(run_uid, activation_uid, release_plan_uid, locked_by,
+                           run_name, snapshot, release_uid, saga_id, root_uid,
+                           selection=selection, policy_binding=policy_binding,
+                           binding_digest=binding_digest,
+                           qualification=qualification)
+    # READ BACK WHAT WAS JUST RENDERED, AND CHECK IT WITH THE READER'S OWN CODE.
+    # Ruling 3: "a mutable run field is not self-authenticating." The digest
+    # above is what later readers verify; verifying it here, against the parsed
+    # frontmatter rather than against the dict it came from, is what makes a
+    # renderer defect a refusal instead of an unverifiable run committed to the
+    # vault. Nothing has been written yet, so this refusal costs nothing.
+    _assert_run_binding_verifies(run_uid, run_text)
+    plan.create(files_dir / f"{run_uid}.md", run_text, governed=True)
     # dev-spec 2fae6312: the release identity and its journal are born here, in
     # the SAME transaction as the activation, root and run. Any of them landing
     # without the others is the partial state AC5 refuses.
-    plan.create(files_dir / f"{release_uid}.md",
-                _render_release_entry(release_uid, release_plan_uid, fm, locked_by,
-                                      saga_id, activation_uid, run_uid, root_uid),
-                governed=True)
+    entry_text = _render_release_entry(release_uid, release_plan_uid, fm, locked_by,
+                                       saga_id, activation_uid, run_uid, root_uid,
+                                       selection=selection,
+                                       policy_binding=policy_binding,
+                                       binding_digest=binding_digest)
+    # The entry gets the SAME read-back treatment as the run above. It is a
+    # projection of the run's bound policy and carries only two of the three
+    # digest inputs, so it is unverifiable standalone by design — it is checked
+    # BY COMPARISON with the run it projects. Without this the lock verified
+    # one of the two records it writes in the same transaction.
+    _assert_entry_projection_verifies(release_uid, entry_text, run_uid, run_text)
+    plan.create(files_dir / f"{release_uid}.md", entry_text, governed=True)
     plan.create(run_folder / "run.jsonl",
                 _lock_dev_spec.render_lock_run_created(
                     run_uid=run_uid,
@@ -947,6 +1146,14 @@ def plan_release_lock(
                 ))
     plan.notes["release_entry_uid"] = release_uid
     plan.notes["saga_id"] = saga_id
+    # F1 §1, carried on the plan notes so the CLI's one line, the journal and
+    # any caller of the pure phase report the same evaluated policy the run
+    # snapshot holds — rather than re-deriving it and possibly disagreeing.
+    plan.notes["release_claims"] = list(selection.claims)
+    plan.notes["selected_instruments"] = list(selection.selected)
+    plan.notes["effective_return_mode"] = selection.effective_return_mode
+    plan.notes["claim_policy_version"] = selection.policy_version
+    plan.notes["policy_binding_digest"] = binding_digest
     # v1.91 S2 AC1/AC5 (3fb41c99): carried for scope_locked's bus emission in
     # lock_release_plan(), after apply_plan() durably commits this transaction.
     plan.notes["activation_uid"] = activation_uid
@@ -955,7 +1162,8 @@ def plan_release_lock(
 
     plan.patch(
         entry["path"], entry["raw"],
-        _patch_plan_frontmatter(entry["raw"], {
+        _patch_plan_ship_gates(
+            _patch_plan_frontmatter(entry["raw"], {
             "status": "locked",
             "locked_by": locked_by,
             "locked_at": time.strftime("%Y-%m-%d"),
@@ -969,7 +1177,9 @@ def plan_release_lock(
             "release_pipeline_run_uid": run_uid,
             "release_entry_uid": release_uid,
             "saga_id": saga_id,
-        }),
+            }),
+            release_verify.selection_summary_lines(selection),
+        ),
     )
     return plan
 
@@ -1227,10 +1437,123 @@ def _resolve_step_uids(root_uid: str, files_dir: Path) -> list:
     return seen
 
 
+def _claim_snapshot_lines(selection, policy_binding: dict, binding_digest: str,
+                          qualification, include_qualification: bool = True) -> str:
+    """F1 §1's locked policy, as pipeline-run frontmatter lines.
+
+    Every key comes from `release_verify.RUN_SNAPSHOT_KEYS` rather than from a
+    literal here, because §6's consumers read them back through
+    `selection_for_run` and the module's own comment says why the names are
+    constants: "so the writer and the reader cannot drift on a string."
+
+    `release_claims` is rendered as YAML NULL for a historical plan, never as
+    an empty list. `selection_for_run` reads absent/null as "this plan predates
+    claims, give it the fixed four" and reads `[]` as a declaration of nothing,
+    which `normalize_claims` refuses outright. Writing the wrong one of those
+    two would turn every pre-F1 lock into an unreadable run.
+
+    Nested values are emitted as compact JSON. YAML is a superset of JSON, so a
+    flow mapping round-trips through both loaders this studio uses, and it keeps
+    a machine-owned structure visibly machine-owned on the page.
+    """
+    claims = (json.dumps(list(selection.claims)) if not selection.historical
+              else "null")
+    lines = [
+        f"{release_verify.RUN_CLAIMS_KEY}: {claims}",
+        f"{release_verify.RUN_RETURN_MODE_KEY}: '{selection.declared_return_mode}'",
+        f"{release_verify.RUN_EFFECTIVE_RETURN_MODE_KEY}: '{selection.effective_return_mode}'",
+        f"{release_verify.RUN_POLICY_VERSION_KEY}: '{selection.policy_version}'",
+        f"{release_verify.RUN_SELECTED_INSTRUMENTS_KEY}: "
+        f"{json.dumps(list(selection.selected))}",
+        f"{rcc.RUN_POLICY_BINDING_KEY}: "
+        f"{json.dumps(policy_binding, sort_keys=True)}",
+        f"{rcc.RUN_POLICY_BINDING_DIGEST_KEY}: '{binding_digest}'",
+        #: Ruling 3: "Later qualification must not silently downgrade an already
+        #: locked run's required set or calendar requirement." The locked SET is
+        #: what `selection_for_run` pins; this records what the lock EVALUATED
+        #: WITH, so a later reader can tell "qualified now" from "qualified at
+        #: lock" instead of inferring it from the two answers differing.
+    ]
+    if include_qualification:
+        lines.append(f"{rcc.RUN_QUALIFICATION_KEY}: "
+                     f"{json.dumps(qualification or {}, sort_keys=True)}")
+    return "\n".join(lines)
+
+
+def _assert_run_binding_verifies(run_uid: str, run_text: str) -> None:
+    """Parse the rendered run and run the READER's check over it.
+
+    A writer that verifies its own output with its own variables proves nothing
+    about the bytes it is about to commit. This parses the rendered frontmatter
+    the way every later reader will and hands it to
+    `release_capsule_contract.check_run_policy_binding`, so the lock refuses a
+    run whose policy binding would not verify rather than committing one.
+    """
+    parts = run_text.split("---", 2)
+    try:
+        fm = _yaml_load(parts[1]) if len(parts) >= 3 else None
+    except Exception as exc:  # noqa: BLE001 — a run we cannot parse is a refusal
+        raise LockRefused(
+            f"the rendered pipeline-run {run_uid} frontmatter does not parse "
+            f"({type(exc).__name__}: {exc}); its locked claim policy could not "
+            f"be verified before commit.") from exc
+    if not isinstance(fm, dict):
+        raise LockRefused(
+            f"the rendered pipeline-run {run_uid} has no readable frontmatter; "
+            f"its locked claim policy could not be verified before commit.")
+    problems = rcc.check_run_policy_binding(dict(fm, uid=run_uid))
+    if problems:
+        raise LockRefused(
+            f"the rendered pipeline-run {run_uid} carries a claim policy that "
+            f"does not verify:\n  " + "\n  ".join(problems))
+
+
+def _assert_entry_projection_verifies(entry_uid: str, entry_text: str,
+                                      run_uid: str, run_text: str) -> None:
+    """Read back the rendered release entry and check it against its run.
+
+    The symmetric half of `_assert_run_binding_verifies`. The lock writes two
+    records in one transaction and, until this existed, verified only one of
+    them. The entry carries the snapshot keys, the binding and the digest but
+    NOT the declaration_digest and release_plan_uid that digest was computed
+    from, so it is unverifiable standalone by design (ruling 3: the entry is a
+    projection of the same bound fact). It is checked BY COMPARISON with the
+    run, through the reader every later caller will use.
+
+    Nothing has been written yet, so this refusal costs nothing.
+    """
+    def _frontmatter(text: str, uid: str, what: str) -> dict:
+        parts = text.split("---", 2)
+        try:
+            fm = _yaml_load(parts[1]) if len(parts) >= 3 else None
+        except Exception as exc:  # noqa: BLE001 — unparseable is a refusal
+            raise LockRefused(
+                f"the rendered {what} {uid} frontmatter does not parse "
+                f"({type(exc).__name__}: {exc}); its claim policy could not be "
+                f"verified before commit.") from exc
+        if not isinstance(fm, dict):
+            raise LockRefused(
+                f"the rendered {what} {uid} has no readable frontmatter; its "
+                f"claim policy could not be verified before commit.")
+        return fm
+
+    entry_fm = _frontmatter(entry_text, entry_uid, "release entry")
+    run_fm = _frontmatter(run_text, run_uid, "pipeline-run")
+    problems = rcc.check_release_entry_policy_binding(
+        dict(entry_fm, uid=entry_uid), dict(run_fm, uid=run_uid))
+    if problems:
+        raise LockRefused(
+            f"the rendered release entry {entry_uid} does not project the "
+            f"policy its run {run_uid} records:\n  " + "\n  ".join(problems))
+
+
 def _render_run(uid: str, activation_uid: str, plan_uid: str, actor: str,
                 run_name: str, snapshot, release_uid: str = '', saga_id: str = '',
-                root_uid: str = '') -> str:
+                root_uid: str = '', selection=None, policy_binding=None,
+                binding_digest: str = '', qualification=None) -> str:
     today = time.strftime("%Y-%m-%d")
+    claim_lines = _claim_snapshot_lines(
+        selection, policy_binding or {}, binding_digest, qualification)
     return f"""---
 uid: {json.dumps(str(uid))}
 type: pipeline-run
@@ -1249,6 +1572,7 @@ release_plan_uid: '{plan_uid}'
 release_entry_uid: '{release_uid}'
 saga_id: '{saga_id}'
 run_folder: 'vault/pipeline-runs/{run_name}'
+{claim_lines}
 created: '{today}'
 modified: '{today}'
 created_by: {actor}
@@ -1260,6 +1584,13 @@ governed_by: 8dd772a0
 
 Immutable release run. Its declaration snapshot is fixed at open; the engine
 reports definition drift and never heals it (0a0a6777 §1).
+
+This run also carries the claim policy its lock evaluated (F1 §1): the declared
+claims, the declared and EFFECTIVE rehearsal return modes, the policy version,
+the selected instrument set, the evaluated binding and a digest over
+(declaration_digest, binding, release plan) that makes a later hand edit to any
+of them detectable. §6's planned-candidate path reads the claims here — from
+the locked run, not from the live plan, which can still change.
 """
 
 
@@ -1305,6 +1636,15 @@ def _emit_scope_locked(release_plan_uid: str, notes: dict, files_dir: Path) -> N
         "activation_root_uid": notes.get("activation_root_uid", ""),
         "pipeline_run_uid": notes.get("release_pipeline_run_uid", ""),
         "release_entry_uid": notes.get("release_entry_uid", ""),
+        #: F1 §1 — what this release now OWES. These three were written into
+        #: plan.notes when claims landed so the transaction's consumers would
+        #: report one evaluated policy, and this event (and the success line
+        #: below) were written before claims existed and never revisited. A
+        #: crew member reading the bus learned that a scope was locked but not
+        #: what it was locked TO.
+        "release_claims": notes.get("release_claims", []),
+        "selected_instruments": notes.get("selected_instruments", []),
+        "effective_return_mode": notes.get("effective_return_mode", ""),
     }
     studio_root = files_dir.resolve().parents[1]
     tool = studio_root / "vault" / "tools" / "tropo-emit-event.py"  # emit-event
@@ -1366,8 +1706,15 @@ def lock_release_plan(release_plan_uid: str, locked_by: str,
     except lt.LockApplyFailure as exc:
         return 2, f"PARTIAL: {exc}"
 
+    #: The operator's one line. It said what was locked and not what the
+    #: release now owes, so the person who just fired the ignition had to go
+    #: read the run to find out which instruments they had signed up for.
+    claims = ",".join(plan.notes.get("release_claims") or []) or "historical"
+    checks = ",".join(plan.notes.get("selected_instruments") or []) or "none"
     return 0, (f"{release_plan_uid} LOCKED members={plan.notes['member_count']} "
-               f"fan_in_digest={plan.notes['fan_in_digest'][:12]} journal={journal.name}")
+               f"fan_in_digest={plan.notes['fan_in_digest'][:12]} journal={journal.name} "
+               f"claims={claims} checks={checks} "
+               f"return_mode={plan.notes.get('effective_return_mode') or 'fresh-context'}")
 
 
 def main() -> int:

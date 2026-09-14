@@ -77,7 +77,7 @@ One JSON object per line, in the **exact same per-record shape** `vault/00-index
 
 ```json
 {
-  "vault_uid": "<8-char-hex>",
+  "vault_uid": "<uid>",
   "resolved_commit": "<the resolved_commit this .jsonl was derived at>",
   "derived_at": "<ISO 8601 UTC timestamp of the derivation run>",
   "record_count": 42

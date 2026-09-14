@@ -11,8 +11,8 @@ locked_at: 2026-05-01
 owner: argus
 created: 2026-05-01
 created_by: argus-a41
-modified: 2026-05-11
-modified_by: argus-a55
+modified: "2026-09-10"
+modified_by: "argus-a177"
 schema_version: 2
 governed_by: 222873b9
 history_file: 2207c655
@@ -43,6 +43,7 @@ tags:
   - sa-record-shape
 subsystem_hub:
   - 99ed55fd
+s5_uid_rule_sweep_2026_09_05: "Bounded S5 UID guidance amendment under locked spec f0152efa4cd6, implementing Mike's 2026-09-05 ruling to use the uid as minted / per core check 1. By argus-a177, 2026-09-10. Capsule versions, locks, enums, lifecycle declarations, histories and templates preserved. Prior modification attribution: {'modified': '2026-05-11', 'modified_by': 'argus-a55'}."
 ---
 
 # activation-log — Capsule Definition v1.1
@@ -76,7 +77,7 @@ Activation-log records live at `agents/sa/<name>/activation-log/<NNN>-*.md` and 
 
 | Core field | Applied to activation-log records? | How |
 |---|---|---|
-| `uid` | Yes | 8-hex, unique, immutable. Required for cross-document citation. |
+| `uid` | Yes | the uid as minted, unique, immutable. Required for cross-document citation. |
 | `type` | **Not present on records** | Records do not carry `type:`; `agent:` is the discriminator. |
 | `status` | Yes | This capsule's 4-state machine (`dispatched / complete / complete-via-salvage / blocked`). |
 | `stage` | **Not applicable** | Records are per-spawn audit, not stage-bucket pipeline entries. |
@@ -92,7 +93,7 @@ Activation-log records live at `agents/sa/<name>/activation-log/<NNN>-*.md` and 
 
 | Field | Type | Constraint |
 |---|---|---|
-| `uid` | string (8-hex) | Stable identifier; required for cross-document citation (e.g., release.capsule v3.1's `verification_artifacts:` array). |
+| `uid` | string (per core check 1) | Stable identifier; required for cross-document citation (e.g., release.capsule v3.1's `verification_artifacts:` array). |
 | `record` | integer | Sequential per-agent number. MUST equal `<NNN>` prefix in filename (zero-padded compare). |
 | `agent` | string | sa.\* agent class — full `sa.<slug>` form. MUST match parent folder name. |
 | `mode` | enum | `A-LIVE` / `B-BATCH`. Per [sa/CAPSULE.md (e863a1e0)](../../vault/files/e863a1e0.md) §Spawn Modes. |
@@ -219,7 +220,7 @@ dispatched ──→ complete                  (agent writes [DONE] cleanly)
 
 ### Validation Checks
 
-1. `uid` is 8-hex, unique in registry.
+1. `uid` is the uid as minted, unique in registry.
 2. `record` is positive integer; matches `<NNN>` prefix in filename (zero-padded compare).
 3. `agent` is a registered sa.\* class name (with `sa.` prefix); matches parent folder.
 4. `mode` ∈ {`A-LIVE`, `B-BATCH`}.

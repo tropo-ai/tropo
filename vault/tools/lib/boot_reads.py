@@ -14,6 +14,7 @@ from pathlib import Path
 import re
 import secrets
 import shlex
+import subprocess
 import sys
 from .boot_identity import find_activation_file, parse_frontmatter, extract_section
 
@@ -48,6 +49,68 @@ def receipt_path(root, session):
     return root / '.tropo/flags' / ('boot-read-receipt-' + digest(session.encode()) + '.jsonl')
 
 
+def git_origin(root):
+    """The folder's `origin` URL, or '' when it has none (not a repo, no remote, no git)."""
+    try:
+        out = subprocess.run(['git', '-C', str(root), 'remote', 'get-url', 'origin'],
+                             capture_output=True, text=True, timeout=10,
+                             env={k: v for k, v in os.environ.items() if not k.startswith('GIT_')})
+    except (OSError, subprocess.SubprocessError):
+        return ''
+    return out.stdout.strip() if out.returncode == 0 else ''
+
+
+def same_studio(observed_root, work_root, agent=None):
+    """Is `work_root` the observed Studio, or that Studio's own `.crew/<slug>` clone?
+
+    ONE-AGENT-ONE-CLONE (WAKE-DISCIPLINE d2bb4dda v1.2.0): the folder the human
+    launches from is the resident's live tree, and every other co-resident agent
+    works in `<parent>/.crew/<slug>`, a reference clone on `main`. The session
+    hook runs in the launch folder, so it observes THAT root; the agent's own
+    tools resolve THEIR root, the clone. Until 2026-09-13 every observer-backed
+    reader compared the two with plain equality and refused, so a clone boot got
+    no read window and no session binding, and — once retirement read the same
+    binding — a clone retire refused too (task f015eb7acf96; three Talos boots
+    and one retire paid it). This is the one predicate both readers now ask.
+
+    Admitted: the observed root itself; or a folder whose parent is named
+    `.crew` and sits beside the observed root's parent, whose `origin` is the
+    observed root's `origin`, and — when an agent is named — whose folder name
+    is that agent's slug, so one agent's clone can never bind another's
+    generation. Nothing else: not a foreign clone, not a sibling folder, not a
+    subfolder.
+    """
+    observed = Path(observed_root).resolve()
+    work = Path(work_root).resolve()
+    if observed == work:
+        return True
+    if work.parent.name != '.crew' or work.parent.parent != observed.parent:
+        return False
+    if agent is not None and work.name != agent:
+        return False
+    origin = git_origin(work)
+    return bool(origin) and origin == git_origin(observed)
+
+
+def observed_home(root, agent=None):
+    """The folder the session hook observed — where this session's journal lives.
+
+    `root` is the caller's work root. With no hook environment the work root is
+    its own home (the scratch and pre-hook cases). With one, the home is the
+    hook's root, and the work root must be that Studio or its `.crew/<slug>`
+    clone (`same_studio`); anything else is not this session's Studio and is
+    refused with the same words as before.
+    """
+    root = Path(root).resolve()
+    env_root = os.environ.get('TROPO_BOOT_READ_ROOT')
+    if not env_root:
+        return root
+    home = Path(env_root).resolve()
+    if not same_studio(home, root, agent):
+        raise ValueError('root differs from hook environment')
+    return home
+
+
 @contextmanager
 def journal(root, session, receipt=None):
     if fcntl is None:
@@ -73,6 +136,22 @@ def journal(root, session, receipt=None):
             os.fsync(f.fileno())
             rows.append(row)
         yield rows, append
+
+
+def bind_generation(root, session, fields):
+    """Append one immutable issued-generation binding; read windows ignore it."""
+    with journal(root, session) as (data, append):
+        if not any(r.get('kind') == 'session_start' for r in data):
+            raise ValueError('missing SessionStart evidence')
+        previous = [r for r in data if r.get('kind') == 'generation_binding']
+        if previous:
+            if any(any(r.get(k) != fields.get(k) for k in
+                       ('agent', 'generation', 'activation_run', 'run_identity_hash', 'work_root'))
+                   for r in previous):
+                raise ValueError('conflicting generation binding; not overwritten')
+            return False
+        append('generation_binding', **fields)
+        return True
 
 
 def active_window(rows):
@@ -194,11 +273,17 @@ def observe(verb, payload, root):
         path = inp.get('file_path')
         if not isinstance(path, str):
             raise ValueError('missing Read file_path')
-        rel = relative(root, cwd / path)
         active = active_window(rows)
+        # A window begun from a `.crew/<slug>` clone names its work root; the
+        # Reads that window declares are that clone's files, so they are made
+        # relative to it, not to the launch folder the hook runs in. A window
+        # begun from the observed root itself, and every read outside a window,
+        # resolves against the root exactly as before.
+        base = Path(active['work_root']).resolve() if active and active.get('work_root') else root
+        rel = relative(base, cwd / path)
         append('read', path=rel, window_id=active['window_id'] if active else None,
                tool_use_id=payload.get('tool_use_id'), offset=inp.get('offset'), limit=inp.get('limit'),
-               **coverage(root / rel, response))
+               **coverage(base / rel, response))
     return 'Read observation recorded'
 
 
@@ -211,13 +296,17 @@ def report(args):
     if not session:
         raise ValueError('no harness session identity')
     env_session = os.environ.get('TROPO_BOOT_READ_SESSION_ID')
-    env_root = os.environ.get('TROPO_BOOT_READ_ROOT')
     if env_session and session != env_session:
         raise ValueError('session differs from hook environment')
-    if env_root and Path(env_root).resolve() != root:
-        raise ValueError('root differs from hook environment')
+    # The journal lives where the hook observed (the launch folder); the manifest
+    # and the declared files are read at the work root, which may be that
+    # folder's `.crew/<slug>` clone (`same_studio`). A begin from a clone records
+    # its work root on the window so the Read observer resolves paths against it.
+    home = observed_home(root, args.agent)
     binding, items = manifest_for(root, args.manifest, args.agent)
-    with journal(root, session, args.receipt) as (rows, append):
+    if home != root:
+        binding = dict(binding, work_root=str(root))
+    with journal(home, session, args.receipt) as (rows, append):
         if not any(r['kind'] == 'session_start' for r in rows):
             raise ValueError('missing SessionStart marker')
         if args.begin:
@@ -298,6 +387,7 @@ def report_main(default_root):
     p.add_argument('--begin', action='store_true')
     p.add_argument('--audit', action='store_true')
     p.add_argument('--json', action='store_true')
+    p.add_argument('--generation', help='explicit issued target for current orient delivery')
     args = p.parse_args()
     try:
         if args.begin and (args.audit or args.window_id):
@@ -305,12 +395,20 @@ def report_main(default_root):
         result = report(args)
     except Exception as exc:
         result = dict(status='unobservable', summary=str(exc))
+    if args.agent and not args.begin and not args.audit:
+        try:
+            from lib.orient_boot_current import ensure_boot_delivery
+            result['orient_delivery'] = ensure_boot_delivery(Path(args.vault_root), args.agent, args.generation)
+        except Exception as error:
+            result['orient_delivery'] = dict(status='unavailable', reason=str(error), recovery_attempted=False, observed_reads=False, use=None)
     if args.json:
         print(json.dumps(result))
     else:
         for row in result.get('items', []):
             print(row['id'] + ': ' + row['status'])
         print(result['summary'])
+        if 'orient_delivery' in result:
+            print('Orient delivery: ' + json.dumps(result['orient_delivery']))
     return 0
 
 

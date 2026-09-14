@@ -36,6 +36,11 @@ import sys
 import tempfile
 import unittest
 
+if __package__:
+    from .test_compact_continue import fixture_env
+else:
+    from test_compact_continue import fixture_env
+
 REPO = pathlib.Path(__file__).resolve().parents[3]
 LINEAGE = REPO / "vault" / "tools" / "tropo-lineage.py"
 CANONICAL = REPO / "vault" / "playbooks" / "e2c7d185.md"
@@ -80,6 +85,7 @@ class TempStudio(unittest.TestCase):
 
     def setUp(self):
         self.studio = pathlib.Path(tempfile.mkdtemp(prefix="retire189-"))
+        self.born_generations = {}  # populated only from this fixture's successful birth results
         (self.studio / "vault" / "agents").mkdir(parents=True)
         (self.studio / "vault" / "tools").mkdir(parents=True, exist_ok=True)
 
@@ -106,7 +112,7 @@ class TempStudio(unittest.TestCase):
 
     def lineage(self, *args, expect_ok=True):
         cmd = [sys.executable, str(LINEAGE), "--root", str(self.studio), *args]
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=90)
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=90, env=fixture_env())
         if expect_ok:
             self.assertEqual(
                 p.returncode, 0,
@@ -118,10 +124,14 @@ class TempStudio(unittest.TestCase):
         return p.returncode, parsed, p.stderr
 
     def born(self, slug="probe", by="mike", **kw):
-        return self.lineage("born", "--agent", slug, "--by", by, **kw)
+        result = self.lineage("born", "--agent", slug, "--by", by, **kw)
+        if result[0] == 0:
+            self.born_generations[slug] = result[1]["generation"]
+        return result
 
-    def retire(self, slug="probe", letter=None, **kw):
-        args = ["retire", "--agent", slug]
+    def retire(self, slug="probe", letter=None, generation=None, **kw):
+        target = generation if generation is not None else self.born_generations[slug]
+        args = ["retire", "--agent", slug, "--generation", target]
         if letter is not None:
             path = self.studio / "letter.md"
             path.write_text(letter, encoding="utf-8")

@@ -451,8 +451,6 @@ class FreezeContractTests(unittest.TestCase):
         )
 
 
-if __name__ == "__main__":
-    unittest.main(verbosity=2)
 
 
 # ===========================================================================
@@ -524,11 +522,37 @@ class GatePhaseTests(unittest.TestCase):
 
     def test_a_registered_gate_no_phase_reaches_is_reported(self):
         registry = self.rg.GateRegistry()
+        # F1 §4 construction-site update: a registered gate owes the
+        # requirements table harm / result_meaning / cure, so a fixture gate
+        # says it is a fixture rather than rendering three empty cells.
         registry.register(self.rg.Gate(
             "late", "test", ("frozen_package",),
-            lambda ctx: self.rg.GateOutcome("late", self.rg.VERDICT_PASS)))
+            lambda ctx: self.rg.GateOutcome("late", self.rg.VERDICT_PASS),
+            harm="fixture gate: coverage test, no real harm",
+            result_meaning="fixture gate: the scheduling is the subject",
+            cure="fixture gate: read the test that registered it"))
         self.assertEqual(
             [g.gate_id for g in registry.unreached_gates(["lock-static"])], ["late"])
+
+    def _complete_lock_static_fixture(self, root: Path):
+        """Give a fixture the two files whose ABSENCE is itself a refusal.
+
+        `build-covenant-floor` and `build-no-absolute-paths` both refuse when
+        their subject is missing — deliberately, so a gate cannot be skipped by
+        deleting what it reads. This fixture predates that rule and carried
+        neither file, so the "clean tree exits OK" arm below asked for EXIT_OK
+        from a tree that correctly refuses.
+
+        Nobody noticed because this whole class sat after a misplaced
+        `if __name__ == "__main__"` block and never ran on a direct invocation.
+        """
+        tools = root / "vault" / "tools"
+        (tools / "tests").mkdir(parents=True, exist_ok=True)
+        (tools / "tests" / "test_clean_update_floor.py").write_text(
+            "#!/usr/bin/env python3\nimport sys\nprint('floor stub PASS')\n"
+            "sys.exit(0)\n", encoding="utf-8")
+        scanner = STUDIO_ROOT / "vault" / "tools" / "tropo-validate-no-absolute-paths.py"
+        shutil.copy2(scanner, tools / scanner.name)
 
     def test_the_preflight_cli_keeps_refusal_and_operational_distinct(self):
         """Local plant: a violating shipped tool, then a raising verifier."""
@@ -540,6 +564,7 @@ class GatePhaseTests(unittest.TestCase):
         (clean / "vault" / "tools" / "tropo-probe.py").write_text(
             header + "\nfrom __future__ import annotations\n\n\ndef p(v: str | None = None):\n    return v\n",
             encoding="utf-8")
+        self._complete_lock_static_fixture(clean)
         self.assertEqual(
             self.cli.main(["--phase", "lock-static", "--vault", str(clean)]),
             self.cli.EXIT_OK)
@@ -549,6 +574,7 @@ class GatePhaseTests(unittest.TestCase):
         (dirty / "vault" / "tools").mkdir(parents=True)
         (dirty / "vault" / "tools" / "tropo-probe.py").write_text(
             header + "\n\ndef p(v: str | None = None):\n    return v\n", encoding="utf-8")
+        self._complete_lock_static_fixture(dirty)
         self.assertEqual(
             self.cli.main(["--phase", "lock-static", "--vault", str(dirty)]),
             self.cli.EXIT_REFUSED)
@@ -558,7 +584,11 @@ class GatePhaseTests(unittest.TestCase):
         def explode(_ctx):
             raise TimeoutError("provider did not answer")
 
-        registry.register(self.rg.Gate("flaky", "provider", ("release_plan",), explode))
+        registry.register(self.rg.Gate(
+            "flaky", "provider", ("release_plan",), explode,
+            harm="fixture gate: taxonomy test, no real harm",
+            result_meaning="fixture gate: OPERATIONAL-ERROR is the subject",
+            cure="fixture gate: read the test that registered it"))
         outcome = registry.run_phase("lock-static", {"release_plan": "p"})[0]
         self.assertEqual(outcome.failure_kind, self.rg.FAILURE_OPERATIONAL)
         self.assertNotEqual(self.cli.EXIT_REFUSED, self.cli.EXIT_OPERATIONAL)
@@ -1061,3 +1091,7 @@ class ResumableSagaTests(unittest.TestCase):
         self.assertIn("completion_verification", rs.CHECKPOINTS_BY_ID)
         for checkpoint in rs.CHECKPOINTS_BY_ID.values():
             self.assertNotIn("completion_verification", checkpoint.depends_on)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

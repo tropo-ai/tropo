@@ -86,8 +86,10 @@ class ThePackagePathConsultsTheFreezeGate(unittest.TestCase):
         # The first version of this test did that and stayed green when the
         # gate was planted after the zip -- measuring the definition's position
         # and calling it ordering.
+        # F1 step 5b: the authority also returns the leg-wait record the
+        # candidate payload carries, so the call site binds three names.
         gate = source.index(
-            "_stage6_identity, _stage6_states = stage6_package_authority(")
+            "_stage6_identity, _stage6_states, _stage6_legs = stage6_package_authority(")
         zip_call = source.index("step_11_zip_and_upload(build_dir, new_version, dist_dir, DRY_RUN)")
         self.assertLess(
             gate, zip_call,
@@ -109,7 +111,8 @@ class ThePackagePathConsultsTheFreezeGate(unittest.TestCase):
             "the freeze gate by omitting the argument",
         )
         gate_line = re.search(
-            r"_stage6_identity, _stage6_states = stage6_package_authority\(activation_uid\)",
+            r"_stage6_identity, _stage6_states, _stage6_legs = "
+            r"stage6_package_authority\(activation_uid\)",
             source)
         self.assertIsNotNone(
             gate_line, "the gate is not called with the activation argument")

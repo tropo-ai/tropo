@@ -85,7 +85,7 @@ If the memory write went to `.claude/` instead of Tropo, Step 5 destroys it. Tha
 ### Phase 2 — Execute the memory write
 
 3. **Invoke `tropo-memory-write` for a test pin.** Use scope=agent (or the scope under test). Follow the skill steps to:
-   - Generate a test UID (e.g., `openssl rand -hex 4` → store as `TEST_UID`)
+   - Generate a test UID through `python3 vault/tools/tropo-mint-id.py --kind file` → store the output as `TEST_UID`
    - Write the entry file at `agents/<agent_slug>/.tropo-capsule/memory/entries/<TEST_UID>.md` with:
 
      ```yaml

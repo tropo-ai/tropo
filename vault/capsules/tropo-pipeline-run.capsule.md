@@ -11,8 +11,8 @@ supersedes_version: '2.1'
 tier: vault
 author: argus
 created: 2026-04-23
-modified: 2026-08-12
-modified_by: talos-t41
+modified: "2026-09-10"
+modified_by: "argus-a177"
 status: active
 last_locked_at: 2026-05-05
 last_locked_by: argus-a46
@@ -53,6 +53,7 @@ tags:
   - otel-genai
   - shielda-dispositions
   - trust-gradient
+s5_uid_rule_sweep_2026_09_05: "Bounded S5 UID guidance amendment under locked spec f0152efa4cd6, implementing Mike's 2026-09-05 ruling to use the uid as minted / per core check 1. By argus-a177, 2026-09-10. Capsule versions, locks, enums, lifecycle declarations, histories and templates preserved. Prior modification attribution: {'modified': '2026-08-12', 'modified_by': 'talos-t41'}."
 ---
 
 # pipeline-run — Capsule Definition v2.0
@@ -82,7 +83,7 @@ Failure mode prevented: pipeline definitions and pipeline executions conflated i
 
 | Field | Type | Constraint |
 |---|---|---|
-| `uid` | 8-hex | Per core |
+| `uid` | the uid as minted | Per core |
 | `type` | literal | `pipeline-run` |
 | `name` | string | ≤120 chars; human-readable (e.g., "Release v1.4") |
 | `pipeline` | UID | Pipeline definition this run executes. Must resolve to `type: pipeline` entry. |
@@ -98,7 +99,7 @@ Failure mode prevented: pipeline definitions and pipeline executions conflated i
 | `current_step_entered_at` | ISO date | Updated on each step transition |
 | `binding` | path | Optional path to vault binding file (inherited from playbook-run; may be unused for pure pipeline-runs) |
 | **`run_folder`** | path | **(REQUIRED at v2.0)** Canonical path `argo-os/vault/pipeline-runs/<pipeline-name>-<activation-uid>-<date>/`. v1.4-shape entries continue to validate against v1.4 default; v2.0-shape entries (those with any v2.0 field) MUST declare `run_folder:` explicitly. Pipeline-runtime.py writes the field at activation_contract_locked time; the value is part of the immutable activation contract. |
-| **`substrate_authored_by`** | UID | **(REQUIRED NEW at v2.0)** 8-hex UID of the v1.4-shape activation entry (type:activation, activation_class:pipeline) that pipeline-activate.py wrote for the substrate-authoring lineage of this pipeline-run. Two-entry vault substrate model: pipeline-activate.py preserves v1.4-shape behavior (writes type:activation entries for substrate-authoring); pipeline-runtime.py writes type:pipeline-run entries (v2.0-shape; this field links back to the substrate-authoring entry). v1.4-shape entries don't carry this field. |
+| **`substrate_authored_by`** | UID | **(REQUIRED NEW at v2.0)** UID per core check 1 of the v1.4-shape activation entry (type:activation, activation_class:pipeline) that pipeline-activate.py wrote for the substrate-authoring lineage of this pipeline-run. Two-entry vault substrate model: pipeline-activate.py preserves v1.4-shape behavior (writes type:activation entries for substrate-authoring); pipeline-runtime.py writes type:pipeline-run entries (v2.0-shape; this field links back to the substrate-authoring entry). v1.4-shape entries don't carry this field. |
 
 ### Optional Frontmatter (preserved from v1.4 unless noted)
 

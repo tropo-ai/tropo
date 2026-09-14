@@ -333,6 +333,12 @@ def validate_locked_request_body(task: str, value: object) -> bytes:
     return llm.validate_locked_request_body(task, value)
 
 
+def validate_response_format_policy(task, response_format, policy, admission_mode=PRODUCTION_ADMISSION):
+    llm.locked_output_config(task,response_format)
+    if response_format is not None and (admission_mode!=PRODUCTION_ADMISSION or response_format not in policy.response_formats):
+        raise PolicyError("response format capability is not enabled by canonical policy")
+
+
 @dataclass(frozen=True)
 class RunBinding:
     run_uid: str
@@ -363,6 +369,7 @@ class MeteredModelResult:
     model: str
     usage: dict[str, object]
     receipt: ModelReceipt
+    stop_reason: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -395,6 +402,7 @@ def quote_request_admission(
     system: str,
     model: str,
     ceiling_nano_usd: int,
+    response_format: str | None = None,
 ) -> RequestAdmissionQuote:
     """Serialize and price exactly once with the production gate arithmetic."""
 
@@ -403,6 +411,7 @@ def quote_request_admission(
         messages,
         max_tokens=max_tokens,
         system=system,
+        response_format=response_format,
     )
     worst_case = worst_case_request_cost_nano_usd(
         model,
@@ -689,6 +698,12 @@ def _now(clock: Callable[[], datetime] | None) -> datetime:
     return value
 
 
+# The one provider step that needs this machine's `anthropic` SDK, captured at
+# import (f0159f2838d4). An injected `provider_call`, or a double patched over
+# `llm.call_locked`, asks no SDK anything, so only this step is SDK-checked.
+_SDK_BACKED_CALL_LOCKED = llm.call_locked
+
+
 def _call(
     task: str,
     messages: list[dict],
@@ -704,6 +719,8 @@ def _call(
     reservation_id_factory: Callable[[], str] | None = None,
     environment: Mapping[str, str] | None = None,
     approved_ceiling_nano_usd: int | None = None,
+    response_observer=None,
+    response_format: str | None = None,
 ) -> MeteredModelResult | ModelRefusal:
     """Shared reserve/call/reconcile implementation for both admission modes."""
     if admission_mode not in {PRODUCTION_ADMISSION, CANARY_ADMISSION}:
@@ -724,6 +741,10 @@ def _call(
         route = policy.route(task)
     except PolicyError as exc:
         return _refusal("UNKNOWN_TASK", str(exc))
+    try:
+        validate_response_format_policy(task,response_format,policy,admission_mode)
+    except (ValueError,PolicyError) as exc:
+        return _refusal("RESPONSE_FORMAT_NOT_ENABLED",str(exc))
     if admission_mode == PRODUCTION_ADMISSION:
         if not policy.production_enabled:
             detail = "; ".join(policy.disabled_reasons) or "production is disabled"
@@ -787,6 +808,7 @@ def _call(
             system=system,
             model=route.model,
             ceiling_nano_usd=ceiling_nano_usd,
+            response_format=response_format,
         )
         worst_case = admission_quote.worst_case_nano_usd
     except (ValueError, MeteringContractError) as exc:
@@ -796,6 +818,20 @@ def _call(
             "PER_CALL_LIMIT",
             "exact worst-case request cost exceeds the locked per-call ceiling",
         )
+    if (provider_call or llm.call_locked) is _SDK_BACKED_CALL_LOCKED:
+        # f0159f2838d4: the SDK is optional for the Studio and required for the
+        # real provider call. This is the last local, $0 gate: every refusal
+        # above still stands after an install, so it is reported first (and
+        # keeps its Stage C classification), and the install remedy is named
+        # only when it is what stands between the operator and the call. It is
+        # also before the reservation: found only at call_locked(), a missing
+        # package left a retained worst-case reservation for a call that never
+        # happened.
+        missing_sdk = llm.sdk_unavailable_reason(
+            f"the Distiller metered model call ({task})"
+        )
+        if missing_sdk:
+            return _refusal("PROVIDER_SDK_UNAVAILABLE", missing_sdk)
 
     try:
         day = daily_spend.utc_day(_now(clock))
@@ -827,6 +863,7 @@ def _call(
                 segment_classes=canonical_segments,
                 worst_case_nano_usd=worst_case,
                 monthly_ceiling_nano_usd=policy.monthly_ceiling_nano_usd,
+                **({"request_sha256":admission_quote.request_sha256} if response_format is not None else {}),
             )
 
         if admission_mode == CANARY_ADMISSION:
@@ -890,6 +927,7 @@ def _call(
             max_tokens=max_tokens,
             system=system,
             metering_context=context,
+            **({"response_format":response_format} if response_format is not None else {}),
         )
     except Exception as exc:
         return _refusal(
@@ -905,6 +943,27 @@ def _call(
             reservation_id=reservation_id,
             retained=True,
         )
+    if response_observer is not None:
+        # Trusted in-process evidence consumer only. No headers, virtual/real
+        # keys or client objects cross this boundary. Observe before parsing or
+        # usage/model refusal, so rejected original text is not lost.
+        try:
+            response_observer({'kind':'model-response', 'task':task,
+                'text':response.text, 'response_model':response.model,
+                'stop_reason':response.stop_reason,
+                'expected_model':route.model, 'reservation_id':reservation_id,
+                'run_uid':binding.run_uid, 'policy_uid':policy.uid, 'policy_version':policy.version,
+                'utc_day':day, 'segment_classes':list(canonical_segments),
+                'reserved_nano_usd':worst_case,
+                'request_sha256':admission_quote.request_sha256,
+                'request_bytes':admission_quote.request_bytes,
+                'approved_ceiling_nano_usd':ceiling_nano_usd,
+                'usage':{k:v for k,v in response.usage.items() if k in {
+                    'input_tokens','output_tokens','cache_read_input_tokens','cache_creation_input_tokens',
+                    'service_tier','inference_geo'}} if isinstance(response.usage,dict) else None})
+        except Exception:
+            return _refusal('RESPONSE_EVIDENCE_FAILED', 'Original-response evidence could not be retained',
+                            reservation_id=reservation_id, retained=True)
     if response.model != route.model:
         return _refusal(
             "MODEL_SUBSTITUTION",
@@ -946,6 +1005,7 @@ def _call(
         text=response.text,
         model=response.model,
         usage=dict(response.usage),
+        stop_reason=response.stop_reason,
         receipt=ModelReceipt(
             reservation_id=reservation_id,
             utc_day=day,
@@ -976,6 +1036,8 @@ def call(
     reservation_id_factory: Callable[[], str] | None = None,
     environment: Mapping[str, str] | None = None,
     approved_ceiling_nano_usd: int | None = None,
+    response_observer=None,
+    response_format: str | None = None,
 ) -> MeteredModelResult | ModelRefusal:
     """Attempt one production route or return a typed, non-escalating refusal."""
     return _call(
@@ -992,6 +1054,8 @@ def call(
         reservation_id_factory=reservation_id_factory,
         environment=environment,
         approved_ceiling_nano_usd=approved_ceiling_nano_usd,
+        response_observer=response_observer,
+        response_format=response_format,
     )
 
 

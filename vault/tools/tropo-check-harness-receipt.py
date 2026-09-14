@@ -25,7 +25,9 @@ gate checks that someone said the right words.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import importlib.util
+import json
 import sys
 from pathlib import Path
 
@@ -86,6 +88,19 @@ def find_harness_receipt(events, release_run_uid: str, candidate_sha256: str) ->
         if str(data.get("candidate_sha256") or "") != candidate_sha256:
             continue
         candidates.append(data)
+
+    # New adopted histories use the same precedence as freeze/publish. Keep
+    # original legacy checking unchanged; do not count an attestation history
+    # as multiple executions merely because it includes a resolved disposition.
+    if any(row.get('origin') == 'candidate-only' for row in candidates):
+        try:
+            _winner, raw = release_verify.decide_instrument_history(
+                [(release_verify.validate_receipt(row), row) for row in candidates],
+                instrument='release-harness', expected_sha256=candidate_sha256,
+                release_run_uid=release_run_uid)
+        except release_verify.VerifyRefusal as exc:
+            raise HarnessEvidenceRefusal(str(exc)) from exc
+        candidates = [raw]
 
     # An authorized skip writes a receipt with verdict `skipped` into the same
     # set (Mike-ruled 2026-09-09). That is an EXCUSAL the freeze and the fire
@@ -156,7 +171,89 @@ def find_harness_receipt(events, release_run_uid: str, candidate_sha256: str) ->
             f"the harness reported {receipt.verdict!r}. A present receipt is "
             f"not a passing one."
         )
-    return receipt.as_dict()
+    result = receipt.as_dict()
+    for key in ("origin", "attested_by", "attested_at", "attempt_id", "candidate_attempt_ref",
+                "execution", "adoption_evidence"):
+        if key in candidates[0]:
+            result[key] = candidates[0][key]
+    return result
+
+
+
+def capture_adoption_evidence(record: dict, evidence_dir: Path) -> dict:
+    """Use the scenario verifier's one consumed-proof inventory, never a second scanner."""
+    from lib import candidate_scenario
+    capture = getattr(candidate_scenario, 'evidence_fingerprint', None)
+    if capture is None:
+        raise HarnessEvidenceRefusal('complete consumed-evidence fingerprint unavailable; adoption cannot qualify')
+    try:
+        result = capture(record, Path(evidence_dir))
+    except Exception as exc:
+        raise HarnessEvidenceRefusal(f'consumed candidate evidence unavailable: {exc}') from exc
+    if (not isinstance(result, dict) or result.get('schema_version') != 1
+            or not isinstance(result.get('files'), list) or not result['files']):
+        raise HarnessEvidenceRefusal('scenario verifier returned no consumed-evidence fingerprint')
+    return result
+
+
+def validate_adoption_evidence(receipt: dict, fm: dict) -> dict:
+    """Bind original execution and the full retained proof to this wrapper and receipt."""
+    from lib._identity import _resolve_principal_uid
+    from lib import release_verify
+    if receipt.get('origin') != 'candidate-only' or fm.get('origin') != 'candidate-only':
+        raise HarnessEvidenceRefusal('adoption origin disagrees between receipt and wrapper')
+    if (fm.get('type') != 'test-run' or fm.get('verdict') != 'pass'
+            or fm.get('status') != 'done' or fm.get('stage') != 'done'
+            or fm.get('evidence_for_instruments') != ['release-harness']):
+        raise HarnessEvidenceRefusal('adoption wrapper no longer describes a completed harness attestation')
+    reference = receipt.get('candidate_attempt_ref')
+    if not isinstance(reference, dict) or reference != fm.get('candidate_attempt_ref'):
+        raise HarnessEvidenceRefusal('adoption receipt and wrapper disagree on the retained attempt')
+    evidence_dir = Path(str(reference.get('evidence_dir') or ''))
+    path = evidence_dir / 'scenario-record.json'
+    if not reference.get('evidence_dir') or not path.is_file():
+        raise HarnessEvidenceRefusal(f'retained record {path} is unavailable, not verified')
+    raw = path.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != reference.get('record_sha256'):
+        raise HarnessEvidenceRefusal('retained scenario record changed after it was adopted')
+    try:
+        record = json.loads(raw)
+    except (ValueError, TypeError) as exc:
+        raise HarnessEvidenceRefusal('retained scenario record is unreadable') from exc
+    execution = record.get('execution')
+    if not isinstance(execution, dict) or not execution.get('executor_principal_uid') or not execution.get('executor'):
+        raise HarnessEvidenceRefusal('original scenario execution provenance is unavailable')
+    root = TOOLS.parent.parent
+    principal = _resolve_principal_uid(str(execution['executor']), root)
+    attester = _resolve_principal_uid(str(receipt.get('attested_by') or ''), root)
+    if principal != execution['executor_principal_uid'] or principal is None or attester is None or principal == attester:
+        raise HarnessEvidenceRefusal('original executor/attester identity or independence cannot be verified')
+    if execution != receipt.get('execution') or execution != fm.get('execution'):
+        raise HarnessEvidenceRefusal('original execution provenance differs from the attestation')
+    for field, expected in (
+        ('executed_by', execution['executor']), ('attested_by', receipt.get('attested_by')),
+        ('started_at', (record.get('times') or {}).get('started_at')),
+        ('completed_at', (record.get('times') or {}).get('completed_at')),
+        ('attested_at', receipt.get('attested_at')),
+        ('scenario_version', record.get('scenario_version')),
+        ('return_coverage', (record.get('outcome') or {}).get('return_coverage')),
+    ):
+        if fm.get(field) != expected:
+            raise HarnessEvidenceRefusal(f'adoption wrapper disagrees with original {field}')
+    if (receipt.get('executor_or_attester') != execution['executor']
+            or receipt.get('started_at') != fm.get('started_at')
+            or receipt.get('completed_at') != fm.get('completed_at')
+            or receipt.get('attempt_id') != reference.get('attempt_id')
+            or record.get('candidate_sha256') != receipt.get('candidate_sha256')
+            or record.get('scenario_version') != release_verify.contract_version_for('release-harness')
+            or receipt.get('scenario_version') != record.get('scenario_version')):
+        raise HarnessEvidenceRefusal('adoption receipt differs from original execution or current scenario contract')
+    proof = receipt.get('adoption_evidence')
+    if not isinstance(proof, dict) or not proof or proof != fm.get('adoption_evidence'):
+        raise HarnessEvidenceRefusal('adoption has no matching consumed-evidence fingerprint')
+    if capture_adoption_evidence(record, evidence_dir) != proof:
+        raise HarnessEvidenceRefusal('consumed candidate evidence changed after verification/adoption')
+    return record
 
 
 def resolve_evidence(receipt: dict, read_entry) -> dict:
@@ -220,6 +317,11 @@ def resolve_evidence(receipt: dict, read_entry) -> dict:
                 f"receipt claims {str(expected)[:12]}; the two do not describe "
                 f"the same run"
             )
+    if (fm.get("origin") == "candidate-only" or receipt.get("origin") == "candidate-only"
+            or "candidate_attempt_ref" in receipt):
+        record = validate_adoption_evidence(receipt, fm)
+        return {"uid": uid, "owner": owner or executed_by,
+                "return_coverage": record['outcome']['return_coverage']}
     return {"uid": uid, "owner": owner or executed_by}
 
 
@@ -257,6 +359,25 @@ def check(activation_uid: str) -> dict:
 
     receipt = find_harness_receipt(events, run_uid, str(active["candidate_sha256"]))
     evidence = resolve_evidence(receipt, runtime.read_vault_entry)
+    if receipt.get('origin') == 'candidate-only':
+        from lib import release_applicability as applicability, release_verify
+        context = applicability.bound_policy(events, run['frontmatter'], activation_uid=activation_uid,
+            run_uid=run_uid, release_root_uid=runtime.RELEASE_PIPELINE_ROOT_UID,
+            declared_pipeline_uid=applicability.declared_pipeline_uid(activation.get('frontmatter'), events) or None)
+        if context.status != applicability.CONTEXT_VERIFIED:
+            raise HarnessEvidenceRefusal('adopted evidence requires the current verified release policy binding')
+        binding = context.binding or {}
+        if 'release-harness' not in (binding.get('selected') or []):
+            raise HarnessEvidenceRefusal('release-harness is not selected by the current bound policy')
+        rehearsal = _load('q9_adoption_coverage', 'tropo-candidate-rehearsal.py')
+        coverage = next((key for key, value in release_verify.RETURN_MODE_COVERAGE.items()
+                         if value == evidence.get('return_coverage')), '')
+        ok, reason = rehearsal.evidence_satisfies(binding.get('effective_return_mode'), {
+            'candidate_sha256': receipt['candidate_sha256'], 'scenario_version': receipt['scenario_version'],
+            'coverage': coverage, 'passed': True, 'adapter_kind': 'real', 'status': 'completed'},
+            receipt['candidate_sha256'], release_verify.contract_version_for('release-harness'))
+        if not ok:
+            raise HarnessEvidenceRefusal(f'adopted return coverage no longer satisfies the bound run: {reason}')
     return {"run": run_uid, "candidate_sha256": receipt["candidate_sha256"],
             "evidence": evidence}
 

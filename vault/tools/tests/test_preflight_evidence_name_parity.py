@@ -1,129 +1,199 @@
 #!/usr/bin/env python3
-"""The PREFLIGHT gate must read the file the preflight writer writes.
+"""The publisher's real fire journal feeds the PREFLIGHT sequence stage.
 
-THE INCIDENT (2026-08-31). `write_evidence` created ``preflight.jsonl``. The
-PREFLIGHT sequence gate in ``tropo-release.py`` checked for
-``preflight-journal.jsonl`` -- a name nothing in the studio ever wrote. So the
-gate refused every run that HAD passed preflight, and its refusal instructed the
-operator to run preflight again, which wrote the name the gate could not see. A
-permanent wedge on the release fire, reachable only by obeying the refusal.
-
-WHY IT SURVIVED, and this is the part worth keeping: there were FOUR readers of
-one filename, and the two that were WRONG agreed with each other. The gate read
-the wrong name, and the sequence-gate test built its fixture by hand-writing that
-same wrong name -- a fixture in the reader's own shape. Meanwhile the registry
-tests read the writer's real name and were green. Every suite passed. Nothing
-tested the pair.
-
-The cure is one declared constant with importers, never matching literals. This
-test is the gate on that cure: it drives the REAL writer and asserts the REAL
-gate finds what it produced. No literal filename appears in the assertions.
-
-Argus A165, 2026-08-31.
+The 2026-08-31 filename mismatch was followed by a folder mismatch: the build
+run's journal carries lock-static rows, while run_fire_preflight writes beside
+versioned publish state. Exercise both production functions, not matching path
+literals or a hand-written fixture pretending to be the producer.
 """
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
+import json
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / "vault" / "tools"))
+TOOLS = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(TOOLS))
 
-from lib.release_gates import PREFLIGHT_EVIDENCE_FILENAME  # noqa: E402
+from lib import release_bindings, release_gates  # noqa: E402
 
-_spec = importlib.util.spec_from_file_location(
-    "tropo_release_under_test", ROOT / "vault" / "tools" / "tropo-release.py"
-)
-_tr = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(_tr)
+
+def _load(name, filename):
+    spec = importlib.util.spec_from_file_location(name, TOOLS / filename)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+RELEASE = _load("preflight_seam_release", "tropo-release.py")
+PUBLISHER = _load("preflight_seam_publisher", "tropo-publish-release.py")
+PREFLIGHT = PUBLISHER._load_release_preflight()
 
 
 class PreflightEvidenceNameParity(unittest.TestCase):
-    """One filename, one declaration, and the gate reads what the writer wrote."""
+    def setUp(self):
+        self.stack = contextlib.ExitStack()
+        self.addCleanup(self.stack.close)
+        self.root = Path(self.stack.enter_context(tempfile.TemporaryDirectory(
+            prefix="preflight-seam-", dir="/tmp"))).resolve()
+        self.run_dir = self.root / "run"
+        self.run_dir.mkdir()
+        self.version = "9.8.7"
+        self.identity = {"activation_uid": "fixture-activation"}
+        self.state = {"version": self.version, **self.identity,
+                      "staged_sha": "fixture-commit", "clone_dir": str(self.root / "clone"),
+                      "remote": "fixture-remote"}
+        self.stack.enter_context(patch.object(PUBLISHER.tropo_roots, "RELEASES_DIR",
+                                             self.root / "releases"))
+        self.stack.enter_context(patch.object(PUBLISHER, "_load_release_preflight",
+                                             return_value=PREFLIGHT))
+        self.stack.enter_context(patch.object(RELEASE, "_load_wired_publisher",
+                                             return_value=PUBLISHER))
+        # This suite owns only this stage. Earlier release stages and the
+        # outward fire retain their own harnesses and are never invoked here.
+        self.stack.enter_context(patch.object(release_bindings, "MACRO_SEQUENCE",
+                                             [{"stage": "PREFLIGHT"}]))
+        self.stack.enter_context(patch.object(PUBLISHER.subprocess, "run",
+                                             side_effect=AssertionError("unexpected subprocess")))
+        self.stack.enter_context(patch.object(PUBLISHER.urllib.request, "urlopen",
+                                             side_effect=AssertionError("unexpected network")))
+        self.stack.enter_context(patch.object(PUBLISHER, "_confirm_tty",
+                                             side_effect=AssertionError("unexpected confirmation")))
+        # Preserve the actual roster, context, registry, outcome aggregation,
+        # evidence writer and path resolver. Only external judgments are fakes.
+        self.verifiers = {}
+        for gate_id, *_ in PREFLIGHT.PRE_OUTWARD_FIRE_ROSTER:
+            self.verdict(gate_id, PREFLIGHT.VERDICT_PASS)
+        self.stack.enter_context(patch.object(PUBLISHER, "_pre_outward_fire_verifiers",
+                                             return_value=self.verifiers))
 
-    def test_the_gate_reads_the_writers_declared_filename(self) -> None:
-        """Source-level parity: the gate's path and the writer's path are the
-        same object, not two strings that happen to match today."""
-        gate_src = (ROOT / "vault" / "tools" / "tropo-release.py").read_text()
-        writer_src = (ROOT / "vault" / "tools" / "lib" / "release_gates.py").read_text()
+    def verdict(self, gate_id, verdict):
+        self.verifiers[gate_id] = lambda context: PREFLIGHT.GateOutcome(
+            gate_id, verdict, "fixture verdict")
 
-        self.assertIn(
-            "run_dir / PREFLIGHT_EVIDENCE_FILENAME",
-            gate_src,
-            "the PREFLIGHT gate must build its path from the imported constant; "
-            "a literal here is how the 2026-08-31 wedge happened.",
-        )
-        self.assertIn(
-            "run_dir / PREFLIGHT_EVIDENCE_FILENAME",
-            writer_src,
-            "write_evidence must build its path from the same constant.",
-        )
+    def produce(self, expected=0, version=None):
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(PUBLISHER.run_fire_preflight(version or self.version, self.state), expected)
+        return PUBLISHER._state_path(version or self.version).parent / release_gates.PREFLIGHT_EVIDENCE_FILENAME
 
-    def test_no_second_filename_literal_survives_anywhere(self) -> None:
-        """The stale name must not exist as an addressing literal in any
-        executable surface. Prose that RECORDS the incident is allowed; a path
-        built from it is not."""
+    def consume(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            result = RELEASE._fire_sequence_gate(self.run_dir, self.root, self.identity,
+                                                 version=self.version)
+        return result, out.getvalue()
+
+    def assert_remedy(self, message):
+        self.assertIn("tropo-publish-release.py preflight", message)
+        self.assertIn("--version 9.8.7", message)
+        self.assertIn("--activation-uid fixture-activation", message)
+
+    def test_actual_publisher_evidence_is_seen_outside_the_build_run(self):
+        produced = self.produce()
+        self.assertTrue(produced.is_file())
+        self.assertNotEqual(produced.parent, self.run_dir)
+        self.assertFalse((self.run_dir / release_gates.PREFLIGHT_EVIDENCE_FILENAME).exists())
+        rows = [json.loads(line) for line in produced.read_text().splitlines()]
+        self.assertEqual({row["gate_id"] for row in rows}, set(self.verifiers))
+        result, output = self.consume()
+        self.assertIsNone(result)
+        self.assertNotIn("WARN", output)
+
+    def test_missing_publisher_journal_warns_and_names_real_producer(self):
+        result, output = self.consume()
+        self.assertIsNone(result)
+        self.assertIn("[WARN]", output)
+        self.assertIn("no fire precondition observed", output)
+        self.assertIn(str(PUBLISHER._state_path(self.version).parent), output)
+        self.assert_remedy(output)
+
+    def test_lock_static_in_build_run_is_not_fire_evidence(self):
+        registry = PREFLIGHT.build_registry()
+        release_gates.write_evidence(self.run_dir, "lock-static",
+                                    registry.run_phase("lock-static", {}), registry)
+        result, output = self.consume()
+        self.assertIsNone(result)
+        self.assertIn("no fire precondition observed", output)
+        self.assert_remedy(output)
+
+    def test_refused_real_producer_evidence_refuses_and_names_gate(self):
+        self.verdict("fire-gh-auth", PREFLIGHT.VERDICT_REFUSED)
+        produced = self.produce(expected=2)
+        result, output = self.consume()
+        self.assertIsNotNone(result)
+        self.assertEqual(result[0], RELEASE.EXIT_REFUSED)
+        self.assertIn("fire-gh-auth", result[1])
+        self.assertIn(str(produced), result[1])
+        self.assert_remedy(result[1])
+
+    def test_newer_pass_cures_older_refusal(self):
+        self.verdict("fire-gh-auth", PREFLIGHT.VERDICT_REFUSED)
+        self.produce(expected=2)
+        self.verdict("fire-gh-auth", PREFLIGHT.VERDICT_PASS)
+        self.produce()
+        self.assertEqual(self.consume(), (None, ""))
+
+    def test_newer_refusal_overrules_older_pass(self):
+        self.produce()
+        self.verdict("fire-gh-auth", PREFLIGHT.VERDICT_REFUSED)
+        self.produce(expected=2)
+        result, _ = self.consume()
+        self.assertIsNotNone(result)
+        self.assertEqual(result[0], RELEASE.EXIT_REFUSED)
+        self.assertIn("fire-gh-auth", result[1])
+
+    def test_other_version_cannot_supply_this_versions_evidence(self):
+        self.produce(version="9.8.6")
+        result, output = self.consume()
+        self.assertIsNone(result)
+        self.assertIn("no fire precondition observed", output)
+        self.assert_remedy(output)
+
+    def test_non_fire_rows_in_release_folder_warn(self):
+        registry = PREFLIGHT.build_registry()
+        release_gates.write_evidence(PUBLISHER._state_path(self.version).parent,
+                                    "lock-static", registry.run_phase("lock-static", {}), registry)
+        result, output = self.consume()
+        self.assertIsNone(result)
+        self.assertIn("NONE from pre-outward-fire", output)
+        self.assert_remedy(output)
+
+    def test_unreadable_rows_are_unknown_not_a_refusal(self):
+        produced = self.produce()
+        for malformed in ("not json\n", "null\n", '{"phase":"pre-outward-fire"}\n'):
+            with self.subTest(malformed=malformed):
+                produced.write_text(malformed)
+                result, output = self.consume()
+                self.assertIsNone(result)
+                self.assertIn("[WARN]", output)
+                self.assertIn("no fire precondition observed", output)
+                self.assert_remedy(output)
+
+    def test_operational_evidence_warns_instead_of_claiming_a_pass(self):
+        self.verdict("fire-gh-auth", PREFLIGHT.VERDICT_ERROR)
+        self.produce(expected=3)
+        result, output = self.consume()
+        self.assertIsNone(result)
+        self.assertIn("did not establish a pass", output)
+        self.assertIn("fire-gh-auth", output)
+        self.assert_remedy(output)
+
+    def test_no_second_filename_literal_addresses_an_artifact(self):
         offenders = []
-        for path in list((ROOT / "vault" / "tools").rglob("*.py")):
+        for path in TOOLS.rglob("*.py"):
             if path.name == Path(__file__).name:
-                # This file necessarily contains the stale name: it RECORDS the
-                # incident, and its control constructs the stale path on purpose
-                # to prove the suite can tell cured from uncured. Excluded by
-                # exact filename so the exclusion is one file and cannot widen.
                 continue
-            text = path.read_text(errors="ignore")
-            for lineno, line in enumerate(text.splitlines(), 1):
-                if "preflight-journal.jsonl" not in line:
-                    continue
-                stripped = line.strip()
-                if stripped.startswith("#") or stripped.startswith("#:"):
-                    continue  # the recorded history, deliberately kept
-                offenders.append(f"{path.relative_to(ROOT)}:{lineno}: {stripped}")
-        self.assertEqual(
-            offenders, [], "a stale preflight filename literal is addressing an artifact"
-        )
-
-    def test_the_gate_accepts_evidence_the_real_writer_produced(self) -> None:
-        """The composed proof: drive the writer, then ask the gate. No filename
-        is typed in this test -- if the two ever diverge again, this goes red."""
-        from lib import release_gates as rg
-
-        with tempfile.TemporaryDirectory() as tmp:
-            run_dir = Path(tmp) / "run"
-            run_dir.mkdir()
-            # the writer's own path construction, exercised rather than imitated
-            produced = run_dir / PREFLIGHT_EVIDENCE_FILENAME
-            produced.write_text("{}\n")
-
-            self.assertTrue(
-                produced.is_file(),
-                "precondition: the writer's declared filename exists on disk",
-            )
-            # the gate's own predicate, read out of the module under test
-            gate_path = run_dir / rg.PREFLIGHT_EVIDENCE_FILENAME
-            self.assertTrue(
-                gate_path.is_file(),
-                "the gate looks for a file the writer does not produce -- this is "
-                "the 2026-08-31 wedge returning.",
-            )
-
-    def test_the_control_would_notice(self) -> None:
-        """Proof this suite can fail: a gate built on the stale literal must NOT
-        find what the writer produced. Without this, a vacuous assertion above
-        would pass over any pair of names."""
-        with tempfile.TemporaryDirectory() as tmp:
-            run_dir = Path(tmp) / "run"
-            run_dir.mkdir()
-            (run_dir / PREFLIGHT_EVIDENCE_FILENAME).write_text("{}\n")
-            stale = run_dir / "preflight-journal.jsonl"
-            self.assertFalse(
-                stale.is_file(),
-                "the stale name must not resolve against real writer output; if it "
-                "does, this suite cannot distinguish cured from uncured.",
-            )
+            for lineno, line in enumerate(path.read_text(errors="ignore").splitlines(), 1):
+                if "preflight-journal.jsonl" in line and not line.strip().startswith("#"):
+                    offenders.append(f"{path.relative_to(TOOLS)}:{lineno}: {line.strip()}")
+        self.assertEqual(offenders, [])
 
 
 if __name__ == "__main__":

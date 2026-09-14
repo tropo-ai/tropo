@@ -1,5 +1,5 @@
 ---
-uid: <generated-8-char-hex>
+uid: <uid>
 title: ""
 description: ""
 status: backlog

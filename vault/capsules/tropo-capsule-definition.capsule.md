@@ -15,8 +15,8 @@ owner: argus
 author: argus-a130
 created: '2026-07-13'
 created_by: argus-a130
-modified: '2026-07-31'
-modified_by: cursor-agent
+modified: "2026-09-10"
+modified_by: "argus-a177"
 schema_version: 2
 extraction_scope: ship
 governed_by: 8dd772a0
@@ -31,6 +31,7 @@ tags:
   - meta-capsule
   - closed-registry
   - governed-autonomy-s2
+s5_uid_rule_sweep_2026_09_05: "Bounded S5 UID guidance amendment under locked spec f0152efa4cd6, implementing Mike's 2026-09-05 ruling to use the uid as minted / per core check 1. By argus-a177, 2026-09-10. Capsule versions, locks, enums, lifecycle declarations, histories and templates preserved. Prior modification attribution: {'modified': '2026-07-31', 'modified_by': 'cursor-agent'}."
 ---
 
 # capsule-definition — Capsule Definition
@@ -59,7 +60,7 @@ Every capsule declares `capsule_kind:` in frontmatter — the rules bind by kind
 
 | Field | Constraint |
 |---|---|
-| `uid` | 8-hex, minted via the ADR-050 chokepoint |
+| `uid` | the uid as minted via the ADR-050 chokepoint |
 | `type` | `capsule-definition` (literal) |
 | `capsule_kind` | enum per §Capsule Kinds |
 | `title` | `"<type-name> — Capsule Definition"` pattern |

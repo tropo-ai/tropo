@@ -307,10 +307,13 @@ def _validate_ledger(
             reservation_id
         ):
             raise DailySpendError("reservation IDs must be 8 lowercase hex")
-        if type(record) is not dict or set(record) != _RESERVATION_FIELDS:
+        if type(record) is not dict or set(record) not in (_RESERVATION_FIELDS,_RESERVATION_FIELDS|{"request_sha256"}):
             raise DailySpendError(
                 f"reservation {reservation_id} has a non-closed schema"
             )
+        if "request_sha256" in record and (not isinstance(record["request_sha256"],str) or
+                re.fullmatch(r"[0-9a-f]{64}",record["request_sha256"]) is None):
+            raise DailySpendError("reservation request hash is invalid")
         run_uid = record.get("run_uid")
         if not isinstance(run_uid, str) or not _UID_RE.fullmatch(run_uid):
             raise DailySpendError("reservation run_uid must be 8 lowercase hex")
@@ -680,8 +683,11 @@ def reserve(
     segment_classes: tuple[str, ...],
     worst_case_nano_usd: int,
     monthly_ceiling_nano_usd: int | None = None,
+    request_sha256: str | None = None,
 ) -> dict:
     selected_day = _validate_day(day)
+    if request_sha256 is not None and (not isinstance(request_sha256,str) or re.fullmatch(r"[0-9a-f]{64}",request_sha256) is None):
+        raise DailySpendError("request_sha256 must be an exact SHA256")
     if not isinstance(reservation_id, str) or not _UID_RE.fullmatch(reservation_id):
         raise DailySpendError("reservation_id must be 8 lowercase hex")
     if not isinstance(run_uid, str) or not _UID_RE.fullmatch(run_uid):
@@ -754,6 +760,8 @@ def reserve(
             "actual_nano_usd": None,
             "gateway_request_id": None,
         }
+        if request_sha256 is not None:
+            record["request_sha256"]=request_sha256
         ledger["reservations"][reservation_id] = record
         _write_locked(path, ledger)
         return dict(record)
@@ -773,6 +781,8 @@ def claim_reservation(
     segment_classes: tuple[str, ...],
     gateway_request_id: str,
     minimum_worst_case_nano_usd: int | None = None,
+    request_sha256: str | None = None,
+    require_request_binding: bool = False,
 ) -> dict:
     selected_day = _validate_day(day)
     if not isinstance(gateway_request_id, str) or not gateway_request_id:
@@ -800,6 +810,11 @@ def claim_reservation(
         )
         if record["status"] != "reserved":
             raise DailySpendError("reservation is not live or was replayed")
+        if "request_sha256" in record:
+            if record["request_sha256"] != request_sha256:
+                raise DailySpendError("gateway request does not match reserved request hash")
+        elif require_request_binding:
+            raise DailySpendError("structured request requires an exact request-bound reservation")
         if minimum_worst_case_nano_usd is not None:
             minimum = _exact_amount(
                 minimum_worst_case_nano_usd,

@@ -1,0 +1,10 @@
+---
+uid: aaaaaaaa
+member_of: bbbbbbbb
+refs: [cccccccc]
+depends_on: dddddddd
+superseded_by: cccccccc
+derived_from: bbbbbbbb
+blocked_by: cccccccc
+---
+A fixture body that must not become a graph edge.

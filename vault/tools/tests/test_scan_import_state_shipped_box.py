@@ -9,6 +9,9 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import re
+import shutil
+from urllib.parse import unquote
 import unittest
 import zipfile
 
@@ -37,6 +40,14 @@ class ImportStateBootTests(unittest.TestCase):
         result = self.scan()
         self.assertFalse(result['anomaly_detected'], result['orphan_paths'])
         self.assertEqual(result['trigger_recommendation'], 'no-action')
+
+    def test_root_runtime_requirements_are_quiet_but_user_files_remain_visible(self):
+        (self.root/'requirements.txt').write_text('PyYAML>=6.0\n')
+        self.assertFalse(self.scan()['anomaly_detected'])
+        (self.root/'customer-requirements.txt').write_text('Customer project requirements.\n')
+        result = self.scan()
+        self.assertTrue(result['anomaly_detected'])
+        self.assertEqual(result['orphan_paths'], ['customer-requirements.txt'])
 
     def write_scaffold_manifest(self, readme):
         raw = readme.read_bytes()
@@ -90,6 +101,29 @@ class ImportStateBootTests(unittest.TestCase):
         result = self.scan()
         self.assertTrue(result['anomaly_detected'])
         self.assertEqual(set(result['orphan_paths']), {'customer-notes.md', 'Client Research/'})
+
+    def test_workspace_summary_is_not_uidless_governed_frontmatter_and_links_resolve(self):
+        for relative in ('vault/tools/tropo-scan-import-state.py', 'agents/sa/sa.reconciler/sa.reconciler.md', 'vault/capsules/tropo-reconcile-report.capsule.md'):
+            path = self.root / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text('Fixture source.\n')
+        shutil.copyfile(TOOL, self.root/'vault/tools/tropo-scan-import-state.py')
+        output = self.root/'agents/cal/.tropo-capsule/workspace with spaces/deeper'
+        proc = subprocess.run([sys.executable, '-B', str(TOOL), '--studio-root', str(self.root),
+            '--output-dir', str(output), '--json'], capture_output=True, text=True, timeout=30)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        text = (output/'import-state.md').read_text()
+        self.assertTrue(text.startswith('# Import-State Scan Result'))
+        self.assertNotIn('.tropo/scripts/scan-import-state.py', text)
+        self.assertIn('Operational workspace summary', text)
+        payload = re.search(r'```json\n(.*?)\n```', text, re.S)
+        self.assertEqual(json.loads(payload.group(1)), json.loads(proc.stdout))
+        links = re.findall(r'\]\(([^)]+)\)', text)
+        self.assertEqual(len(links), 3)
+        for target in links:
+            self.assertTrue((output/unquote(target)).resolve().is_file(), target)
+        self.assertFalse((self.root/'vault/00-index.jsonl').exists())
+        self.assertFalse((self.root/'.tropo/studio-identity.md').exists())
 
     @unittest.skipUnless(os.environ.get(BOX_ENV), 'Set TROPO_IMPORT_TEST_BOX to the actual release zip for box acceptance')
     def test_actual_release_zip_is_quiet_and_new_user_input_is_visible(self):

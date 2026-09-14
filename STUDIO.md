@@ -110,7 +110,7 @@ Key locations in this vault:
 2. Include this frontmatter:
    ```yaml
    ---
-   tropo_agent_id: <generate 8-char hex>
+   tropo_agent_id: <uid as minted by python3 vault/tools/tropo-mint-id.py --kind file>
    agent_name: "<your name>"
    model: "<model identifier>"
    platform: "<platform>"

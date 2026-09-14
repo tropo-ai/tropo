@@ -27,14 +27,19 @@ makes its verdict a measurement.
 WHAT IT DECIDES, in the order the node declares:
 
   1. the candidate on disk re-hashes to the candidate_sha256 recorded at build;
-  2. exactly four passing instrument receipts exist for
-     (run_uid, candidate_sha256, instrument), one per declared instrument;
+  2. the release's SELECTED instruments each have one passing receipt for
+     (run_uid, candidate_sha256, instrument) and each EXCLUDED one its
+     claim-policy disclosure row (F1: the bound claim policy decides the set;
+     a run whose plan declares no claims keeps the fixed four);
   3. no candidate_invalidated is live for that candidate; and
-  4. no active package_frozen exists yet for the run.
+  4. no active package_frozen exists yet for the run (or the one that exists
+     binds these same bytes under this run's own policy: the retry pass).
 
-All four, or it refuses. Three receipts and one absent is a fail, not a
-rounding error — the whole point of the node is that the freeze follows its
-evidence rather than preceding it.
+All four, or it refuses. A selected instrument with no receipt is a fail, not
+a rounding error — the whole point of the node is that the freeze follows its
+evidence rather than preceding it. On a pass the emitted `package_frozen`
+carries the lock's evaluated policy, the binding's sha and the grouped
+NOT APPLICABLE / EXCUSED disclosure (F1 step 6).
 
 Exit 0 with the verification payload on stdout when the freeze is earned,
 1 with the failing criterion named when it is not. The payload is the shape
@@ -48,9 +53,13 @@ import hashlib
 import json
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, NamedTuple, Optional, Tuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from lib import fast_yaml  # noqa: E402
+from lib import governed_path  # noqa: E402
+from lib import release_applicability  # noqa: E402
+from lib import release_capsule_contract  # noqa: E402
 from lib import release_package  # noqa: E402
 from lib import release_verify  # noqa: E402
 
@@ -123,6 +132,128 @@ def read_journal(path: Path) -> List[Dict[str, Any]]:
         if isinstance(row, dict):
             rows.append(row)
     return rows
+
+
+def _run_entry_frontmatter(path: Path) -> Dict[str, Any]:
+    """The YAML frontmatter of a vault entry, or {} when there is none to read."""
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return {}
+    if not text.startswith("---"):
+        return {}
+    end = text.find("\n---", 3)
+    if end == -1:
+        return {}
+    try:
+        loaded = fast_yaml.safe_load(text[3:end])
+    except Exception:  # noqa: BLE001 -- unreadable frontmatter is "no entry", below
+        return {}
+    return loaded if isinstance(loaded, dict) else {}
+
+
+class BoundRead(NamedTuple):
+    """What the door learned about the run's bound claim policy.
+
+    `selection` and `refusal` are exactly `release_applicability.bound_selection`'s
+    pair; `activation_uid` and `run_frontmatter` are the identity the door
+    resolved to ask it, kept so the freeze can name the operator's next command
+    and the drift recovery from the same facts (F1 step 6) rather than resolving
+    them a second time.
+    """
+
+    selection: Any
+    refusal: Optional[str]
+    activation_uid: str
+    run_frontmatter: Dict[str, Any]
+
+
+def _bound_selection(run_dir: Path, rows: List[Dict[str, Any]], run_uid: str) -> BoundRead:
+    """The run's bound claim selection for the gate, through the one shared helper
+    (F1 step 5b, `release_applicability.bound_selection`). `selection` set with no
+    refusal, neither for a pre-F1 run, or a refusal.
+
+    Identity is resolved HERE and never read from the binding row (Argus A179
+    r4.1 correction 2): the activation comes from the engine's own projection
+    (`run.state.json`, which the engine writes and this tool never does) and the
+    run entry from the studio the run folder sits in. A run folder outside a
+    studio layout (a scratch journal in a temp dir) or a run with no entry has
+    no binding to read and gets the pre-F1 reader, exactly as before 5b.
+    """
+    run_folder = run_dir.resolve()
+    if run_folder.parent.name != "pipeline-runs" or run_folder.parents[1].name != "vault":
+        return BoundRead(None, None, "", {})
+    studio_root = run_folder.parents[2]
+    try:
+        run_path = governed_path.resolve_governed_path(run_uid, studio_root, home="vault/files")
+    except (governed_path.UnsafeGovernedPath, governed_path.AmbiguousGovernedPath) as exc:
+        return BoundRead(None, f"the release run cannot be resolved: {exc}", "", {})
+    fm = _run_entry_frontmatter(run_path) if run_path is not None else {}
+    if not fm:
+        return BoundRead(None, None, "", {})
+    activation_uid = ""
+    state_path = run_folder / "run.state.json"
+    if state_path.is_file():
+        try:
+            state = json.loads(state_path.read_text(encoding="utf-8")) or {}
+        except ValueError:
+            state = {}
+        activation_uid = str(state.get("activation_uid") or "")
+    if not activation_uid and release_applicability.carries_policy_fields(fm):
+        return BoundRead(None, (
+            "this run carries a claim-policy binding but its run.state.json names no "
+            "activation, so the binding cannot be checked against the run's own identity; "
+            "any engine action on the run rewrites the projection"), "", fm)
+    # The release/dev decision is made against the ACTIVATION entry's own
+    # pipeline, never the run entry's mutable field (5a correction 1).
+    try:
+        activation_path = governed_path.resolve_governed_path(
+            activation_uid, studio_root, home="vault/files") if activation_uid else None
+    except (governed_path.UnsafeGovernedPath, governed_path.AmbiguousGovernedPath) as exc:
+        return BoundRead(None, f"the release activation cannot be resolved: {exc}", activation_uid, fm)
+    activation_fm = _run_entry_frontmatter(activation_path) if activation_path is not None else {}
+    selection, refusal = release_applicability.bound_selection(
+        rows, fm, activation_uid=activation_uid, run_uid=run_uid,
+        release_root_uid=release_package.RELEASE_PIPELINE_UID,
+        # F1 step 6: a DRIFTED binding refuses with the same recovery sentence the
+        # engine prints, not the generic "cannot authorize progress" alone.
+        recovery=release_applicability.drift_recovery(fm),
+        declared_pipeline_uid=release_applicability.declared_pipeline_uid(
+            activation_fm, rows) or None)
+    return BoundRead(selection, refusal, activation_uid, fm)
+
+
+def _bound_binding_sha(rows: List[Dict[str, Any]]) -> str:
+    """The `binding_sha256` of the run's one `policy_context_bound` row.
+
+    Read only after `bound_selection` returned VERIFIED, which guarantees exactly
+    one such row whose recorded hash matches its contents; this does not decide
+    anything, it names the binding the freeze is about to carry.
+    """
+    return release_applicability.bound_binding_sha(rows)
+
+
+def _bound_policy_mapping(run_frontmatter: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The LOCK's evaluated policy, exactly as the run's snapshot carries it
+    (F1 step 6, Argus's C1); one home since step 7, shared with the fire door."""
+    return release_applicability.bound_policy_mapping(run_frontmatter)
+
+
+def _supersede_command(run_dir: Path, frozen_sha: str) -> str:
+    """§1's invalidation/re-freeze path, spelled as the command that takes it."""
+    return release_applicability.supersede_command(run_dir, frozen_sha)
+
+
+def _policy_skip_command(activation_uid: str, instrument: str) -> str:
+    """The engine's writer for a claim-policy exclusion, the one §2 names.
+
+    The recording actor is an input only the operator can supply, so it is
+    named as a placeholder rather than left to the engine's default (Argus,
+    step 6 decisions: "carry the actual recording actor or name that missing
+    input explicitly rather than attest as `user` by default").
+    """
+    return ("python3 vault/tools/9e7003b1.py --activation-uid %s --actor <who records this "
+            "exclusion> apply-policy-skip %s" % (activation_uid or "<activation-uid>", instrument))
 
 
 def decide(run_dir: Path, candidate: Path) -> Tuple[Dict[str, Any], Optional[str]]:
@@ -232,12 +363,63 @@ def decide(run_dir: Path, candidate: Path) -> Tuple[Dict[str, Any], Optional[str
         and (row.get("data") or {}).get("release_run_uid") == run_uid
         and (row.get("data") or {}).get("candidate_sha256") == recorded_sha
     ]
+    # F1 step 5b: the gate is asked for THIS release's bound selection — the
+    # instruments its claims selected and a disclosure row for each one its
+    # policy excluded — through the same helper the fire door uses. A run with no
+    # verified binding gets the pre-F1 reader (the fixed four), as before.
+    bound = _bound_selection(run_dir, rows, run_uid)
+    selection = bound.selection
+    if bound.refusal:
+        payload["instrument_receipts"] = {}
+        return payload, bound.refusal
+    bound_mapping: Optional[Dict[str, Any]] = None
+    if selection is not None:
+        bound_mapping = _bound_policy_mapping(bound.run_frontmatter)
+        if bound_mapping is None:
+            return payload, ("this run's binding reads VERIFIED but its snapshot carries no "
+                             "complete policy mapping; nothing can be bound to the freeze")
+        # Argus's C1, the between-lock-and-freeze control, asked BEFORE the
+        # receipt gate: the policy that applies NOW must still be the one the
+        # lock evaluated. `assert_policy_unchanged` compares the lock's mapping
+        # against a live re-evaluation of the same binding, whose only axis that
+        # can move without DRIFTED firing first is the instrument contract map —
+        # §3's "a material scenario strengthening resets qualification for that
+        # version". A strengthening between lock and freeze cannot acquire the
+        # new version label while keeping the old excluded set and the old
+        # evidence; it takes the legitimate path back through the lock. (The
+        # gate's own per-row check, that an exclusion row was derived under the
+        # live contract, still stands behind this for a row derived under some
+        # other lock.) A historical (no-claims) binding excludes nothing and
+        # keeps the pre-F1 reader, so nothing here applies to it.
+        if not selection.historical:
+            try:
+                release_verify.assert_policy_unchanged(bound_mapping, selection)
+            except release_verify.VerifyRefusal as exc:
+                payload["instrument_receipts"] = {}
+                return payload, (
+                    "%s The lock's mapping is the basis of every exclusion this run "
+                    "recorded; a release cannot acquire a newer contract version while "
+                    "keeping the old excluded set and the old evidence. %s"
+                    % (exc, release_applicability.drift_recovery(bound.run_frontmatter)))
+    gate_kwargs = release_applicability.selection_gate_kwargs(selection)
+    # F1 step 6: an excluded instrument with no row yet is the gate's refusal
+    # (§2: "an exclusion nobody recorded discloses nothing to the reader"), and
+    # this door names the writer that records it. The walk cannot normally get
+    # here with one pending — the engine halts at POLICY_PENDING with the same
+    # command — so this is the by-hand path's sentence, the meaning being the
+    # library's and the next command the caller's.
+    present = {str(r.get("instrument") or "") for r in raw_receipts}
+    undisclosed = [name for name in gate_kwargs.get("excluded", ()) if name not in present]
     try:
         by_instrument = release_verify.assert_ready_to_freeze(
-            raw_receipts, run_uid, recorded_sha)
+            raw_receipts, run_uid, recorded_sha, **gate_kwargs)
     except release_verify.VerifyRefusal as exc:
         payload["instrument_receipts"] = {}
-        return payload, str(exc)
+        refusal = str(exc)
+        if undisclosed:
+            refusal += " Next: " + "; ".join(
+                _policy_skip_command(bound.activation_uid, name) for name in undisclosed)
+        return payload, refusal
 
     receipts: Dict[str, Dict[str, Any]] = {
         release_verify.INSTRUMENT_NODES[name]: {
@@ -263,57 +445,164 @@ def decide(run_dir: Path, candidate: Path) -> Tuple[Dict[str, Any], Optional[str
             % (len(excused),
                ", ".join("%s (by %s)" % (r.instrument, r.authorized_by) for r in excused))
         )
+    # F1 step 6, §2: "Print one grouped NOT APPLICABLE / NOT RUN disclosure at
+    # freeze, carrying the same data through fire and final reporting." The
+    # grouped lines come from the one home (`disclosure_lines`: the policy group
+    # first, the excusals after); `policy_exclusion_disclosure` is the policy
+    # group's lines alone, and `policy_excluded_instruments` is the NAMES — the
+    # same list, under the same key, that the bound `policy` block carries.
+    # One spelling, one type (sa.skeptic record 152, objection 7: the same key
+    # held prose at the top level and names inside `policy`, and a reader
+    # reaching for the obvious one matched nothing).
+    payload["disclosure"] = release_verify.disclosure_lines(by_instrument)
+    payload["policy_excluded_instruments"] = sorted(
+        name for name, r in by_instrument.items() if r.is_policy_excluded)
+    payload["policy_exclusion_disclosure"] = release_verify.disclosure_lines(
+        {name: r for name, r in by_instrument.items() if r.is_policy_excluded})
+    # F1 step 6, §1: "bind its evaluated form and version to the existing
+    # package_frozen payload". The block is the lock's own form
+    # (`policy_binding`, the eleven keys `assert_policy_unchanged` reads), rebuilt
+    # from the VERIFIED binding — no second evaluation, no new shape. A run with
+    # no verified binding writes none of this and its event is byte-identical to
+    # before step 6.
+    binding_sha = ""
+    if selection is not None:
+        payload["policy"] = dict(bound_mapping or {})
+        binding_sha = _bound_binding_sha(rows)
+        payload["policy_binding_sha256"] = binding_sha
+        if not selection.historical and not binding_sha:
+            # sa.skeptic record 152 (13) / mutation X2: never write an empty
+            # binding onto an immutable freeze — the retry's "" != "" would then
+            # pass. The one check refuses the same shape on the retry and at the
+            # fire; this refuses it before anything is written.
+            return payload, (
+                "this run is claimed, but its journal names no single policy_context_bound "
+                "binding to freeze under; a claimed run freezes only under its binding. "
+                "Repair the journal's binding row before freezing.")
 
     # 3 — no live invalidation. Already guaranteed: active_candidate() above
     # returns None (handled earlier) for exactly this case, so reaching here
     # means the resolver already confirmed recorded_sha is not invalidated.
 
-    # 4 — the freeze is singular.
+    # 4 — the freeze is singular. Decided by the ONE reconciler
+    # (`release_package.reconcile_existing_freeze`, F1 step 6): True is a fresh
+    # freeze, False is this command's own act seen again, a refusal is the
+    # dangerous case — one run, two package identities.
+    #
+    # Why the retry pass exists (talos-t63, 2026-09-06; driver-ruled post-lock
+    # inclusion on v1.95): this command is BOTH the step's act (--emit) and its
+    # declared verification_command, and the runner re-runs the verification
+    # after the act, so "already frozen" as a flat refusal meant the step could
+    # never pass its own check once it had done its job, and v1.90, v1.93 and
+    # v1.94 each amended the criteria to a hand-written script to get past it.
+    # Criterion 4 reads "exactly one active package_frozen exists for this run
+    # AFTER the step": a freeze that binds THESE bytes is that criterion
+    # satisfied.
+    active_frozen: Optional[Dict[str, Any]] = None
     try:
         active_frozen = release_package.active_frozen_payload(rows, run_uid)
+        fresh = release_package.reconcile_existing_freeze(active_frozen, rehashed, run_uid)
     except release_package.PackageRefusal as exc:
-        return payload, str(exc)
-    if active_frozen:
-        # The verdict is idempotent on its own act (talos-t63, 2026-09-06;
-        # driver-ruled post-lock inclusion on v1.95). This command is BOTH the
-        # step's act (--emit) and its declared verification_command, and the
-        # runner re-runs the verification after the act: so "already frozen"
-        # as a flat refusal meant the step could never pass its own check once
-        # it had done its job, and v1.90, v1.93 and v1.94 each amended the
-        # criteria to a hand-written script to get past it. Criterion 4 reads
-        # "exactly one active package_frozen exists for this run AFTER the
-        # step": a freeze that binds THESE bytes is that criterion satisfied.
-        # A freeze on DIFFERENT bytes is still the dangerous case and refuses
-        # — the same rule release_package.reconcile_existing_freeze applies to
-        # the build tool.
+        frozen_sha = str((active_frozen or {}).get("package_sha256") or "") \
+            if isinstance(active_frozen, dict) else ""
+        return payload, (
+            "%s A second freeze is a supersession and needs package_superseded "
+            "(%s), not another freeze."
+            % (exc, _supersede_command(run_dir, frozen_sha or "<frozen-sha>")))
+    if not fresh:
         frozen_sha = str(active_frozen.get("package_sha256") or "").strip()
-        if not frozen_sha:
-            return payload, (
-                "this run already has an active package_frozen that records no "
-                "digest; refusing to guess whether it binds these bytes"
-            )
-        if frozen_sha != rehashed:
-            return payload, (
-                "this run already has an active package_frozen at %s and the "
-                "candidate on disk is %s; a second freeze is a supersession and "
-                "needs package_superseded, not another freeze"
-                % (frozen_sha[:12], rehashed[:12])
-            )
+        # F1 step 6, §1: "A changed claim or policy after freeze cannot silently
+        # reuse the old evidence: follow the existing invalidation/re-freeze
+        # path." On the retry pass the freeze already on the record must carry
+        # THIS run's bound policy, unchanged on every axis
+        # (`assert_policy_unchanged`, S2's check whose caller this is), and name
+        # the same binding. Anything else is not a retry of this act.
+        # Argus's C2: a CLAIMED run keeps its obligations on retry; a HISTORICAL
+        # (no-claims) run keeps the pre-F1 retry rule, so an old historical freeze
+        # with no block does not become invalid because this reader now knows
+        # bindings. A new historical freeze records its block truthfully, and that
+        # authorizes nothing on this path.
+        # F1 step 7: the same three checks the fire door asks before the one
+        # outward act, from the one home (`frozen_policy_refusal`).
+        refusal = release_applicability.frozen_policy_refusal(
+            active_frozen, bound_mapping=bound_mapping, binding_sha=binding_sha,
+            selection=selection, supersede=_supersede_command(run_dir, frozen_sha))
+        if refusal:
+            return payload, refusal
         payload["verdict"] = "pass"
         payload["frozen_event_uid"] = "existing"
         payload["rationale"] = (
-            "candidate re-hashes to the recorded bytes, all four instrument "
-            "receipts bind them, and the run's one active package_frozen binds "
-            "these same bytes (criterion 4 holds as the post-state)"
+            "candidate re-hashes to the recorded bytes; %s; and the run's one active "
+            "package_frozen binds these same bytes (criterion 4 holds as the post-state)"
+            % release_verify.verdict_summary(by_instrument)
         ) + excusal_note
         return payload, None
 
     payload["verdict"] = "pass"
     payload["rationale"] = (
-        "candidate re-hashes to the recorded bytes and all four instrument "
-        "receipts bind them"
+        "candidate re-hashes to the recorded bytes; %s"
+        % release_verify.verdict_summary(by_instrument)
     ) + excusal_note
     return payload, None
+
+
+#: The identity fields a frozen event repeats from the candidate it freezes.
+_IDENTITY_KEYS = ("release_activation_uid", "release_pipeline_run_uid",
+                  "activation_root_uid", "release_plan_uid", "fan_in_digest",
+                  "package_path", "version")
+
+
+def _frozen_event_body(rows: List[Dict[str, Any]], payload: Dict[str, Any]) -> Dict[str, Any]:
+    """The `package_frozen` body, through the ONE builder (F1 step 6).
+
+    `release_package.package_frozen_payload` existed with no production caller
+    while this tool assembled a second shape inline; `test_every_gate_has_a_caller`
+    named S6 as where the builder becomes live, because §1 binds the evaluated
+    policy INTO this payload and a bound fact must not have two writers' shapes.
+    Identity comes from the ACTIVE candidate's own row and nowhere else (the
+    build wrote it with `ReleaseIdentity.binding()`; Argus's C5: "from the actual
+    current release/candidate identity, not first-seen unrelated rows"). A field
+    that row does not carry is omitted rather than written empty or borrowed
+    from an earlier row about other bytes.
+    """
+    run_uid = str(payload.get("run_uid") or "")
+    try:
+        active = release_package.active_candidate(rows, run_uid) or {}
+    except release_package.PackageRefusal:
+        active = {}
+    found: Dict[str, Any] = {key: active[key] for key in _IDENTITY_KEYS if active.get(key)}
+    identity = release_package.ReleaseIdentity(
+        activation_uid=str(found.get("release_activation_uid") or ""),
+        run_uid=str(found.get("release_pipeline_run_uid") or ""),
+        root_uid=str(found.get("activation_root_uid") or ""),
+        plan_uid=str(found.get("release_plan_uid") or ""),
+        fan_in_digest=str(found.get("fan_in_digest") or ""))
+    body = release_package.package_frozen_payload(
+        identity, Path(str(found.get("package_path") or "")),
+        str(payload["rehashed_sha256"]), version=str(found.get("version") or ""))
+    if not found.get("package_path"):
+        body.pop("package_path", None)
+    body = {key: value for key, value in body.items() if value not in ("", None)}
+    body["frozen_by_step"] = FREEZE_STEP
+    body["note"] = ("emitted by the freeze step itself on a pass verdict, with the "
+                    "receipt of every SELECTED instrument bound to these bytes")
+    if payload.get("excused_instruments"):
+        # The frozen event carries the excusal too, so a reader of the
+        # freeze alone cannot mistake it for four verified instruments.
+        body["excused_instruments"] = list(payload["excused_instruments"])
+        body["note"] += ("; one or more instruments EXCUSED by authorization, "
+                         "not verified — see excused_instruments")
+    if payload.get("policy_excluded_instruments"):
+        body["policy_excluded_instruments"] = list(payload["policy_excluded_instruments"])
+        body["policy_exclusion_disclosure"] = list(payload.get("policy_exclusion_disclosure") or [])
+        body["note"] += ("; one or more instruments NOT APPLICABLE under the bound claim "
+                         "policy and DID NOT RUN — see policy_excluded_instruments (the names) "
+                         "and policy_exclusion_disclosure (the grouped lines)")
+    if isinstance(payload.get("policy"), dict):
+        # §1: the evaluated policy, in the lock's own form, bound to the freeze.
+        body["policy"] = dict(payload["policy"])
+        body["policy_binding_sha256"] = str(payload.get("policy_binding_sha256") or "")
+    return body
 
 
 def main(argv=None) -> int:
@@ -356,24 +645,7 @@ def main(argv=None) -> int:
         import uuid as _uuid
         from datetime import datetime as _dt, timezone as _tz
         journal = run_dir / "run.jsonl"
-        identity = {}
-        for row in read_journal(journal):
-            data = row.get("data") or {}
-            for key in ("release_activation_uid", "release_pipeline_run_uid",
-                        "activation_root_uid", "release_plan_uid", "package_path",
-                        "version"):
-                if data.get(key) and key not in identity:
-                    identity[key] = data[key]
-        identity["package_sha256"] = payload["rehashed_sha256"]
-        identity["frozen_by_step"] = FREEZE_STEP
-        identity["note"] = ("emitted by the freeze step itself on a pass verdict, with "
-                            "all four instrument receipts bound to these bytes")
-        if payload.get("excused_instruments"):
-            # The frozen event carries the excusal too, so a reader of the
-            # freeze alone cannot mistake it for four verified instruments.
-            identity["excused_instruments"] = list(payload["excused_instruments"])
-            identity["note"] += ("; one or more instruments EXCUSED by authorization, "
-                                 "not verified — see excused_instruments")
+        identity = _frozen_event_body(read_journal(journal), payload)
         with journal.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps({
                 "event": "tropo.release.package_frozen",
@@ -389,6 +661,10 @@ def main(argv=None) -> int:
     elif args.emit and refusal is not None:
         print("[REFUSED] --emit ignored: the verdict is not pass", file=sys.stderr)
 
+    # The grouped disclosure, at freeze (§2): the policy group's own lines say
+    # NOT APPLICABLE and DID NOT RUN, then the excusals with their prefix.
+    for line in payload.get("policy_exclusion_disclosure") or []:
+        print(line, file=sys.stderr)
     for line in payload.get("excused_instruments") or []:
         print("[EXCUSED] " + line, file=sys.stderr)
     print(json.dumps(payload, indent=2, sort_keys=True))

@@ -7,6 +7,64 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.97.0] - 2026-09-13
+
+The Company Brain's first act: source-aware knowledge retrieval, a truthful customer event bus,
+and a consent-first opening with useful Studio memory. Work planning gains one living roadmap,
+and release checks follow what a release claims.
+
+### Added
+- **Knowledge retrieval with visible sources.** Retrieval combines governed files, recent context
+  and explicitly selected local exports. Optional model-assisted reading presents the selected
+  documents and estimated cost for approval before a paid call. Hosted external sources remain
+  unconfigured by default.
+- **One living roadmap.** Placement changes update the rendered release board from the same
+  record, and release plans use the native work model.
+- **See your own open requests.** `check-events --sent` shows your outstanding requests without
+  requiring you to reconstruct them from the event log.
+- **Consent before setup.** On a fresh Studio, Po asks before setup writes, identity minting or
+  the update fetch. Declining leaves setup unperformed; boot-read bookkeeping may already have
+  been recorded.
+- **Useful memory from the start.** New Studios receive 24 curated lessons. Their companions
+  are no longer instructed to read an empty crew-memory surface.
+
+### Changed
+- **One first-five-minutes sequence.** Greeting, consent, setup, identity, companion offers and
+  the first walk follow one order.
+- **A private working copy is optional.** Agents may share their Studio's folder or choose their
+  own clone. Another resident agent does not prevent activation.
+- **Customer-local event history.** The ledger cutover uses the customer's own verified evidence,
+  supports plain-files operation and refuses unverifiable claims. Emit output distinguishes a
+  persisted event UID from a derived legacy label.
+- **Release checks follow the claims.** One policy selects required checks, reports exclusions and
+  records explicit excusals. The candidate rehearsal harness runs real agents with dedicated
+  harness configurations; adoption remains bound to the exact candidate archive and version.
+
+### Fixed
+- **Recovery follows the intended generation.** Targeted recovery and late retirement preserve
+  a successor's lifecycle. Clone boot and native compaction recovery resolve the intended root
+  and report unavailable observation honestly.
+- **Current minted identities work across the bounded compatibility sweep.** UID guidance,
+  schema checks and release authorization accept the current minted form.
+- **Older-Studio upgrade repairs.** The upgrade path can issue the modern prefix, preserves
+  records still referenced by customer projects, and avoids duplicating an existing core
+  identity record. Compatibility with the older agent-registry shape remains follow-up work.
+- **Candidate checks preserve the sealed archive.** Checks run on a scratch copy rather than
+  modifying and resealing the candidate they are meant to verify.
+- **Authoring diagnostics understand examples.** Fenced code is excluded from placeholder scans
+  while unfilled prose still fails. Mint title help states the actual template rule, and an
+  unfilled-slot diagnostic points at the instance rather than blaming the minter.
+
+- **Dead-link warnings are summarized once.** The rebuild retains a count and an explicit
+  `--list-dead-links` path to the full evidence, while unresolved links stay out of the graph.
+- **Studio Map fingerprints use governed source metadata.** The content fingerprint no longer
+  depends on a machine's derived index; live overlays remain separate from that fingerprint.
+
+### Candidate qualification
+This entry prepares the candidate; it does not announce publication. Full retrieval acceptance,
+including consented model reading and the founder's output assessment, remains open. The final
+candidate also requires its stranger walk and real-calendar rehearsal before release acceptance.
+
 ## [1.96.0] - 2026-09-09
 
 The first user's first two days, and the release that ships itself. A stranger unzips a Studio,
@@ -671,7 +729,8 @@ live dashboard: boards/v1.91-release-dashboard.html).
 
 Versions prior to 1.69.0 shipped before Tropo's public release; their detailed history is preserved in the project's internal records.
 
-[Unreleased]: https://github.com/tropo-ai/tropo/compare/v1.96.0...HEAD
+[Unreleased]: https://github.com/tropo-ai/tropo/compare/v1.97.0...HEAD
+[1.97.0]: https://github.com/tropo-ai/tropo/compare/v1.96.0...v1.97.0
 [1.96.0]: https://github.com/tropo-ai/tropo/releases/tag/v1.96.0
 [1.95.0]: https://github.com/tropo-ai/tropo/releases/tag/v1.95.0
 [1.94.0]: https://github.com/tropo-ai/tropo/releases/tag/v1.94.0

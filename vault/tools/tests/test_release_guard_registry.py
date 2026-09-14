@@ -465,6 +465,45 @@ class BlankPathInputNeverJudgesTheLiveStudio(unittest.TestCase):
         # this Studio's own manifest had it read the cwd
         self.assertNotIn("studio-identity.md is present", {o.gate_id: o.detail for o in outcomes}["build-no-studio-identity"])
 
+    def test_build_context_blank_extracted_tree_never_evaluates_cwd(self):
+        """Exercise the production input builder, where blank must stay absent.
+
+        The direct-dict test above protects verifier callers; it cannot catch
+        build_context turning an empty CLI argument into Path('').resolve().
+        """
+        import os
+        from unittest.mock import patch
+        from lib import release_gate_inputs, tropo_roots
+
+        with tempfile.TemporaryDirectory(prefix="blank-candidate-", dir="/tmp") as tmp:
+            root = Path(tmp).resolve()
+            studio, decoy = root / "studio", root / "operator-cwd"
+            studio.mkdir()
+            decoy.mkdir()
+            (decoy / ".tropo").mkdir()
+            (decoy / "vault").mkdir()
+            (decoy / "README.md").write_text("Not a release box.\n")
+            previous = Path.cwd()
+            os.chdir(decoy)
+            try:
+                with (patch.object(tropo_roots, "RELEASES_DIR", root / "releases"),
+                      patch.object(PREFLIGHT, "_tree",
+                                   side_effect=AssertionError("candidate inspected cwd")) as tree):
+                    for blank in ("", " \t "):
+                        with self.subTest(extracted_tree=repr(blank)):
+                            context = release_gate_inputs.build_context(
+                                studio, version_string="9.9.9", extracted_tree=blank)
+                            self.assertNotIn("extracted_tree", context)
+                            outcomes = PREFLIGHT.build_registry().run_phase("candidate", context)
+                            self.assertTrue(outcomes)
+                            for outcome in outcomes:
+                                self.assertEqual(outcome.verdict, release_gates.VERDICT_SKIPPED,
+                                                 (outcome.gate_id, outcome.detail))
+                                self.assertIn("extracted_tree", outcome.detail)
+                    tree.assert_not_called()
+            finally:
+                os.chdir(previous)
+
     def test_blank_source_tree_is_an_error_on_the_tree_gates(self):
         registry = PREFLIGHT.build_registry()
         out = {o.gate_id: o for o in registry.run_phase("lock-static", {"source_tree": "   ", "version_string": "9.9.9",
@@ -672,6 +711,14 @@ class CandidatePhase(_Box):
             VERDICT_PASS = PREFLIGHT.VERDICT_PASS
             VERDICT_ERROR = PREFLIGHT.VERDICT_ERROR
             GateOutcome = PREFLIGHT.GateOutcome
+            # F1 §4: the step builds its pre-seal-claims rows through the ONE
+            # row builder in lib/release_gates.py now, instead of hand-building
+            # a dict that carried a different key set than write_evidence's row
+            # for the same Gate/Outcome pair. The stub hands back the real one —
+            # a fake row builder here would let the row shape drift under a
+            # green test, which is the failure family the shared helper exists
+            # to close. staticmethod: this class binds `inner`, not `self`.
+            evidence_row = staticmethod(PREFLIGHT.evidence_row)
 
         original = self.build._load_release_preflight
         self.build._load_release_preflight = lambda: _AllSkipped()
