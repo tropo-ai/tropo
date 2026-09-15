@@ -219,7 +219,10 @@ def box_declared_version(box: Path) -> str:
 #:     the seal/upload: step_1, step_2, step_11
 #:   CONTENT DELTA, i.e. the preflight's box is genuinely STALER than the
 #:     release box here, and a driver reading a PASS should know it:
-#:     step_3a (catalogs unregenerated), step_3h (briefing notes unstamped),
+#:     step_3a (catalogs unregenerated), step_3h (briefing notes unstamped —
+#:       this lane does not stamp, and since v1.98 it REFUSES to seal a
+#:       briefing naming another release rather than tolerating the delta,
+#:       f015b703271b/f015be3da939),
 #:     step_8 and step_8b (the box carries the SOURCE version)
 #:
 #: NOT a delta: phase0, which emit_box performs inline below.
@@ -360,6 +363,20 @@ def emit_box(builder, box: Path) -> dict:
     # where a walker looks for it: CANDIDATE-BOX-MANIFEST.json, next to
     # not_a_release: true. [talos-t65]
     version = box_declared_version(box)
+    # REFUSE AN UNSTAMPED BRIEFING (f015b703271b, Metis G133 shape 2, at Mike's
+    # v1.98 word). step_3h is release-only by design — see RELEASE_ONLY_STEPS —
+    # so this lane never stamps. Until now it also never LOOKED, and exact-archive
+    # reuse sealed v1.96.0's notes into the v1.97.0 package. The check reads the
+    # box's own copy, the bytes that would ship, and refuses before anything is
+    # sealed: five seconds here instead of 43m 20s after staging began.
+    problem = builder.briefing_stamp_problem(version, root=str(box))
+    if problem:
+        raise SystemExit(
+            f"REFUSED: this box declares {version} and its briefing does not match.\n"
+            f"  {problem}\n"
+            f"  This lane does not stamp (step_3h is release-only); it refuses rather "
+            f"than seal the previous release's notes."
+        )
     builder.step_9c_generate_vendor_ref_manifest(str(box), version)
 
     # A candidate that represents the FINAL box must end where the official

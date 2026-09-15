@@ -14,9 +14,9 @@
   "derived_from_uncommitted": true,
   "mode": "initial-worktree-derived",
   "parsed_record_count": 537,
-  "run_started_at": "2026-09-14T18:00:32Z",
+  "run_started_at": "2026-09-15T01:07:14Z",
   "schema_version": 2,
-  "source_inventory_sha256": "df56467aa6b8a95fecabbb5df0eb73b598adbb76d801c47e6a013bfb35ab04f6",
+  "source_inventory_sha256": "00ef38c1620c1b07cba7f9eb8a5b863b397b5ed9266c833e4943933114a82d2c",
   "uncommitted_inputs": [
     {
       "content_sha256": "713614edfbe2477526eebd330dac2841a01d25fa28c4a8d419cdcce3c9f90ba8",
@@ -193,7 +193,7 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "6862e5cc4f103f3db5ce0c5eee214485dee4988583882ce6f6ea1ac264939a71",
+      "content_sha256": "2268cda230d1d283408dd1fcadf3ea18a215948eddf587adc6d77e00d7024373",
       "mode": "100644",
       "path": ".tropo/TROPO-CONTROL.md",
       "symlink_target_sha256": null
@@ -289,7 +289,7 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "7c9f567a58e2f3bf72c4c09abb3488d7810ff5caa6258be383a22325c9ca509c",
+      "content_sha256": "cb1eace525b8453946b9a794c0fb6a30532bdfecaf9987309b40fc955faeef83",
       "mode": "100644",
       "path": "CHANGELOG.md",
       "symlink_target_sha256": null
@@ -310,6 +310,12 @@
       "content_sha256": "705783bd32addf683c1c586c8375661be45baa9700694d1e7b1770ef0bcfa19e",
       "mode": "100644",
       "path": "KNOWN-LIMITATIONS.md",
+      "symlink_target_sha256": null
+    },
+    {
+      "content_sha256": "4e016352ea69c4e53defecb04c64ae7f9f0dd73c57f8cbd8b5f31ef3059c0659",
+      "mode": "100644",
+      "path": "MANIFEST.md",
       "symlink_target_sha256": null
     },
     {
@@ -337,7 +343,7 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "74dba8b868789ad387e788bee20ca19fa19354abd13c5b4c583c6c229084668f",
+      "content_sha256": "58c12a9c71bdfc13ac70ea40ee4ac46588e59f9731bfa12aa9f99ef76fec94d1",
       "mode": "100644",
       "path": "TROPO-CAPABILITIES.md",
       "symlink_target_sha256": null
@@ -397,7 +403,7 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "d15ab0b246084dc811cec2b4b9e63b76236d6f4acd28ab677d67c8d83215a323",
+      "content_sha256": "d25b389dfed603016b3c1dd7c429eb9849a0eb3f22149d5f0ce9bb9501d812d8",
       "mode": "100644",
       "path": "agents/tropo/briefing-package/current-release-notes.md",
       "symlink_target_sha256": null
@@ -997,7 +1003,7 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "f1af16240dd167a4544ee4ba835eb759396118728dd6369b244e53515c3db424",
+      "content_sha256": "c0014ca62686fdda9bd9709e6b235e41348a4280731760de7cc8da91f2204909",
       "mode": "100644",
       "path": "vault/files/1aba710c.md",
       "symlink_target_sha256": null
@@ -1057,7 +1063,7 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "12208d8a2dfd128e6e7356c6771fe778a35cc02fa6d3a17dccc844ec89e3fa3a",
+      "content_sha256": "da01c5b3a48255a075a3cfd815ae7afa392d742c55cb72b149ab52d2d17179aa",
       "mode": "100644",
       "path": "vault/files/2d083137.md",
       "symlink_target_sha256": null
@@ -1135,7 +1141,7 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "dbf0a80340ca4f21b6a5438df8ad4056b2daf64f0041c9da10346d6d99676e48",
+      "content_sha256": "e203708c5aaffd81a60c7c2d0d4a8c9c8f73c9eee9535949ec28aa37f453620f",
       "mode": "100644",
       "path": "vault/files/3a207ed3.md",
       "symlink_target_sha256": null
@@ -1579,7 +1585,7 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "dc7adece0dfc520db1719259d04f6011c59bd11fc0b8a2342b801ef8258d1eb7",
+      "content_sha256": "9e427d32cd9755134a39fec8d5b8f9dec252dc73388589b9ab5894ce7b44e1c3",
       "mode": "100644",
       "path": "vault/files/76bab75f.md",
       "symlink_target_sha256": null
@@ -1723,7 +1729,7 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "a04672f5ae02984d3e8f214bbb89c8a277a2a725fe31e40b44154193a3d751d1",
+      "content_sha256": "e60c8ae67ebc6ae78a60eef9871f9002b9d18564ca83d4b62fba06e82d65d7cb",
       "mode": "100644",
       "path": "vault/files/8dd772a0.md",
       "symlink_target_sha256": null
@@ -1753,7 +1759,7 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "53b3009c7d89c547b9230cb19bf87bb3fe40070b0893b1caded11af076a004aa",
+      "content_sha256": "aeb94d83627937c55ad896c37a72d608df2fc40e31e60d9be1caba48a2768903",
       "mode": "100644",
       "path": "vault/files/952f3aa3.md",
       "symlink_target_sha256": null
@@ -1765,7 +1771,7 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "ba3176fe1975c31b4986a509194d0f44517916a7e0c2717241e9602428653419",
+      "content_sha256": "d65633f4214b07a16cc7fa990d6861e7159687fa64536ad51df624e57b09c50a",
       "mode": "100644",
       "path": "vault/files/99ed55fd.md",
       "symlink_target_sha256": null
@@ -2125,7 +2131,7 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "3d8fb80abeb2287d223fbe81d0d4a111133e141f8cfcc4c1f68005fd8998782d",
+      "content_sha256": "9d3747fb7e1fd5e847a7c938af5d0f772144a4195d79858eb2b3e33878b99e34",
       "mode": "100644",
       "path": "vault/files/dbc1cbbf.md",
       "symlink_target_sha256": null
@@ -2275,7 +2281,7 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "d75bab7f535c54cfb07f9faea39ba1ddd4d6225502a9659c591442dc13f71e22",
+      "content_sha256": "290120f54a32f026332c29edbf36563f8de53ad064e342a865343d27ad7f6fad",
       "mode": "100644",
       "path": "vault/files/f87e33f0.md",
       "symlink_target_sha256": null
@@ -2389,7 +2395,7 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "8dfa33e9ec9bc6599b2c1fb56bc72b2693bc91a42345df07ea7559301e2276a7",
+      "content_sha256": "586c121a1deac9fe1942e72420b6ea99583949d4460af4f1f19dfe5b92603c67",
       "mode": "100644",
       "path": "vault/playbooks/91d8f2c5.md",
       "symlink_target_sha256": null
@@ -2935,13 +2941,13 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "f9b41e62e10a5a04ba96c94e9f0de12a3625653746579ea38ca5e792faaf2631",
+      "content_sha256": "453c8a4a3051609d25795cdc59abd67c7535452c27c9d416e6faa38f3c0f23a4",
       "mode": "100644",
       "path": "vault/tools/tropo-build-candidate-box.py",
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "cc3cf62d69f386639159e5dfb5c87b9306bbe3e991a7d75cf6beef8943da75c0",
+      "content_sha256": "986f522e224b9d53bf429c9c61927b8400fa20a64525291b130beaaad4e6bb06",
       "mode": "100644",
       "path": "vault/tools/tropo-build-release.py",
       "symlink_target_sha256": null
@@ -3241,7 +3247,7 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "0336ef168363406f9dd640eb6a3319e6c07d69f9c5b584acb9da3cb9d9a4483f",
+      "content_sha256": "3cf78321f782cdc81038eae978373689ac75920578fce03264a25bbb3820835f",
       "mode": "100644",
       "path": "vault/tools/tropo-publish-release.py",
       "symlink_target_sha256": null
@@ -3319,13 +3325,13 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "95619476a833a494253172711eda665590cb85adda58e25a2127ab5a665daea9",
+      "content_sha256": "f363e2034ca2bd2ba85f40acc6ef55bdb38ab516a9381c773ecdaacad0353ac3",
       "mode": "100644",
       "path": "vault/tools/tropo-release-preflight.py",
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "9fe5a092718b57278cd28880a40ce9f682503847e5f0a87fb0124946db96a12c",
+      "content_sha256": "e79768faee403008172d9204ad6d0a5d744d5d984d7fe46d7637f97a928e76a2",
       "mode": "100644",
       "path": "vault/tools/tropo-release-run.py",
       "symlink_target_sha256": null
@@ -3439,7 +3445,7 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "fbea5e5413908e45b20b941d8d3800656d1bb1165ac9cba577a748193813dff0",
+      "content_sha256": "a39d67963bca7587c7a8fe2486296b15cc26c559ba7a67bc7e5af7d3710513ac",
       "mode": "100755",
       "path": "vault/tools/tropo-studio-status.py",
       "symlink_target_sha256": null
@@ -3523,13 +3529,13 @@
       "symlink_target_sha256": null
     },
     {
-      "content_sha256": "619977c6ca3716ba391314648ab184241b23ef580831fc68f2893e4e88c3e36c",
+      "content_sha256": "3274535c84f240af1f957f6014cc448be897276ff1874db22d682ebf8e27aefe",
       "mode": "100644",
       "path": "vault/tools/tropo-verify-release-live.py",
       "symlink_target_sha256": null
     }
   ],
-  "wall_clock_seconds": 3.122097417,
+  "wall_clock_seconds": 2.9754615,
   "worktree_derived": true,
   "worktree_derived_paths": [
     ".gitattributes",
@@ -3581,6 +3587,7 @@
     "CLAUDE.md",
     "GEMINI.md",
     "KNOWN-LIMITATIONS.md",
+    "MANIFEST.md",
     "README.md",
     "RELEASING.md",
     "START-TROPO.md",

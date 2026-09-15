@@ -40,7 +40,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
-from lib.governed_path import is_governed_uid_shape
+from lib.governed_path import is_governed_uid_shape, resolve_governed_path
 from lib.journal_event import run_journal_event_type
 
 #: The release pipeline root. A run whose pipeline is anything else is a dev
@@ -393,7 +393,10 @@ def resolve_release_run(
     # Reading it from the run would have been convenient and wrong: the run
     # does not carry it, and a resolver that tolerates its absence would treat
     # an unverifiable membership as an acceptable one.
-    plan_path = Path(files_dir) / f"{plan_uid}.md"
+    # Native locks mint readable filenames. Resolve the declared UID through
+    # the existing authority, including its duplicate/containment checks.
+    plan_path = resolve_governed_path(plan_uid, Path(files_dir).parent.parent,
+                                     home="vault/files") or Path(files_dir) / f"{plan_uid}.md"
     if not plan_path.is_file():
         # refusal: misuse — the named release-plan file does not exist
         raise PackageRefusal(

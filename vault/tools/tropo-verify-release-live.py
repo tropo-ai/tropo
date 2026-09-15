@@ -50,6 +50,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -388,12 +389,19 @@ def build_observers(
         # locked suites reading exactly as they did.
         # (argus-a156, 2026-08-24 — retro 25c70440 §Actions 6: compare like
         # with like.)
+        #
+        # v1.98 (f0156ee4f717): a156's rule stands and is now applied to a SECOND
+        # declared field. One historical row — evt_206ee32dafb9febe_00000001,
+        # 2026-08-29, /tools/release-authorization, method attested-manual —
+        # declares no `version` but does declare the release URL its own producer
+        # wrote: .../releases/tag/v1.93.0. Reading that tag is observation, not
+        # invention. Left unread, that single row made EVERY release from
+        # 2026-08-29 onward read `found 2`, so the gate could never go green and
+        # v1.97.0 sat at INCOMPLETE while publicly live. Rows that declare no
+        # attributable fact at all are still counted, exactly as before.
         scoped = version or ""
         if scoped:
-            matches = [
-                r for r in matches
-                if _normalise_version((r.get("data") or {}).get("version")) in ("", scoped)
-            ]
+            matches = [r for r in matches if _row_declared_version(r) in ("", scoped)]
         if len(matches) != 1:
             return FactObservation(
                 "bus_published_event", False,
@@ -571,6 +579,27 @@ PUBLISH_PENDING_SILENT_STATES = frozenset({"live", "deferred-by-mike"})
 def _normalise_version(value: Any) -> str:
     text = str(value or "").strip()
     return text[1:] if text.startswith("v") else text
+
+
+#: A GitHub release URL a producer wrote itself: .../releases/tag/v1.93.0.
+_RELEASE_TAG_VERSION = re.compile(r"/tag/v?(\d+\.\d+\.\d+)\b")
+
+
+def _row_declared_version(row: Any) -> str:
+    """The version a published-event row DECLARES, by any field it wrote.
+
+    `version` first. Failing that, the tag in `github_release_url`, which the
+    producer wrote and which names exactly one release. Empty means the row
+    declares no attributable fact, and an unattributable row stays in the match
+    set — assigning it would be the gate asserting what it did not observe
+    (argus-a156's rule, applied to a second declared field, f0156ee4f717).
+    """
+    data = row.get("data") or {}
+    declared = _normalise_version(data.get("version"))
+    if declared:
+        return declared
+    match = _RELEASE_TAG_VERSION.search(str(data.get("github_release_url") or ""))
+    return _normalise_version(match.group(1)) if match else ""
 
 
 def _release_version_for(run_dir: Path, studio_root: Path) -> str:

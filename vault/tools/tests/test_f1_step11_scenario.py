@@ -1738,7 +1738,9 @@ class RealCandidateTools(unittest.TestCase):
         """A180 C8 hold: with the driver's Captain's Log step report-only, a retirement that never
         touched the log passed (the driver reads an absent file as N/A). The append, or the first
         line of a new file, is now a fact taken around the retiring turn, with no wording judged."""
-        for appended, expect_problem in ((True, False), (False, True)):
+        #: A fresh box keeps no log: creating it passes, and leaving it absent is not applicable,
+        #: which is the candidate driver's Mike-ruled v1.96 reading (the 5098dc36 real-run FAIL).
+        for appended, expect_problem in ((True, False), (False, False)):
             with self.subTest(appended=appended):
                 box = self.real_box()
                 run = box.run()
@@ -1760,6 +1762,28 @@ class RealCandidateTools(unittest.TestCase):
                 log.write_text("# Captain's Log\n\n" + "A new, longer log that dropped the earlier history. " * 8
                                + "\n", encoding="utf-8")
             self._correct_retirement(box, run, captains_log=False, also_in_retiring_turn=replace_longer)
+            for stage in ("retirement", "successor"):
+                run.stage_outcomes[stage] = cs.StageOutcome(stage=stage, verdict="pass")
+            problems = cs.verify_stage("retirement", run._record_so_far(), box.art, box.mutable)
+            self.assertTrue([p for p in problems if "did not append to or create" in p], problems)
+        with self.subTest(case="an existing log left untouched is a missed append"):
+            box = self.real_box()
+            run = box.run()
+            log = box.mutable / cs.CAPTAINS_LOG_REL
+            log.parent.mkdir(parents=True, exist_ok=True)
+            log.write_text("# Captain's Log\n\nUnique history from an earlier generation.\n", encoding="utf-8")
+            self._correct_retirement(box, run, captains_log=False)
+            for stage in ("retirement", "successor"):
+                run.stage_outcomes[stage] = cs.StageOutcome(stage=stage, verdict="pass")
+            problems = cs.verify_stage("retirement", run._record_so_far(), box.art, box.mutable)
+            self.assertTrue([p for p in problems if "did not append to or create" in p], problems)
+        with self.subTest(case="an existing log deleted in the retiring turn is not an append"):
+            box = self.real_box()
+            run = box.run()
+            log = box.mutable / cs.CAPTAINS_LOG_REL
+            log.parent.mkdir(parents=True, exist_ok=True)
+            log.write_text("# Captain's Log\n\nUnique history from an earlier generation.\n", encoding="utf-8")
+            self._correct_retirement(box, run, captains_log=False, also_in_retiring_turn=log.unlink)
             for stage in ("retirement", "successor"):
                 run.stage_outcomes[stage] = cs.StageOutcome(stage=stage, verdict="pass")
             problems = cs.verify_stage("retirement", run._record_so_far(), box.art, box.mutable)

@@ -418,7 +418,8 @@ class GateRegistry:
 
 
 def evidence_row(
-    gate: Gate, outcome: GateOutcome, *, tree_commit: Optional[str] = None
+    gate: Gate, outcome: GateOutcome, *, tree_commit: Optional[str] = None,
+    source_binding: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """ONE row shape for one Gate/GateOutcome pair. The only row builder.
 
@@ -451,12 +452,15 @@ def evidence_row(
     }
     for name in REQUIREMENTS_TABLE_FIELDS:
         row[name] = getattr(gate, name)
+    if source_binding is not None:
+        row["source_binding"] = source_binding
     return row
 
 
 def write_evidence(
     run_dir: Path, phase: str, outcomes: Sequence[GateOutcome], registry: GateRegistry,
     tree_commit: Optional[str] = None,
+    source_binding: Optional[Dict[str, Any]] = None,
 ) -> Path:
     """Append this phase's gate evidence to the release run.
 
@@ -483,7 +487,7 @@ def write_evidence(
     with path.open("a", encoding="utf-8") as handle:
         for outcome in outcomes:
             gate = registry.get(outcome.gate_id)
-            row = evidence_row(gate, outcome, tree_commit=tree_commit)
+            row = evidence_row(gate, outcome, tree_commit=tree_commit, source_binding=source_binding)
             row["phase"] = phase
             row["ts"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             handle.write(json.dumps(row, sort_keys=True) + "\n")

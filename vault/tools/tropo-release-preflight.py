@@ -407,6 +407,7 @@ def _lock_verify_commands_runnable(context: Dict[str, Any]) -> GateOutcome:
     root = Path(str(context.get("shipped_tool_corpus") or "."))
     failures = []
     skipped_manual = []
+    skipped_peer_review = []
     skipped_placeholders = []
     for uid in members:
         row = index.get(uid) or {}
@@ -422,6 +423,12 @@ def _lock_verify_commands_runnable(context: Dict[str, Any]) -> GateOutcome:
             # (2026-09-03, metis-g118; Talos owns this tool and was told).
             if str(verify.get("method") or "").strip().lower() == "manual":
                 skipped_manual.append("%s %s" % (uid, crit.get("id") or "?"))
+                continue
+            # The dev-spec capsule also declares peer-review procedures,
+            # including "N/A — <reason>". They are not shell commands either.
+            # This records classification only, never successful verification.
+            if str(verify.get("method") or "").strip().lower() == "peer-review":
+                skipped_peer_review.append("%s %s" % (uid, crit.get("id") or "?"))
                 continue
             command = str(verify.get("command") or "")
             # A verify command is a SHELL LINE, not a path list. Reading each
@@ -461,6 +468,18 @@ def _lock_verify_commands_runnable(context: Dict[str, Any]) -> GateOutcome:
                         continue
                     if "/" not in token or token.startswith("-"):
                         continue
+                    if token.startswith("^"):
+                        # An anchored PATTERN (a grep/regex argument), never a
+                        # studio-relative path: no path in a Studio begins with ^.
+                        # The v1.98 plan lock was refused on f015be3da939 AC8's
+                        # `grep -v '^./vault/00-'` read as a missing file. Same
+                        # class as the placeholder skip above, and EMITTED the same
+                        # way, so a gate that evaluated nothing never reads as a
+                        # gate that passed. Only a LEADING ^ earns the skip: a path
+                        # with ^ elsewhere is still judged. (argus-a181, 2026-09-14.)
+                        skipped_placeholders.append(
+                            "%s %s %s (anchored pattern)" % (uid, crit.get("id") or "?", token))
+                        continue
                     if not (root / token).exists():
                         failures.append(
                             "%s %s names %s, which does not exist"
@@ -472,19 +491,27 @@ def _lock_verify_commands_runnable(context: Dict[str, Any]) -> GateOutcome:
     if skipped_manual:
         notes.append("%d manual criteria not evaluated (manual by declaration): %s"
                      % (len(skipped_manual), ", ".join(skipped_manual)))
+    if skipped_peer_review:
+        notes.append("%d peer-review criteria not evaluated (peer-review by declaration): %s"
+                     % (len(skipped_peer_review), ", ".join(skipped_peer_review)))
     if skipped_placeholders:
-        notes.append("%d placeholder token(s) not resolved (parameters, by declaration): %s"
+        notes.append("%d placeholder or pattern token(s) not resolved "
+                     "(parameters or anchored patterns, by declaration): %s"
                      % (len(skipped_placeholders), ", ".join(skipped_placeholders)))
     if notes and not failures:
         outcome = GateOutcome(
             gate_id="lock-verify-commands-runnable", verdict=VERDICT_PASS,
             detail="; ".join(notes),
             evidence={"skipped_manual": list(skipped_manual),
-                      "skipped_placeholders": list(skipped_placeholders)},
+                      "skipped_placeholders": list(skipped_placeholders),
+                      **({"skipped_peer_review": list(skipped_peer_review)}
+                         if skipped_peer_review else {})},
         )
     elif notes:
         outcome.evidence["skipped_manual"] = list(skipped_manual)
         outcome.evidence["skipped_placeholders"] = list(skipped_placeholders)
+        if skipped_peer_review:
+            outcome.evidence["skipped_peer_review"] = list(skipped_peer_review)
     return outcome
 
 
@@ -590,13 +617,14 @@ GOVERNANCE_GATE_FACTS = {
                 "claim at fire.",
         "result_meaning": "REFUSED: a verify command names a path or a "
                           "`python3 -m unittest` id that does not resolve in "
-                          "this tree; each is named. PASS with detail: manual "
+                          "this tree; each is named. PASS with detail: manual/peer-review "
                           "criteria and `<placeholder>` tokens were skipped by "
                           "declaration and are listed rather than silently "
                           "counted as checked.",
         "cure": "Fix the named command on the named criterion so its path or "
                 "test id resolves in this tree, or declare the criterion "
-                "`method: manual` if it is genuinely a human step.",
+                "`method: manual` or `method: peer-review` according to the "
+                "capsule when it is genuinely a human procedure.",
     },
     "lock-target-release-current": {
         "harm": "A fan-in member targets a release that already shipped, so "
@@ -1100,7 +1128,8 @@ def _build_no_absolute_paths(context: Dict[str, Any]) -> GateOutcome:
 
 def _build_activation_key(context: Dict[str, Any]) -> GateOutcome:
     problems, detail = build_guards.activation_key_problems(
-        _tree(context, "source_tree"), context["pipeline_run"], context["version_string"])
+        context.get("metadata_root") or _tree(context, "source_tree"),
+        context["pipeline_run"], context["version_string"])
     return _problems_outcome("build-activation-key", problems, detail)
 
 
@@ -1657,6 +1686,8 @@ def main(argv=None) -> int:
     parser.add_argument(
         "--vault", default=".", help="vault root (default: current directory)"
     )
+    parser.add_argument("--candidate-source-root", default=None,
+                        help="Explicit clean source checkout for sealed candidate reuse; --vault retains live release authority")
     parser.add_argument(
         "--run-dir",
         help="release run folder; gate evidence is appended to preflight.jsonl",
@@ -1772,6 +1803,7 @@ def main(argv=None) -> int:
             vault, args.plan_uid, version_string=args.version_string,
             activation_uid=args.activation_uid,
             extracted_tree=args.extracted_tree,
+            source_root=args.candidate_source_root,
         )
     except gate_inputs.GateInputError as exc:
         # An input that cannot be read is operational, never a verdict.
@@ -1815,7 +1847,8 @@ def main(argv=None) -> int:
 
     if args.run_dir:
         path = write_evidence(Path(args.run_dir), args.phase, outcomes, registry,
-                              tree_commit=context.get("tree_commit"))
+                              tree_commit=context.get("tree_commit"),
+                              source_binding=context.get("source_binding"))
         print("evidence: %s" % path)
 
     unreached = registry.unreached_gates(phases)

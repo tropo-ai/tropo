@@ -1,8 +1,8 @@
-# Tropo-OS v1.97.0 — Build Manifest
+# Tropo-OS v1.98.0 — Build Manifest
 
-**Generated:** 2026-09-14 14:01
-**Files:** 1586
-**Total size:** 30,054,512 bytes (29350.1 KB)
+**Generated:** 2026-09-14 21:09
+**Files:** 1595
+**Total size:** 29,172,174 bytes (28488.5 KB)
 
 | Path | Size | SHA-256 |
 |------|-----:|--------|
@@ -55,20 +55,20 @@
 | .tropo-studio/runs/CAPSULE.md | 1,758 | `6debe814b196e1f7afab3c4e8169e2ead60a9f3136e755e632687f23bc6f6b6d` |
 | .tropo-studio/score-formula-doctrine.md | 20,945 | `e2550730c9502e861d9fbaa8db1ae969f41292ca8bea8ee9c42e0cb5da670a31` |
 | .tropo-studio/scripts/CAPSULE.md | 2,614 | `52803a1403753eeca380cd44644b6e80edf47d96f415656e2f51b4fd86d2606d` |
-| .tropo-studio/shards/index-rebuild-run.json | 148,194 | `b75e172bc6739d659876c03091a7312307db129e056009f43a6c390af0d7da75` |
+| .tropo-studio/shards/index-rebuild-run.json | 148,405 | `eafec309ae6cb64cf56a8450d2420d039b8ced55734ad92706126c612d0400de` |
 | .tropo/00-index.md | 648 | `07e854d8c54eee3b5f5c23c8e7a46eaecedfdf0a460f46e35975efe05c31f601` |
 | .tropo/AGENTS.md | 614 | `4f84a963af1a32df7dadd2f803fe34265739ca97c60968c1b67b3534c13c6011` |
 | .tropo/CAPSULE.md | 1,974 | `b66b39c83e93af57eba2c84bddff8aef2cd1c152dbe718fc856637bb284b0021` |
 | .tropo/HUMAN-NAVIGATION.md | 24,148 | `0c14371b354082e49fcc9d66bf30d685a33f4e861dc25e2f920589ea11a7090c` |
 | .tropo/MODES-AND-PROTOCOLS.md | 4,229 | `56cc7e27542d98601a620a14b6494b8d8d776d0648c561f28684d1d2ea855c4a` |
 | .tropo/SELF-HEALING.md | 22,639 | `563755565f4151f71edbb0dae90e115baf4d9ba4cfe714430014bef90f56f66c` |
-| .tropo/TROPO-CONTROL.md | 10,521 | `6862e5cc4f103f3db5ce0c5eee214485dee4988583882ce6f6ea1ac264939a71` |
+| .tropo/TROPO-CONTROL.md | 10,522 | `2268cda230d1d283408dd1fcadf3ea18a215948eddf587adc6d77e00d7024373` |
 | .tropo/WAKE-DISCIPLINE.md | 22,922 | `5feef9d515440a8aada2a65461f317cc80ff1d6b9fdce72a99b1dac8b92f04dd` |
 | .tropo/app-ship.manifest.md | 5,808 | `db8fceaa83861e4780b4fb1d071ec42c1a8cd8e3bb89e5c70d838f41ef871f26` |
 | .tropo/boot-config.md | 2,966 | `65814f327d81a2fceaf66237c9713b3f3e16ec687dabcc8ed670cdbb4fc1d411` |
 | .tropo/cache/updates-manifest.json | 28,426 | `953ab73184df3ff9820fa49aa40590b65cc58b686704ef5a69c5f9d37caee74b` |
 | .tropo/committed-substrate-debt-baseline.json | 6,917 | `ffeb3c577619f601b09d6608bdb72c0959899e6ec0a2e9ce2af0e14b9083a9a4` |
-| .tropo/concierge/activate.md | 93,056 | `6612431b3e6b5e0136d85d1ac0b527335bae2e3c5de1f1c1cee01922b2d51f02` |
+| .tropo/concierge/activate.md | 93,057 | `078b6c6fe53fc4568aca84c07737a8c0953f1712eaa5d8a33fb6b8c8a0d48cfd` |
 | .tropo/definitions/AGENTS.md | 642 | `1563a7d3dcc06653263cc6d9420057cb45bf766e14ac6201a223330e297b0436` |
 | .tropo/definitions/CAPSULE.md | 4,487 | `642f21d631f3c053bd60be30d03fd1eb1e60eb780ff4dd2bcee7b2a1fdd6b312` |
 | .tropo/definitions/edge-types.definitions.jsonl | 2,729 | `1d3c533688feeb25757879c88238d67f1e88b6e476600be5535194baa4420592` |
@@ -118,7 +118,7 @@
 | .tropo/schema/shard-index-schema.md | 15,081 | `cd8106dd879955b5281857a22a4e75b7674f7f85b90b907128275c235d8ff88a` |
 | .tropo/schema/task-schema.md | 4,348 | `57f2648a1c5659c39c58e85bca14020aeee6451a74fe17d09dab42a0b12c52d3` |
 | .tropo/schema/template-instance-pattern.md | 4,109 | `21c7ca9d54b20248e2f831649e853acf71771ec6d14e6931620b9f507cac2336` |
-| .tropo/schema/vault-index-schema.md | 20,587 | `0c8723388c01c9b1ad7f1fd7e3364b6f40a4e3620751b5f1ea504f171a10da96` |
+| .tropo/schema/vault-index-schema.md | 20,589 | `35c449b5c528615014605bf1b7984c1773c50bf0e618f5126ad9262ad2cfa9ac` |
 | .tropo/scripts/CAPSULE.md | 13,562 | `6c53b6707458c1c52b36a41a986c4e2121d434c3a8cf02fd0483348599450160` |
 | .tropo/scripts/_MIGRATION.md | 1,636 | `5cd09d4d74911591c85aaa822440931d1d122f1862895941113fe9831d99c9e1` |
 | .tropo/scripts/_yaml_dup_lib.py | 21,736 | `565b6d9237e5699c273e67ff45daa226c176946df27612c84ded07e267d731ad` |
@@ -185,23 +185,23 @@
 | .tropo/tool-catalog.md | 66,103 | `0ef1688a50c25154616ed1c87505645e52d6928168a12588e6e05744302c35a4` |
 | .tropo/toolbelt.md | 5,153 | `35d0f21020594bd0f4beef220a736be84928f7b57193550c2b7ceffca787878a` |
 | .tropo/update-source.json | 428 | `d730fc04413708a6b0cabce4b8d738de2becfe4b57d7370b3d708cdddb3d3de9` |
-| .tropo/version.md | 8 | `d6e617e5be8cf5f96098b4148aad852a7a8f7e75dae20285b4421a6e676a6596` |
+| .tropo/version.md | 8 | `21ae1a4d45e5fab240be1f11b4a19b3f2eaa2a52724869b17d0d30c0c06bd5ca` |
 | .tropo/vocabulary/edge-types.md | 3,300 | `53899e8768430bd032ffd6d80c7fd0db7ee270f20b8d277be8797b5432ae0af9` |
 | 00-tropo-nav/00-tropo-active/external-context/48f8c52c — external-context.md | 1,673 | `f6ecd517a9a792232c731e28c450efa01b946e81a1e211b627081c53f97545af` |
-| 00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Agents/99ed55fd — Tropo Agents.md | 40,088 | `875ef577f41e51549d8591712f62923c4be3ba5dc42bf6a8a3dc5bc19954eaf2` |
-| 00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Documentation/f87e33f0 — Tropo Documentation.md | 54,949 | `b1ae7b2d60faf752bf58b7b4b9f6a0f96fb8afd2767088e181b6cf0e21ba00fa` |
-| 00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Governance/8dd772a0 — Tropo Governance.md | 100,805 | `7c8fde3943240fccdbf9bcbbfdb618a58809109443e56fb0bd02846cb7b3b9b1` |
+| 00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Agents/99ed55fd — Tropo Agents.md | 11,199 | `d65633f4214b07a16cc7fa990d6861e7159687fa64536ad51df624e57b09c50a` |
+| 00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Documentation/f87e33f0 — Tropo Documentation.md | 12,325 | `290120f54a32f026332c29edbf36563f8de53ad064e342a865343d27ad7f6fad` |
+| 00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Governance/8dd772a0 — Tropo Governance.md | 20,657 | `e60c8ae67ebc6ae78a60eef9871f9002b9d18564ca83d4b62fba06e82d65d7cb` |
 | 00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Governance/Import Primitive — Capability Overview/58722bdf — Import Primitive — Capability Overview.md | 9,325 | `ab6f70d87468fa1ea5b5ebe75e947fee2337c3c30dc4af20f4dedf9cd5390681` |
-| 00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Governance/Tropo Link/3a207ed3 — Tropo Link.md | 12,426 | `16195af4a6e2fb1517fababd95064f1a93c41833eff1590688f8244b595609f5` |
-| 00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Library/1aba710c — Tropo Library.md | 26,862 | `e089ebb95ffb544ddcb46c4dbe7f79d2992d6cde299a3a958853875c4c47f884` |
+| 00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Governance/Tropo Link/3a207ed3 — Tropo Link.md | 5,963 | `e203708c5aaffd81a60c7c2d0d4a8c9c8f73c9eee9535949ec28aa37f453620f` |
+| 00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Library/1aba710c — Tropo Library.md | 8,206 | `c0014ca62686fdda9bd9709e6b235e41348a4280731760de7cc8da91f2204909` |
 | 00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Library/Packs/d9b8a9bb — Packs.md | 5,193 | `163f014e34424c925eb1b457a0cd4a68aa9d2c54e3cd5a058d62689ae1aac492` |
-| 00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Link/3a207ed3 — Tropo Link.md | 12,426 | `16195af4a6e2fb1517fababd95064f1a93c41833eff1590688f8244b595609f5` |
-| 00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Playbooks/76bab75f — Tropo Playbooks.md | 82,792 | `a06d9dfbdfb792dda41179cc5a0c9bdc4fc65b929dc73d9d9e2229ea4972ee58` |
+| 00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Link/3a207ed3 — Tropo Link.md | 5,963 | `e203708c5aaffd81a60c7c2d0d4a8c9c8f73c9eee9535949ec28aa37f453620f` |
+| 00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Playbooks/76bab75f — Tropo Playbooks.md | 10,453 | `9e427d32cd9755134a39fec8d5b8f9dec252dc73388589b9ab5894ce7b44e1c3` |
 | 00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Playbooks/publish-pipeline/6c4a8e21 — The Pipeline That Published This Article.md | 17,012 | `a89d63a48cdcdc239ecac2c9f42853f57ff44e0351868cf4830e53e9a3c66145` |
 | 00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Playbooks/publish-pipeline/e2f4a8c1 — publish-pipeline.md | 12,029 | `aacde227e24ef9702ec8eb1ec0662c64f9e60a0d7282337ea67b9a84e86c1e57` |
 | 00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Playbooks/release-pipeline/634913c2 — release-pipeline.md | 2,113 | `829ab5c73e86da478195dbf9b5ff34c7f71d21c1e4c367d37c2933ee34d46004` |
-| 00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Rendering/dbc1cbbf — Tropo Rendering.md | 38,722 | `69fa2819b3802cc09dbcd913259355e6007654c7f7c837d0746e598827e8a6f8` |
-| 00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Test Harness/952f3aa3 — Tropo Test Harness.md | 16,263 | `452fc74f253924aed8dabf087c10120aca1a380677fc0a2fed8e6185a8ed557a` |
+| 00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Rendering/dbc1cbbf — Tropo Rendering.md | 8,033 | `9d3747fb7e1fd5e847a7c938af5d0f772144a4195d79858eb2b3e33878b99e34` |
+| 00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Test Harness/952f3aa3 — Tropo Test Harness.md | 4,793 | `aeb94d83627937c55ad896c37a72d608df2fc40e31e60d9be1caba48a2768903` |
 | 00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/2026 Customer Event Plan — Master Pipeline/Booth Workstream — 2026 Customer Event Plan/c6a1f483 — Booth Workstream — 2026 Customer Event Plan.md | 2,507 | `dba6a43c867dfa262a15eefe1a4950488eabcfdd0f4d58228bcbc222c94d34bc` |
 | 00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/2026 Customer Event Plan — Master Pipeline/Content Workstream — 2026 Customer Event Plan/b5d4a1f8 — Content Workstream — 2026 Customer Event Plan.md | 2,486 | `b372fe7059742995a96d859f7b7625dda938897feeb9a8b4dbd9164379017317` |
 | 00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/2026 Customer Event Plan — Master Pipeline/Finance Workstream — 2026 Customer Event Plan/b4e9d572 — Finance Workstream — 2026 Customer Event Plan.md | 2,921 | `4a376ef0876d52405aafefc5afbcb1e3724c0b237fcc5bab93bf3756f670e719` |
@@ -209,7 +209,7 @@
 | 00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/2026 Customer Event Plan — Master Pipeline/Promotion Workstream — 2026 Customer Event Plan (teach-by-example- auto-task-spawn)/e1c8d3a5 — Promotion Workstream — 2026 Customer Event Plan (teach-by-example- auto-task-spawn).md | 5,023 | `44154120caf64cdc7afa4ea2ef52dc6aec8868fd9c43fbd64514f523ea76106a` |
 | 00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/2026 Customer Event Plan — Master Pipeline/Staffing Workstream — 2026 Customer Event Plan/d28e95b1 — Staffing Workstream — 2026 Customer Event Plan.md | 2,483 | `6c18ec64362c6bde7d3da0740843f1be425706372792a1668d8565a374288b8b` |
 | 00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/2026 Customer Event Plan — Master Pipeline/f3a2c819 — 2026 Customer Event Plan — Master Pipeline.md | 7,049 | `682a75496d9d678f1c038eec1e936c99a1486cd039737d198d367464ab7eeb61` |
-| 00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/2d083137 — Tropo Work.md | 40,514 | `7d7cb65caac6f0ff7f677e89144bbe67fcbb72803792fd76582b4ebcee1d2a85` |
+| 00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/2d083137 — Tropo Work.md | 8,622 | `da01c5b3a48255a075a3cfd815ae7afa392d742c55cb72b149ab52d2d17179aa` |
 | 00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/Booth Workstream — 2026 Customer Event Plan/c6a1f483 — Booth Workstream — 2026 Customer Event Plan.md | 2,507 | `dba6a43c867dfa262a15eefe1a4950488eabcfdd0f4d58228bcbc222c94d34bc` |
 | 00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/Content Workstream — 2026 Customer Event Plan/b5d4a1f8 — Content Workstream — 2026 Customer Event Plan.md | 2,486 | `b372fe7059742995a96d859f7b7625dda938897feeb9a8b4dbd9164379017317` |
 | 00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/Finance Workstream — 2026 Customer Event Plan/b4e9d572 — Finance Workstream — 2026 Customer Event Plan.md | 2,921 | `4a376ef0876d52405aafefc5afbcb1e3724c0b237fcc5bab93bf3756f670e719` |
@@ -286,20 +286,20 @@
 | 00-tropo-nav/00-tropo-active/tropo-work/web-pipeline/web-pipeline-01-inbox/e8d3a275 — Website strategic expansion — from marketing surface to community + learning hub.md | 13,937 | `c3768ae54e274e5e021b49f099db6070c09f7ccc655ba00753e27b194c9a97ba` |
 | 00-tropo-nav/00-tropo-active/tropo-work/web-pipeline/web-pipeline-01-inbox/f4a82d61 — Hosting research — tropo-ai.com host selection + DNS wiring + CI-CD setup.md | 5,133 | `039d1e4025aa3554d3cc6ac1f386fcbdeaeb912b961085c7ceaa3085815e568d` |
 | 00-tropo-nav/00-tropo-all/external-context/48f8c52c — external-context.md | 1,673 | `f6ecd517a9a792232c731e28c450efa01b946e81a1e211b627081c53f97545af` |
-| 00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Agents/99ed55fd — Tropo Agents.md | 40,088 | `875ef577f41e51549d8591712f62923c4be3ba5dc42bf6a8a3dc5bc19954eaf2` |
-| 00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Documentation/f87e33f0 — Tropo Documentation.md | 54,949 | `b1ae7b2d60faf752bf58b7b4b9f6a0f96fb8afd2767088e181b6cf0e21ba00fa` |
-| 00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Governance/8dd772a0 — Tropo Governance.md | 100,805 | `7c8fde3943240fccdbf9bcbbfdb618a58809109443e56fb0bd02846cb7b3b9b1` |
+| 00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Agents/99ed55fd — Tropo Agents.md | 11,199 | `d65633f4214b07a16cc7fa990d6861e7159687fa64536ad51df624e57b09c50a` |
+| 00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Documentation/f87e33f0 — Tropo Documentation.md | 12,325 | `290120f54a32f026332c29edbf36563f8de53ad064e342a865343d27ad7f6fad` |
+| 00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Governance/8dd772a0 — Tropo Governance.md | 20,657 | `e60c8ae67ebc6ae78a60eef9871f9002b9d18564ca83d4b62fba06e82d65d7cb` |
 | 00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Governance/Import Primitive — Capability Overview/58722bdf — Import Primitive — Capability Overview.md | 9,325 | `ab6f70d87468fa1ea5b5ebe75e947fee2337c3c30dc4af20f4dedf9cd5390681` |
-| 00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Governance/Tropo Link/3a207ed3 — Tropo Link.md | 12,426 | `16195af4a6e2fb1517fababd95064f1a93c41833eff1590688f8244b595609f5` |
-| 00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Library/1aba710c — Tropo Library.md | 26,862 | `e089ebb95ffb544ddcb46c4dbe7f79d2992d6cde299a3a958853875c4c47f884` |
+| 00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Governance/Tropo Link/3a207ed3 — Tropo Link.md | 5,963 | `e203708c5aaffd81a60c7c2d0d4a8c9c8f73c9eee9535949ec28aa37f453620f` |
+| 00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Library/1aba710c — Tropo Library.md | 8,206 | `c0014ca62686fdda9bd9709e6b235e41348a4280731760de7cc8da91f2204909` |
 | 00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Library/Packs/d9b8a9bb — Packs.md | 5,193 | `163f014e34424c925eb1b457a0cd4a68aa9d2c54e3cd5a058d62689ae1aac492` |
-| 00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Link/3a207ed3 — Tropo Link.md | 12,426 | `16195af4a6e2fb1517fababd95064f1a93c41833eff1590688f8244b595609f5` |
-| 00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Playbooks/76bab75f — Tropo Playbooks.md | 82,792 | `a06d9dfbdfb792dda41179cc5a0c9bdc4fc65b929dc73d9d9e2229ea4972ee58` |
+| 00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Link/3a207ed3 — Tropo Link.md | 5,963 | `e203708c5aaffd81a60c7c2d0d4a8c9c8f73c9eee9535949ec28aa37f453620f` |
+| 00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Playbooks/76bab75f — Tropo Playbooks.md | 10,453 | `9e427d32cd9755134a39fec8d5b8f9dec252dc73388589b9ab5894ce7b44e1c3` |
 | 00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Playbooks/publish-pipeline/6c4a8e21 — The Pipeline That Published This Article.md | 17,012 | `a89d63a48cdcdc239ecac2c9f42853f57ff44e0351868cf4830e53e9a3c66145` |
 | 00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Playbooks/publish-pipeline/e2f4a8c1 — publish-pipeline.md | 12,029 | `aacde227e24ef9702ec8eb1ec0662c64f9e60a0d7282337ea67b9a84e86c1e57` |
 | 00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Playbooks/release-pipeline/634913c2 — release-pipeline.md | 2,113 | `829ab5c73e86da478195dbf9b5ff34c7f71d21c1e4c367d37c2933ee34d46004` |
-| 00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Rendering/dbc1cbbf — Tropo Rendering.md | 38,722 | `69fa2819b3802cc09dbcd913259355e6007654c7f7c837d0746e598827e8a6f8` |
-| 00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Test Harness/952f3aa3 — Tropo Test Harness.md | 16,263 | `452fc74f253924aed8dabf087c10120aca1a380677fc0a2fed8e6185a8ed557a` |
+| 00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Rendering/dbc1cbbf — Tropo Rendering.md | 8,033 | `9d3747fb7e1fd5e847a7c938af5d0f772144a4195d79858eb2b3e33878b99e34` |
+| 00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Test Harness/952f3aa3 — Tropo Test Harness.md | 4,793 | `aeb94d83627937c55ad896c37a72d608df2fc40e31e60d9be1caba48a2768903` |
 | 00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/2026 Customer Event Plan — Master Pipeline/Booth Workstream — 2026 Customer Event Plan/c6a1f483 — Booth Workstream — 2026 Customer Event Plan.md | 2,507 | `dba6a43c867dfa262a15eefe1a4950488eabcfdd0f4d58228bcbc222c94d34bc` |
 | 00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/2026 Customer Event Plan — Master Pipeline/Content Workstream — 2026 Customer Event Plan/b5d4a1f8 — Content Workstream — 2026 Customer Event Plan.md | 2,486 | `b372fe7059742995a96d859f7b7625dda938897feeb9a8b4dbd9164379017317` |
 | 00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/2026 Customer Event Plan — Master Pipeline/Finance Workstream — 2026 Customer Event Plan/b4e9d572 — Finance Workstream — 2026 Customer Event Plan.md | 2,921 | `4a376ef0876d52405aafefc5afbcb1e3724c0b237fcc5bab93bf3756f670e719` |
@@ -307,7 +307,7 @@
 | 00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/2026 Customer Event Plan — Master Pipeline/Promotion Workstream — 2026 Customer Event Plan (teach-by-example- auto-task-spawn)/e1c8d3a5 — Promotion Workstream — 2026 Customer Event Plan (teach-by-example- auto-task-spawn).md | 5,023 | `44154120caf64cdc7afa4ea2ef52dc6aec8868fd9c43fbd64514f523ea76106a` |
 | 00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/2026 Customer Event Plan — Master Pipeline/Staffing Workstream — 2026 Customer Event Plan/d28e95b1 — Staffing Workstream — 2026 Customer Event Plan.md | 2,483 | `6c18ec64362c6bde7d3da0740843f1be425706372792a1668d8565a374288b8b` |
 | 00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/2026 Customer Event Plan — Master Pipeline/f3a2c819 — 2026 Customer Event Plan — Master Pipeline.md | 7,049 | `682a75496d9d678f1c038eec1e936c99a1486cd039737d198d367464ab7eeb61` |
-| 00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/2d083137 — Tropo Work.md | 40,514 | `7d7cb65caac6f0ff7f677e89144bbe67fcbb72803792fd76582b4ebcee1d2a85` |
+| 00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/2d083137 — Tropo Work.md | 8,622 | `da01c5b3a48255a075a3cfd815ae7afa392d742c55cb72b149ab52d2d17179aa` |
 | 00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/Booth Workstream — 2026 Customer Event Plan/c6a1f483 — Booth Workstream — 2026 Customer Event Plan.md | 2,507 | `dba6a43c867dfa262a15eefe1a4950488eabcfdd0f4d58228bcbc222c94d34bc` |
 | 00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/Content Workstream — 2026 Customer Event Plan/b5d4a1f8 — Content Workstream — 2026 Customer Event Plan.md | 2,486 | `b372fe7059742995a96d859f7b7625dda938897feeb9a8b4dbd9164379017317` |
 | 00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/Finance Workstream — 2026 Customer Event Plan/b4e9d572 — Finance Workstream — 2026 Customer Event Plan.md | 2,921 | `4a376ef0876d52405aafefc5afbcb1e3724c0b237fcc5bab93bf3756f670e719` |
@@ -391,7 +391,7 @@
 | AGENT-ORIENTATION.md | 5,443 | `4fdefd0b15999fcebf3e34760166c121251597060dbf5cc32590ab45a4d180d6` |
 | AGENTS.md | 2,470 | `5481c94b15aa31e4fdab22f8636134b3ef5d4fbb2118a943e86ad682463d2932` |
 | CAPSULE.md | 7,762 | `746156509579ef9510b497e0dd8842f7a64db1f8f29aadce82e3d8a86f1c5356` |
-| CHANGELOG.md | 66,998 | `7c9f567a58e2f3bf72c4c09abb3488d7810ff5caa6258be383a22325c9ca509c` |
+| CHANGELOG.md | 68,179 | `cb1eace525b8453946b9a794c0fb6a30532bdfecaf9987309b40fc955faeef83` |
 | CLAUDE.md | 6,651 | `809cb0c3a4568810ae5d2a157f08505ed2d19cd9dbb4a55f7a071942bd28a533` |
 | GEMINI.md | 1,738 | `17ea7ee64531ff01ed4bd5a32dd0fcd2bdafacccdb2bcc2a26fbdec491a16959` |
 | KNOWN-LIMITATIONS.md | 10,255 | `705783bd32addf683c1c586c8375661be45baa9700694d1e7b1770ef0bcfa19e` |
@@ -400,7 +400,7 @@
 | RELEASING.md | 8,914 | `689673f293c220d7cea9c3ae30a4796a8affaf1aa964929deafd6edef6723f47` |
 | START-TROPO.md | 8,136 | `3ed2f0d0f62f7e9eeb0686b5d3fa42a11d1a2bf959b94767cb19fcc1d19d3134` |
 | STUDIO.md | 7,382 | `480ff4b1c6ace4f388cc61241cc715289198a90a86445fbdcd385c45169e9ea7` |
-| TROPO-CAPABILITIES.md | 40,966 | `74dba8b868789ad387e788bee20ca19fa19354abd13c5b4c583c6c229084668f` |
+| TROPO-CAPABILITIES.md | 41,956 | `58c12a9c71bdfc13ac70ea40ee4ac46588e59f9731bfa12aa9f99ef76fec94d1` |
 | agents/AGENTS.md | 591 | `38ad4dd95751596e609e7e2c54b8e2b2f5fb0f4910b38c80559b8dc771c8858c` |
 | agents/CAPSULE.md | 991 | `c87131bfafc375b6647fea8ce6085de9bb0ede5a18326d6bb80b3bd4a244360a` |
 | agents/directors/CAPSULE.md | 1,701 | `e295b3b1c3721bc1122eeaa159731286370e5950572da49e0384555f51402ad9` |
@@ -410,13 +410,13 @@
 | agents/sa/sa.vault-janitor/sa.vault-janitor.md | 10,025 | `43f7eb2a372bf4ae3fd742cfc79f11153be18f0942133e82b9cc6a7ccf05acbb` |
 | agents/tropo/CAPSULE.md | 9,391 | `884fcc471475a28b1d522e6c11753b6555e60b163c7cb655f1516f048980821b` |
 | agents/tropo/briefing-package/00-index.md | 4,663 | `db754e224814b93c5bc255f5fcc52b3e212e7df7e825647b76bd5536578f89b9` |
-| agents/tropo/briefing-package/current-release-notes.md | 3,505 | `d15ab0b246084dc811cec2b4b9e63b76236d6f4acd28ab677d67c8d83215a323` |
+| agents/tropo/briefing-package/current-release-notes.md | 4,299 | `d25b389dfed603016b3c1dd7c429eb9849a0eb3f22149d5f0ce9bb9501d812d8` |
 | boards/_formats/README.md | 3,736 | `841bb7132b4f44a53888640e237e8e1c1f692761f3cd104a9fe1264531e4c336` |
 | boards/_formats/design-status-board.html | 6,148 | `2a98078ef1a00c88820f8ceed5a0d31113c7f3a0371c0ab116af8ef396c992af` |
 | boards/_formats/release-board.html | 9,408 | `df34f9e5806bf8806c0adbc53690b7ddbd94ba8eacaada87312d04919b553632` |
 | boards/_formats/roadmap-board.html | 9,056 | `d0a2e04e9a1a6efc3de525fde2eb9767f515e86f93626ba5e7f748769db385a6` |
 | boards/_shared/board.css | 12,927 | `dd71262e0b031fd8efbd78fbcc877b5fc6a5b975b5e0ea712f7c4fe100084e35` |
-| boards/po/studio-map.html | 49,872 | `982da7d7648c78422afbaea47916123a9b9cb45b64e98336ac5428f93d1ab154` |
+| boards/po/studio-map.html | 49,872 | `55c0dc588246b17b1558181193848fac0b95018a13a0f2677fcb7580b32055a9` |
 | boards/roadmap.html | 964 | `efb3c46c2eac51515918e7194b33cd4f10aeab819c781593a504e8e4de9ea56e` |
 | channels/AGENTS.md | 626 | `dc79143e0f802f7538d135f7951cc4dc2a12ee2cc37ac88c9818327a030a10bc` |
 | channels/CAPSULE.md | 1,895 | `7b088b55774c7b7391f88ec3a484da8d5523852cad40cee24c94100bad4c9917` |
@@ -436,14 +436,15 @@
 | docs/architecture-review-v5/svg/18-release-path.svg | 24,460 | `70724f788aabb652b7ef80e4175906926b60cba0522a21f4e790dbbb0196bf7b` |
 | docs/architecture-review-v5/svg/19-defect-families.svg | 13,082 | `93bbe8bc259cbd757d194d0623dc892f5e7365a374643339b6834ffe685c6df4` |
 | docs/architecture-review-v5/svg/20-identity-width.svg | 18,938 | `16ff14677804724833df26ddcd9c361ed5f78b5f0b50c7f7b9d39b61d08b8222` |
-| docs/architecture-review-v5/tropo-l1-architecture-review.html | 513,543 | `51976b2a7d9b2740e3f3f084a775d1c83f3db4b9038e5acead3426caab737f8b` |
+| docs/architecture-review-v5/tropo-l1-architecture-review.html | 514,515 | `15546c6f842244f5cc9297eb34b6c8aabe7c164ac5cfd0f5210360892875da5c` |
 | docs/architecture-review-v5/tropo-l1-architecture-review.md | 236,778 | `0c83a66a64bd4cf86188b642629a47227fa9eabc66d02d00e78c1fe9d10480cb` |
 | docs/tropo-studio-map.md | 12,329 | `df4827bfce8b41198f54dfaaddedfa7fcdc5840f3243ed815684a03a09c619f0` |
 | operating-agreement.md | 7,007 | `d4197d7b671a4395d06903fe8db6f7b4eb0d90a536b2aafda4794dbc14b4975a` |
 | operating-agreement/AGENTS.md | 1,059 | `d387e348ae038adc6f54fa8bdbaa5d6de20f70e95a47fda331e018f96600c13b` |
-| package.json | 915 | `48c63234b49ed916425de0fa9ed9d5c673975858ae5453ef27c7a3c799f67f24` |
+| package.json | 915 | `f7903a27784a6db578684d2d1c19e07ac26ebb0b60045d6bcf186aaf6329c377` |
 | requirements.txt | 3,713 | `096e9369484983164aa4f2978a54d72e76d24e6ab8cf473c20d21b9f92dceadb` |
-| vault/AGENTS.md | 23,273 | `cbc1006c942a645cc00585314b483498349a5bb13b7996d8653a11ea68a8d205` |
+| test-report.md | 1,277 | `f28a3c97ea3246cdc30d3d32e2c4a527ddce17fc36769799f963bd17b86ade57` |
+| vault/AGENTS.md | 22,623 | `186209822a350e7543c57a8d0c44ffc1dd1d2bebf1b3701b1b0d8526c0e3014e` |
 | vault/CLAUDE.md | 877 | `e89c49b115b21f0b916c25ee75887eab30aa692d6b58abc37cfe0f45b333338f` |
 | vault/actions/tropo-create-collection.md | 8,936 | `71ad8d0d23206f5443b7e2012705617753cb33b339ca34ffa46bfbabfbc23f90` |
 | vault/actions/tropo-create-decision.md | 8,033 | `e95d89d096ce37d275a8f7124ab0665be728575683daea57cd9a2ae91432e89c` |
@@ -535,7 +536,7 @@
 | vault/capsules/tropo-vault-ops-spec.capsule.md | 9,802 | `9df0939f97b36be10b302cff28e4b4d9f0f1de034b0d6f2d24558cca78f53f1b` |
 | vault/capsules/tropo-vault.capsule.md | 9,077 | `eb2fe1851b5d180cb713de869a3cac9db2e42915317dc724aa0e9f94c418af62` |
 | vault/capsules/tropo-working-copy.capsule.md | 16,578 | `71ffb0cf354c77979f7cbd4339e0f7d8d3ce1305ff79ebce73895964f29d6617` |
-| vault/events/00-events.jsonl | 249 | `5a2712521bae9a6ebcc8adc9d3406d87bfacc482db45415b968fa2a7ab2dc74d` |
+| vault/events/00-events.jsonl | 262 | `aa7cf1fb7606d006a78b3c80e95148ba135e53c017c49a1f5f7ebc80c03053dd` |
 | vault/files/008b86cc.md | 6,653 | `46b5638ef88217b7530bacdb273f2990010b61b3647dbc746831b9ec341de77e` |
 | vault/files/021fe0c9.md | 6,283 | `42cdf62372eebd984803e3b2689d27f6e887aaa299e4b8ed800527492e15cfcb` |
 | vault/files/03624b7a.md | 4,000 | `8b54b0f68a0a3f60118dcefc2a0ee62f3d97032a17e77ecf1740cef865284264` |
@@ -553,7 +554,7 @@
 | vault/files/0f5a8b6d.md | 4,903 | `a355ecf33fbd1b58f119ec83f9c92e2159191201841339699c590e360b6172b7` |
 | vault/files/18cd6f16.md | 6,328 | `693bc16c59a4110bd95afe978cce83ad0a40b6d18fa9cd5182462e2965a170c8` |
 | vault/files/1a6b9c7e.md | 6,355 | `415049f233afb9e7e0762422c9aafb3a89c75f5ef84a0d2da1a10481a53bc675` |
-| vault/files/1aba710c.md | 26,862 | `e089ebb95ffb544ddcb46c4dbe7f79d2992d6cde299a3a958853875c4c47f884` |
+| vault/files/1aba710c.md | 8,206 | `c0014ca62686fdda9bd9709e6b235e41348a4280731760de7cc8da91f2204909` |
 | vault/files/1b8c5a39.md | 2,408 | `e79ed9471ad68b006b04b6d4c6c42e3f4566295d5fa579708792a52bab906070` |
 | vault/files/1c6d9e7a.md | 12,034 | `92787b336afecee24468be12cc687236bdaf4955f184cabafd12a70a80db4510` |
 | vault/files/1e6f9a7c.md | 9,631 | `24dbbffa07a765fe913f09af558e0324512688fe5ff354b2d9b2c963da72315d` |
@@ -563,7 +564,7 @@
 | vault/files/2b5a3dd5.md | 16,101 | `bf5f667b2bfb65d1b1f5257b07f702da38ddeaa4f313767e5285a42bdd0b9e8b` |
 | vault/files/2b7c0d8f.md | 6,939 | `429bb8d699d913b26ffb354caa866dc37b7d965a01c93c3e16f0906dcec80c87` |
 | vault/files/2c8e93f1.md | 10,121 | `7d4214bb5a8c4facdae6062dbbc5624eefde92bde9ad1a2f9fde6990d34165e4` |
-| vault/files/2d083137.md | 40,514 | `7d7cb65caac6f0ff7f677e89144bbe67fcbb72803792fd76582b4ebcee1d2a85` |
+| vault/files/2d083137.md | 8,622 | `da01c5b3a48255a075a3cfd815ae7afa392d742c55cb72b149ab52d2d17179aa` |
 | vault/files/2d4f8c91.md | 21,479 | `0f36fe93bfc28439f2b43a420d8adb45c25f0a7d60762a6fb7813adde56d4635` |
 | vault/files/2d7e0f8b.md | 9,828 | `929c9498907b0c7fef669ee6c971a1f2aa78da370db6f5b25690cdfb4d834bbc` |
 | vault/files/2e097029.md | 1,398 | `29cf343af61758c639643cdee433b9209398cc29aec845c5ab31e0e9e615d1a0` |
@@ -576,7 +577,7 @@
 | vault/files/37996741.md | 11,565 | `a25f8ea0b106514c5489ad3aba06d38e25d28b835d8298ae976ed91a81fabeb6` |
 | vault/files/37c268ff.md | 3,811 | `209a86e6c001762d2955e01254c17a099a2ba9fde0b9f87bfbefcc7bd099a5f4` |
 | vault/files/37d22f44.md | 85,915 | `88d2012a416a1cfda120354ee9c9d56823ab4548b907eeb92c14f456ddf65377` |
-| vault/files/3a207ed3.md | 12,426 | `16195af4a6e2fb1517fababd95064f1a93c41833eff1590688f8244b595609f5` |
+| vault/files/3a207ed3.md | 5,963 | `e203708c5aaffd81a60c7c2d0d4a8c9c8f73c9eee9535949ec28aa37f453620f` |
 | vault/files/3a8b1c9e.md | 9,346 | `e1f0626432b274d6a3b8bf42fc1711ce127f605c423d8c6aa5c7feb15be2dd26` |
 | vault/files/3a8d92c1.md | 26,105 | `753d77d0333fd79e80296736368de4507c70c8ca3d41d292f09d1bc663729814` |
 | vault/files/3bd8f5b6.md | 6,059 | `494646bbed1fb46290419f0c0d89c51b53ecab4e62aff8014f02978ac9dc7a6b` |
@@ -650,7 +651,7 @@
 | vault/files/712fe8c6.md | 6,846 | `1f546ebad427126bcd51e6ef8abf79763c323aef4ba7a20df47ba445f6d0e534` |
 | vault/files/7191d685.md | 4,878 | `d289c2c02e407ca45fc499bb566e7340a6ecde92a66f321aeffe28879d1b4f42` |
 | vault/files/74945d48.md | 1,891 | `1ae3e5e5ccb3ffab881b7759cfa0291687e18c7828892730c8e3b24adb15e1e3` |
-| vault/files/76bab75f.md | 82,792 | `a06d9dfbdfb792dda41179cc5a0c9bdc4fc65b929dc73d9d9e2229ea4972ee58` |
+| vault/files/76bab75f.md | 10,453 | `9e427d32cd9755134a39fec8d5b8f9dec252dc73388589b9ab5894ce7b44e1c3` |
 | vault/files/76cf302e.md | 3,554 | `3f7e47f309084ba54bd89c29ee13131811cf0f66ea2214cf94d88dc57b436a56` |
 | vault/files/79c6479c.md | 3,523 | `bdbab29d7e5c4ffa6867c11f5885571a35d4ea58b7cfdfa9d5d3e61cde8e0df9` |
 | vault/files/7a683e3a.md | 3,946 | `a9133667036a83c40a28d82421c4c4f927d1f586c6be40f95feacae76e41841a` |
@@ -674,14 +675,14 @@
 | vault/files/8d3e6f4b.md | 4,070 | `b326e9314a611e17a5ec0108e4a4d58fa60b67ad754d6dba928dfb55f4dc9855` |
 | vault/files/8d92ae37.md | 2,030 | `8458e7c6a903b51d37f88de55b96a30c5b8b2ccb4cc07f352a5b4da462d5bfa0` |
 | vault/files/8dd292e3.md | 18,510 | `f88849ab8747ddd9a66d7b921118b7b2b930f24dae176fdddbb634b1678f4ce4` |
-| vault/files/8dd772a0.md | 100,805 | `7c8fde3943240fccdbf9bcbbfdb618a58809109443e56fb0bd02846cb7b3b9b1` |
+| vault/files/8dd772a0.md | 20,657 | `e60c8ae67ebc6ae78a60eef9871f9002b9d18564ca83d4b62fba06e82d65d7cb` |
 | vault/files/8e03f8d6.md | 975 | `11294e395e931a6a79d27fa010ee1bd66a39af566690393ea26e65ec25975cef` |
 | vault/files/8f3a6b4d.md | 9,841 | `907c88e2ed96014f51c35870d65cdc9466eb33745d3aaf655f20f5460e76298f` |
 | vault/files/913006f9.md | 5,527 | `73859c56a078a2bc4e06c90235b8c8078af60d91dd456694658c1618df160b99` |
 | vault/files/92133de1.md | 1,601 | `b2019f2cdb0b614a7ce3750c1d931ed39bcc2493dbe25e821ff8b978024afd5e` |
-| vault/files/952f3aa3.md | 16,263 | `452fc74f253924aed8dabf087c10120aca1a380677fc0a2fed8e6185a8ed557a` |
+| vault/files/952f3aa3.md | 4,793 | `aeb94d83627937c55ad896c37a72d608df2fc40e31e60d9be1caba48a2768903` |
 | vault/files/98de904e.md | 4,385 | `116bbff7a17a9546019222be750cfd1432626378f50717a71b7133d8b0c9b6c6` |
-| vault/files/99ed55fd.md | 40,088 | `875ef577f41e51549d8591712f62923c4be3ba5dc42bf6a8a3dc5bc19954eaf2` |
+| vault/files/99ed55fd.md | 11,199 | `d65633f4214b07a16cc7fa990d6861e7159687fa64536ad51df624e57b09c50a` |
 | vault/files/9a4b7c5e.md | 16,196 | `f09015f16d34370c1d8d8b72f77bffa96e388869c8577bdb1edbf64ed6a6a86d` |
 | vault/files/9a4b7d18.md | 2,016 | `ec11edb124ddcbf84fa8e02878ab96661a89b2919e950ce8739d5ef4d82c25c1` |
 | vault/files/9b3e8c47.md | 8,852 | `e57b41fb4a940a29a084347be4cde70151edfd8fdc613227f742d43c1a486bf9` |
@@ -741,7 +742,7 @@
 | vault/files/da3f50dc.md | 9,552 | `61aa05b0f9a5ae109aaa6f23541d330553057c1b39dffc842b120cd07cdbd559` |
 | vault/files/dac91126.md | 2,616 | `202751c2be4c1b0b23c7127777a141da3741fcf2372c1379584cd9790bb69f35` |
 | vault/files/db313f9c.md | 12,320 | `678ec87940acff9b07677dbf1ac727fc4edc0ef11b9893d20d0d2d934ffa079d` |
-| vault/files/dbc1cbbf.md | 38,722 | `69fa2819b3802cc09dbcd913259355e6007654c7f7c837d0746e598827e8a6f8` |
+| vault/files/dbc1cbbf.md | 8,033 | `9d3747fb7e1fd5e847a7c938af5d0f772144a4195d79858eb2b3e33878b99e34` |
 | vault/files/dc108622.md | 6,241 | `9040120271f98b2f45b6491311e40d8e2303c58fb665d741743efc52ad6c29b0` |
 | vault/files/e1c8d3a5.md | 5,023 | `44154120caf64cdc7afa4ea2ef52dc6aec8868fd9c43fbd64514f523ea76106a` |
 | vault/files/e2f4a8c1.md | 12,029 | `aacde227e24ef9702ec8eb1ec0662c64f9e60a0d7282337ea67b9a84e86c1e57` |
@@ -766,7 +767,7 @@
 | vault/files/f4a82d61.md | 5,133 | `039d1e4025aa3554d3cc6ac1f386fcbdeaeb912b961085c7ceaa3085815e568d` |
 | vault/files/f4d2e617.md | 2,233 | `0e63cb8617babdee847ffdbab0153551787f29e156ad5266c0927d457c2d36fe` |
 | vault/files/f6a8c421.md | 10,397 | `e87d7cdae9ef04b9a0119d53cde1c16660257b6fb149849c71a0b995db65d96b` |
-| vault/files/f87e33f0.md | 54,949 | `b1ae7b2d60faf752bf58b7b4b9f6a0f96fb8afd2767088e181b6cf0e21ba00fa` |
+| vault/files/f87e33f0.md | 12,325 | `290120f54a32f026332c29edbf36563f8de53ad064e342a865343d27ad7f6fad` |
 | vault/files/f9365ede.md | 3,378 | `37ac57b2bc716a41fb5175c084d627e4dc4621e01ecb2ab2311a9918c83c6015` |
 | vault/files/fa3a49c8.md | 2,263 | `3a9f69f82ae2b57d07f684022614dc6b388d5d0d9ef8dd6927d846c28cb04f2e` |
 | vault/files/fbb13cca.md | 11,773 | `c935304ef24734cc3c7cef4953a8795bff6ab6bca4598137cf22d0d4e460e19e` |
@@ -785,7 +786,7 @@
 | vault/playbooks/7579f894.md | 39,893 | `a685c55fb742fe2d8006d40b74cdc25a58234635b3867c64f1f04ab5579d3465` |
 | vault/playbooks/768c610e.md | 15,994 | `bde3dbcbc0d858e8dd9decb2ba7830886a22ca71846255f43af22cbdc485909a` |
 | vault/playbooks/7c5a2b8f.md | 16,341 | `06d80d8bfeb378d1ef0dc8d3f629fcbd9c61f95eb2b4a14fffe18b07981e308a` |
-| vault/playbooks/91d8f2c5.md | 6,368 | `8dfa33e9ec9bc6599b2c1fb56bc72b2693bc91a42345df07ea7559301e2276a7` |
+| vault/playbooks/91d8f2c5.md | 7,519 | `586c121a1deac9fe1942e72420b6ea99583949d4460af4f1f19dfe5b92603c67` |
 | vault/playbooks/99341618.md | 85,008 | `c20258e5ca53568e32b0149813ea7c2581b67a29561d5415e923dd98cae8654f` |
 | vault/playbooks/a5fb24a6.md | 41,937 | `3ad94fdde8a62c6ca779bd2b8af1f94aefc56c43aa649e1663cd8b5b93cd92c4` |
 | vault/playbooks/af8fc98a.md | 40,192 | `e98edb767df2dc89f02b0a757b1232ebd786da81823f4bc4d73d798afcf0537a` |
@@ -926,9 +927,10 @@
 | vault/tools/lib/authority_chain.py | 203,175 | `bbc8d203ad1ed9ddd8541d3f74b54e3a7165a03eae8e1a25a0563c0f42e385cf` |
 | vault/tools/lib/boot_identity.py | 20,465 | `9ce5abce37fbeaf50d0c698f79ed48388155ce55c4d088b7c265807421f84f5e` |
 | vault/tools/lib/boot_reads.py | 20,913 | `658e2a02f468f769ce18a958121572ab833fbe576c1906398134d5a62c016cd4` |
+| vault/tools/lib/briefing_notes.py | 4,464 | `723b15dc70d83ba97d7b439440d2ac817996c4c1c32f53f547a7bee2cacc8600` |
 | vault/tools/lib/build_guards.py | 38,326 | `9c22444d0e620a4035b22b24136b7bb3dbb113957d714f4e7147c152827b09c6` |
 | vault/tools/lib/candidate_agent_adapter.py | 215,113 | `37c8b8f650d2af266b41c69f2d428707c0275b3b9a9630ff3eae69bc66e7b888` |
-| vault/tools/lib/candidate_scenario.py | 115,467 | `dd77a6aa23de37c57144384e9ab004b44df5cac3c61360c35a413b6db0cb7dfc` |
+| vault/tools/lib/candidate_scenario.py | 116,042 | `43df75ff2b64e62e97e0b804ffce10dda6a76dbd2bc7ee80ef7ac452b1164b0f` |
 | vault/tools/lib/capture_segment.py | 8,996 | `87ce54bb8828b8d5b1d43df63810740042c440bdc79a1bca1a46194f64747337` |
 | vault/tools/lib/content_class.py | 2,130 | `d112afc616067d2afae86a23dacbc7ad4211fe62fec7677e811d48c8bb3217a0` |
 | vault/tools/lib/cross_vault_member_of.py | 15,752 | `d9aeaaf9762bb90268f9058db0b8eefc6c64b37918a6c98df0281cfe6c1a04f7` |
@@ -1001,11 +1003,11 @@
 | vault/tools/lib/release_closure.py | 11,492 | `d47fd458ce037db2ab376c407ecec24489cc1c1f403c63c5f0d7a1233b93cc65` |
 | vault/tools/lib/release_completion.py | 9,212 | `aff7404aa38149700148d13c54990bf9923cb5e2036eaba2409b2def0906b87c` |
 | vault/tools/lib/release_events.py | 26,358 | `a2222284ec85ce5b66636c96e775de2933ff1991a0a37b24526492613c0fea55` |
-| vault/tools/lib/release_gate_inputs.py | 14,220 | `8ea639baf0ca4f7323018953f7dab82826818941583a43239eeb27712a983202` |
-| vault/tools/lib/release_gates.py | 21,082 | `75e37f6ac65233168d1621c131bf64983e850e1a31c25070f21d20d2b94ee02d` |
+| vault/tools/lib/release_gate_inputs.py | 19,327 | `28552ec32bd5bd03f6ca18308c20aaec6fc97238643bde535f8a8d827badc034` |
+| vault/tools/lib/release_gates.py | 21,302 | `5d217f42297d5049bb4f606b9b00ad7a188dfe967f8a1021f021a709a4bdbf7b` |
 | vault/tools/lib/release_legs.py | 22,529 | `348953b678d9b0b79bedf5472d5fc7928028c2ac0407f25c877ebc7a19533400` |
 | vault/tools/lib/release_metrics.py | 27,624 | `07061da6fcc5bee611ee951529b6d7f3c60269f6875b44d60352d2c3790e5b45` |
-| vault/tools/lib/release_package.py | 25,468 | `468771db665c9039c3b17c1e1710c9091281aab8b439211579bc3794c9024681` |
+| vault/tools/lib/release_package.py | 25,765 | `94bf73e68e5041a5e678ff8970372d8c4d5fa0999f4d11add81dc6a45462a5ca` |
 | vault/tools/lib/release_profile.py | 11,757 | `8e90450fb2968427ec4d1177b96ff53d88754220d6e30a87d6c49ddc2e2bc5f2` |
 | vault/tools/lib/release_qualification.py | 18,301 | `8f6a8f0d541f8ad21adc61bbada2c89751a9dde602f79a06bb1b32e28779ecf1` |
 | vault/tools/lib/release_receipt.py | 31,642 | `a0c347ba7dc3607c9542259531df4f62ca301ee6462f880d991778b98dc5f12a` |
@@ -1142,6 +1144,7 @@
 | vault/tools/tests/test_brake_spend_gateway.py | 77,888 | `4f184791bfd33850b5e4a3c905d48d29172b7e70376bdc97187563253e4f7bff` |
 | vault/tools/tests/test_brake_terminal_stop.py | 2,621 | `cf201161cd0a3693e08eb4e1a7cfe9881d764e81700dfb520e1af9a2054f277c` |
 | vault/tools/tests/test_brake_walltime_watchdog.py | 2,964 | `72875188251224d7180582c6e7ac1af11549ddb7522a6a4dc5f0a124f4c12bbe` |
+| vault/tools/tests/test_briefing_stamp_refusal.py | 13,702 | `0cfa3e2a98c7839f3ff14f159b58d1cc2d61ce2a4ec75945ea5cac8031bfa394` |
 | vault/tools/tests/test_broker_loss_close_seam.py | 11,584 | `c31e8afa2c687ba23f41923ab960bd4bf3db0f9399b48937ae3b2c267875ebd4` |
 | vault/tools/tests/test_build_refusals_dispositioned_v192.py | 23,032 | `605d323940572dd970e2db0cd130c9533156e212371eb28958050eaf9e9c55c9` |
 | vault/tools/tests/test_bypass_is_recorded_v191.py | 3,000 | `9f499c17c6d2a1feb0a9fd6af9f6b9a3bac52f462431df28c7bbe2fba3bfc2f2` |
@@ -1209,7 +1212,7 @@
 | vault/tools/tests/test_every_gate_has_a_caller.py | 15,088 | `d06883b018d6dededb6494ca03b40c3b41b43187f7f1a10b1c860296195470fa` |
 | vault/tools/tests/test_f1_piece_f_refresh.py | 26,106 | `55dbc12ea8e3bd0c3adf6a3a1bc3e00808cd47a35f998a02902ee59cd0d94d4d` |
 | vault/tools/tests/test_f1_step11_execute.py | 30,530 | `9b6b286052b5c1e11ca061635bfb10147f6be711f4748c104c7faac5c45e2b95` |
-| vault/tools/tests/test_f1_step11_scenario.py | 119,323 | `5ea1ac2ef48ad454048eab96abf7eadd4f7e37eaf24b6598a9d12b0375f2d9b7` |
+| vault/tools/tests/test_f1_step11_scenario.py | 121,116 | `2a7820e1ec19f81cc9b94fb9ff565514933f49eda67156e87b3901f3042a6c00` |
 | vault/tools/tests/test_f1_step11_scenario_checker.py | 28,163 | `b6b7deec37cb954654066c7c97935aa98799621e7adc0eb5b215b8edec3712cb` |
 | vault/tools/tests/test_f1_step13_adoption.py | 6,130 | `7b9dedcc15e030ec7fe2e3dbd2a9c6dd6c628e7ed8460026d8af38e562640226` |
 | vault/tools/tests/test_f1_step14a_candidate_reuse.py | 48,558 | `3d99f48a672d9591ee4fa9ed1a8a72a4a1b8d1d9dd4de06962f91ba43265b1ad` |
@@ -1273,7 +1276,7 @@
 | vault/tools/tests/test_lock_stamps_paired_test_specs_v194.py | 14,770 | `d0e0252c7bb40ce07f790e7176ee62f61d16c9b72980097ba8e4f453f1ec5308` |
 | vault/tools/tests/test_lock_transaction_and_fan_in.py | 44,834 | `eaf6d10f5b202ca7098871a6ea1a64f4a55df484f5368a91c91b2afe627ea57f` |
 | vault/tools/tests/test_lock_transaction_crash_matrix.py | 30,880 | `cf563b045fef657c769ccd70e4f8c27b27bb477b9e051ff9c2f80aa85c3a24ef` |
-| vault/tools/tests/test_lock_verify_commands_runnable_manual.py | 9,162 | `12fe693350141923ee32ec4eef8c820508b9c478d0dbf9dd3be3e92d2753e5df` |
+| vault/tools/tests/test_lock_verify_commands_runnable_manual.py | 13,576 | `3386c1be7dadfe1333739f5f27d98540bad22107e79461b586cfb02cf395f3b4` |
 | vault/tools/tests/test_lock_writes_entry_uid_v191.py | 4,104 | `cb93314e5724cfb297cd74ec5f93b75d303cdad712fae9f90bf86beefc92ebf4` |
 | vault/tools/tests/test_loop_activate_writes_run_uid.py | 6,097 | `0d7b784f226fc8a04d29f6e474cc8c99cba7aaaa3b7c6730b9aff518433ae756` |
 | vault/tools/tests/test_loop_capsule_schema.py | 2,046 | `bc776aa65147961af6f9149dc5ef0655a84f8a6c2fc57e5035a5af50d89e57b5` |
@@ -1307,6 +1310,8 @@
 | vault/tools/tests/test_one_open_activation_gate.py | 3,804 | `aaf130ae670e88ffb55c81852c0a7e6a3e1e92d72c6892a93e1b5786d3d5bc72` |
 | vault/tools/tests/test_one_prompt_release_2fae6312.py | 49,672 | `22878ca2954c642dd21682a9dd8ee846e85cba9288042b9e57f1839ad8a03234` |
 | vault/tools/tests/test_one_writer_per_event_v191.py | 4,724 | `ea4c5b704c65805c9db187248774605d3b23643030415dafa98d0801ea7a4b28` |
+| vault/tools/tests/test_operator_candidate_source.py | 11,855 | `2648af95cf3eb26ad12d35a0da43d559439e8af5cf3f5ae7072068120d297477` |
+| vault/tools/tests/test_operator_source_binding.py | 15,219 | `80edc81733690b5f9ac1e33331c2aebbe0f7b7283ebc31b742ab8ee3c596bb58` |
 | vault/tools/tests/test_orient_adoption.py | 64,881 | `a43c5472510fad3e47858cece909e0f43c589ec98f64c7f565e7e33972291fb2` |
 | vault/tools/tests/test_orient_board_read.py | 3,296 | `a3ae96a57e118ea128d6c9e528caba035a0155f4dfaa9833854fca6ad5b800fc` |
 | vault/tools/tests/test_orient_c2_contract_repair.py | 6,929 | `3c99897fca89d561ea1f256a310d2850bcccf7b1f037c6c7d5fb8b3b2e3d6ffa` |
@@ -1337,6 +1342,7 @@
 | vault/tools/tests/test_public_snapshot_export.py | 75,723 | `d1322c65257a3ebdf1235e01a7de8685d827adbe5972b65cc5d708634d9acf00` |
 | vault/tools/tests/test_publish_pending_written_v191.py | 6,987 | `d8c34558bcb3ccc112f5e952041a7cc2eb1b1fbf50ef507eb4a46b66938475ec` |
 | vault/tools/tests/test_publish_preflight_v191.py | 4,452 | `f3f8e469477df7471e5450ddf4f93587fbf17b94793052fddfe1787c011d0992` |
+| vault/tools/tests/test_published_event_requires_version.py | 4,444 | `3fd45e615be58cd6ea7ff7469a1fcecc99a09b9ae3240329ec5f9280f7b48162` |
 | vault/tools/tests/test_published_journal_compatibility.py | 10,154 | `7ec0c0b848b8d6dd788c02c543a6695d3193ae33d524892f083c1e2c2af4cf69` |
 | vault/tools/tests/test_q9_harness_evidence.py | 8,689 | `be379f3c0e5a687ff0fe92ceeae4b41cff85f49b3af5e482f42a4755b1ad28f9` |
 | vault/tools/tests/test_recycle_search_paths_2c6afe9e.py | 14,179 | `75889beb263ecbc782ec7eadbc592f3b78f63a3d3b51c0a136c56c260e23ff45` |
@@ -1358,6 +1364,7 @@
 | vault/tools/tests/test_release_facade_2fae6312.py | 8,133 | `4e37b421dd9e10ee4d127300e7d3ac429ca56bb868aafa7d6a1192a5a5c5b4d3` |
 | vault/tools/tests/test_release_gate_inputs_v192.py | 18,998 | `8d74d78adb2fe0b9f4d8021cc2026813bbdec32f3a580d7511157f586a435cb6` |
 | vault/tools/tests/test_release_gate_registry_2fae6312.py | 19,117 | `72c7c384aacc33058b868567aa96b5951f0e208da392c1959d938d13e85cfd95` |
+| vault/tools/tests/test_release_gate_version_attribution.py | 6,883 | `dd48a5a993d4e144c6cc3e380206df0776499237f54d7fe4c8e30cd3be68578c` |
 | vault/tools/tests/test_release_guard_registry.py | 53,379 | `a1c76a9f0fe9c4be48c0a2c770e710fab49c4e499a1aefd1cf9f485ad11e7bd9` |
 | vault/tools/tests/test_release_harness_preflight_v186.py | 21,101 | `d27d1151550f184b190497b621d9c64724ee7a744caa4a7a3de49b68c7d78bc6` |
 | vault/tools/tests/test_release_history_writer_non_overwrite.py | 17,444 | `4c7c6e389054a5e5def93cd674a5d582cf683bd063b707bcfcb42e309b1056f6` |
@@ -1412,6 +1419,7 @@
 | vault/tools/tests/test_ship_manifest.py | 38,755 | `f9cba8c8f9e634ce9f03bad4975c545b774ebfa13232010e948496b40b591d71` |
 | vault/tools/tests/test_ship_python_interpreter_floor.py | 24,298 | `6acdae17422e9a2703e918a56a2b0a49dfd897f6d49d040e54ec9ec87064cf62` |
 | vault/tools/tests/test_shipgate_signoff_independence.py | 12,712 | `452d5eafcfe4390e83309b89cdc2e5a12a485d6428d727ed458b94fb5d732b2d` |
+| vault/tools/tests/test_shipped_write_guide_links.py | 4,531 | `434958dbeaeeedb4450ef9af0bba19f7c88af169468db8eb68185ae19bbcb26d` |
 | vault/tools/tests/test_single_debt_rule_v191.py | 3,129 | `9925bd0a87d4c0787a96de886e90f3b4a868f643311a9113e2548f5729703d3f` |
 | vault/tools/tests/test_single_reader_v191.py | 12,529 | `f878ef1526e74925eb607d97589bc2152459984b36db42fe9fad633ed0e15573` |
 | vault/tools/tests/test_single_receipt_shape_v191.py | 12,026 | `ec608de13104e6bcfdca1c20a8a6a1472668756e11b8a600672a1ba3b1cd728e` |
@@ -1432,6 +1440,7 @@
 | vault/tools/tests/test_studio_identity_32067bea.py | 15,760 | `aced5b73dd0b49053d6227e775414fea3be2057c73ce16cfdce866756375900c` |
 | vault/tools/tests/test_studio_map_projection_f015bd6183c8.py | 34,143 | `788c786828e730356035d798311a35fd379b6f3ca0e7104b8448de120141d65b` |
 | vault/tools/tests/test_studio_status_boot_shape.py | 5,683 | `d0257c9dcae414fdcaf037ab3f1b0147bc525850db32bfd164e8641d57b4f018` |
+| vault/tools/tests/test_studio_status_crew_generation.py | 3,565 | `77fb4111515ca7c54afe1f766117e0e4e308acb022ce8207e12156cf9f8568ba` |
 | vault/tools/tests/test_studio_status_identity_before_floor.py | 5,721 | `682df836f8e9871dc7818f96b625c1f7769efb8be2ea9de8b706694c4ab3f6bb` |
 | vault/tools/tests/test_studio_status_nightly.py | 9,373 | `151191debf5cdaf9dc49a4b5a0b9f7fa2add4c6068fb495696b7d55abd1ce435` |
 | vault/tools/tests/test_subsystems_touched_declared_hubs.py | 2,316 | `2384e5cb9a3ae977ecb29d04fdbf32aaa2295096b7e3e861cefa37b31220e45a` |
@@ -1484,8 +1493,8 @@
 | vault/tools/tropo-boot-identity.py | 13,586 | `dd6addbe67784384908b89b281ac4885fca1f2387a2d8b8eccbb9f11ee47c746` |
 | vault/tools/tropo-boot-read-observe.py | 3,121 | `49f7447ca011bf67023e4bff1298b0173e58baa020158de4681983b8718d0dfc` |
 | vault/tools/tropo-boot-read-report.py | 3,234 | `ead8c0ef3f49c87d781abd238798d7b6fdcea5b276f19c3bb064318cd967a8ee` |
-| vault/tools/tropo-build-candidate-box.py | 46,298 | `f9b41e62e10a5a04ba96c94e9f0de12a3625653746579ea38ca5e792faaf2631` |
-| vault/tools/tropo-build-release.py | 330,462 | `cc3cf62d69f386639159e5dfb5c87b9306bbe3e991a7d75cf6beef8943da75c0` |
+| vault/tools/tropo-build-candidate-box.py | 47,344 | `453c8a4a3051609d25795cdc59abd67c7535452c27c9d416e6faa38f3c0f23a4` |
+| vault/tools/tropo-build-release.py | 338,422 | `986f522e224b9d53bf429c9c61927b8400fa20a64525291b130beaaad4e6bb06` |
 | vault/tools/tropo-candidate-rehearsal.py | 87,753 | `dd36b875300938af0256f8a8dc0f443dee51616d4f27dc28772c692c970d52e0` |
 | vault/tools/tropo-check-doc-currency.py | 23,758 | `0e816749d2d543a0863f7fa775be15cf65551163ea47d2be10406f2d736a9290` |
 | vault/tools/tropo-check-events.py | 51,988 | `68bea243728be3b79bbfabeef88d8be29fbf9586c73991c88b87131a27c5cebc` |
@@ -1535,7 +1544,7 @@
 | vault/tools/tropo-orient.py | 136,972 | `3c313855a6e8176cd68efb1807ef1745f5bfad10233e92aa6e4da252d0cf38a2` |
 | vault/tools/tropo-precompact-snapshot.py | 24,279 | `29b208c612710b02dab53462217b6dc6db64e2582d6db1ab33a0dad47e79b4c3` |
 | vault/tools/tropo-preflight.py | 20,223 | `4601806577a8aa766a35967f478d79f8c67d37c713a486e49da3b3da502f0cf9` |
-| vault/tools/tropo-publish-release.py | 174,617 | `0336ef168363406f9dd640eb6a3319e6c07d69f9c5b584acb9da3cb9d9a4483f` |
+| vault/tools/tropo-publish-release.py | 176,230 | `3cf78321f782cdc81038eae978373689ac75920578fce03264a25bbb3820835f` |
 | vault/tools/tropo-publish-scope-gate.py | 26,897 | `a723dde6163ff0d3c56e8ab87ea248c5058aab7610e96fa449aad775d9ec4d74` |
 | vault/tools/tropo-publish.py | 32,064 | `a9b5902b70570cf5d74bf1dcefcc94cc2871a7f19636bcba933ff9a97637a68f` |
 | vault/tools/tropo-query-events.py | 15,053 | `6e725a8ca3fcf2f59f9e2eff516df64b8cc07db0e4bc9bef9cb145fe0348dd30` |
@@ -1548,8 +1557,8 @@
 | vault/tools/tropo-register-kernel.py | 9,989 | `e3f23c5ff5f26fbe4b9771eb46fe74c2456a49858a995f56bfd441fe8159f63f` |
 | vault/tools/tropo-register-template.py | 34,237 | `717b859b9a0d8436fac8c175f6db124223ea7c67e59c0b695cda528afbd6f497` |
 | vault/tools/tropo-rehydrate.py | 25,931 | `02c26d7c293cff216490c4a927f46455caf7afa6d77c3f7a5eb477c4eb2d88b4` |
-| vault/tools/tropo-release-preflight.py | 99,956 | `95619476a833a494253172711eda665590cb85adda58e25a2127ab5a665daea9` |
-| vault/tools/tropo-release-run.py | 75,879 | `9fe5a092718b57278cd28880a40ce9f682503847e5f0a87fb0124946db96a12c` |
+| vault/tools/tropo-release-preflight.py | 102,250 | `f363e2034ca2bd2ba85f40acc6ef55bdb38ab516a9381c773ecdaacad0353ac3` |
+| vault/tools/tropo-release-run.py | 77,638 | `e79768faee403008172d9204ad6d0a5d744d5d984d7fe46d7637f97a928e76a2` |
 | vault/tools/tropo-release-validation-gate.py | 37,619 | `7baa63ab97200e2217405f78c35c0120b163bee4437b2f7519157176182d7f23` |
 | vault/tools/tropo-release.py | 73,294 | `34940b0f72686ff90ce7c392920cfbcde1d2e00493af29509b3d46716766a048` |
 | vault/tools/tropo-render-architecture-review.py | 19,435 | `0765f8079e12dc5c5a6cf08a18f33034534f7af8f94f4d136423a6a84c655605` |
@@ -1568,7 +1577,7 @@
 | vault/tools/tropo-ship.py | 22,904 | `6e272c18510424d2d3f754d79043cddf7b83014545008b9e9641e0917da380f9` |
 | vault/tools/tropo-sleeve-attribution.py | 6,149 | `71f4c570a56387e599d7aa5826868b7a982c349bee255beae18059860d2460ab` |
 | vault/tools/tropo-smoke.py | 198,425 | `651a7b71458e7628ee6025a812e643fe3dbc10d2a57d17690b0ebac09e52e9ba` |
-| vault/tools/tropo-studio-status.py | 46,262 | `fbea5e5413908e45b20b941d8d3800656d1bb1165ac9cba577a748193813dff0` |
+| vault/tools/tropo-studio-status.py | 47,067 | `a39d67963bca7587c7a8fe2486296b15cc26c559ba7a67bc7e5af7d3710513ac` |
 | vault/tools/tropo-supersede-release-package.py | 17,815 | `d47c6a3b30bd07dd3d4a3a2afbe8d568b9f0cd93169952f74ec979fefad5fcae` |
 | vault/tools/tropo-sweep-stale-roots.py | 7,792 | `17cc94747b1d5b7e5badb3f2e8b95689e15bb6be7f9f58ff063ea095c10712bd` |
 | vault/tools/tropo-telemetry-load-qual.py | 7,708 | `a0001436237c354518986e8cc3f23dc84c7271c250f5284341ec13abd2baac80` |
@@ -1582,7 +1591,7 @@
 | vault/tools/tropo-vault-git-commit.py | 1,832 | `ca21390b3590a5a1038579906fd0248d44b052343c735fc4346b8f5b1d39cc5c` |
 | vault/tools/tropo-vault-search.py | 9,897 | `db3b8d888969b33ccb1e2f98db073f0a40049bdda000fbdf51b9fba3384cebbe` |
 | vault/tools/tropo-verify-authority.py | 9,699 | `02ce34ffe5c04552ea2698d6a9c63def56fe104fc0b3777a029659cba2c7040f` |
-| vault/tools/tropo-verify-release-live.py | 49,265 | `619977c6ca3716ba391314648ab184241b23ef580831fc68f2893e4e88c3e36c` |
+| vault/tools/tropo-verify-release-live.py | 50,846 | `3274535c84f240af1f957f6014cc448be897276ff1874db22d682ebf8e27aefe` |
 | vault/tropo-vault-steward/CAPSULE.md | 2,464 | `7d8a750f84fbe9b1055a5e5e7c7d3d724a7b60344bfbf493dcb36837e881bf55` |
 | vault/updates/AGENTS.md | 2,961 | `80d98171b3c836d178bd91b8cb0ac268ed77552f0de8a4083d5f0ae96540da31` |
 | vault/updates/applied/.gitkeep | 0 | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
@@ -1591,4 +1600,4 @@
 | vault/updates/receipts/.gitkeep | 0 | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
 | vault/updates/update-history.jsonl | 0 | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
 | vault/updates/v1.90-validator-baseline-2026-08-21.md | 1,311 | `a1f82d469adb4a653319882c6763d562d8204e5cb99af7375729eba3a79d2b9c` |
-| vault/vendor-refs-manifest.json | 6,186 | `bac1a9bc01710b932c7507811e10d962e71555562614be562f22ea44d48e5c1b` |
+| vault/vendor-refs-manifest.json | 6,214 | `f5fa45ede8527501422f4203f70715a1f1b6cf168c3b9e52034d475a7346ff1b` |

@@ -9,8 +9,8 @@ owner: metis
 created: 2026-04-10
 modified: 2026-04-12
 refs:
- - path: "vault/files/5eb5fd1f.md"
- title: "Tropo Vault Phase 1 Specification"
+ - path: "vault/files/d61ce0a7.md"
+ title: "How the Tropo Vault Works"
 ---
 
 # Tropo Vault Index — Schema Reference v1.1
@@ -404,7 +404,7 @@ Five records. About 1.6 KB. Readable, parseable, diff-friendly.
 
 ## Refs
 
-- **Phase 1 Specification:** `vault/files/5eb5fd1f.md` — see §5 for the locked format decision
+- **How the Tropo Vault Works:** `vault/files/d61ce0a7.md` — the entry that teaches the check-in protocol
 - **Vault AGENTS.md:** `vault/AGENTS.md` — the check-in protocol that enforces this schema
 - **Vault CAPSULE.md:** `vault/CAPSULE.md` — folder governance metadata
 

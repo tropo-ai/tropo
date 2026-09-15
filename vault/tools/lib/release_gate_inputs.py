@@ -41,7 +41,10 @@ the gap it closes.
 
 from __future__ import annotations
 
+import hashlib
+import importlib.util
 import json
+import subprocess
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -224,6 +227,7 @@ def build_context(
     activation_uid: Optional[str] = None,
     force: bool = False,
     extracted_tree: Optional[Path] = None,
+    source_root: Optional[Path] = None,
 ) -> Dict[str, Any]:
     """Every input the lock-static AND candidate gates declare, read from the vault.
 
@@ -241,13 +245,23 @@ def build_context(
     *(metis-g124, 2026-09-07, after measuring all twelve skip from the CLI.)*
     """
     root = Path(studio_root).resolve()
+    source = Path(source_root).resolve() if source_root is not None else root
+    if source_root is not None:
+        if not str(source_root).strip() or not plan_uid or not activation_uid:
+            raise GateInputError("explicit candidate source requires a nonblank path, plan and activation")
+        result = subprocess.run(["git", "-C", str(source), "status", "--porcelain"],
+                                capture_output=True, text=True)
+        if result.returncode or result.stdout.strip() or not _tree_commit(source):
+            raise GateInputError("explicit candidate source must be an existing clean Git checkout")
+        if not (source / ".tropo").is_dir() or not (source / "vault").is_dir():
+            raise GateInputError("explicit candidate source lacks Studio markers")
     context: Dict[str, Any] = {
-        "source_tree": str(root),
+        "source_tree": str(source),
         # v1.95 Spine B (f015997f8d8e AC2): the HEAD this context was read at,
         # so every evidence row can name the tree it judged. Not a gate input
         # (absent from INPUT_FIRST_AVAILABLE by design — no gate may require
         # it); a context fact for write_evidence.
-        "tree_commit": _tree_commit(root),
+        "tree_commit": _tree_commit(source),
         # v1.95 Spine B: the two build guards that read the world OUTSIDE the tree.
         # releases_root and force are context facts, not gate inputs (absent from
         # INPUT_FIRST_AVAILABLE by design); pipeline_run IS an input — the
@@ -265,7 +279,7 @@ def build_context(
         # THE STUDIO ROOT, not vault/tools. See the module docstring: the verify
         # commands are studio-relative, and rooting them at vault/tools made the
         # gate refuse on files that exist.
-        "shipped_tool_corpus": str(root),
+        "shipped_tool_corpus": str(source),
     }
     # Present only when a caller actually has a box in hand. Absent, run_phase's
     # None check reports skipped-inputs-absent per gate, which is the honest
@@ -297,4 +311,70 @@ def build_context(
         "governed_index": governed_index(root, members),
         "version_string": version_string or str(plan.get("release_version") or ""),
     })
+    if source_root is not None:
+        context["metadata_root"] = str(root)
+        # Explicit reuse must bind the live entry even when it removed its
+        # criteria; the legacy truthy-only fold otherwise resurrects stale data.
+        for uid in members:
+            entry = _frontmatter(_entry_path(root, uid))
+            context["governed_index"][uid] = dict(
+                context["governed_index"].get(uid) or {},
+                type=entry.get("type"), acceptance_criteria=entry.get("acceptance_criteria"))
+        context["source_binding"] = _source_binding(root, source, context, str(activation_uid))
     return context
+
+
+def _source_binding(root: Path, source: Path, context: Dict[str, Any], activation_uid: str) -> Dict[str, Any]:
+    """Bind explicit reuse to existing native authority and the inputs actually read.
+
+    Run journals keep advancing. Their whole-file hashes are intentionally not
+    freshness tokens: the native key reader validates its minted prefix instead.
+    """
+    from . import release_package
+    try:
+        identity = release_package.resolve_release_run(
+            activation_uid, root / "vault/files", root / "vault/pipeline-runs")
+        plan = context["release_plan"]
+        if identity.plan_uid != str(plan.get("uid") or ""):
+            raise GateInputError("explicit source plan does not match the native release activation")
+        if str(plan.get("release_version") or "") != str(context.get("version_string") or ""):
+            raise GateInputError("explicit source version does not match the native release plan")
+        ref = str(plan.get("fan_in_manifest_ref") or "")
+        if not ref:
+            raise GateInputError("native release plan has no fan-in manifest")
+        manifest = json.loads((root / ref).read_text())
+        release_package.verify_fan_in_digest(identity, manifest.get("rows") or [])
+        lib = root / ".tropo/scripts/lib/release_authorization.py"
+        spec = importlib.util.spec_from_file_location("_source_binding_authorization", lib)
+        if spec is None or spec.loader is None:
+            raise GateInputError("native release authorization reader unavailable")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        key_run = module.find_run_folder(activation_uid).resolve()
+        if identity.snapshot_path is None or key_run != identity.snapshot_path.parent.resolve():
+            raise GateInputError("native key reader and release identity resolve different run folders")
+        state = json.loads((key_run / "run.state.json").read_text())
+        if not isinstance(state, dict) or not state.get("run_nonce"):
+            raise GateInputError("native run nonce is absent; read-only source context never repairs it")
+        key = module.require_release_authorization(activation_uid, "produce-release-folder")
+        authority = identity.binding()
+        authority["key"] = {name: key.get(name) for name in
+                            ("activation_uid", "gate", "fingerprint", "minted_at_event", "run_uid")}
+        # Only fields consumed by these gates: preflight's own append cannot
+        # invalidate this; a same-HEAD member/criteria/plan edit does invalidate it.
+        inputs = {name: context.get(name) for name in
+                  ("release_plan", "fan_in_manifest", "member_states", "version_string")}
+        inputs["governed_index"] = {
+            uid: {field: (context["governed_index"].get(uid) or {}).get(field)
+                  for field in ("type", "acceptance_criteria")}
+            for uid in context["fan_in_manifest"]}
+        digest = hashlib.sha256(json.dumps(inputs, sort_keys=True, separators=(",", ":"),
+                                          default=str).encode()).hexdigest()
+        return {"schema": "release-source-binding/1", "source_root": str(source),
+                "source_commit": context["tree_commit"], "metadata_root": str(root),
+                "metadata_commit": _tree_commit(root), "metadata_sha256": digest,
+                "native_authority": authority}
+    except GateInputError:
+        raise
+    except Exception as exc:
+        raise GateInputError("explicit source authority cannot be verified: %s" % exc) from exc

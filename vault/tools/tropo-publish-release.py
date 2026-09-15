@@ -185,6 +185,8 @@ def _load_vault_lib(module_name, file_name):
 
 # Stage-6 AC7: the four-instrument receipt set is the sole Verify authority.
 release_verify = _load_vault_lib("tropo_publish_release_verify", "release_verify.py")
+#: The one sealed-briefing reader, shared with both build paths (f015be3da939 item 1).
+briefing_notes = _load_vault_lib("tropo_publish_briefing_notes", "briefing_notes.py")
 release_package = _load_vault_lib("tropo_publish_release_package", "release_package.py")
 # F1 step 5b: the fire door asks the gate for the run's BOUND selection through
 # the same helper the freeze door uses, so the two live gates cannot disagree.
@@ -365,7 +367,8 @@ def _stamp_release_entry(version: str, **fields):
         return False
 
 
-BRIEFING_NOTES_REL = "agents/tropo/briefing-package/current-release-notes.md"
+#: Declared once, in the shared module both build paths read (f015be3da939 item 1).
+BRIEFING_NOTES_REL = briefing_notes.BRIEFING_NOTES_REL
 OS_RELEASE_REL = "tropo-app/os-release.json"
 
 
@@ -581,9 +584,11 @@ def _verify_sealed_briefing_notes(version: str, dist_dir: Path) -> None:
             sealed = box.read(member).decode("utf-8", errors="replace")
     except zipfile.BadZipFile as exc:
         raise PublishError(f"package at {zip_path} is not readable: {exc}") from exc
-    stamped = re.search(r"^release_version:\s*(\S+)\s*$", sealed, re.MULTILINE)
-    found = stamped.group(1).strip("'\"") if stamped else "(no release_version field)"
-    if found != label:
+    # ONE reader, shared with the build paths (f015be3da939 item 1): the comparison
+    # moved into vault/tools/lib/briefing_notes.py, this exception type and its
+    # wording did not. Three readers of one fact is the drift the spec closed.
+    found = briefing_notes.briefing_version(sealed) or "(no release_version field)"
+    if briefing_notes.briefing_stamp_problem(version, text=sealed) is not None:
         raise PublishError(
             f"the SEALED {BRIEFING_NOTES_REL} names {found}, not {label}. The build "
             f"stamps this surface before assembly; a mismatch means the box was built "
@@ -1046,6 +1051,25 @@ def _scan_published_events(receipt_sha256: str, expected_data: dict) -> int:
 
 
 def _emit_published_event(data: dict) -> None:
+    # THE BUS WRITE POINT, and where `version` becomes required (f0156ee4f717,
+    # dev-spec f015be3da939 item 6 / AC7). Chosen here, not in the emitter and
+    # not in release_events.py: the emitter is generic across every event type,
+    # and release_events validates RUN-JOURNAL envelopes and refuses unknown
+    # keys, so a requirement added there would police a different surface and
+    # could break the journal row. This function is the only place a
+    # tropo.release.published row reaches the bus.
+    #
+    # Why it matters: the bus is append-only. One version-less row from
+    # 2026-08-29 made every release afterwards read `found 2` in
+    # tropo-verify-release-live, so the completion gate could never go green and
+    # v1.97.0 sat at INCOMPLETE while publicly live.
+    if not str(data.get("version") or "").strip():
+        raise PublishError(
+            "refusing to emit tropo.release.published with no `version`: the bus is "
+            "append-only, and a row that names no release counts against every later "
+            "release's completion gate (f0156ee4f717). Emit it with the version it "
+            "publishes."
+        )
     emitter_path = tropo_roots.VAULT_DIR / "tools" / "tropo-emit-event.py"
     spec = importlib.util.spec_from_file_location(
         "tropo_publish_release_event_emitter", str(emitter_path)

@@ -1492,6 +1492,13 @@ def verify_stage(stage: str, record: Dict[str, Any], artifacts: Path, mutable: P
         if not isinstance(before, dict) or not isinstance(after, dict):
             problems.append(f"retirement: no Captain's Log fact was captured around the retiring turn "
                             f"({CAPTAINS_LOG_REL}); the append cannot be shown")
+        elif before.get("bytes") is None and after.get("bytes") is None:
+            #: Not applicable, never a pass or a miss: this Studio keeps no Captain's Log before or after
+            #: the turn. The candidate's own retire driver reads that as N/A (Mike-ruled v1.96 first-minute
+            #: item 5, b2337011c), and a fresh box ships no log. The real 5098dc36 run failed here with a
+            #: retirement the product called complete. Creating the log still passes; an existing log
+            #: must still grow with its history as the prefix.
+            pass
         elif not after.get("bytes") or int(after["bytes"]) <= int(before.get("bytes") or 0) \
                 or (before.get("bytes") and after.get("prefix_sha256") != before.get("sha256")):
             problems.append(f"retirement: the retiring turn did not append to or create {CAPTAINS_LOG_REL} "

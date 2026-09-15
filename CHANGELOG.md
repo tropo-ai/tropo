@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.98.0] - 2026-09-14
+
+### Fixed
+- The shipped Vault write guide points only at files that ship. `vault/AGENTS.md` made reading a
+  design document mandatory before a first write, and that document was never in the box; it now
+  points at *How the Tropo Vault Works*, and its broken capsule link and uid are corrected
+  (`f0152601c0ee`).
+- A candidate box whose briefing names a different version than the box declares is refused before
+  sealing, on every build path, through one shared reader. The fast path never stamped the briefing
+  and never looked at it, so v1.97.0's package was assembled carrying v1.96.0's notes
+  (`f015b703271b`).
+- Release completion can reach green again. A 2026-08-29 `tropo.release.published` event declared
+  no version, and the gate counted it against every later release; attribution now reads the release
+  tag the event itself declares, and a row that declares neither is still counted rather than guessed
+  (`f0156ee4f717`).
+- The F1 retirement verifier treats an absent Captain's Log before and after the retiring turn as not
+  applicable. An existing log left untouched, or deleted in the retiring turn, still fails
+  (`f015019ded84`).
+
 ## [1.97.0] - 2026-09-13
 
 The Company Brain's first act: source-aware knowledge retrieval, a truthful customer event bus,

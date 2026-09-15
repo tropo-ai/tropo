@@ -47,6 +47,32 @@ class ManualCriteriaAreNotShellLines(unittest.TestCase):
         self.assertIn("fixture01 AC6", out.evidence.get("skipped_manual", []))
         self.assertIn("manual by declaration", out.detail)
 
+    def test_peer_review_procedure_is_not_a_shell_path_and_skip_is_named(self):
+        out = self.mod._lock_verify_commands_runnable(self._ctx([
+            {"id":"AC12","verify":{"method":"peer-review",
+                "command":"N/A — follow the concrete Live acceptance procedure below"}},
+        ]))
+        self.assertEqual(out.verdict,self.mod.VERDICT_PASS,out.detail)
+        self.assertEqual(out.evidence.get("skipped_peer_review"),["fixture01 AC12"])
+        self.assertIn("peer-review by declaration",out.detail)
+
+    def test_peer_review_does_not_excuse_an_automated_missing_target(self):
+        out = self.mod._lock_verify_commands_runnable(self._ctx([
+            {"id":"AC12","verify":{"method":"peer-review","command":"N/A — independent procedure"}},
+            {"id":"AC1","verify":{"method":"automated","command":"python3 missing/check.py"}},
+        ]))
+        self.assertEqual(out.verdict,self.mod.VERDICT_REFUSED)
+        self.assertIn("missing/check.py",out.detail)
+        self.assertEqual(out.evidence.get("skipped_peer_review"),["fixture01 AC12"])
+
+    def test_na_text_does_not_waive_automated_or_undeclared_method(self):
+        for method in ("automated", "", "peer-reveiw"):
+            with self.subTest(method=method):
+                out = self.mod._lock_verify_commands_runnable(self._ctx([
+                    {"id":"AC1","verify":{"method":method,"command":"N/A — procedure"}},
+                ]))
+                self.assertEqual(out.verdict,self.mod.VERDICT_REFUSED)
+
     def test_automated_command_naming_a_missing_path_still_refuses(self):
         out = self.mod._lock_verify_commands_runnable(self._ctx([
             {"id": "AC1", "verify": {"method": "automated",
@@ -194,3 +220,60 @@ class ADeclaredTestIdMustResolve(unittest.TestCase):
         in my own first scan of the corpus."""
         out = self._run(self._BASE + "Real.test_present; then on the v1.95 run: see the fixture")
         self.assertEqual(out.verdict, self.mod.VERDICT_PASS, out.detail)
+
+
+class AnAnchoredPatternIsNotAPath(unittest.TestCase):
+    """The v1.98 plan-lock refusal (argus-a181, 2026-09-14).
+
+    f015be3da939 AC8's locked command ends `grep -rl 5eb5fd1f . | grep -v
+    '^./vault/00-'`. After the quote split the gate judged `^./vault/00-` a
+    studio path and refused the plan lock on a file that was never meant to
+    exist. A token that BEGINS with ^ is an anchored pattern: skipped, and the
+    skip emitted. The known-negatives stop the cure becoming a blanket skip: a
+    real missing path beside the pattern must still refuse, and a ^ anywhere but
+    the start earns nothing.
+    """
+
+    AC8 = ("In the extracted candidate box: resolve every relative Markdown link in "
+           "vault/AGENTS.md against the file's own directory and report any that do "
+           "not exist; then grep -rl 5eb5fd1f . | grep -v '^./vault/00-'")
+
+    def setUp(self):
+        self.mod = _load()
+        self.corpus = Path(tempfile.mkdtemp())
+        (self.corpus / "vault").mkdir()
+        (self.corpus / "vault" / "AGENTS.md").write_text("# guide\n", encoding="utf-8")
+
+    def _run(self, command):
+        return self.mod._lock_verify_commands_runnable({
+            "fan_in_manifest": ["f015be3da939"],
+            "governed_index": {"f015be3da939": {"type": "dev-spec", "acceptance_criteria": [
+                {"id": "AC8", "verify": {"method": "automated", "command": command}}]}},
+            "shipped_tool_corpus": str(self.corpus),
+        })
+
+    def test_the_real_ac8_command_passes_and_the_pattern_skip_is_emitted(self):
+        out = self._run(self.AC8)
+        self.assertEqual(out.verdict, self.mod.VERDICT_PASS, out.detail)
+        self.assertTrue(any("^./vault/00-" in row and "anchored pattern" in row
+                            for row in out.evidence.get("skipped_placeholders", [])),
+                        "the pattern skip was not emitted: a gate that evaluated "
+                        "nothing must not read as a gate that passed")
+        self.assertIn("pattern", out.detail)
+
+    def test_a_pattern_does_not_excuse_a_missing_sibling_path(self):
+        out = self._run("grep -rl x . | grep -v '^./vault/00-'; "
+                        "python3 vault/tools/tests/does_not_exist.py")
+        self.assertEqual(out.verdict, self.mod.VERDICT_REFUSED, out.detail)
+        self.assertIn("does_not_exist.py", out.detail)
+
+    def test_a_caret_inside_a_path_is_still_judged(self):
+        out = self._run("python3 vault/tools/a^b.py")
+        self.assertEqual(out.verdict, self.mod.VERDICT_REFUSED, out.detail)
+        self.assertIn("vault/tools/a^b.py", out.detail)
+
+    def test_the_real_path_in_the_ac8_command_is_still_checked(self):
+        (self.corpus / "vault" / "AGENTS.md").unlink()
+        out = self._run(self.AC8)
+        self.assertEqual(out.verdict, self.mod.VERDICT_REFUSED, out.detail)
+        self.assertIn("vault/AGENTS.md", out.detail)

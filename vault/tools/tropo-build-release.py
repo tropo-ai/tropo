@@ -1004,7 +1004,32 @@ PER_STUDIO_BOOT_DERIVATION_UIDS = frozenset({
 UPDATE_SOURCE_REL = os.path.join('.tropo', 'update-source.json')
 
 
-BRIEFING_NOTES_REL = 'agents/tropo/briefing-package/current-release-notes.md'
+#: One declared path and one reader, in vault/tools/lib/briefing_notes.py, shared
+#: with the candidate lane and the publisher (dev-spec f015be3da939 items 1-3).
+#: Loaded by path because `lib` in this file is .tropo/scripts/lib, a different
+#: package — the same ambiguity tropo-publish-release._load_vault_lib documents.
+def _load_briefing_notes():
+    import importlib.util as _ilu
+    existing = sys.modules.get('tropo_build_release_briefing_notes')
+    if existing is not None:
+        return existing
+    # Co-located, resolved exactly as _load_tropo_roots above resolves its own
+    # module: the candidate lane execs THIS file out of the candidate source
+    # tree, so the reader must come from the same tree, and the release-family
+    # root-seam guard (test_tropo_roots) forbids a dirname chain from __file__.
+    spec = _ilu.spec_from_file_location(
+        'tropo_build_release_briefing_notes',
+        Path(__file__).resolve().with_name('lib') / 'briefing_notes.py')
+    module = _ilu.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+briefing_notes = _load_briefing_notes()
+BRIEFING_NOTES_REL = briefing_notes.BRIEFING_NOTES_REL
+briefing_stamp_problem = briefing_notes.briefing_stamp_problem
+briefing_version = briefing_notes.briefing_version
 
 
 def step_3h_stamp_briefing_notes(version):
@@ -1064,6 +1089,12 @@ def step_3h_stamp_briefing_notes(version):
         )
     if not DRY_RUN:
         open(src, 'w', encoding='utf-8').write(f'---\n{fm}\n---{body}')
+        # Read the file back through the same seam the candidate path asks. A stamp
+        # that wrote and a stamp that took effect are two claims (f015b703271b).
+        problem = briefing_stamp_problem(version, root=tropo_roots.STUDIO_ROOT)
+        if problem:
+            # refusal: misuse — the stamp ran and the file still does not name this release
+            raise SystemExit(f'  ✗ AC2: {problem}')
     print(f'  ✓ AC2: briefing notes stamped {label} before assembly')
 
 
@@ -3484,7 +3515,7 @@ def _release_run_identity(activation_uid):
         return None, None, None
 
 
-def step_0_4_lock_static_gates(activation_uid, version_string):
+def step_0_4_lock_static_gates(activation_uid, version_string, *, source_root=None):
     """v1.95 Spine B: the build runs the registry's lock-static phase itself,
     before any write. Context from the same builder the CLI uses
     (release_gate_inputs.build_context) with the activation as pipeline_run and
@@ -3501,7 +3532,8 @@ def step_0_4_lock_static_gates(activation_uid, version_string):
     try:
         context = gate_inputs.build_context(
             Path(tropo_roots.STUDIO_ROOT), plan_uid, version_string=str(version_string),
-            activation_uid=activation_uid, force=FORCE)
+            activation_uid=activation_uid, force=FORCE,
+            **({'source_root': Path(source_root)} if source_root is not None else {}))
     except gate_inputs.GateInputError as exc:
         print(f'  ✗ Build REFUSED — lock-static inputs could not be read: {exc}', file=sys.stderr)
         # refusal: misuse — an input the gates declare could not be read; operational, retryable
@@ -3520,7 +3552,9 @@ def step_0_4_lock_static_gates(activation_uid, version_string):
     if run_folder is not None:
         try:
             path = preflight.write_evidence(run_folder, 'lock-static', outcomes, registry,
-                                            tree_commit=context.get('tree_commit'))
+                                            tree_commit=context.get('tree_commit'),
+                                            **({'source_binding': context.get('source_binding')}
+                                               if source_root is not None else {}))
             print(f'  · evidence: {path}')
         except OSError as exc:
             print(f'  ⚠ could not write lock-static evidence: {exc}', file=sys.stderr)
@@ -3539,7 +3573,8 @@ def step_0_4_lock_static_gates(activation_uid, version_string):
 PRE_SEAL_CLAIMS_FILENAME = 'pre-seal-claims.json'
 
 
-def step_10_9_candidate_gates(build_dir, activation_uid, dist_dir, *, version_string=None, force=None):
+def step_10_9_candidate_gates(build_dir, activation_uid, dist_dir, *, version_string=None, force=None,
+                            source_root=None):
     """v1.95 Spine B (f015997f8d8e AC4): run every candidate-phase gate against the
     assembled box through the release-gate registry; write every outcome to
     <run_dir>/pre-seal-claims.json (dist_dir when the run cannot be resolved);
@@ -3562,6 +3597,12 @@ def step_10_9_candidate_gates(build_dir, activation_uid, dist_dir, *, version_st
         # line 10 -- declared inputs, unwired value (argus-a172; driver evt _00000160).
         'version_string': str(version_string or ''),
     }
+    if source_root is not None:
+        _run_folder, plan_uid, _run_uid = _release_run_identity(activation_uid)
+        context = preflight.gate_inputs.build_context(
+            Path(studio_root), plan_uid, version_string=str(version_string or ''),
+            activation_uid=activation_uid, extracted_tree=Path(build_dir),
+            source_root=Path(source_root), force=FORCE if force is None else force)
     print('Step 10.9 — Candidate phase (release-gate registry; every box guard, one report):')
     outcomes = registry.run_phase('candidate', context)
     expected = len(registry.gates_for_phase('candidate'))
@@ -3576,7 +3617,9 @@ def step_10_9_candidate_gates(build_dir, activation_uid, dist_dir, *, version_st
         # the one-fact-two-readers defect this studio names as its dominant
         # family. Both writers now call evidence_row.
         rows.append(preflight.evidence_row(
-            gate, outcome, tree_commit=context['tree_commit']))
+            gate, outcome, tree_commit=context['tree_commit'],
+            **({'source_binding': context.get('source_binding')}
+               if source_root is not None else {})))
         mark = '✓' if outcome.verdict == preflight.VERDICT_PASS else '✗'
         print(f'  {mark} [{outcome.verdict.upper()}] {outcome.gate_id} — {outcome.detail}')
     # PROBE P3: the shared row builder is still called (the source-substring
@@ -3593,6 +3636,8 @@ def step_10_9_candidate_gates(build_dir, activation_uid, dist_dir, *, version_st
             'phase': 'candidate', 'build_dir': str(build_dir),
             'tree_commit': context['tree_commit'], 'gates_expected': expected,
             'outcomes': rows,
+            **({'source_binding': context.get('source_binding')}
+               if source_root is not None else {}),
         }, indent=2, sort_keys=True) + '\n', encoding='utf-8')
         print(f'  · pre-seal claims: {claims_path} ({len(rows)}/{expected} gate(s))')
     except OSError as exc:
@@ -3610,6 +3655,8 @@ def step_10_9_candidate_gates(build_dir, activation_uid, dist_dir, *, version_st
         # refusal: priced/false-success — a box that failed or silently skipped any candidate gate would be zipped and its digest frozen, and every downstream receipt would attest bytes no gate judged
         sys.exit(12)
     print(f'  ✓ Candidate phase PASS — {len(outcomes)} gate(s) clean\n')
+    if source_root is not None:
+        return context.get('source_binding')
 
 
 def stage6_package_authority(activation_uid):
@@ -3814,6 +3861,12 @@ def stage6_freeze_package(identity, zip_file, new_version, actor='tropo-build-re
     # freeze tool alone. Idempotency keys the candidate axis.
     existing = release_package.active_candidate(events, identity.run_uid)
     if existing and existing.get("candidate_sha256") == package_sha256:
+        if reused and 'source_binding' in reused:
+            prior_reuse = existing.get('reused_candidate_archive') or {}
+            if prior_reuse.get('source_binding') != reused['source_binding']:
+                raise release_package.PackageRefusal(
+                    'existing same-byte candidate has a different or absent source binding; '
+                    're-evaluate the existing candidate context before retrying')
         print(f'  ✓ candidate already built at {package_sha256[:12]}… (idempotent retry)')
         return package_sha256
     if release_package.active_frozen_payload(events, identity.run_uid):
@@ -3894,6 +3947,10 @@ def stage6_freeze_package(identity, zip_file, new_version, actor='tropo-build-re
             "archive_sha256": str(reused.get("archive_sha256") or ""),
             "manifest": str(reused.get("manifest") or ""),
         }
+        if 'source_binding' in reused:
+            payload["reused_candidate_archive"].update({
+                name: reused[name] for name in ('source_root', 'source_commit',
+                    'operator_root', 'operator_commit', 'source_binding')})
     # A148 addendum item 1: package_frozen is a RUN-LOCAL event and belongs on
     # the runtime's own writer, not a subprocess to tropo-emit-event.py. The
     # subprocess call was wrong three ways at once — it passed --run-folder,
@@ -4393,7 +4450,7 @@ def _extract_sealed_archive(archive, build_dir):
                 os.chmod(target, mode)
 
 
-def _reuse_candidate_box(reuse_dir, new_version, build_dir, dist_dir, activation_uid):
+def _reuse_candidate_box(reuse_dir, new_version, build_dir, dist_dir, activation_uid, *, source_root=None):
     """Take the reuse path if the offered candidate is the exact eligible artifact; else None.
 
     On reuse: the sealed archive is UNPACKED into the build directory ONLY so the
@@ -4405,9 +4462,13 @@ def _reuse_candidate_box(reuse_dir, new_version, build_dir, dist_dir, activation
     marker the zip step would have written is written here. Any refusal from
     the gates propagates exactly as on the assembly path.
     """
-    ok, reason, archive = candidate_archive_reusable(reuse_dir, tropo_roots.STUDIO_ROOT, new_version)
+    ok, reason, archive = candidate_archive_reusable(
+        reuse_dir, source_root if source_root is not None else tropo_roots.STUDIO_ROOT, new_version)
     print('F1 step 14a — candidate-box reuse:')
     if not ok:
+        if source_root is not None:
+            raise release_package.PackageRefusal(
+                f'explicit candidate source is no longer eligible: {reason}; no assembly fallback')
         print(f'  ✗ not reusable: {reason}')
         print('  building through the current path instead.')
         print()
@@ -4421,7 +4482,11 @@ def _reuse_candidate_box(reuse_dir, new_version, build_dir, dist_dir, activation
           f'(the archive\'s own bytes, not the box directory; no assembly)')
     step_3c_assert_forward_targets(build_dir)
     step_10b_assert_shipped_tests_collect(build_dir)
-    step_10_9_candidate_gates(build_dir, activation_uid, dist_dir, version_string=new_version)
+    source_binding = step_10_9_candidate_gates(
+        build_dir, activation_uid, dist_dir, version_string=new_version,
+        **({'source_root': Path(source_root)} if source_root is not None else {}))
+    if source_root is not None and not isinstance(source_binding, dict):
+        raise release_package.PackageRefusal('explicit candidate source has no exact gate source binding')
     os.makedirs(dist_dir, exist_ok=True)
     zip_file = os.path.join(dist_dir, f'tropo-os-v{new_version}.zip')
     shutil.copyfile(str(archive), zip_file)
@@ -4436,7 +4501,14 @@ def _reuse_candidate_box(reuse_dir, new_version, build_dir, dist_dir, activation
     print('  PUBLISH: not-staged — nothing left this machine.')
     _write_publish_pending_marker(new_version)
     print()
-    return {'archive': str(archive), 'archive_sha256': reused_sha, 'manifest': str(manifest_path)}
+    result = {'archive': str(archive), 'archive_sha256': reused_sha, 'manifest': str(manifest_path)}
+    if source_root is not None:
+        result.update(source_root=source_binding['source_root'],
+                      source_commit=source_binding['source_commit'],
+                      operator_root=source_binding['metadata_root'],
+                      operator_commit=source_binding['metadata_commit'],
+                      source_binding=source_binding)
+    return result
 
 
 def candidate_box_reusable(box_manifest, current_tree):
@@ -5179,13 +5251,61 @@ def _record_build_outcome(tool_telemetry_outcome, reason_code, category,
               file=sys.stderr)
 
 
+def _explicit_candidate_source(source_root, reuse_dir, target_version, *, preflight=False,
+                               dry_run=False, bump=None):
+    """Validate the explicit reuse-only source before build mutation (f0152093984e)."""
+    if source_root is None:
+        return None
+    if (not source_root or not reuse_dir or not target_version or preflight or dry_run or bump
+            or not re.fullmatch(r"\d+\.\d+\.\d+", str(target_version))):
+        raise release_package.PackageRefusal(
+            '--candidate-source-root requires --reuse-candidate-box and --target X.Y.Z; '
+            '--preflight, --dry-run and --bump are not supported')
+    try:
+        root = Path(source_root).resolve(strict=True)
+    except OSError as exc:
+        raise release_package.PackageRefusal(f'explicit candidate source unavailable: {exc}') from exc
+    top = subprocess.run(['git', '-C', str(root), 'rev-parse', '--show-toplevel'],
+                         capture_output=True, text=True, timeout=60)
+    if (top.returncode or Path(top.stdout.strip()).resolve() != root
+            or not (root / '.tropo').is_dir() or not (root / 'vault').is_dir()):
+        raise release_package.PackageRefusal('explicit candidate source must be a Studio Git checkout root')
+    ok, reason, _archive = candidate_archive_reusable(reuse_dir, root, target_version)
+    if not ok:
+        raise release_package.PackageRefusal(
+            f'explicit candidate source/archive is not eligible: {reason}; no assembly fallback')
+    return root
+
+
+def stamp_briefing_only(version):
+    """Stamp the briefing for `version` and exit — no build, no release.
+
+    The command every stamp-or-refuse message names (dev-spec f015be3da939
+    item 4). A refusal that names no way forward is half a refusal, and the
+    only stamper used to be reachable solely by running a whole release. It
+    runs step_3h, which refuses on an unauthored description exactly as it does
+    mid-build, then reports what the file now says.
+    """
+    label = f"v{str(version).lstrip('v')}"
+    step_3h_stamp_briefing_notes(label.lstrip('v'))
+    print(f'  ✓ {BRIEFING_NOTES_REL} now names '
+          f'{briefing_version(briefing_notes.briefing_text(tropo_roots.STUDIO_ROOT))}')
+    return 0
+
+
 def main():
     # Parse args
+    # The stamp-only entry point, before anything that needs an activation key:
+    # it writes one file and exits (f015be3da939 item 4).
+    for _i, _arg in enumerate(sys.argv):
+        if _arg == '--stamp-briefing' and _i + 1 < len(sys.argv):
+            raise SystemExit(stamp_briefing_only(sys.argv[_i + 1]))
     bump_type = None
     target_version = None
     activation_uid = None
     walk_answer = None
     reuse_candidate_box = None
+    candidate_source_root = None
     # F1 §4: the scratch preflight. A flag on the same manual loop rather than a
     # second entry point, because "run the guards this build will run" is only
     # true if it is THIS file that runs them.
@@ -5199,6 +5319,9 @@ def main():
             activation_uid = sys.argv[i + 1]
         elif arg == '--walk-answer' and i + 1 < len(sys.argv):
             walk_answer = sys.argv[i + 1]
+        elif arg == '--candidate-source-root':
+            candidate_source_root = (sys.argv[i + 1] if i + 1 < len(sys.argv)
+                                     and not sys.argv[i + 1].startswith('--') else '')
         elif arg == '--reuse-candidate-box' and i + 1 < len(sys.argv):
             # F1 step 14a: a candidate-lane directory (CANDIDATE-BOX-MANIFEST.json,
             # box/, candidate-box.zip) whose sealed archive this build may reuse
@@ -5206,6 +5329,14 @@ def main():
             # exact eligible artifact. Never inferred; the walker passes it from
             # --candidate-box.
             reuse_candidate_box = sys.argv[i + 1]
+
+    try:
+        candidate_source_root = _explicit_candidate_source(
+            candidate_source_root, reuse_candidate_box, target_version,
+            preflight=preflight_only, dry_run=DRY_RUN, bump=bump_type)
+    except release_package.PackageRefusal as exc:
+        print(f'REFUSED before build: {exc}', file=sys.stderr)
+        sys.exit(2)  # No refusal journal/write before source eligibility.
 
     # ── THE PREFLIGHT BRANCH — before every step, and it returns ────────────
     # Placed at the TOP of main() on purpose: everything below this point can
@@ -5261,6 +5392,7 @@ def main():
         print('                     split across sessions and .tropo/version.md is already at the target')
         print('                     (vela-v46 2026-05-16 addition per Mike-V46 captain-mode authorization;')
         print('                     fixes the v1.34.0 packaging gap where Argus updates version.md at')
+        print('  --candidate-source-root <path>  Clean source of --reuse-candidate-box; requires --target, no assembly modes.')
         print('                     substrate ship but --bump expects source to LAG one cycle behind build).')
         print('  --offline          Skip the Step 0.5 publish-state pre-flight if the remote is')
         print('                     unreachable (Release Coupling, fbe50871) — proceeds with')
@@ -5302,7 +5434,7 @@ def main():
     # stage still runs — consumed here too rather than redefined.
     _changelog_target = target_version or bump_version(
         read_current_version(VERSION_PATH), bump_type)
-    _changelog_path = Path(tropo_roots.STUDIO_ROOT) / 'CHANGELOG.md'
+    _changelog_path = Path(candidate_source_root or tropo_roots.STUDIO_ROOT) / 'CHANGELOG.md'
     try:
         check_changelog(_changelog_target, _changelog_path)
         print(f'  ✓ CHANGELOG.md carries [{_changelog_target}] (+ [Unreleased] above it) — '
@@ -5379,7 +5511,8 @@ def main():
     # honest at lock-static (the box does not exist yet). DRY_RUN skips it, as
     # it skipped the two direct calls it replaces.
     if not DRY_RUN:
-        step_0_4_lock_static_gates(activation_uid, _changelog_target)
+        step_0_4_lock_static_gates(activation_uid, _changelog_target,
+            **({'source_root': candidate_source_root} if candidate_source_root is not None else {}))
 
     # ── Step 0.5 — Publish-state pre-flight (Release Coupling, fbe50871) ─────
     _publish_state_provenance = {"publish_state": "UNKNOWN"}
@@ -5730,7 +5863,9 @@ def main():
     reused = None
     if reuse_candidate_box and not DRY_RUN:
         reused = _reuse_candidate_box(reuse_candidate_box, new_version, build_dir, dist_dir,
-                                      activation_uid)
+                                      activation_uid,
+                                      **({'source_root': candidate_source_root}
+                                         if candidate_source_root is not None else {}))
     # The build-complete report below reads this count; the assembly is what counts it,
     # and a reused archive copies nothing from the index, so nothing is missing from it.
     missing = 0

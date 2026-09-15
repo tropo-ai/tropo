@@ -180,6 +180,7 @@ def section_crew():
         if not os.path.exists(lj):
             continue
         born = retired = None  # (sort_key, idx, event)
+        retired_gens = set()   # every generation with a `retired` line
         with open(lj) as f:
             for idx, ln in enumerate(f):
                 try:
@@ -194,23 +195,35 @@ def section_crew():
                     if born is None or key > born[0]:
                         born = (key, e)
                 else:
+                    if e.get('gen'):
+                        retired_gens.add(e.get('gen'))
                     if retired is None or key > retired[0]:
                         retired = (key, e)
-        # timestamps decide; on a tie the retirement wins (backfilled lineage
-        # stamps born and retired with the same date); file order is the
-        # fallback only when timestamps are absent
+        # THE GENERATION DECIDES, NOT THE LATEST TIMESTAMP. An agent is retired
+        # iff the newest `born` generation has its own `retired` line. Comparing
+        # the newest born against the newest retired reports a live agent as
+        # retired whenever a predecessor's retirement is written late — vela V82
+        # (born 09-13T02:54) read RETIRED because V81's recovered retirement was
+        # written at 10:28 that same day. Same rule as boot-fast-path Group 0:
+        # read the generation, never the file's last line.
+        # [metis-g133, 2026-09-14 — self-heal, caught at her own boot]
         EPOCH = dt.datetime.min.replace(tzinfo=dt.timezone.utc)
         r_key, b_key = retired[0] if retired else None, born[0] if born else None
-        retired_wins = retired and (
-            born is None
-            or r_key >= b_key  # tuple compare: timestamp, then idx (born precedes retired in normal files)
-            or (r_key[0] == EPOCH and b_key[0] == EPOCH and r_key[1] > b_key[1])
-        )
+        if born and born[1].get('gen'):
+            retired_wins = born[1].get('gen') in retired_gens
+        else:
+            # no generation to match on (legacy/backfilled lineage): fall back to
+            # timestamps, retirement winning a tie
+            retired_wins = retired and (
+                born is None
+                or r_key >= b_key  # tuple compare: timestamp, then idx
+                or (r_key[0] == EPOCH and b_key[0] == EPOCH and r_key[1] > b_key[1])
+            )
         if retired_wins:
             lines.append('  %-10s %-8s RETIRED  %s' % (name, '', ''))
         elif born:
             lines.append('  %-10s %-8s ACTIVE   %s' % (name, born[1].get('gen', ''), str(born[1].get('model', ''))[:20]))
-    return 'crew on deck (lineage truth, timestamp-resolved)', lines
+    return 'crew on deck (lineage truth, generation-resolved)', lines
 
 
 def section_git():

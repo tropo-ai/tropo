@@ -1,15 +1,15 @@
 # Release Test-Report — mechanical layer (PASS)
 
-- release_dir: `tropo-os-v1.97.0` (basename only — this file ships)
+- release_dir: `tropo-os-v1.98.0` (basename only — this file ships)
 - mode: mechanical (deterministic regression; the guided stranger-walk is the playbook's other half)
 - result: **12/12 checks passed**
-- stats: {'index_rows': 0, 'uids': 0, 'version': 'v1.97.0', 'capsule_defs': 1}
+- stats: {'index_rows': 536, 'uids': 536, 'version': 'v1.98.0', 'capsule_defs': 1}
 
 | Check | Verdict | Detail |
 |---|---|---|
 | required files/dirs present | ✓ PASS | all present |
-| index parses | ✓ PASS | not shipped (derive-on-first-boot design, v1.87+); rebuilder ships |
-| version stamped | ✓ PASS | version = v1.97.0 |
+| index parses (every row valid JSON + uid/type) | ✓ PASS | 536 rows, 0 malformed |
+| version stamped | ✓ PASS | version = v1.98.0 |
 | capsule definitions ship | ✓ PASS | 1 capsule-definition entries in vault/files |
 | MANIFEST present | ✓ PASS | MANIFEST.md |
 | no private/reference-only scope leaked into vault/files | ✓ PASS | clean |

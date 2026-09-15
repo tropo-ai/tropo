@@ -177,6 +177,7 @@ class RunContext:
     #: the build step may reuse unchanged when eligible. Supplied by
     #: --candidate-box; None means build through the current path.
     candidate_box: Optional[Path] = None
+    candidate_source_root: Optional[Path] = None
 
 
 def _load_tool(name: str, base_dir: Path):
@@ -449,6 +450,7 @@ def resolve_context(
     vault_root: Path, release_plan_uid: str, version: Optional[str] = None,
     candidate: Optional[Path] = None, base_dir: Optional[Path] = None,
     actor: Optional[str] = None, candidate_box: Optional[Path] = None,
+    candidate_source_root: Optional[Path] = None,
 ) -> RunContext:
     """Resolve the run folder and identity from the plan uid alone.
 
@@ -503,6 +505,7 @@ def resolve_context(
         version=version, candidate=candidate,
         release_entry_uid=release_entry_uid,
         candidate_box=candidate_box,
+        candidate_source_root=candidate_source_root,
         **({"actor": actor} if actor else {}),
     )
 
@@ -584,7 +587,7 @@ def _tree_head(root: Path) -> str:
     return (out.stdout or "").strip() if out.returncode == 0 else ""
 
 
-def require_clean_lock_static(run_dir: Path, tree_commit: str) -> None:
+def require_clean_lock_static(run_dir: Path, tree_commit: str, *, source_binding=None) -> None:
     """v1.95 Spine B AC3 (f015997f8d8e): the runner refuses a real build without
     a clean lock-static preflight FOR THIS TREE.
 
@@ -632,6 +635,10 @@ def require_clean_lock_static(run_dir: Path, tree_commit: str) -> None:
                 tree_commit[:12] or "?",
                 ", ".join(sorted(c[:12] or "(no tree_commit)" for c in seen_commits)) or "no lock-static rows"))
     refusing = sorted(g for g, r in latest.items() if r.get("verdict") not in LOCK_STATIC_OK_VERDICTS)
+    if source_binding is not None:
+        stale = sorted(g for g, r in latest.items() if r.get("source_binding") != source_binding)
+        if stale:
+            raise ValueError("lock-static source/live-authority binding is absent or stale: %s; re-run preflight" % ", ".join(stale))
     if refusing:
         raise ValueError(
             "lock-static preflight is not clean for HEAD %s: %s. Cure every named "
@@ -648,7 +655,17 @@ def _adapt_build_release(fn, ctx: RunContext):
     if not ctx.version:
         raise ValueError("step 8654900a needs --version (the release being cut)")
     # v1.95 Spine B AC3: no clean lock-static row for this tree, no build.
-    require_clean_lock_static(ctx.run_dir, _tree_head(ctx.vault_root))
+    if ctx.candidate_source_root is not None:
+        if ctx.candidate_box is None:
+            raise ValueError("explicit candidate source requires a sealed candidate box")
+        from lib import release_gate_inputs
+        inputs = release_gate_inputs.build_context(
+            ctx.vault_root, ctx.release_plan_uid, version_string=ctx.version,
+            activation_uid=ctx.activation_uid, source_root=ctx.candidate_source_root)
+        require_clean_lock_static(ctx.run_dir, inputs["tree_commit"],
+                                  source_binding=inputs["source_binding"])
+    else:
+        require_clean_lock_static(ctx.run_dir, _tree_head(ctx.vault_root))
     saved = sys.argv
     try:
         # --activation-uid is REQUIRED, not optional. stage6_package_authority
@@ -670,6 +687,8 @@ def _adapt_build_release(fn, ctx: RunContext):
         # archive the build may reuse unchanged when eligible. Never inferred.
         if ctx.candidate_box is not None:
             sys.argv += ["--reuse-candidate-box", str(ctx.candidate_box)]
+        if ctx.candidate_source_root is not None:
+            sys.argv += ["--candidate-source-root", str(ctx.candidate_source_root)]
         return _exit_code_failure(fn())
     finally:
         sys.argv = saved
@@ -1394,6 +1413,8 @@ def main(argv: Optional[List[str]] = None) -> int:
              "candidate-box.zip) whose sealed archive the build step may reuse unchanged "
              "when eligible; the build names any mismatch and builds normally otherwise",
     )
+    parser.add_argument("--candidate-source-root", default=None,
+                        help="Explicit clean source for sealed candidate reuse; live authority remains at --vault-path")
     parser.add_argument(
         "--actor", default=None,
         help="who is performing this walk (e.g. argus-a160); stamped onto "
@@ -1410,6 +1431,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--dry-run", action="store_true",
                         help="preview --recognize-close without changing the state file")
     args = parser.parse_args(argv)
+    if args.candidate_source_root is not None and (
+            not args.candidate_source_root.strip() or not args.candidate_box or not args.release_plan_uid):
+        parser.error("--candidate-source-root requires a nonblank path, --candidate-box and --release-plan-uid")
     if args.recognize_close is not None:
         result = recognize_release_close(args.recognize_close, dry_run=args.dry_run)
         print(json.dumps(result, indent=2))
@@ -1452,6 +1476,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                 vault_root, args.release_plan_uid, version=args.version,
                 candidate=Path(args.candidate) if args.candidate else None,
                 candidate_box=Path(args.candidate_box) if args.candidate_box else None,
+                candidate_source_root=Path(args.candidate_source_root) if args.candidate_source_root else None,
                 actor=args.actor,
             )
         except Exception as exc:  # operational misuse, never a release verdict

@@ -71,6 +71,12 @@ refs:
 
 ## What shipped since this matrix locked — the customer-facing releases, v1.87 → v1.95 — read this first
 
+> **Currency notice, 2026-09-14, Metis G133 at the v1.98 build.** This table stops at **v1.95**. Two shipped releases — **v1.96.0 and v1.97.0** — have no rows here, so if you are reading this in a v1.96 box or later, capabilities you have are not listed below. Their complete record is in [`CHANGELOG.md`](CHANGELOG.md) (`[1.96.0]`, `[1.97.0]`), which ships beside this file and is current.
+>
+> I am disclosing the gap rather than reconstructing two releases of capability prose at the moment of shipping a third — reconstruction after the fact is exactly how the previous gaps in this document's sibling surfaces were made. The backfill is filed as its own work item.
+>
+> **v1.98.0 adds no new capability rows.** It is three fixes — the shipped Vault write instructions, a build path that could seal the previous release's notes, and a completion gate that could not go green — all recorded in `CHANGELOG.md` `[1.98.0]`. Nothing in the tables below becomes wrong because of it.
+
 *Added 2026-09-04 by Metis G118, release driver, at the v1.94 build (task `bb0dc4cd`; the pre-build surface review RELEASING.md requires). The six tables below are the v1.0 matrix, locked 2026-04-21 at v1.3, and their L1 column describes that era. Nothing in them is wrong about what existed then; what is missing is everything since. This section is the honest delta: each row is a shipped capability, the subsystem it belongs to, and the release whose CHANGELOG entry records it. Every row is `[committed]` by the strictest reading: the capability is in the shipped box, or the row says exactly which part is not. This document ships in the box by its own record scope under v1.94's ship manifest (`[1.88.0]` had removed it with RELEASE-NOTES.md, which still does not ship); it is also read here, on the repository. Releases v1.4 through v1.86 are recorded in `CHANGELOG.md` and are not re-listed; the table starts at v1.87, the first release built through the two pipelines. Where a v1.0 cell called something `[speculative]` that is now shipped, this table wins. [re-cited 2026-09-04, metis-g119, against sa.skeptic record 115] [v1.95 rows added 2026-09-06 by orpheus-o38 at the candidate cut, each traceable to `CHANGELOG.md` `[1.95.0]`; v1.94.0 was closed deferred and never published, so a reader arriving from v1.93 receives the v1.94 and v1.95 rows together]*
 
 | Shipped capability | Subsystem | Release | Where the record is |
