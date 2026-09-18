@@ -253,19 +253,6 @@ class PublisherStaysCompliantTests(unittest.TestCase):
     call sites before this AC; prove it stays that way rather than silently
     regressing while AC3's fix lands elsewhere."""
 
-    def test_the_publisher_reads_frozen_state_through_the_shared_resolver(self):
-        source = (TOOLS / "tropo-publish-release.py").read_text(encoding="utf-8")
-        calls = re.findall(r'release_package\.active_frozen_payload\(', source)
-        self.assertGreaterEqual(
-            len(calls), 2,
-            "tropo-publish-release.py no longer calls "
-            "release_package.active_frozen_payload at (at least) its two known "
-            "sites -- the publisher regressed off the shared resolver",
-        )
-        self.assertNotIn(
-            "already_frozen = True", source,
-            "tropo-publish-release.py grew its own local frozen-tracking loop",
-        )
 
 
 if __name__ == "__main__":

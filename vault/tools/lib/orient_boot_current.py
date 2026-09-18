@@ -57,6 +57,36 @@ def _read(root, path):
     return path, raw
 
 
+_SCOPED_FIELDS = ('owner', 'status', 'state', 'refs', 'depends_on', 'member_of')
+_SCOPED_LIST_FIELDS = ('refs', 'depends_on', 'member_of')
+
+
+def _scoped_value(field, value):
+    """One normal form for the index writer's and the strict source parser's values.
+
+    The index stores `member_of:` (empty) as [] and an unquoted UID such as
+    `22289459` as a string; the strict parser yields None and an int. Neither
+    is a change, and "rebuild the composed index" cannot clear either.
+    """
+    if field in _SCOPED_LIST_FIELDS:
+        if value is None or value == '':
+            return []
+        if isinstance(value, (list, tuple)):
+            return [str(item) for item in value]
+        return [str(value)]
+    return None if value is None else str(value)
+
+
+def _skipped(diagnostics, uid, stage, error):
+    """Name one record withheld from the inventory, with its reason.
+
+    Warn-safe (deb77758): a record that fails to read, parse or resolve is a
+    per-record diagnostic, never a refusal of every other record in scope.
+    A skip that is not named here would be a silent gate.
+    """
+    diagnostics.append(f'record {uid} skipped at {stage}: {type(error).__name__}: {error}')
+
+
 def principal_for(root, agent):
     activation = boot_identity.find_activation_file(root, agent)
     fm = boot_identity.parse_frontmatter(activation.read_text()) if activation else {}
@@ -102,15 +132,22 @@ def _scope_records(root, agent, principal, projection, viewer, include_uids=()):
                 raise ValueError('new owned source is not indexed; run tropo-rebuild-index.py --apply')
     # Ownership/state are current source facts, not a stale index assignment.
     pointers = StudioBodyReader(root, root/'vault/files', rows)
+    diagnostics = []
     for uid, row in tuple(rows.items()):
         if row.get('type') not in WORK_TYPES:
             continue
-        path = pointers.source_path(uid)
-        _, raw = _read(root, path)
-        current = pc.parse_markdown_bytes(raw).frontmatter
-        if str(current.get('uid')) != uid:
-            raise ValueError('indexed work identity changed; rebuild the composed index')
-        derived = segment.derive_segment({**row, **current}, projection._graph.vault_root(uid))
+        try:
+            path = pointers.source_path(uid)
+            _, raw = _read(root, path)
+            current = pc.parse_markdown_bytes(raw).frontmatter
+            if str(current.get('uid')) != uid:
+                raise ValueError('indexed work identity changed; rebuild the composed index')
+            derived = segment.derive_segment({**row, **current}, projection._graph.vault_root(uid))
+        except Exception as error:
+            # Ownership of an unreadable record is unknown: withhold it, name it.
+            rows.pop(uid)
+            _skipped(diagnostics, uid, 'scope source', error)
+            continue
         permitted = projection.visible_segments(viewer)
         if not permitted.ok:
             raise ValueError('current authority unavailable')
@@ -125,17 +162,27 @@ def _scope_records(root, agent, principal, projection, viewer, include_uids=()):
     for uid in tuple(wanted):
         # One declared hop from exact source bytes. The canonical normalizer
         # owns scalar/structured aliases, precedence and conflict diagnostics.
-        path = pointers.source_path(uid)
-        _, raw = _read(root, path)
-        relations = work_graph.markdown_relations(raw, source_locator=str(path))
-        if relations.source_uid != uid:
-            raise ValueError('work relationship source identity changed')
+        try:
+            path = pointers.source_path(uid)
+            _, raw = _read(root, path)
+            relations = work_graph.markdown_relations(raw, source_locator=str(path))
+            if relations.source_uid != uid:
+                raise ValueError('work relationship source identity changed')
+        except Exception as error:
+            # e.g. an unquoted numeric `uid:` the relation normalizer refuses.
+            # Whether the record itself is delivered is the capture's decision
+            # (it names its own skip); only the dependency hop is unknown here.
+            diagnostics.append(f'record {uid} dependencies withheld: {type(error).__name__}: {error}')
+            continue
         if relations.diagnostics:
+            # The record itself is delivered; its declared dependencies are
+            # unknown, so the scope is partial and says which record and why.
             details = ', '.join(f'{d.code} ({d.field})' for d in relations.diagnostics)
-            raise ValueError('source relationships need correction: ' + details)
+            diagnostics.append(f'record {uid} dependencies withheld: source relationships need correction: {details}')
+            continue
         wanted.update(edge.target_uid for edge in relations.relations
                       if edge.registered and edge.target_uid in rows)
-    return {uid: rows[uid] for uid in sorted(wanted)}, sorted(owned)
+    return {uid: rows[uid] for uid in sorted(wanted)}, sorted(owned), sorted(diagnostics)
 
 
 def capture_inventory(root, agent, principal, *, include_uids=(), projection=None):
@@ -150,7 +197,7 @@ def _capture_inventory_locked(root, agent, principal, *, include_uids=(), projec
     root = Path(root).resolve()
     projection = projection or vp.ViewerProjection.from_repo_root(root)
     viewer = vp.Viewer(principal_uid=principal)
-    records, roots = _scope_records(root, agent, principal, projection, viewer, include_uids)
+    records, roots, diagnostics = _scope_records(root, agent, principal, projection, viewer, include_uids)
     resolver = projection._resolver
     if resolver is None:
         raise ValueError('current authority unavailable')
@@ -159,26 +206,36 @@ def _capture_inventory_locked(root, agent, principal, *, include_uids=(), projec
     if not permitted.ok:
         raise ValueError('current authority unavailable')
     reader = StudioBodyReader(root, root/'vault/files', records)
-    inventory, captures = {}, {}
+    inventory, captures, skipped = {}, {}, set()
     for uid, row in records.items():
-        source = reader.source(uid)
-        pointer = reader.source_path(uid)
-        pointer_path, pointer_raw = _read(root, pointer)
-        current = pc.parse_markdown_bytes(pointer_raw).frontmatter
-        for field in ('owner', 'status', 'state', 'refs', 'depends_on', 'member_of'):
-            if field in current and field in row and current[field] != row[field]:
-                raise ValueError('scoped metadata changed; rebuild the composed index')
-        if str(current.get('uid')) != uid:
-            raise ValueError('source identity changed; rebuild the composed index')
-        source_root = Path(projection._graph.vault_root(uid)).resolve()
-        derived = segment.derive_segment({**row, **current}, source_root)
-        audience = projection._legacy_segment_aliases.get(derived, derived)
+        try:
+            source = reader.source(uid)
+            pointer = reader.source_path(uid)
+            pointer_path, pointer_raw = _read(root, pointer)
+            current = pc.parse_markdown_bytes(pointer_raw).frontmatter
+            for field in _SCOPED_FIELDS:
+                if field in current and field in row and _scoped_value(field, current[field]) != _scoped_value(field, row[field]):
+                    raise ValueError(f'scoped metadata changed ({field}); rebuild the composed index')
+            if str(current.get('uid')) != uid:
+                raise ValueError('source identity changed; rebuild the composed index')
+            source_root = Path(projection._graph.vault_root(uid)).resolve()
+            derived = segment.derive_segment({**row, **current}, source_root)
+            audience = projection._legacy_segment_aliases.get(derived, derived)
+        except Exception as error:
+            skipped.add(uid)
+            _skipped(diagnostics, uid, 'inventory source', error)
+            continue
         if audience not in permitted.value:
             # Never retain a now-hidden identifier or count as deletion.
             continue
-        namespace, namespace_status = orient_usage.source_namespace(root, projection, uid)
-        if namespace_status == 'local-path-only':
-            raise ValueError('source namespace unavailable')
+        try:
+            namespace, namespace_status = orient_usage.source_namespace(root, projection, uid)
+            if namespace_status == 'local-path-only':
+                raise ValueError('source namespace unavailable')
+        except Exception as error:
+            skipped.add(uid)
+            _skipped(diagnostics, uid, 'inventory namespace', error)
+            continue
         captures[pointer_path] = _hash(pointer_raw)
         captures[Path(source.citation_path)] = source.revision_sha256
         inventory[uid] = dict(uid=uid, namespace=namespace, audience=audience,
@@ -193,12 +250,15 @@ def _capture_inventory_locked(root, agent, principal, *, include_uids=(), projec
     refreshed = vp.ViewerProjection.from_repo_root(root)
     if str(refreshed._resolver.revision) != authority:
         raise ValueError('authority changed during capture')
-    again, again_roots = _scope_records(root, agent, principal, refreshed, viewer, include_uids)
+    again, again_roots, _ = _scope_records(root, agent, principal, refreshed, viewer, include_uids)
     if set(again) != set(records) or again_roots != roots:
         raise ValueError('scope changed during capture')
-    return dict(status='complete', scope=SCOPE, work_types=list(WORK_TYPES), roots=roots, declared_uids=list(include_uids),
+    # Delivered roots are the owned records actually captured; each withheld
+    # one is named in diagnostics, so partial is never mistaken for complete.
+    return dict(status='partial' if diagnostics else 'complete', scope=SCOPE, work_types=list(WORK_TYPES),
+                roots=[uid for uid in roots if uid not in skipped], declared_uids=list(include_uids),
                 principal=principal, authority_revision=authority, sources=inventory,
-                captured_at=datetime.now(timezone.utc).isoformat())
+                diagnostics=sorted(diagnostics), captured_at=datetime.now(timezone.utc).isoformat())
 
 
 def capture_retirement_baseline(root, agent, generation, letter_ref, *, principal=None):
@@ -223,6 +283,10 @@ def capture_retirement_baseline(root, agent, generation, letter_ref, *, principa
                 raise ValueError('orphan baseline is no longer current; preserved as unavailable')
             return dict(status='captured', path=str(path.relative_to(root)), sha256=_hash(path.read_bytes()))
         inventory = capture_inventory(root, agent, principal)
+        if inventory['status'] != 'complete':
+            # Endpoints compare complete inventories only; name what withheld it.
+            raise ValueError('scoped inventory partial; baseline not written: '
+                             + '; '.join(inventory.get('diagnostics', [])[:3]))
         if _hash(letter.read_bytes()) != binding['letter_sha256']:
             raise ValueError('letter changed during capture')
         data = _json({**binding, 'inventory': inventory}).encode()
@@ -289,6 +353,45 @@ def compare_endpoints(root, agent, predecessor, letter, current, projection, vie
         return unavailable(str(error))
 
 
+def _letter_candidates(agent, predecessor_gen, predecessor):
+    """Where the letter may be, in order: the lineage field, then the transfers file."""
+    candidates = []
+    if predecessor and predecessor.get('letter'):
+        candidates.append(('lineage-letter-field', str(predecessor['letter'])))
+    fallback = (Path('agents') / agent / 'transfers' / (str(predecessor_gen) + '.md')).as_posix()
+    if all(Path(ref) != Path(fallback) for _, ref in candidates):
+        candidates.append(('transfers-file', fallback))
+    return candidates
+
+
+def predecessor_letter(root, agent, predecessor_gen, predecessor):
+    """The predecessor's actual letter: the lineage `letter` field, else its transfers file.
+
+    A retirement may author `agents/<slug>/transfers/<GEN>.md` in place and
+    close without `--letter` (Metis's contract), which leaves no lineage field.
+    The file is still the letter; reading only the field reports it missing.
+    """
+    root = Path(root).resolve()
+    if not predecessor_gen:
+        return {'status': 'no-predecessor'}
+    attempts = []
+    if not (predecessor and predecessor.get('letter')):
+        attempts.append('lineage-letter-field: predecessor retirement row carries no letter'
+                        if predecessor else 'lineage-letter-field: predecessor has no retirement row')
+    for basis, ref in _letter_candidates(agent, predecessor_gen, predecessor):
+        try:
+            path, raw = _read(root, ref)
+            if not raw.strip():
+                raise ValueError('letter is empty')
+            text = raw.decode()
+        except (OSError, ValueError, UnicodeError) as error:
+            reason = f'{ref} does not exist' if isinstance(error, FileNotFoundError) else str(error)
+            attempts.append(f'{basis}: {reason}')
+            continue
+        return dict(status='available', basis=basis, path=str(path.relative_to(root)), sha256=_hash(raw), text=text)
+    return dict(status='unavailable', reason='; '.join(attempts))
+
+
 def orient_current_boot(root, *, agent, generation=None, principal=None, k=8, body_budget=400000,
                         projection=None, ranking_time=None):
     root = Path(root).resolve()
@@ -304,29 +407,29 @@ def orient_current_boot(root, *, agent, generation=None, principal=None, k=8, bo
     predecessor_gen = births[position-1]['gen'] if position else None
     predecessor = next((r for r in lifecycle_target.rows(root/'agents'/agent/'lineage.jsonl')
                         if r.get('t')=='retired' and r.get('gen')==predecessor_gen), None)
-    letter = {'status':'no-predecessor' if not predecessor_gen else 'unavailable'}
-    if predecessor and predecessor.get('letter'):
-        try:
-            path, raw = _read(root, predecessor['letter'])
-            letter = dict(status='available', path=str(path.relative_to(root)), sha256=_hash(raw), text=raw.decode())
-        except (OSError, ValueError, UnicodeError) as error:
-            letter = dict(status='unavailable', reason=str(error))
+    letter = predecessor_letter(root, agent, predecessor_gen, predecessor)
     try:
         current = capture_inventory(root, agent, principal, projection=projection)
     except Exception as error:
-        current = dict(status='unavailable', reason=str(error), roots=[])
+        current = dict(status='unavailable', reason=str(error), roots=[], diagnostics=[str(error)])
     packet = oc.assemble_packet(root, question='current open work for ' + agent, principal=principal,
         include_uids=current.get('roots', []), k=k, body_budget=body_budget, projection=projection, viewer=viewer,
         ranking_time=ranking_time)
-    if current['status'] == 'complete':
+    if current['status'] in ('complete', 'partial'):
         rechecked = capture_inventory(root, agent, principal)
         stable_fields = ('scope','roots','declared_uids','principal','authority_revision','sources')
         if any(current.get(key) != rechecked.get(key) for key in stable_fields):
             raise ValueError('current boot source/authority changed before delivery; retry orient')
+    # The endpoint is the source-level delta between the predecessor's
+    # retirement baseline and this boot's inventory. Name the missing side.
     if not predecessor_gen:
         comparison = dict(status='no-predecessor', reason='first generation; no fictional comparison')
-    elif letter['status'] != 'available' or current['status'] != 'complete':
-        comparison = dict(status='unavailable', reason='letter or current endpoint unavailable')
+    elif letter['status'] != 'available':
+        comparison = dict(status='unavailable', reason='predecessor letter unavailable; the baseline is bound to it',
+                          semantics='source endpoints; not intervening history')
+    elif current['status'] != 'complete':
+        comparison = dict(status='unavailable', reason=f"current inventory {current['status']}; endpoints compare complete inventories only",
+                          semantics='source endpoints; not intervening history')
     else:
         comparison = compare_endpoints(root, agent, predecessor or {}, letter, current, projection, viewer)
     evidence = packet.evidence
@@ -336,9 +439,154 @@ def orient_current_boot(root, *, agent, generation=None, principal=None, k=8, bo
         memory=dict(agent=str(memory_surfaces.agent_index(root, agent)), studio=str(memory_surfaces.studio_index(root))),
         endpoint=comparison, current_inventory_status=current['status'],
         inventory_identity=_hash(_json({k:current.get(k) for k in ('scope','roots','declared_uids','principal','authority_revision','sources')}).encode()),
-        diagnostics=[] if current['status']=='complete' else [current.get('reason')])
+        diagnostics=list(current.get('diagnostics') or ([] if current['status'] == 'complete' else [current.get('reason')])))
     encoded = _json(evidence)
     return oc.ContextPacket(encoded, packet.observations_json, orient_usage._issue_snapshot(root, encoded))
+
+
+BOUNDED_VIEW = 'orient-boot-bounded/1'
+_OPEN_REQUEST_STATES = ('unanswered', 'progress')
+
+
+def _instant(value):
+    """An ISO time or bare date as an aware UTC instant; None when unreadable."""
+    if not isinstance(value, str) or not value.strip():
+        return None
+    text = value.strip().replace('Z', '+00:00')
+    try:
+        moment = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    return moment.astimezone(timezone.utc)
+
+
+def _addressed_uids(root, agent, principal):
+    """The identities a message to this agent is addressed to: principal and agent root.
+
+    Returns (addressed, unreadable): an agent record that cannot be read is
+    named, never silently dropped from the addressing it might have widened.
+    """
+    addressed, unreadable = {principal}, []
+    for path in sorted((root/'vault/agents').glob('*.md')):
+        try:
+            record = boot_identity.parse_frontmatter(path.read_text())
+        except (OSError, UnicodeError, ValueError) as error:
+            unreadable.append(f'{path.relative_to(root).as_posix()}: {error}')
+            continue
+        if record.get('party_uid') == principal or record.get('agent') == agent:
+            addressed.update(str(record[key]) for key in ('party_uid', 'agent_root_uid') if record.get(key))
+    return addressed, unreadable
+
+
+def _window_start(root, agent, generation, predecessor_gen):
+    """The predecessor's birth, else this generation's: where 'recent' begins."""
+    births = {row.get('gen'): row.get('at') for row in lifecycle_target.rows(root/'agents'/agent/'lineage.jsonl')
+              if row.get('t') == 'born'}
+    for gen in (predecessor_gen, generation):
+        if gen and _instant(births.get(gen)) is not None:
+            return gen, births[gen], _instant(births[gen])
+    return None, None, None
+
+
+def _compact_event(event, text_chars, ref_cap):
+    row = dict(event)
+    content, truncated = {}, {}
+    for key, value in (event.get('content') or {}).items():
+        if isinstance(value, str) and len(value) > text_chars:
+            content[key] = value[:text_chars]
+            truncated[key] = len(value)
+        else:
+            content[key] = value
+    row['content'] = content
+    if truncated:
+        row['content_truncated_from_chars'] = truncated
+    refs = list(event.get('record_refs') or ())
+    if len(refs) > ref_cap:
+        row['record_refs'] = refs[:ref_cap]
+        row['record_refs_total'] = len(refs)
+    return row
+
+
+OPEN_WORK_FIELDS = ('uid', 'title', 'type', 'status', 'rank', 'relation', 'locator', 'source_home_status')
+OPEN_WORK_SOURCE_FIELDS = ('namespace', 'audience', 'source_kind', 'revision_sha256')
+
+
+def _lean_work(row):
+    """One open-work row as the boot step reads it; ranking evidence stays in the full packet."""
+    lean = {field: row[field] for field in OPEN_WORK_FIELDS if field in row}
+    source = row.get('source')
+    lean['source'] = ({field: source.get(field) for field in OPEN_WORK_SOURCE_FIELDS}
+                      if isinstance(source, dict) else source)
+    return lean
+
+
+def bounded_boot_view(root, packet, *, open_work_cap=120, diagnostic_cap=50, pending_cap=20, recent_cap=30,
+                      text_chars=500, ref_cap=12):
+    """The boot step's readable view of one delivered boot packet.
+
+    A projection of the packet already delivered and recorded, never a second
+    capture. `current_boot` keeps every field; its open-work rows carry their
+    identity, state and source revision (ranking evidence stays in the full
+    packet). Activity is a capped window addressed to this agent or about its
+    open work: unanswered requests first at any age (answered-state, not
+    watermark), then newest first since the predecessor's birth. Every cap and
+    projection reports what it withheld; nothing is dropped silently. The full
+    packet stays the default output for its readers.
+    """
+    root = Path(root).resolve()
+    evidence = packet['evidence']
+    full_boot = evidence['current_boot']
+    work_rows = full_boot.get('open_work') or []
+    diagnostics = full_boot.get('diagnostics') or []
+    boot = {**full_boot, 'open_work': [_lean_work(row) for row in work_rows[:open_work_cap]],
+            'diagnostics': diagnostics[:diagnostic_cap]}
+    activity = evidence.get('activity') or {}
+    principal = evidence['viewer']['principal_uid']
+    addressed, unreadable = _addressed_uids(root, full_boot['agent'], principal)
+    work = {row['uid'] for row in work_rows}
+    since_gen, since_at, since = _window_start(root, full_boot['agent'], full_boot['generation'],
+                                               full_boot.get('predecessor_generation'))
+    events = activity.get('events') or []
+    relevant = [event for event in events
+                if event.get('subject') in addressed or work.intersection(event.get('record_refs') or ())]
+    oldest = datetime.min.replace(tzinfo=timezone.utc)
+    newest_first = lambda rows: sorted(rows, key=lambda event: _instant(event.get('time')) or oldest, reverse=True)
+    pending = newest_first(event for event in relevant if event.get('request_state') in _OPEN_REQUEST_STATES)
+    recent = newest_first(event for event in relevant if event.get('request_state') not in _OPEN_REQUEST_STATES
+                          and (since is None or (_instant(event.get('time')) or oldest) >= since))
+    inventory = evidence.get('inventory') or []
+    return {
+        'packet_version': packet.get('packet_version'),
+        'view': dict(kind=BOUNDED_VIEW,
+            full_packet='run the same command without --bounded for the full packet; this view omits inventory, '
+                        'blocks, open-work ranking evidence and activity outside the window',
+            current_boot=dict(open_work_total=len(work_rows), open_work_returned=len(boot['open_work']),
+                              open_work_fields=list(OPEN_WORK_FIELDS), open_work_source_fields=list(OPEN_WORK_SOURCE_FIELDS),
+                              diagnostics_total=len(diagnostics), diagnostics_returned=len(boot['diagnostics'])),
+            omitted=dict(inventory_rows=len(inventory), blocks=len(evidence.get('blocks') or []),
+                         open_work_rows=len(work_rows) - len(boot['open_work']),
+                         diagnostics=len(diagnostics) - len(boot['diagnostics']),
+                         activity_events=len(events) - min(len(pending), pending_cap) - min(len(recent), recent_cap))),
+        'evidence': {
+            'schema_version': evidence.get('schema_version'),
+            'current_boot': boot,
+            'activity': dict(status=activity.get('status'), reason=activity.get('reason'), total_count=activity.get('count'),
+                window=dict(addressed_uids=sorted(addressed), since_generation=since_gen, since=since_at,
+                    basis='events addressed to the principal or agent root, or referencing open work; '
+                          'unanswered requests at any age, then events since the predecessor birth, newest first',
+                    relevant_count=len(relevant), pending_count=len(pending), recent_count=len(recent),
+                    pending_cap=pending_cap, recent_cap=recent_cap, text_chars=text_chars,
+                    unreadable_agent_records=unreadable),
+                pending=[_compact_event(event, text_chars, ref_cap) for event in pending[:pending_cap]],
+                recent=[_compact_event(event, text_chars, ref_cap) for event in recent[:recent_cap]]),
+            'viewer': evidence.get('viewer'),
+            'snapshot': {'identity': (evidence.get('snapshot') or {}).get('identity')},
+            'diagnostics': evidence.get('diagnostics'),
+        },
+        'observations': packet.get('observations'),
+    }
 
 
 def _delivery_path(root, agent, generation):
@@ -364,13 +612,20 @@ def record_boot_delivery(root, packet):
     return record
 
 
-def ensure_boot_delivery(root, agent, generation=None):
-    """Check exact target, then one bounded recovery; always a diagnostic result."""
+def ensure_boot_delivery(root, agent, generation=None, completed=True):
+    """Check exact target, then one bounded recovery; always a diagnostic result.
+
+    `completed` is passed through to lifecycle_target.resolve unchanged. The
+    default keeps its meaning of a complete boot; only a caller that runs inside
+    the boot it reports on (the closing boot-read report, before Agent Active is
+    written) passes False (task f015f15fbdd4).
+    """
     import subprocess
     root = Path(root).resolve()
     attempted = False
     try:
-        identity = lifecycle_target.resolve(root, agent, generation, use_binding=not bool(generation))
+        identity = lifecycle_target.resolve(root, agent, generation, completed=completed,
+                                            use_binding=not bool(generation))
         generation = identity['gen']
         path = _delivery_path(root, agent, generation)
         try:

@@ -7,6 +7,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.99.0] - 2026-09-18
+
+### Changed
+- A release is one folder, built by one command from one commit.
+  `tropo-release-folder.py --plan <uid>` exports the commit the plan names,
+  selects every file that declares it ships, builds the zip, runs its checks on
+  the unzipped copy, and writes `release-proof.json` and `packing-list.jsonl`
+  beside it. `--verify` re-runs every check from the proof. It reads no studio
+  index and writes nothing into the vault (`f01509d2252a`, `f015063bf33c`).
+- The same commit produces the same bytes on any day. Eleven build-time clocks
+  are gone from the package; the build time is recorded in the proof instead.
+- Publishing reads the release folder. `promote`, `stage` and `fire` take
+  `--version`, require the proof, and refuse a zip that does not match it. One
+  `fire-proof` check replaces three gates that read a pipeline journal. The yes
+  typed at `fire` is recorded with the release as `release_confirmation`,
+  carrying no username, hostname or path.
+- The update list is generated from the release entries' own front matter,
+  not from a per-machine index.
+- `RELEASING.md` describes the order that works: stamp, commit, name that commit
+  in the plan, build, verify, publish.
+
+### Fixed
+- Two box checks from the old build path run again in the new one, on the
+  unzipped copy: every shipped `.tropo/scripts/` shim resolves to its target,
+  and every shipped test module can be collected. The shim check now walks
+  subfolders; the old one looked only at the top level, where no shim lives,
+  and reported "all present" over nothing.
+- A check that cannot run because the machine lacks something (for example
+  pytest) reports `could-not-run` in the proof instead of blaming the box, and
+  the publisher refuses to publish any proof that carries one.
+- Three shipped files carried stale version strings; every stamped site is now
+  stamped from the commit's `.tropo/version.md` and checked.
+- The release proof records a declared label as `built_by`, never the
+  operating-system account name.
+- The boot read report observes reads, and the boot packet degrades to a
+  partial view instead of failing whole (`f015f15fbdd4`, `f015cf27fb52`).
+
 ## [1.98.0] - 2026-09-14
 
 ### Fixed
@@ -748,7 +785,9 @@ live dashboard: boards/v1.91-release-dashboard.html).
 
 Versions prior to 1.69.0 shipped before Tropo's public release; their detailed history is preserved in the project's internal records.
 
-[Unreleased]: https://github.com/tropo-ai/tropo/compare/v1.97.0...HEAD
+[Unreleased]: https://github.com/tropo-ai/tropo/compare/v1.99.0...HEAD
+[1.99.0]: https://github.com/tropo-ai/tropo/compare/v1.98.0...v1.99.0
+[1.98.0]: https://github.com/tropo-ai/tropo/compare/v1.97.0...v1.98.0
 [1.97.0]: https://github.com/tropo-ai/tropo/compare/v1.96.0...v1.97.0
 [1.96.0]: https://github.com/tropo-ai/tropo/releases/tag/v1.96.0
 [1.95.0]: https://github.com/tropo-ai/tropo/releases/tag/v1.95.0

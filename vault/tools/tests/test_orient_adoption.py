@@ -599,7 +599,10 @@ class CurrentBoot(BootFixture):
         self.work.write_text(self.work.read_text().replace('owner: sage','owner: sage\nsource_path: /missing/mounted.docx'))
         self.command('tropo-rebuild-index.py','--vault-path',str(self.root),'--apply','--skip-rehydrate')
         result=self.boot()['evidence']['current_boot']
-        self.assertEqual('unavailable',result['current_inventory_status'])
+        # f015cf27fb52: one unreadable record is withheld and named, not a refusal of the packet.
+        self.assertEqual('partial',result['current_inventory_status'])
+        self.assertNotIn('abcd0001',[row['uid'] for row in result['open_work']])
+        self.assertIn('record abcd0001 skipped',str(result['diagnostics']))
 
     def test_current_authority_revocation_hides_prior_identifiers(self):
         record=self.retire();self.lineage('born','--by','fixture')
@@ -635,8 +638,10 @@ class CurrentBoot(BootFixture):
         self.work.write_text(self.work.read_text().replace('owner: sage',
             'owner: sage\nmember_of: []\nrelationships:\n  - rel: member_of\n    to: abcd0002'))
         result = self.boot()['evidence']['current_boot']
-        self.assertEqual('unavailable',result['current_inventory_status'])
+        # f015cf27fb52: never complete; the record is named and its dependencies withheld.
+        self.assertEqual('partial',result['current_inventory_status'])
         self.assertIn('conflicting_structured_relation',str(result['diagnostics']))
+        self.assertIn('record abcd0001 dependencies withheld',str(result['diagnostics']))
 
 
 

@@ -1067,15 +1067,14 @@ class PublisherReceiptTests(unittest.TestCase):
             saga_lib = root / "vault" / "tools" / "lib"
             saga_lib.mkdir(parents=True)
             shutil.copy2(TOOLS / "lib" / "release_saga.py", saga_lib / "release_saga.py")
-            from test_release_coupling_fbe50871 import _named_release_fixture
-            run_folder, identity = _named_release_fixture(publisher, root)
-            folder_seam = patch.object(publisher, "_run_journal_folder", return_value=run_folder)
-            folder_seam.start()
-            self.addCleanup(folder_seam.stop)
-            zip_path = root / "private-releases" / f"v{VERSION}" / "dist" / f"tropo-os-v{VERSION}.zip"
+            # A release folder in tropo-release-folder.py's shape (f01509d2252a AC9).
+            zip_path = root / "private-releases" / f"v{VERSION}" / f"tropo-os-v{VERSION}.zip"
             zip_path.parent.mkdir(parents=True)
             zip_path.write_bytes(b"verified receipt fixture package")
-            package_digest = publisher.release_package.hash_final_zip(zip_path)
+            package_digest = hashlib.sha256(zip_path.read_bytes()).hexdigest()
+            (zip_path.parent / "release-proof.json").write_text(json.dumps(
+                {"version": VERSION, "release_commit": "a" * 40, "zip_sha256": package_digest,
+                 "content_sha256": "c" * 64, "checks": []}))
             asset_seam = patch.object(publisher, "_observe_public_asset", return_value=package_digest)
             asset_seam.start()
             self.addCleanup(asset_seam.stop)
@@ -1083,18 +1082,13 @@ class PublisherReceiptTests(unittest.TestCase):
                                            return_value=("https://fixture.invalid", "fixture-only"))
             credential_seam.start()
             self.addCleanup(credential_seam.stop)
-            # Keep the event in the disposable journal; minting is an outward
-            # identity boundary unrelated to this receipt-write-failure test.
-            mint_seam = patch.object(publisher, "_chokepoint_mint_uid", return_value="f00000000001", create=True)
-            mint_seam.start()
-            self.addCleanup(mint_seam.stop)
             state = {
                 **self._state(),
-                "activation_uid": "deadbeef",
+                "zip_sha256": package_digest,
                 "clone_dir": str(root / "staged-clone"),
                 "remote": publisher.DEFAULT_REMOTE,
             }
-            (zip_path.parent.parent / "publish-state.json").write_text(json.dumps(state))
+            (zip_path.parent / "publish-state.json").write_text(json.dumps(state))
 
             def fake_git(arguments, cwd, check=True, timeout=120, env=None):
                 # _git grew an env= kwarg (site_ref_cas_push's push call passes
@@ -1147,7 +1141,6 @@ class PublisherReceiptTests(unittest.TestCase):
                         "overall": "PASS",
                     },
                 ),
-                patch.object(publisher, "require_release_authorization"),
                 patch.object(publisher, "_git", side_effect=fake_git),
                 patch.object(publisher.subprocess, "run", return_value=completed),
                 patch.object(publisher, "_upload_supabase_zip"),
@@ -1180,27 +1173,8 @@ class PublisherReceiptTests(unittest.TestCase):
                 ) as write_receipt,
                 patch.object(publisher, "_emit_published_event") as emit,
                 patch.object(publisher, "_stamp_release_entry") as stamp,
-                # Stage 6 put the AC7 receipt-set gate ahead of everything in
-                # cmd_fire, so without this every fire test refuses at the gate
-                # and stops exercising its own subject. This case is about what
-                # happens when the RECEIPT WRITE fails much later; that the gate
-                # is wired at all is proved in test_ac07_publish_receipt_gate,
-                # and asserting it twice here would only mean this test fails
-                # for two unrelated reasons.
-                # Stage 6: cmd_fire now CONSUMES what this gate returns — the
-                # identity chain and frozen digest go into the v2 receipt — so
-                # patching it to a bare mock makes the fire fail early on the
-                # context rather than on this test's subject. Returns a usable
-                # context; that the gate is wired is proved in
-                # test_ac07_publish_receipt_gate.
-                patch.object(publisher, "require_ac7_receipt_set",
-                             return_value={"identity": identity,
-                                           "package_sha256": package_digest,
-                                           "receipts": {}}),
-                patch.object(publisher, "_release_entry_uid_for",
-                             return_value="e0000001"),
             ):
-                result = publisher.cmd_fire(types.SimpleNamespace(version=VERSION, activation_uid="deadbeef"))
+                result = publisher.cmd_fire(types.SimpleNamespace(version=VERSION))
             self.assertEqual(result, 14)
             write_receipt.assert_called_once()
             verify_manifest.assert_called_once_with(VERSION)

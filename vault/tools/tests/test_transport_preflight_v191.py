@@ -26,6 +26,7 @@ Mutation clause: remove the ls-remote probe and the 401 case goes RED.
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import http.server
 import importlib.util
 import io
@@ -102,10 +103,15 @@ class TransportPreflightTests(unittest.TestCase):
         # The state `stage` leaves behind, with the remote under test pinned.
         _git(["remote", "set-url", "origin", remote], self.clone)
         _git(["remote", "set-url", "--push", "origin", "DISABLED"], self.clone)
-        (self.releases / "v9.9.9").mkdir(parents=True, exist_ok=True)
-        (self.releases / "v9.9.9" / "publish-state.json").write_text(json.dumps(
+        folder = self.releases / "v9.9.9"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "tropo-os-v9.9.9.zip").write_bytes(b"fixture zip")
+        zip_sha = hashlib.sha256(b"fixture zip").hexdigest()
+        (folder / "release-proof.json").write_text(json.dumps(
+            {"version": "9.9.9", "release_commit": "a" * 40, "zip_sha256": zip_sha}))
+        (folder / "publish-state.json").write_text(json.dumps(
             {"version": "9.9.9", "tag": "v9.9.9", "staged_sha": self.sha, "remote": remote,
-             "activation_uid": "deadbeef", "clone_dir": str(self.clone)}))
+             "zip_sha256": zip_sha, "clone_dir": str(self.clone)}))
 
     def _preflight(self, remote: str) -> tuple[int, str, float]:
         if not hasattr(pub, "cmd_preflight"):
@@ -113,8 +119,6 @@ class TransportPreflightTests(unittest.TestCase):
                       "subcommand (cmd_preflight) — no transport probe can run "
                       "before the TTY confirm (S3 AC1/AC2)")
         self._stage_state(remote)
-        ac7 = {"identity": types.SimpleNamespace(activation_uid="deadbeef", run_uid="r1"),
-               "package_sha256": "a" * 64, "receipts": []}
         # Exercise the real transport/staged/origin checks only. Every other
         # roster boundary is fixture-green; no gh auth, secrets or badge probe.
         real_verifiers = pub._pre_outward_fire_verifiers
@@ -131,16 +135,13 @@ class TransportPreflightTests(unittest.TestCase):
              patch.object(pub.tropo_roots, "STAGED_CLONE_DIR", self.clone), \
              patch.object(pub.tropo_roots, "DEV_HOME", self.tmp), \
              patch.object(pub, "DEFAULT_REMOTE", remote), \
-             patch.object(pub, "require_release_authorization", lambda *a, **k: {}), \
-             patch.object(pub, "require_ac7_receipt_set", lambda *a, **k: ac7), \
-             patch.object(pub, "_release_entry_uid_for", lambda *a, **k: "00000001"), \
              patch.object(pub, "_pre_outward_fire_verifiers", side_effect=fixture_verifiers), \
              patch.object(pub, "_confirm_tty", side_effect=_Prompted), \
              patch("builtins.input", side_effect=_Prompted), \
              patch.dict(os.environ, GIT_ENV), \
              contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
             try:
-                rc = pub.cmd_preflight(types.SimpleNamespace(version="9.9.9", activation_uid="deadbeef"))
+                rc = pub.cmd_preflight(types.SimpleNamespace(version="9.9.9"))
             except _Prompted:
                 self.fail("preflight asked a human something — it must refuse or "
                           "pass without any prompt (S3 AC1)")

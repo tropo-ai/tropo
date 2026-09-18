@@ -453,10 +453,20 @@ class Census:
 
     def __init__(self):
         self.decisions = []
+        #: Absolute destination -> (source rel path, verdict, verdict_exempt), one entry per
+        #: copy that actually happened; a later copy onto the same destination replaces
+        #: the earlier one, as its bytes do. The packing list reads provenance from here
+        #: rather than inferring it from path and bytes, which named Argo's own studio
+        #: memory as the source of skeleton files (dev-spec f01509d2252a, Argus A182 bus
+        #: evt_b51c083be28ac6fe_00000916, talos-t82).
+        self.copies = {}
 
     def record(self, decision):
         self.decisions.append(decision)
         return decision
+
+    def copied(self, dst, source_rel, verdict, exempt=None):
+        self.copies[os.path.abspath(str(dst))] = (source_rel, verdict, exempt)
 
     # -- counts -----------------------------------------------------------
 

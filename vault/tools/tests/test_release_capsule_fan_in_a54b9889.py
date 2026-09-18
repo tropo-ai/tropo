@@ -711,11 +711,13 @@ class ProductionEnforcementTests(unittest.TestCase):
             for path in sorted((ROOT / "vault" / "tools").rglob("*.py"))
             if "tests" not in path.parts and path != module
         )
-        # Rule 10's enforcement is the publish gate, not this module: the
-        # helper exists so the capsule contract can be asked the same question
-        # offline. Exempting it silently would be the very thing this guard is
-        # for, so the exemption names where the real refusal happens and the
-        # next case proves that path is live.
+        # Rule 10's enforcement WAS the publish gate (require_ac7_receipt_set ->
+        # release_verify.assert_ready_to_publish). dev-spec f01509d2252a AC9 replaced
+        # it with the release folder's proof, so check_rule_10 and
+        # assert_ready_to_publish now belong to the old release path, which its
+        # deletion spec removes. The exemption stays named until then, with the case
+        # that proved the publish path live removed alongside the gate it read
+        # (finding reported to Argus A183 on the session-two thread, 2026-09-17).
         enforced_elsewhere = {"check_rule_10"}
 
         orphans = []
@@ -737,13 +739,6 @@ class ProductionEnforcementTests(unittest.TestCase):
             orphans, [],
             f"exported but unreachable from production: {orphans}. A predicate "
             "only its own tests call cannot refuse anything.")
-
-    def test_rule_10_enforcement_lives_on_the_publish_path(self) -> None:
-        """The exemption above is only honest if that path really refuses."""
-        publish = (VAULT_TOOLS / "tropo-publish-release.py").read_text(encoding="utf-8")
-        self.assertIn("release_verify.assert_ready_to_publish(", publish)
-        self.assertIn("release_verify.VerifyRefusal", publish,
-                      "the publish path does not handle the refusal it invites")
 
     def test_the_dispatcher_registers_both_families(self) -> None:
         text = (VAULT_TOOLS / "tropo-check-one.py").read_text(encoding="utf-8")

@@ -143,4 +143,4 @@ against the live substrate on its own dated schedule.
 restates | fingerprint-gated into the boot digest so drift fails loud | replaces the retired
 kernel index and the hand-maintained sa.* indexes (2026-08-27 consolidation).*
 
-Current authoring context: [tropo-scope](../vault/tools/tropo-scope.py) wraps existing-work retrieval or native new task/design-brief/dev-spec creation, with an explicit source-bound packet and failure diagnostic. Current boot uses [tropo-orient](../vault/tools/tropo-orient.py) `--boot --as <slug> --generation <issued-generation> --packet` after fetch/drain. These callers observe delivery, not understanding or unrecorded conversational scoping.
+Current authoring context: [tropo-scope](../vault/tools/tropo-scope.py) wraps existing-work retrieval or native new task/design-brief/dev-spec creation, with an explicit source-bound packet and failure diagnostic. Current boot uses [tropo-orient](../vault/tools/tropo-orient.py) `--boot --as <slug> --generation <issued-generation> --packet --bounded` after fetch/drain. These callers observe delivery, not understanding or unrecorded conversational scoping.

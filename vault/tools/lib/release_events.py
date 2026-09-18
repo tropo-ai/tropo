@@ -117,6 +117,12 @@ class EventContract:
     #:                  under one name, and that is what made the freeze step
     #:                  unreachable for six hours on release night.
     #: "engine-many"  — a library primitive emitted from many call sites.
+    #: "historical"   — NO writer, by design. The event was written by a path that has
+    #:                  since been removed, and the contract stays so journals already
+    #:                  carrying those rows keep parsing and authorizing. Declaring it is
+    #:                  what makes "no writer" a decision rather than a decay: the writer
+    #:                  floor asserts ZERO emit sites for these, so re-introducing one
+    #:                  turns the check red instead of quietly passing.
     #:
     #: THE BOUND, ruled by argus-a154 2026-08-23 when accepting talos-t48's proposal:
     #: `engine-many` is legitimate ONLY when every writer emits through ONE SHARED
@@ -153,16 +159,37 @@ RELEASE_EVENTS: Dict[str, EventContract] = {
         _c(
             # 3d8d4351 §6: the verify-only path journals its invocation — no
             # run-resolving publish path escapes measurement. Reader: the
-            # scorecard tally (AC5) counts it; cmd_verify_only writes it.
+            # scorecard tally (AC5) counts it.
+            #
+            # HISTORICAL since AC9, same reason as fire_authorized below: the journaling
+            # writer left with the pipeline path, and `cmd_verify_only` no longer resolves
+            # a run to journal against. The sentence "cmd_verify_only writes it" stood here
+            # after that stopped being true, which is why it is corrected rather than
+            # deleted — the next reader should see that the claim decayed, not just that it
+            # is gone. [talos-t84, 2026-09-18]
             "tropo.release.verify_only_invoked",
             ("saga_id", "pipeline_run_uid", "invocation_uid", "version", "reason",
              "invoked_via"),
             dedup=("invocation_uid",),
+            writers="historical",
         ),
         _c(
+            # HISTORICAL since AC9 (dev-spec f01509d2252a): the publisher's input contract
+            # became version → release folder → proof, and the fire-authorization gate that
+            # emitted this went with it. The human moment it recorded still exists — it is
+            # the typed confirmation at `fire`, recorded as `operator_confirmed` — but it is
+            # no longer this event.
+            #
+            # The contract stays because run journals written before that merge carry these
+            # rows, and `authorize` refuses any event outside this table: deleting the row
+            # would make every historical journal unreadable to the tally that reads it
+            # (release_metrics, tropo-release.py). Declared `historical` so the writer floor
+            # asserts zero emit sites rather than skipping the event — a re-introduced writer
+            # turns it red. [talos-t84, 2026-09-18, on metis-g136's 1.99.0 build stop 2]
             "tropo.release.fire_authorized",
             ("saga_id", "pipeline_run_uid", "package_sha256", "approval_uid"),
             dedup=("package_sha256",),
+            writers="historical",
         ),
         _c(
             "tropo.release.candidate_built",

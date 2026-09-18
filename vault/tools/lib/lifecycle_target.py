@@ -154,7 +154,39 @@ def native_work_root(root, payload=None, agent=None):
     return Path(bound.get('work_root') or root).resolve() if bound else root
 
 
+def _run_rows(path):
+    """`rows`, plus the shape `activation` reads: every row is a JSON object."""
+    data = rows(path)
+    if not all(isinstance(r, dict) for r in data):
+        cause = ValueError('a row is not a JSON object')
+        raise TargetError(f'invalid journal {path}: {cause}') from cause
+    return data
+
+
+def _may_hold_run(names, agent, generation):
+    """Whether a playbook-runs folder with one of these names could hold this target's run.
+
+    Only names are read, so an unreadable journal can still be ruled out. Every run
+    `activation` accepted in the 2026-09-17 census of playbook-runs/ (131 of 131) sat in
+    a folder named agent-activation-<agent>-<generation>-<date>, the generation's case
+    varying, so no other name holds this target's run. Without a string target, nothing
+    is ruled out.
+    """
+    if not (isinstance(agent, str) and agent and isinstance(generation, str) and generation):
+        return True
+    stem = f'agent-activation-{agent}-{generation}'.lower()
+    return any(n.lower() == stem or n.lower().startswith(stem + '-') for n in names)
+
+
 def activation(root, agent, generation, run=None, completed=True):
+    """The one activation run for `agent` `generation`; otherwise TargetError.
+
+    A named `run` is read strictly. Discovery reads every journal under playbook-runs/;
+    one that cannot be read or parsed still refuses when its folder could hold this
+    target's run (`_may_hold_run`). Any other is skipped and named, under
+    `skipped_journals` in the result and in a refusal, so one unrelated legacy journal
+    cannot break discovery for every agent (task f0156977c6a0). Ambiguity still refuses.
+    """
     root = Path(root).resolve()
     if run:
         p = (root / run).resolve()
@@ -164,10 +196,10 @@ def activation(root, agent, generation, run=None, completed=True):
             raise TargetError('activation run must remain within this Studio playbook-runs') from exc
         candidates = [p]
     else:
-        candidates = list((root / 'playbook-runs').glob('*'))
-    matches = []
-    for p in candidates:
-        p = p.resolve()
+        candidates = sorted((root / 'playbook-runs').glob('*'))
+    matches, refused, skipped = [], [], []
+    for entry in candidates:
+        p = entry.resolve()
         try:
             p.relative_to(root / 'playbook-runs')
             (p / 'run.jsonl').resolve().relative_to(p)
@@ -175,7 +207,17 @@ def activation(root, agent, generation, run=None, completed=True):
             if run:
                 raise TargetError('activation run escapes this Studio')
             continue
-        data = rows(p / 'run.jsonl')
+        try:
+            data = _run_rows(p / 'run.jsonl')
+        except TargetError as exc:
+            if run:
+                raise
+            if _may_hold_run((entry.name, p.name), agent, generation):
+                refused.append(str(exc))
+            else:
+                skipped.append(dict(path=(p / 'run.jsonl').relative_to(root).as_posix(),
+                                    reason=str(exc.__cause__ or exc)))
+            continue
         created = [r for r in data if r.get('event') == 'run_created']
         opened = [r for r in data if r.get('event') == 'activation_entry_opened']
         if len(created) != 1:
@@ -189,10 +231,18 @@ def activation(root, agent, generation, run=None, completed=True):
             continue
         complete = any('Active' in str(r.get('milestone', '')) for r in data) and any(r.get('run_status') == 'complete' for r in data)
         matches.append(dict(path=str(p.relative_to(root)), run_uid=c.get('run_uid'), run_identity_hash=hashlib.sha256(json.dumps(c, sort_keys=True, separators=(',', ':')).encode()).hexdigest(), complete=complete))
+    note = ''
+    if skipped:
+        note = (f'; skipped unreadable journals not named for {agent} {generation}: '
+                + ', '.join(s['path'] for s in skipped))
+    if refused:
+        raise TargetError(refused[0] + note)
     if len(matches) != 1:
-        raise TargetError(f'activation run missing, mismatched or ambiguous for {agent} {generation}; supply --activation-run PATH')
+        raise TargetError(f'activation run missing, mismatched or ambiguous for {agent} {generation}; supply --activation-run PATH{note}')
     if completed and not matches[0]['complete']:
         raise TargetError(f'incomplete boot for {agent} {generation}; finish its existing activation; never run born')
+    if skipped:
+        matches[0]['skipped_journals'] = skipped
     return matches[0]
 
 

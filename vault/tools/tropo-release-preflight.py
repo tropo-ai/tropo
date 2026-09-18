@@ -94,6 +94,26 @@ def _load_validator():
     return module
 
 
+def _load_commit_rows():
+    """The one commit-backed row provider, loaded ONLY when --governed-uids-from-commit
+    is passed (AC11 condition b: derivation goes through CommitRowSource, never a second
+    implementation; condition a: no flag, no import, no git).
+
+    Deliberately not a module-level import. `lib/commit_rows` runs git and loads the index
+    tool, and this file is imported by callers that pass no flag and may sit in a tree with
+    no git at all — paying that cost, or that failure, for a feature nobody asked for is
+    how an optional flag stops being optional.
+    """
+    spec = importlib.util.spec_from_file_location(
+        "commit_rows_for_preflight", TOOLS / "lib" / "commit_rows.py")
+    if spec is None or spec.loader is None:
+        raise ReleaseGateError("could not load lib/commit_rows.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
 def _ship_python_floor(context: Dict[str, Any]) -> GateOutcome:
     """Shipped Python must run on the oldest interpreter a Studio presents.
 
@@ -156,18 +176,16 @@ PRE_OUTWARD_FIRE_ROSTER = (
      "read-only `git ls-remote` reaches the pinned remote without a prompt, "
      "and an http(s) remote has a non-interactive credential (v1.90: "
      "'Username for https://github.com', 120s, after the confirm — S3 AC2)"),
-    ("fire-receipt-set", "ac7-receipt-set",
-     ("frozen_package", "staged_release_commit"),
-     "the four-instrument receipt set is bound to the frozen package and the "
-     "activation names release_entry_uid (cmd_fire exit 6)"),
-    ("fire-authorization", "fire-unauthorized",
-     ("fire_authorization", "version_string"),
-     "the release-authorization key verifies with human signoff and "
-     "CHANGELOG.md carries [version] (cmd_fire exit 4)"),
+    # f01509d2252a AC9: fire-proof replaces fire-receipt-set, fire-authorization and
+    # fire-scorecard-inputs (Mike, "Q1. Yes", via Argus A183, 2026-09-17).
+    ("fire-proof", "release-proof-refused",
+     ("frozen_package", "version_string"),
+     "tropo-release-folder.py --verify re-exports release_commit, re-runs every "
+     "check on the release folder's zip and matches release-proof.json"),
     ("fire-package-asset", "package-asset-missing",
      ("frozen_package",),
-     "the zip is at dist/ and its sealed briefing notes name this version "
-     "(cmd_fire exits 9 / 11)"),
+     "the zip is in the release folder and its sealed briefing notes name this "
+     "version (cmd_fire exits 9 / 11)"),
     ("fire-release-entry", "release-entry-missing",
      ("version_string", "staged_release_commit"),
      "a type:release entry for this version exists for the shipped flip and "
@@ -184,18 +202,6 @@ PRE_OUTWARD_FIRE_ROSTER = (
      ("provider_reachability",),
      "the website badge's deploy remote (S3 AC4 adapter) answers a read-only "
      "`git ls-remote` without a prompt, so the badge push will not hang"),
-    # The eleventh gate, added 2026-08-26 by argus-a159 (Mike-approved) after an
-    # adversarial review of the v1.93 release runner. v1.92.0 is public with an
-    # open journal because the orchestrator step was skipped: no
-    # orchestrator_invoked event -> an invalid scorecard -> completion never
-    # observed -> "the release is public; the journal is not". Every gate in the
-    # chain behaved correctly and nothing noticed until AFTER the outward act,
-    # when the only remedy left is re-firing a live release. Knowable before
-    # anything runs, so it belongs here, where refusing is free.
-    ("fire-scorecard-inputs", "scorecard-inputs-missing",
-     ("fire_authorization",),
-     "the run journal carries tropo.release.orchestrator_invoked, so the "
-     "release scorecard can be valid and the saga can close after the fire"),
 )
 
 
@@ -742,28 +748,15 @@ PRE_OUTWARD_FIRE_GATE_FACTS = {
         "cure": "Configure a non-interactive credential for the release remote "
                 "(gh auth / credential helper) and re-probe before confirming.",
     },
-    "fire-receipt-set": {
-        "harm": "A package is published whose four-instrument receipt set is not "
-                "bound to the frozen bytes, so the public artifact carries "
-                "evidence about a different package.",
-        "result_meaning": "REFUSED: the receipt set does not resolve against the "
-                          "frozen package, or the activation names no "
-                          "release_entry_uid (cmd_fire exit 6). LATER CHECK "
-                          "before the freeze exists.",
-        "cure": "Re-run the missing instrument against the frozen digest, or take "
-                "the existing explicit skip/disposition path; never re-freeze to "
-                "match stale evidence.",
-    },
-    "fire-authorization": {
-        "harm": "A public release is fired with no verified human authorization "
-                "behind it — the one act in this system nobody can take back.",
-        "result_meaning": "REFUSED: the release-authorization key does not verify "
-                          "with human signoff, or CHANGELOG.md carries no "
-                          "[version] entry (cmd_fire exit 4). LATER CHECK before "
-                          "the authorization is minted.",
-        "cure": "Obtain the release authorization through the signoff writer and "
-                "promote [Unreleased] -> [<version>] in CHANGELOG.md BEFORE the "
-                "build, not after the freeze.",
+    "fire-proof": {
+        "harm": "A zip goes public whose checks were never run on these bytes, or "
+                "were run on bytes that have since changed.",
+        "result_meaning": "REFUSED: tropo-release-folder.py --verify refused the "
+                          "folder (zip or packing list differs from the proof, or a "
+                          "re-run check disagrees with it). LATER CHECK before the "
+                          "folder is built.",
+        "cure": "Rebuild the folder: python3 vault/tools/tropo-release-folder.py "
+                "--plan <plan-uid>; never edit release-proof.json.",
     },
     "fire-package-asset": {
         "harm": "A release object is created with no zip attached, or one whose "
@@ -811,18 +804,6 @@ PRE_OUTWARD_FIRE_GATE_FACTS = {
                           "CHECK before staging.",
         "cure": "Configure non-interactive credentials for the badge deploy "
                 "remote, or disable the badge adapter for this fire deliberately.",
-    },
-    "fire-scorecard-inputs": {
-        "harm": "The release goes public and its journal can never close: with no "
-                "orchestrator_invoked event the scorecard is invalid, completion "
-                "is never observed, and the only remedy left is re-firing a live "
-                "release (v1.92.0 is public in exactly that state).",
-        "result_meaning": "REFUSED: the run journal carries no "
-                          "tropo.release.orchestrator_invoked, so the saga cannot "
-                          "close after the fire. LATER CHECK: this preflight does "
-                          "not hold the fire authorization that names the run.",
-        "cure": "Drive the release through the runtime orchestrator so the event "
-                "is recorded, rather than invoking the step tools directly.",
     },
 }
 
@@ -1134,9 +1115,25 @@ def _build_activation_key(context: Dict[str, Any]) -> GateOutcome:
 
 
 def _build_doc_currency(context: Dict[str, Any]) -> GateOutcome:
+    # `governed_uids` arrives from a commit-backed row provider when the caller has one
+    # (task f015063bf33c); absent, the guard resolves the set from the source tree's index.
+    supplied = context.get("governed_uids")
+    # THE COUNT IS IN THE DETAIL BY RULING (Argus A183, AC11 condition d): a reader must be
+    # able to tell "nothing was wrong" from "nothing was examined". A uid arm that
+    # classified against 4,223 governed uids and one that classified against zero both
+    # print a bare pass otherwise, and the second one is the blindness this whole task
+    # exists to end — the same distinction the old forward-target guard destroyed when it
+    # reported "0 pairs checked — all present".
+    if supplied is None:
+        source = "resolved from the source tree's index"
+    else:
+        source = "%d governed uid(s) supplied by the caller" % len(supplied)
     return _problems_outcome("build-doc-currency",
-                             build_guards.doc_currency_problems(_tree(context, "source_tree"), _tree(context, "extracted_tree")),
-                             "every shipped instruction reference resolves inside the box")
+                             build_guards.doc_currency_problems(
+                                 _tree(context, "source_tree"), _tree(context, "extracted_tree"),
+                                 known_uids=supplied),
+                             "every shipped instruction reference resolves inside the box "
+                             "(%s)" % source)
 
 
 def _build_no_shell_instructions(context: Dict[str, Any]) -> GateOutcome:
@@ -1515,7 +1512,7 @@ def render_requirements_table(registry: GateRegistry, *, selection=None) -> List
     * LATER CHECK — a roster row that cannot register in this mode. The
       pre-outward-fire roster registers only when the publisher hands in the
       verifiers that read its staged world, so from a scratch preflight these
-      eleven gates have nothing to read. §4: "The preflight cannot certify
+      gates have nothing to read. §4: "The preflight cannot certify
       unavailable remote fire facts before staging; show those rows as later
       checks, never as passed." Omitting them entirely is the other failure —
       a driver counts the rows and believes that is the whole set.
@@ -1620,7 +1617,7 @@ def render_requirements_table(registry: GateRegistry, *, selection=None) -> List
             lines.extend(_wrap("runs at", "the fire boundary — NOT certified by "
                                           "this preflight and NOT passed: "
                                           "python3 vault/tools/tropo-publish-release.py "
-                                          "preflight --version <v> --activation-uid <uid>"))
+                                          "preflight --version <v>"))
 
     lines.append("")
     lines.append("── separately unbuilt ──")
@@ -1714,6 +1711,20 @@ def main(argv=None) -> int:
              "outcome from this CLI before this flag existed, because nothing but "
              "the build's own in-process path could supply the one input they all "
              "declare. (metis-g124, 2026-09-07, measured before cured.)",
+    )
+    parser.add_argument(
+        "--governed-uids-from-commit", default=None, metavar="REV",
+        help="derive the governed-uid set from a COMMIT instead of the source tree's "
+             "index, for build-doc-currency's uid arm. The set comes from "
+             "lib/commit_rows.CommitRowSource over --vault's git directory at REV — the "
+             "same provider tropo-release-folder uses, never a second one. OPTIONAL and "
+             "inert: omitted, nothing about this run changes and no git is touched. It "
+             "exists so a clean checkout with no index (every CI checkout — the file is "
+             "gitignored) can run the uid arm without first rebuilding a studio index it "
+             "does not need. REFUSES when REV yields zero uids: a silently-supplied empty "
+             "set makes the arm evaluate nothing and pass, which is the blindness this "
+             "flag exists to remove, not a state to tolerate. (AC11, dev-spec "
+             "f01509d2252a; shape and its four conditions ruled by Argus A183.)",
     )
     args = parser.parse_args(argv)
 
@@ -1810,6 +1821,37 @@ def main(argv=None) -> int:
         print("[OPERATIONAL] %s" % exc, file=sys.stderr)
         return EXIT_OPERATIONAL
 
+    # AC11 (dev-spec f01509d2252a), shape A with Argus A183's four conditions. The whole
+    # block is inside this `if`: omit the flag and nothing here executes, no git runs, and
+    # `commit_rows` is never imported — the flag is inert, not merely defaulted. That is
+    # condition (a), and a test runs this tool with no flag in a tree with no git to prove
+    # it rather than assert it.
+    if args.governed_uids_from_commit:
+        try:
+            commit_rows = _load_commit_rows()
+            with commit_rows.CommitRowSource(
+                    str(vault / ".git"), args.governed_uids_from_commit) as source:
+                governed = source.governed_uids()
+        except Exception as exc:  # noqa: BLE001 — a set that cannot be derived is operational
+            print("[OPERATIONAL] --governed-uids-from-commit %s: %s: %s"
+                  % (args.governed_uids_from_commit, type(exc).__name__, exc),
+                  file=sys.stderr)
+            return EXIT_OPERATIONAL
+        # CONDITION (c): refuse loudly on zero rather than supply an empty set. Supplied
+        # empty, `doc_currency_problems` classifies no token as a governed uid and the arm
+        # passes having examined nothing — the exact blindness this flag removes. A commit
+        # that yields no governed uids is a broken input, never a clean run.
+        if not governed:
+            print("[MISUSE] --governed-uids-from-commit %s yielded ZERO governed uids. "
+                  "Supplied empty, the doc-currency uid arm would classify no token and "
+                  "pass having examined nothing. Check the rev names a commit in this "
+                  "repository and that it carries vault/files."
+                  % args.governed_uids_from_commit, file=sys.stderr)
+            return EXIT_MISUSE
+        context["governed_uids"] = governed
+        print("governed uids: %d derived from %s (no index read)"
+              % (len(governed), args.governed_uids_from_commit[:12]))
+
     phases = list(PHASES) if args.phase == "all" else [args.phase]
     outcomes = []
     phase_of: Dict[str, str] = {}
@@ -1832,7 +1874,7 @@ def main(argv=None) -> int:
                         "[OPERATIONAL] Final-fire checks did not all execute. "
                         "Run the publisher with its staged context: "
                         "python3 vault/tools/tropo-publish-release.py preflight "
-                        "--version <version> --activation-uid <activation>.",
+                        "--version <version>.",
                         file=sys.stderr,
                     )
             for outcome in phase_outcomes:

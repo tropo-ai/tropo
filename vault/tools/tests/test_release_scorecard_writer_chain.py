@@ -91,94 +91,14 @@ class WriterChain(unittest.TestCase):
                 stack.enter_context(patch.object(release, remove))
             release.main(["--vault", str(self.root), "--release-plan-uid", "b1a00001"])
 
-    def run_fire(self, remove=False, confirm=True):
-        args = SimpleNamespace(version="9.8.7", activation_uid=self.plan['release_activation_uid'])
-        ac7 = {'identity': SimpleNamespace(run_uid=self.run_uid, activation_uid=args.activation_uid),
-               'package_sha256': 'a' * 64}
-        with contextlib.ExitStack() as stack:
-            for name, value in [('_confirm_shipping_digest', None),
-                                ('_release_entry_uid_for', self.plan['release_entry_uid']),
-                                ('_require_pinned_remote', 'https://example.invalid'),
-                                ('_render_scorecard_so_far', None),
-                                ('_run_journal_folder', self.run),
-                                ('_confirm_tty', confirm),
-                                ('_load_pipeline_runtime', runtime),
-                                ('_chokepoint_mint_uid', '112233445566')]:
-                stack.enter_context(patch.object(pub, name, return_value=value))
-            stack.enter_context(patch.object(pub, 'require_ac7_receipt_set', return_value=ac7))
-            # Stop after the authorization recorder, before ANY outward command.
-            stack.enter_context(patch.object(pub, 'require_release_authorization',
-                                             side_effect=pub.ReleaseAuthorizationError('fixture stop before network')))
-            stack.enter_context(patch.object(pub, '_git', side_effect=AssertionError('unexpected git')))
-            stack.enter_context(patch.object(pub, '_run', side_effect=AssertionError('unexpected outward command')))
-            stack.enter_context(patch.object(pub.urllib.request, 'urlopen', side_effect=AssertionError('unexpected network')))
-            if remove:
-                stack.enter_context(patch.object(pub, '_record_fire_authorized'))
-            code = pub.cmd_fire(args, preflight_rc=0,
-                                prepared_state={'activation_uid': args.activation_uid})
-        self.assertEqual(code, 4 if confirm else 6)
-
-    def finish_observed_fixture(self):
-        # Publication and completion are external observations, not human inputs.
-        for name in ['tropo.release.published', 'tropo.release.completion_verified']:
-            runtime.append_event(self.run, runtime.make_event(
-                name, 'fixture-observer', data=self.identity, trace_id=self.run_uid))
+    # run_fire and the five tests that drove pub.cmd_fire into the real-fire scorecard
+    # (release_fire_authorized from the publisher's run-journal recorder) left with
+    # dev-spec f01509d2252a AC9: fire no longer records into a run, and the scorecard's
+    # measurements go on Argus A183's follow-on (ruling 4). The lock and bare producers
+    # and the read-only card are still proved below.
 
     def card(self):
         return release._assemble_real_fire_scorecard(self.identity, self.run, self.root, '9.8.7')
-
-    def test_real_lock_bare_and_fire_producers_feed_one_scorecard(self):
-        self.run_lock()
-        # Lock's seed remains bootstrap-adoptable: authority stays on the bus.
-        self.assertEqual(len(release._rows(self.run / 'run.jsonl')), 1)
-        self.run_bare()
-        partial = json.loads((self.run / 'scorecard-so-far.json').read_text())
-        self.assertEqual({x['input'] for x in partial['principal_inputs']},
-                         {'release_scope_locked', 'release_orchestrator_invoked'})
-        self.assertIsNone(partial['timestamps']['primary_live_at'])
-        self.run_fire()
-        self.finish_observed_fixture()
-        card = self.card()
-        self.assertEqual(card['verdict'], 'pass', card)
-        self.assertTrue(card['gestures']['met'])
-        self.assertIsNotNone(card['elapsed']['lock_to_all_targets_live_seconds'])
-        # Existing writer and read-only assembly cannot disagree.
-        release._write_real_fire_scorecard(self.identity, self.run, self.root, '9.8.7')
-        written = json.loads((self.run / 'one-prompt-real-fire-scorecard.json').read_text())
-        self.assertEqual(written, card)
-        self.assertEqual(release.metrics.validate_scorecard(
-            written, STUDIO / 'vault/schema/one-prompt-release-scorecard.schema.json'), [])
-
-    def test_removing_scope_producer_leaves_named_gap(self):
-        self.run_lock(remove=True)
-        self.run_bare()
-        self.run_fire()
-        self.finish_observed_fixture()
-        self.assertEqual(self.card()['verdict'], 'fail')
-        self.assertIn('release_scope_locked', self.card()['gestures']['detail'])
-
-    def test_removing_bare_producer_leaves_named_gap(self):
-        self.run_lock()
-        self.run_bare(remove='_record_orchestrator_invoked')
-        self.run_fire()
-        self.finish_observed_fixture()
-        self.assertEqual(self.card()['verdict'], 'fail')
-        self.assertIn('release_orchestrator_invoked', self.card()['gestures']['detail'])
-
-    def test_removing_fire_recorder_leaves_named_gap(self):
-        self.run_lock()
-        self.run_bare()
-        self.run_fire(remove=True)
-        self.finish_observed_fixture()
-        self.assertEqual(self.card()['verdict'], 'fail')
-        self.assertIn('release_fire_authorized', self.card()['gestures']['detail'])
-
-    def test_no_confirm_never_records_fire_authority(self):
-        self.run_lock()
-        self.run_bare()
-        self.run_fire(confirm=False)
-        self.finish_observed_fixture()
-        self.assertIn('release_fire_authorized', self.card()['gestures']['detail'])
 
     def test_removing_bare_partial_writer_is_detected(self):
         self.run_lock()

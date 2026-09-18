@@ -94,28 +94,31 @@ class JournalCompatibility(unittest.TestCase):
                     self.assertFalse(independent)
 
     def test_actual_producer_and_legacy_rows_pass_and_removal_flips(self):
-        runtime = PUBLISH._load_pipeline_runtime()
-        identity = SimpleNamespace(activation_uid='f01512345678', run_uid='f015abcdef12')
+        # The live producer (_mirror_published_event_to_journal) left the publisher with
+        # dev-spec f01509d2252a AC9; historical rows it and its predecessor wrote stay
+        # readable, and that half is the one still asserted here.
         data = PUBLISH._published_event_data(RSHA, {
             'version': '1.95.0', 'tag': 'v1.95.0',
             'public_url': 'https://example.invalid/releases/v1.95.0',
             'published_at': '2026-09-07T00:00:00Z',
         })
-        with tempfile.TemporaryDirectory() as temp:
-            with patch.object(PUBLISH, '_run_journal_folder', return_value=Path(temp)), \
-                 patch.object(PUBLISH, '_load_pipeline_runtime', return_value=runtime), \
-                 patch.object(runtime, 'read_events', return_value=[]), \
-                 patch.object(runtime, 'append_event') as append:
-                PUBLISH._mirror_published_event_to_journal({'identity': identity}, data, RSHA)
-            row = append.call_args.args[1]
-        self.assertTrue(ra._post_mint_event_allowed(row))
         historical = {'type': PUBLISHED, 'data': data}
         self.assertTrue(ra._post_mint_event_allowed(historical))
         with patch.object(ra, 'run_journal_event_type', side_effect=lambda row: row.get('event')):
             self.assertFalse(ra._post_mint_event_allowed(historical))
 
     def test_prior_publication_counts_but_new_envelopes_stay_canonical(self):
-        runtime = PUBLISH._load_pipeline_runtime()
+        # The envelope factory, loaded from the engine itself. This read
+        # `PUBLISH._load_pipeline_runtime()` until f64d5b575 deleted that loader along
+        # with the rest of the publisher's pipeline path (dev-spec f01509d2252a AC9):
+        # the publisher no longer runs a pipeline, so it no longer loads the engine, and
+        # a test reaching through it for `make_event` was borrowing a seam that had
+        # nothing to do with this test's subject. The subject is unchanged —
+        # `release_events.authorize`: a canonical `event:` envelope authorizes, a second
+        # one is REFUSAL_CARDINALITY, and a legacy `type:`-keyed proposal is refused.
+        # The engine is the producer of canonical envelopes, so this asks it directly.
+        # [talos-t84, 2026-09-18, fixing forward on main after the AC9 merge at ebf223bea]
+        runtime = load('pipeline_runtime_journal_compatibility', '9e7003b1.py')
         ctx = release_events.AuthorizationContext(
             activation_uid='f01512345678', pipeline_run_uid='f015abcdef12',
             saga_id='release-test', release_entry_uid='f015abcdef34',

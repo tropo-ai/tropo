@@ -1,9 +1,8 @@
 {
   "schema_version": 1,
-  "generated": "2026-09-14T21:08:08",
   "generated_by": "tropo-build-release.py step_9c (S1, v1.80)",
-  "release_version": "1.98.0",
-  "count": 370,
+  "release_version": "1.99.0",
+  "count": 373,
   "vendor_refs": [
     "00ac0959",
     "020274e0",
@@ -320,6 +319,8 @@
     "ee225d4f",
     "ee72a1d9",
     "eee2246e",
+    "f015055e68c7",
+    "f01509d2252a",
     "f0150d09d5a7",
     "f01511b08f86",
     "f01517ca848c",
@@ -330,6 +331,7 @@
     "f01548c88bb9",
     "f01564310146",
     "f01576b6ade3",
+    "f01593a569d5",
     "f015955fcc03",
     "f015a9264ebf",
     "f015a9a2b714",

@@ -236,9 +236,9 @@ class TheWiring(unittest.TestCase):
         self.assertIn("selection_gate_kwargs(", decide)
         freeze_helper = _function_source(self.FREEZE, "_bound_selection")
         self.assertIn("bound_selection(", freeze_helper)
-        publish = _function_source(self.PUBLISH, "require_ac7_receipt_set")
-        self.assertIn("bound_selection(", publish)
-        self.assertIn("selection_gate_kwargs(", publish)
+        # The fire door's reader, require_ac7_receipt_set, left the publisher with
+        # dev-spec f01509d2252a AC9; the publisher now reads the release folder's proof.
+        self.assertNotIn("def require_ac7_receipt_set", self.PUBLISH.read_text(encoding="utf-8"))
 
     def test_the_release_entry_validator_is_named_as_the_one_reader_still_pre_f1(self):
         """Step 7's, not 5b's (Argus, 5b answer 3: "explicitly owned by step 7;
@@ -261,8 +261,7 @@ class TheWiring(unittest.TestCase):
             self.assertIn("bound_policy(", body, f"{path.name}:{name} no longer reads the binding")
             self.assertIn("declared_pipeline_uid=", body,
                           f"{path.name}:{name} calls bound_policy without the declared identity")
-        for path, name in ((self.FREEZE, "_bound_selection"),
-                           (self.PUBLISH, "require_ac7_receipt_set")):
+        for path, name in ((self.FREEZE, "_bound_selection"),):
             body = _function_source(path, name)
             self.assertIn("declared_pipeline_uid=", body,
                           f"{path.name}:{name} calls bound_selection without the declared identity")

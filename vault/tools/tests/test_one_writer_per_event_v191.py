@@ -60,10 +60,23 @@ def test_writer_cardinality_matches_declaration() -> None:
         expected = getattr(RELEASE_EVENTS[event_name], "writers_expected", "one")
         sites = _emit_sites(event_name)
         detail = "; ".join(f"{f}:{n}" for f, n in sites)
-        if len(sites) == 0:
+        if expected == "historical":
+            # A DECLARED no-writer: AC9 removed the emit paths for fire_authorized and
+            # verify_only_invoked, and their contracts stay so journals already carrying
+            # those rows keep parsing and authorizing. The assertion flips rather than
+            # lifting — a writer coming back must turn this red, or "historical" becomes
+            # the hole every orphaned event escapes through.
+            if sites:
+                failures.append(f"{event_name}: declared writers_expected=historical "
+                                f"(no writer, by design) but has {len(sites)} writer(s) "
+                                f"({detail}) — a writer returned, or the declaration is "
+                                f"wrong")
+        elif len(sites) == 0:
             failures.append(f"{event_name}: NO writer in the shipped tree — "
                             f"declared vocabulary that cannot be emitted "
-                            f"(the AC2 class)")
+                            f"(the AC2 class). If the writer was removed on purpose, "
+                            f"declare writers='historical' rather than deleting the "
+                            f"contract that historical journals still parse against")
         elif expected == "one" and len(sites) > 1:
             failures.append(f"{event_name}: declared writers_expected=one but has "
                             f"{len(sites)} writers ({detail}) — one event, one "

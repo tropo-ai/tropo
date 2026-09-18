@@ -13,6 +13,7 @@ Per v1.42 capsule v1.3 amendment (substrate UID eeb59ddf), this module:
 Backward-compat: accepts scalar (v1.2) shape; treats as release target only.
 """
 
+import contextlib
 import json
 import os
 import re
@@ -102,7 +103,32 @@ def read_manifest_root_uid(capsule_path, target='release'):
     sys.exit(64)
 
 
-def load_manifest_entries(index_path, vault_root, manifest_root_uid, target='release'):
+@contextlib.contextmanager
+def _index_records(index_path, rows, counters):
+    """The walk's records: a caller's rows, or the index file parsed line by line.
+
+    Task f015063bf33c: the release folder program feeds rows from the commit
+    (`vault/tools/lib/commit_rows.CommitRowSource.records()`) so it derives no index at
+    all. One walker with two row sources, never a second walk — every rule below this
+    point is unchanged and cannot tell the two apart.
+    """
+    if rows is not None:
+        yield iter(rows)
+        return
+    with open(index_path) as handle:
+        def parsed():
+            for line in handle:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    yield json.loads(line)
+                except json.JSONDecodeError:
+                    counters['malformed'] += 1
+        yield parsed()
+
+
+def load_manifest_entries(index_path, vault_root, manifest_root_uid, target='release', rows=None):
     """Phase 0 step 2 — Load ship-artifact entries belonging to manifest graph.
 
     Filters vault/00-index.jsonl to type:ship-artifact + state:active + member_of
@@ -116,10 +142,12 @@ def load_manifest_entries(index_path, vault_root, manifest_root_uid, target='rel
     `target: [release]` (the pre-v1.3 implicit default).
 
     Args:
-        index_path: Absolute path to vault/00-index.jsonl.
+        index_path: Absolute path to vault/00-index.jsonl. Unread when `rows` is given.
         vault_root: Absolute path to the Studio root (parent of vault/, .tropo/, etc.).
         manifest_root_uid: 8-hex UID returned by read_manifest_root_uid().
         target: Target key for entry filtering ('release' | 'web' | etc.).
+        rows: Index records from a caller instead of a file — the commit-backed provider
+            (task f015063bf33c). Same shape, same rules; see _index_records.
 
     Returns:
         List of hydrated ship-artifact entry dicts.
@@ -130,19 +158,11 @@ def load_manifest_entries(index_path, vault_root, manifest_root_uid, target='rel
     # silent-skip counters surface what was previously lost. Engine reports
     # malformed/orphan counts to stderr at end of walk — substrate-honesty over
     # silently-correct.
-    malformed_index_rows = 0
+    counters = {'malformed': 0}
     orphan_index_rows = 0  # member_of matches manifest but vault/files/<uid>.md missing
     scalar_target_skips = 0  # P1-d absorption: scalar target:<value> at-odds with v1.3 array shape
-    with open(index_path) as f:
-        for line in f:
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                e = json.loads(line)
-            except json.JSONDecodeError:
-                malformed_index_rows += 1
-                continue
+    with _index_records(index_path, rows, counters) as records:
+        for e in records:
             if e.get('type') != 'ship-artifact':
                 continue
             if e.get('state') != 'active':
@@ -261,6 +281,7 @@ def load_manifest_entries(index_path, vault_root, manifest_root_uid, target='rel
             entries.append(e)
 
     # Surface silent-skip counts (P1-a absorption)
+    malformed_index_rows = counters['malformed']
     if malformed_index_rows or orphan_index_rows or scalar_target_skips:
         msg_parts = []
         if malformed_index_rows:

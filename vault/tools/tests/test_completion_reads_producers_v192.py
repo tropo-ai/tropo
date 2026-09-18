@@ -634,18 +634,6 @@ class TheScorecardHasExactlyOneProducer(unittest.TestCase):
             "the orchestrator produced",
         )
 
-    def test_the_publisher_reads_the_canonical_path(self) -> None:
-        source = self.PUBLISH.read_text(errors="replace")
-        self.assertIn("release_metrics.scorecard_path(", source)
-        self.assertIn("release_metrics.REAL_FIRE", source)
-
-    def test_an_absent_scorecard_is_recorded_absent_not_fabricated(self) -> None:
-        """Honestly absent beats a placeholder: the verifier observes the world,
-        and a stand-in here would tell it a card exists."""
-        source = self.PUBLISH.read_text(errors="replace")
-        self.assertIn('context["scorecard_sha"] = None', source)
-        self.assertIn("scorecard_absent_reason", source)
-
     def test_only_the_orchestrator_builds_a_scorecard(self) -> None:
         """One producer, corpus-wide. A second builder anywhere re-opens this."""
         builders = []

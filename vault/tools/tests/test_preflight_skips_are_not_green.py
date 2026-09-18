@@ -76,7 +76,7 @@ class PublisherReadiness(unittest.TestCase):
         self.assertTrue(skipped)
         for row in skipped:
             self.assertIn(row['gate_id'], self.err.getvalue())
-        self.assertIn('--activation-uid', self.err.getvalue())
+        self.assertIn('preflight --version 9.8.7', self.err.getvalue())
 
     def test_refusal_precedes_simultaneous_skip(self):
         gate_id = 'fire-gh-auth'
@@ -108,7 +108,7 @@ class PublisherReadiness(unittest.TestCase):
         self.assertNotIn('PREFLIGHT GREEN', self.out.getvalue())
 
     def test_fire_preserves_operational_classification_and_stops_before_actions(self):
-        with patch.object(PUB, 'require_ac7_receipt_set', side_effect=AssertionError('unexpected downstream action')):
+        with patch.object(PUB, '_require_proof', side_effect=AssertionError('unexpected downstream action')):
             result = PUB.cmd_fire(SimpleNamespace(version='9.8.7'), preflight_rc=3, prepared_state=self.state)
         self.assertEqual(result, 3)
         self.assertIn('OPERATIONALLY INCOMPLETE', self.err.getvalue())
@@ -130,7 +130,7 @@ class StandaloneReadiness(unittest.TestCase):
         rc, out, err = self.run_phase('pre-outward-fire')
         self.assertEqual(rc, 3)
         self.assertIn('tropo-publish-release.py preflight', err)
-        self.assertIn('--activation-uid', err)
+        self.assertIn('--version <version>.', err)
 
     def test_all_cannot_hide_unexecuted_final_phase(self):
         rc, out, err = self.run_phase('all')

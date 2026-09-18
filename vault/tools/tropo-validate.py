@@ -8881,13 +8881,32 @@ def check_release_event_writers(vault: Path) -> tuple[list[str], int, int]:
     for event_name in declared:
         checked += 1
         sites = ew.emit_sites(event_name, studio_root)
+        expected = getattr(mod.RELEASE_EVENTS[event_name], "writers_expected", "one")
+        # `historical` is a DECLARED no-writer (AC9 removed two emit paths and the
+        # contracts stay so old journals keep parsing). It is not a skip: the assertion
+        # flips, because a skip here is how a returning writer would slip past the one
+        # check that would have noticed. What input makes this check pass without looking?
+        # None — every event is asserted in one direction or the other.
+        if expected == "historical":
+            if sites:
+                defects += 1
+                findings.append(
+                    f"[FAIL] release event {event_name!r} is declared "
+                    f"writers_expected=historical (no writer, by design) but has "
+                    f"{len(sites)} emit site(s): "
+                    f"{'; '.join(f'{f}:{n}' for f, n in sites)}. Either a writer came "
+                    f"back and the declaration is stale, or the declaration was wrong. "
+                    f"Do not silence this by deleting the field.")
+            continue
         if not sites:
             defects += 1
             findings.append(
                 f"[FAIL] declared release event {event_name!r} has NO WRITER in "
                 f"the shipped tree (emit-position scan; references do not "
                 f"count). An event that cannot be emitted is a recovery act "
-                f"that will fail at runtime instead of here (v1.91 S2 AC2).")
+                f"that will fail at runtime instead of here (v1.91 S2 AC2). If the "
+                f"writer was removed on purpose and journals still carry these rows, "
+                f"declare writers='historical' on its contract rather than deleting it.")
     return findings, checked, defects
 
 def check_po_map_render_fresh(vault: Path) -> tuple[list[str], int, int]:

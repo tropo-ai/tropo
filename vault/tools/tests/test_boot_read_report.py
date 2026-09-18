@@ -432,6 +432,144 @@ class GreetingContract(Scratch):
                 self.assertEqual(self.result(a,manifest=None,agent=slug)['done'],1)
 
 
+class DefaultDeclarationContract(Scratch):
+    """Task f015f15fbdd4: an agent whose §Boot-Extension declares no reads falls
+    back to the tropo-boot-read markers the real fast-path carries beside its
+    read steps; stripping them restores the no-declared-reads diagnostic, which
+    names where the declaration belongs."""
+
+    DEFAULT_PATHS = ('.tropo/boot-fast-path.md', '.tropo/boot-digest.md', 'vault/agents/76f0219f.md',
+                     'agents/argus/.tropo-capsule/memory/agent-memory.md', '.tropo-studio/memory/memory-current.md',
+                     'docs/tropo-studio-map.md', '.tropo/orientation.md', '00-crew-brief.md')
+
+    def agent(self, slug='argus', uid='76f0219f', extension='Plain prose, no markers.\n'):
+        write(self.root, f'agents/{slug}/{slug}-activation.md', f'---\nagent_uid: {uid}\n---\n')
+        write(self.root, f'vault/agents/{uid}.md', '---\nuid: ' + uid + '\n---\n## §Boot-Extension\n' + extension +
+              '## §Status-Notes\nx\n')
+        return slug
+
+    def fast_path(self):
+        target = self.root / br.DEFAULT_DECLARATIONS
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ROOT / br.DEFAULT_DECLARATIONS, target)
+        return target
+
+    def test_real_fast_path_markers_fill_placeholders_and_observe(self):
+        slug = self.agent(); fast_path = self.fast_path()
+        binding, items = br.manifest_for(self.root, agent=slug)
+        self.assertEqual(sorted(i['path'] for i in items), sorted(self.DEFAULT_PATHS))
+        self.assertEqual(binding['defaults'], br.DEFAULT_DECLARATIONS)
+        token = self.begin(manifest=None, agent=slug)
+        write(self.root, '.tropo/boot-digest.md', 'digest\n')
+        self.read('.tropo/boot-digest.md')
+        r = self.result(token, manifest=None, agent=slug)
+        self.assertEqual((r['observed'], r['due']), (1, 8), r)
+        # Every marker sits on a line of the fast-path that names the file it
+        # declares (placeholders aside), so the list and the procedure agree.
+        for line in fast_path.read_text().splitlines():
+            for m in br.MARKER.finditer(line):
+                declared = json.loads(m.group(1))['path']
+                named = declared.replace('{slug}', '<name>').replace('{agent_uid}', '<agent_uid>')
+                self.assertTrue(declared in line.replace(m.group(0), '') or named in line or
+                                declared == br.DEFAULT_DECLARATIONS, (declared, line[:120]))
+        # Negative control: strip the markers (the fallback), keep the file, and
+        # the same agent returns the diagnostic again, naming both files.
+        saved = fast_path.read_text()
+        fast_path.write_text(br.MARKER.sub('', saved))
+        with self.assertRaisesRegex(ValueError, 'manifest has no declared reads') as caught:
+            self.begin(manifest=None, agent=slug)
+        self.assertIn('vault/agents/76f0219f.md', str(caught.exception))
+        self.assertIn(br.DEFAULT_DECLARATIONS, str(caught.exception))
+        p = subprocess.run([sys.executable, str(self.root / 'vault/tools/tropo-boot-read-report.py'),
+                            '--vault-root', str(self.root), '--agent', slug, '--harness', 'claude',
+                            '--session-id', self.session, '--begin', '--json'],
+                           capture_output=True, text=True, timeout=15, env={**os.environ, 'PYTHONDONTWRITEBYTECODE': '1'})
+        out = json.loads(p.stdout)
+        self.assertEqual(out['status'], 'unobservable'); self.assertIn(br.DEFAULT_DECLARATIONS, out['summary'])
+        fast_path.write_text(saved)
+        self.assertTrue(self.begin(manifest=None, agent=slug))
+
+    def test_agent_declarations_add_and_win_by_path_and_missing_uid_drops(self):
+        memory = 'agents/argus/.tropo-capsule/memory/agent-memory.md'
+        slug = self.agent(extension='1. `x.md` ' + declaration('x.md', 'own-x') + '\n2. `memory` ' +
+                          declaration(memory, 'own-memory', optional=True) + '\n')
+        self.fast_path()
+        _, items = br.manifest_for(self.root, agent=slug)
+        ids = [i['id'] for i in items]
+        self.assertIn('own-x', ids); self.assertIn('own-memory', ids)
+        self.assertNotIn('fast-path-agent-memory', ids)
+        self.assertEqual(next(i for i in items if i['path'] == memory)['applicability'], 'if-present')
+        self.assertEqual(len(items), len(self.DEFAULT_PATHS) + 1)
+        write(self.root, 'agents/nouid/nouid-activation.md', '---\ncharter_file: agents/nouid/c.md\n---\n')
+        write(self.root, 'agents/nouid/c.md', '## Boot-Extension\nnone\n')
+        _, items = br.manifest_for(self.root, agent='nouid')
+        self.assertNotIn('fast-path-unified-entry', [i['id'] for i in items])
+        self.assertEqual(len(items), len(self.DEFAULT_PATHS) - 1)
+
+    def test_nothing_observed_is_one_loud_line(self):
+        slug = self.agent(); self.fast_path()
+        token = self.begin(manifest=None, agent=slug)
+        r = self.result(token, manifest=None, agent=slug)
+        self.assertTrue(r['summary'].startswith('NOTHING OBSERVED: 0/8'), r['summary'])
+
+
+class ClosingReportRunState(Scratch):
+    """Task f015f15fbdd4: the closing report runs inside the boot, before Agent
+    Active. It states the run's milestone state instead of calling the boot
+    incomplete, and lifecycle_target's completion verdict is unchanged."""
+
+    def activation_run(self, *milestones, complete=False):
+        write(self.root, 'agents/argus/lineage.jsonl', json.dumps(dict(t='born', gen='A9', agent='argus')) + '\n')
+        rows = [dict(event='run_created', run_uid='abcd1234', agent='argus', generation='A9',
+                     vault_root=str(self.root), status='active'),
+                dict(event='activation_entry_opened', generation='A9')]
+        rows += [dict(event='milestone_fired', milestone=m) for m in milestones]
+        if complete:
+            rows.append(dict(event='milestone_fired', milestone='Agent Active', run_status='complete'))
+        write(self.root, 'playbook-runs/agent-activation-argus-A9-2026-09-16/run.jsonl',
+              ''.join(json.dumps(r) + '\n' for r in rows))
+
+    def test_report_states_milestones_and_completion_verdict_is_unchanged(self):
+        from lib import lifecycle_target
+        self.activation_run('Boot Config Chain Complete', 'Diagnostic Complete')
+        state = br.boot_run_state(self.root, 'argus', 'A9')
+        self.assertEqual((state['status'], state['latest_milestone'], state['complete']),
+                         ('resolved', 'Diagnostic Complete', False), state)
+        self.assertIn('Agent Active not yet written', state['summary'])
+        self.assertNotIn('incomplete boot', state['summary'])
+        # The shared reader still refuses the same run as a complete boot.
+        with self.assertRaisesRegex(lifecycle_target.TargetError, 'incomplete boot'):
+            lifecycle_target.activation(self.root, 'argus', 'A9')
+        self.activation_run('Boot Config Chain Complete', 'Diagnostic Complete', complete=True)
+        state = br.boot_run_state(self.root, 'argus', 'A9')
+        self.assertEqual((state['latest_milestone'], state['complete']), ('Agent Active', True))
+        self.assertTrue(lifecycle_target.activation(self.root, 'argus', 'A9')['complete'])
+        self.assertEqual(br.boot_run_state(self.root, 'argus', 'A8')['status'], 'unavailable')
+        # An unrelated malformed journal (the real Studio carries one) does not
+        # hide the named run from the report; the shared glob still refuses it.
+        write(self.root, 'playbook-runs/agent-retire-vela-v51-2026-05-24/run.jsonl', '{} {}\n')
+        self.assertEqual(br.boot_run_state(self.root, 'argus', 'A9')['status'], 'resolved')
+        with self.assertRaisesRegex(lifecycle_target.TargetError, 'invalid journal'):
+            lifecycle_target.activation(self.root, 'argus', 'A9')
+
+    def test_report_call_site_passes_completed_false_and_default_is_unchanged(self):
+        from lib import orient_boot_current
+        seen = []
+        def resolve(*a, **kw):
+            seen.append(kw.get('completed'))
+            raise lifecycle_target_error('stop')
+        from lib import lifecycle_target
+        lifecycle_target_error = lifecycle_target.TargetError
+        with patch.object(orient_boot_current.lifecycle_target, 'resolve', side_effect=resolve):
+            orient_boot_current.ensure_boot_delivery(self.root, 'argus', 'A9')
+            with patch('sys.argv', ['report', '--vault-root', str(self.root), '--agent', 'argus',
+                                    '--harness', 'codex', '--generation', 'A9']), redirect_stdout(io.StringIO()) as out:
+                br.report_main(self.root)
+        # Default caller: True (unchanged). Report: False for delivery and run state.
+        self.assertEqual(seen, [True, False, False])
+        self.assertIn('Boot run: unresolved: stop', out.getvalue())
+
+
 class ShippedContract(Scratch):
     def package(self):
         spec=importlib.util.spec_from_file_location('boot_reads_release_test',TOOLS/'tropo-build-release.py')

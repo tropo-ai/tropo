@@ -1,99 +1,132 @@
 # Releasing Tropo
 
-*One flow, two human gestures. Nothing goes public until a human fires it; nothing claims LIVE until the remote confirms it; nothing stays silently unpublished.*
+*One commit in, one folder out, then two human gestures. Nothing goes public until a human fires it; nothing claims LIVE until the remote confirms it; nothing stays silently unpublished.*
 
-This procedure covers `tropo-publish-release.py`, the Tropo-OS publisher for GitHub and distribution channels. It does not cover `tropo-publish.py`, the federation team-vault publisher.
+This procedure covers `tropo-release-folder.py`, which builds the release, and `tropo-publish-release.py`, which publishes it. It does not cover `tropo-publish.py`, the federation team-vault publisher.
 
-**Every command on this page is the subcommand form and has been run with `--help` to confirm it parses with the flags shown.** Until 2026-09-08 four of them were written in a retired flag form, and two of those omitted a required argument — `stage` needs `--activation-uid`, `defer` needs `--reason` — so a founder pasting them got an argparse error at the moment they were trying to ship. A printed command that fails when run is the same defect in a release doc as in a shipped box.
+**Every command printed here is checked by the test suite** (`test_releasing_doc_commands_parse.py`): each one is run with `--help` and must accept the flags shown. A printed command that fails when pasted is the same defect in a release doc as in a shipped box, so it is a test rather than a promise — an earlier version of this page carried the promise, and the commands under it went stale anyway.
 
-## The one gesture, when the candidate is already green
+---
 
-```bash
-python3 vault/tools/tropo-publish-release.py promote --version X.Y.Z --activation-uid <uid>
-```
+## The order, and the one trap in it
 
-`promote` resolves the named run rather than the newest file on disk, runs the fire preflight once
-and `tropo-ship.py` once, prints **both** verdicts in full, and then asks once. On disagreement it
-records the comparison and proceeds — the machinery wins and the disagreement is the finding.
+**The release IS a commit.** `tropo-release-folder.py` reads that commit out of the object store and builds from it. It never reads a working tree, and **it never stamps a version** — it only checks that the commit already names the one the plan claims.
 
-## The flow
+That single fact sets the order, and getting it wrong is the failure this section exists to prevent:
 
-Before the build there is the release plan, and its member list fills itself: locking a dev-spec (`tropo-lock-dev-spec.py`) appends that spec's uid to the `dev_spec_uids` of the live release plan whose `release_version` matches the spec's `target_release`, so the plan owner no longer maintains the fan-in list by hand, and `tropo-validate.py` warns on any locked spec its plan does not list.
+1. **Stamp the repo** — `.tropo/version.md`, the `CHANGELOG.md` section, the briefing notes.
+2. **Commit that stamp.**
+3. **Name THAT commit in the release plan** as `release_commit`, a full 40-hex sha. Not a short sha, not a branch, not `HEAD`.
+4. **Push the plan**, so the commit the plan names is reachable by whatever builds it.
+5. Then, and only then: **build → verify → promote → stage → fire.**
 
-Before handing the founder the lock line, run `python3 vault/tools/tropo-lock-release-plan.py --release-plan-uid <plan> --check`: it names every unmet precondition at once and writes nothing; the lock line is not handed over on a red check.
+> **The trap:** the program never stamps, so the stamp must ALREADY be in the commit the plan names. Stamp after you name the commit and the box carries the old version while `version.md` in your tree carries the new one — and a zero-change rebuild cannot see the difference, because for it old and new are the same.
 
-Which gates and instruments a release owes is not a fixed list; it follows from the plan's declared claims. Read it from the generated table: `python3 vault/tools/tropo-release-preflight.py --requirements --vault . --plan-uid <plan>`. That page is a reference catalogue built from the live gate registry, and nothing on it has run; without `--plan-uid` it leaves out the instrument half and says so. What a run actually checked is its frozen policy, and the result views of that policy are the freeze's grouped disclosure and `python3 vault/tools/tropo-ship.py --run-dir <run folder> --candidate <zip> --json`.
+---
 
+## The two commands
 
-### 1. Build — private
-
-```bash
-python3 vault/tools/tropo-build-release.py --bump <patch|feature|release>
-```
-
-The build produces the release folder and zip locally. It uploads nothing. Its publish-state preflight reports existing drift, refuses anomalous state, and records an explicit offline build.
-
-### 1.5 Verify — before you sign
-
-When this release's selection includes external-test (the generated table under The flow says whether it does), the pipeline's external-test step verifies the build before signoff. Verify the right things: the build is **not byte-reproducible**. It embeds wall-clock timestamps (in the manifest, `version.md`, and build provenance) and packages the zip with file modification times, so two builds of identical source produce **different** zip and manifest digests. A release's recorded `sha256` values are therefore **fixity** digests — they prove the integrity of that one artifact **on the host that built it**. They are not reproducible by rebuilding elsewhere, and "reproduce the recorded digest" is not a valid cross-machine acceptance check.
-
-To verify a build — especially one you did not produce yourself (another machine, a teammate's clone) — check three things, never the digest-across-machines:
-
-1. **Content-equivalence.** Rebuild from the release's recorded source commit and confirm the substrate is green: `tropo-validate.py` reports 0 failed, and `tropo-rebuild-vault.py` exits 0. This proves the shipped content is sound, independent of packaging timestamps.
-2. **Fail-closed evidence.** Confirm the release machinery *refuses* on a red validator, a missing pipeline-activation key, or a stale/uncurrent substrate — and that the refusal is not bypassable. Observing a guard fire is positive evidence the gate works.
-3. **Fixity — on the build host only.** Verify a recorded `sha256` against the canonical artifact on the machine that built it. That is the only place the digit-for-digit match is meaningful.
-
-*(A future deterministic build mode — pinned timestamps and normalized archive mtimes — would make digest reproduction a real cross-machine gate. Until it ships, do not write "reproduce the digest" into any acceptance criterion.)*
-
-### 2. Sign — Mike's first gesture
-
-Mike supplies the human signoff through the pipeline ceremony. The builder cannot grant this approval to itself. Signoff follows verification, not the reverse.
-
-### 3. Stage — still private
+**Build the release folder:**
 
 ```bash
-python3 vault/tools/tropo-publish-release.py stage --activation-uid <uid> --version X.Y.Z
+python3 vault/tools/tropo-release-folder.py --plan <plan-uid> --built-by <who>
 ```
 
-Stage:
+It produces one folder holding exactly three artifacts — `tropo-os-vX.Y.Z.zip`, `packing-list.jsonl`, and `release-proof.json` — and prints `stops: N`. **`stops: 0` is the pass.** Any other number means it refused, and it names the check, the file and the cure on the way out.
 
-- synchronizes the release extract into the publish clone;
-- preserves repository-community files;
-- prints and validates every would-delete path;
-- requires the extract and source `CHANGELOG.md` files to match;
-- commits and tags locally;
-- disables the clone's push URL as a physical guard; and
-- records the staged commit, tag, and version.
+Pass `--built-by` with a real label. It is a declared value, never guessed from the machine's user, so omitting it records `built_by: unrecorded`.
 
-Nothing is public after staging.
+**Verify a folder — including one you did not build:**
 
-### 4a. Fire — Mike's second gesture
+```bash
+python3 vault/tools/tropo-release-folder.py --verify <path-to-folder> --repo <repo>
+```
+
+Verify re-exports the proof's own `release_commit`, re-runs every check against the zip on disk, and refuses a folder whose zip or packing list is not the one the proof was written for.
+
+*(`--last-shipped` builds the last shipped plan instead of a named one — that is the nightly lane's zero-change rebuild, not a step in this procedure.)*
+
+---
+
+## What the digests mean, exactly
+
+The proof carries three, and they make **different promises**. Confusing them has cost real time, so they are spelled out:
+
+| Field | The claim | Use it for |
+|---|---|---|
+| `content_sha256` | **The promise.** One commit yields one packing list. Comparable across runs, machines and days. | Proving two builds of one commit produced the same release. This is a valid acceptance criterion. |
+| `zip_sha256` | **Recorded, not promised.** The same members through another zlib build may deflate to different bytes. | Fixity of one artifact — that this zip is the one this proof describes. |
+| `packing_list_sha256` | Fixity of the list the proof was written for. | Detecting a folder whose parts were mixed from different builds. |
+
+**Never make zip-digest equality across machines an acceptance criterion.** Two builds of one commit agree on `content_sha256` and need not agree on `zip_sha256`.
+
+---
+
+## Verify — before you fire
+
+Verifying a build, especially one you did not produce:
+
+1. **Rebuild the commit and compare `content_sha256`.** Same commit, same content digest.
+2. **`--verify` the folder** against the repo. It re-runs every check on the zip as it sits on disk, and refuses a folder whose parts came from different builds.
+3. **Watch a guard fire.** Confirm the program *refuses* on something it should refuse — a version the commit does not carry, a zip that does not match its proof — and that the refusal names a check, a file and a cure. A guard observed refusing is positive evidence it works; a guard never seen to refuse is an assumption.
+
+**Read the proof's `checks` before you publish.** Every check records a verdict, and three of them are not `pass`:
+
+- `blind` — the check ran and honestly reported that it cannot discriminate here. Fine to ship.
+- `could-not-run` — the check never executed, because something about **this machine** was missing (the verdict's detail names what). The box may be perfectly good; this proof does not say so.
+- anything else — the build would have stopped and written `release-stop.json` instead of a proof.
+
+**A proof carrying any `could-not-run` is not shippable.** Rebuild on a machine that can run every check, then publish. `promote`, `stage` and `fire` refuse such a proof and name the check; `verify-only` does not, because it records what happened to a release that is already public.
+
+---
+
+## The human moment
+
+There is one, and it is the typed confirmation at `fire`. The prompt defaults to **No**, piped input is refused, and the answer is recorded as `operator_confirmed` in the run journal alongside the version, the zip digest and the time.
+
+Nothing upstream of that asks a person anything. Building a release folder, verifying it, and promoting it are machine steps that either pass or refuse with a named cure; there is no separate signoff to collect and no approval a builder could grant itself. If you are looking for the place a human takes responsibility for a release going public, it is the `fire` prompt and nowhere else.
+
+## Promote, when the candidate is already green
+
+```bash
+python3 vault/tools/tropo-publish-release.py promote --version X.Y.Z
+```
+
+`promote` resolves the release FOLDER for that version, runs the fire preflight once and `tropo-ship.py` once, prints **both** verdicts in full, and then asks once. On disagreement it records the comparison and proceeds — the machinery wins and the disagreement is the finding.
+
+**`promote` and `stage` take no `--activation-uid`.** The publisher's input contract is version → release folder → proof: it resolves no pipeline run and takes no activation. If you are working from an older note that passes one, the tool refuses and prints the current form.
+
+## Stage — still private
+
+```bash
+python3 vault/tools/tropo-publish-release.py stage --version X.Y.Z
+```
+
+Stage synchronizes the release into the publish clone, preserves repository-community files, prints and validates every would-delete path, requires the extract and source `CHANGELOG.md` to match, commits and tags locally, disables the clone's push URL as a physical guard, and records the staged commit, tag and version. **Nothing is public after staging.**
+
+## Fire — Mike's second gesture
 
 ```bash
 python3 vault/tools/tropo-publish-release.py fire --version X.Y.Z
 ```
 
-Fire requires an interactive terminal confirmation whose default is **No**. Piped input is refused. It re-runs the outward gate, refuses a stale stage, then:
+Fire requires an interactive terminal confirmation whose default is **No**; piped input is refused. It reads the release folder — version, then folder, then proof — re-runs the outward gate, refuses a stale stage, then: pushes main and tags; creates the GitHub Release with the zip asset; uploads the Supabase zip and update manifest; and verifies the live remote tag, main commit and release object. Only complete remote proof earns `publish_state: live`.
 
-1. pushes main and tags;
-2. creates the GitHub Release with the zip asset;
-3. uploads the Supabase zip and update manifest; and
-4. verifies the live remote tag, main commit, and release object.
-
-Only complete remote proof earns `publish_state: live`.
-
-### 4b. Defer — Mike's alternative gesture
+## Defer — Mike's alternative gesture
 
 ```bash
 python3 vault/tools/tropo-publish-release.py defer --version X.Y.Z --reason "..."
 ```
 
-Defer uses the same interactive discipline. It records who deferred, when, and why. A deferred release stays fireable later and does not produce a recurring boot warning.
+Same interactive discipline. It records who deferred, when, and why. A deferred release stays fireable later and produces no recurring boot warning.
+
+---
 
 ## Named outcomes
 
 | State | Meaning | Cure |
 |---|---|---|
+| `stops: 0` | The folder built and every check passed | Proceed to verify |
 | `STAGED` | Committed and tagged locally; push disabled; nothing public | Fire or defer |
 | `STALE-STAGE` | Publish clone moved after staging | Re-stage |
 | `PUSHED-NO-RELEASE` | Push landed but GitHub Release creation failed | Re-fire; the operation is idempotent |
@@ -101,26 +134,36 @@ Defer uses the same interactive discipline. It records who deferred, when, and w
 | `live` | Remote tag, main commit, and release object all confirmed | Done |
 | `deferred-by-mike` | Mike explicitly deferred this version | None; it remains fireable |
 
-A built release that is neither `live` nor `deferred-by-mike` is drift. Drift remains visible at boot and at the next build preflight.
+A built release that is neither `live` nor `deferred-by-mike` is drift. Drift stays visible at boot and at the next build preflight.
+
+## What the plan has to say, and what it does not
+
+**Two fields.** `tropo-release-folder.py` reads `release_version` and `release_commit` from the plan and nothing else. A plan missing `release_commit` refuses, naming the field; a short sha refuses, because a ref is not an identity.
+
+Everything else a release plan carries — its member list, its declared claims, its status — is bookkeeping for the people planning the release. It does not change what the program builds. One commit yields one set of bytes, so the plan cannot widen or narrow that; it can only name which commit.
+
+**The gates the box is judged by** are the ones the preflight runs at the candidate boundary, and you can read the full registry without running anything:
+
+```bash
+python3 vault/tools/tropo-release-preflight.py --requirements --vault .
+```
+
+That is a reference catalogue built from the live gate registry, and **nothing on it has run**. What a given box actually passed is in its own `release-proof.json`, under `checks`.
 
 ## Changelog discipline
 
-Write changes under `## [Unreleased]` in `CHANGELOG.md` as they land. Before build, promote them to `## [X.Y.Z] - YYYY-MM-DD` and update the comparison links. Stage checks that the release extract's changelog exactly matches the Studio source; rebuild is the cure for divergence, never a hand-sync.
+Write changes under `## [Unreleased]` in `CHANGELOG.md` as they land. Before you stamp the commit, promote them to `## [X.Y.Z] - YYYY-MM-DD` and update the comparison links — that promotion is part of step 1 above, so it lands in the commit the plan names. Stage checks that the extract's changelog exactly matches the Studio source; rebuild is the cure for divergence, never a hand-sync.
 
-## Shipped doc surfaces — check BEFORE build (v1.87 lesson)
+## Shipped doc surfaces — check BEFORE you stamp
 
-Four reader-facing surfaces drift silently because each is a manual step. At v1.87 they were
-2, 2, ~3-months, and **6 releases** stale respectively while every gate stayed green. Until the
-fire enforces this mechanically (weld task `01dc1abd`), verify each names the firing version
-**before** the build:
+Four reader-facing surfaces drift silently because each is a manual step. At v1.87 they were 2, 2, ~3-months and **6 releases** stale respectively while every gate stayed green. Until the fire enforces this mechanically (weld task `01dc1abd`), verify each names the firing version **before** the commit the plan will name:
 
-- [ ] `RELEASE-NOTES.md` — an authored entry for `X.Y.Z` exists at the top.
-- [ ] `agents/tropo/briefing-package/current-release-notes.md` — `release_version`, title, date, and description all say `X.Y.Z`.
-- [ ] `TROPO-CAPABILITIES.md` — reviewed against this release's features (not just "unchanged since last time").
-- [ ] `tropo-app/os-release.json` — version, `sizeBytes` (from the built zip), and `releasedAt`; then publish the site split so the website badge matches.
+- [ ] `RELEASE-NOTES.md` — an authored entry for `X.Y.Z` at the top.
+- [ ] `agents/tropo/briefing-package/current-release-notes.md` — `release_version`, title, date and description all say `X.Y.Z`.
+- [ ] `TROPO-CAPABILITIES.md` — reviewed against this release's features, not just "unchanged since last time".
+- [ ] `tropo-app/os-release.json` — version, `sizeBytes` (from the built zip), `releasedAt`; then publish the site split so the website badge matches.
 
-A release whose package, manifest, and website disagree about the current version is telling
-strangers three different stories. One version, every surface.
+A release whose package, manifest and website disagree about the current version is telling strangers three different stories. One version, every surface.
 
 ## Attested-class releases
 
@@ -132,4 +175,4 @@ python3 vault/tools/tropo-publish-release.py verify-only --version X.Y.Z
 
 ## Network boundary
 
-An offline build is allowed and records `publish_state: UNKNOWN`. Fire has no offline mode: a public act requires the public network, and LIVE requires remote truth.
+An offline build is allowed. Fire has no offline mode: a public act requires the public network, and LIVE requires remote truth.

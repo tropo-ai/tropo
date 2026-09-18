@@ -452,9 +452,14 @@ class EntryFlipTests(unittest.TestCase):
         )
 
     def test_the_generator_reads_shipped_rows_from_the_index(self):
-        """Why the flip must be paired with a re-index, stated by the consumer."""
+        """Why the flip must precede generation, stated by the consumer. Since
+        f01509d2252a AC10 the consumer reads the entry FILES, not the index, so the
+        flip in the file is what it sees; this used to grep only for 'shipped' and
+        stayed green after the index reader it described was gone."""
         generator = _source(TOOLS / "tropo-generate-update-manifest.py")
-        self.assertIn("'shipped'", generator)
+        self.assertIn("RELEASE_ENTRIES_DIR = tropo_roots.VAULT_DIR / 'files'", generator)
+        self.assertNotIn("00-archive-index.jsonl'", generator)
+        self.assertIn("row.get('status') != 'shipped'", generator)
 
     def test_the_flip_is_paired_with_an_index_freshen(self):
         source = _source(PUBLISH_TOOL)
@@ -681,32 +686,36 @@ class HandBackReceiveRuntimeTests(unittest.TestCase):
     found receive verifies the zip, copies it to dist/, and then cmd_stage exits 3
     because the unpacked box it actually consumes was never reconstructed. A
     verified hand-back that cannot stage has moved the artefact, not the release.
-    These tests drive the production command.
+    These tests drive the production command. Since dev-spec f01509d2252a AC9 the
+    hand-back is verified against the release folder's proof and placed in the
+    folder; stage unpacks it (its guarded unpack is tested in
+    test_publish_reads_folder.py), so the box-root reconstruction these tests
+    exercised before is gone.
     """
 
     def setUp(self):
         self.publish = _load("publish_under_test_ac6rt", PUBLISH_TOOL)
 
-    def _studio(self, tmp: Path, version="1.88.0", members=None):
-        """A real hand-back: a zip shaped like the box, beside its SHA256SUMS."""
+    def _studio(self, tmp: Path, version="1.88.0", proof_sha=None):
+        """A real hand-back beside its SHA256SUMS, and the folder's proof."""
+        import hashlib
+        import json
         releases = tmp / "releases"
         payload = tmp / "handback" / f"v{version}"
         payload.mkdir(parents=True)
         zip_path = payload / f"tropo-os-v{version}.zip"
-        members = members or [
-            (f"tropo-os-v{version}/README.md", b"# box\n"),
-            (f"tropo-os-v{version}/vault/00-index.jsonl", b"{}\n"),
-        ]
         with zipfile.ZipFile(zip_path, "w") as box:
-            for name, body in members:
-                box.writestr(name, body)
-        digest = self.publish.release_package.hash_final_zip(zip_path)
+            box.writestr("README.md", b"# box\n")
+        digest = hashlib.sha256(zip_path.read_bytes()).hexdigest()
         (payload / "SHA256SUMS").write_text(f"{digest}  {zip_path.name}\n")
-        return releases, payload, digest
+        (releases / f"v{version}").mkdir(parents=True)
+        (releases / f"v{version}" / "release-proof.json").write_text(json.dumps(
+            {"version": version, "zip_sha256": proof_sha or digest}))
+        return releases, payload
 
     class _Args:
         version = "1.88.0"
-        activation_uid = "aaaaaaaa"
+        activation_uid = None
         payload_dir = None
         verify_only = False
         remote = None
@@ -714,16 +723,12 @@ class HandBackReceiveRuntimeTests(unittest.TestCase):
         clone_dir = None
         allow_delete = False
 
-    def _run_receive(self, tmp, releases, payload, digest, *, verify_only=False,
-                     stage_recorder=None):
+    def _run_receive(self, tmp, releases, payload, *, verify_only=False, stage_recorder=None):
         saved = (self.publish.tropo_roots.STUDIO_ROOT,
                  self.publish.tropo_roots.RELEASES_DIR,
-                 self.publish._frozen_package_sha256,
                  self.publish.cmd_stage)
         self.publish.tropo_roots.STUDIO_ROOT = tmp
         self.publish.tropo_roots.RELEASES_DIR = releases
-        # The receipt lookup is not the subject under test; everything downstream is real.
-        self.publish._frozen_package_sha256 = lambda v, a: digest
         if stage_recorder is not None:
             self.publish.cmd_stage = stage_recorder
         args = self._Args()
@@ -734,97 +739,42 @@ class HandBackReceiveRuntimeTests(unittest.TestCase):
         finally:
             (self.publish.tropo_roots.STUDIO_ROOT,
              self.publish.tropo_roots.RELEASES_DIR,
-             self.publish._frozen_package_sha256,
              self.publish.cmd_stage) = saved
 
-    def test_receive_reconstructs_the_box_and_enters_the_stage_path(self):
+    def test_receive_places_the_proven_zip_and_enters_the_stage_path(self):
         import tempfile
         with tempfile.TemporaryDirectory() as t:
             tmp = Path(t)
-            releases, payload, digest = self._studio(tmp)
+            releases, payload = self._studio(tmp)
             entered = []
-            rc = self._run_receive(
-                tmp, releases, payload, digest,
-                stage_recorder=lambda a: entered.append(a.version) or 0,
-            )
-            build_dir = releases / "v1.88.0" / "builds" / "tropo-os-v1.88.0"
-            self.assertTrue(build_dir.is_dir(),
-                            "the canonical box directory stage consumes was not rebuilt")
-            self.assertTrue((build_dir / "README.md").is_file())
-            self.assertTrue((build_dir / "vault" / "00-index.jsonl").is_file())
+            rc = self._run_receive(tmp, releases, payload,
+                                   stage_recorder=lambda a: entered.append(a.version) or 0)
+            self.assertTrue((releases / "v1.88.0" / "tropo-os-v1.88.0.zip").is_file())
             self.assertEqual(entered, ["1.88.0"], "the production stage path was not entered")
             self.assertEqual(rc, 0)
 
-    def test_the_exact_no_go_returns_when_extraction_is_removed(self):
-        """Negative plant A149 asked for: without the unpack, stage exits 3.
-
-        This reproduces his runtime evidence — cmd_receive_exit=3,
-        dist_zip_exists=True, build_dir_exists=False.
-        """
+    def test_verify_only_places_the_zip_but_does_not_stage(self):
         import tempfile
         with tempfile.TemporaryDirectory() as t:
             tmp = Path(t)
-            releases, payload, digest = self._studio(tmp)
-            saved_reconstruct = self.publish.reconstruct_build_dir
-            self.publish.reconstruct_build_dir = lambda *a, **k: None  # the pre-fix behaviour
-            try:
-                rc = self._run_receive(tmp, releases, payload, digest)
-            finally:
-                self.publish.reconstruct_build_dir = saved_reconstruct
-            build_dir = releases / "v1.88.0" / "builds" / "tropo-os-v1.88.0"
-            self.assertEqual(rc, 3, "without the unpack, real cmd_stage must exit 3")
-            self.assertTrue((releases / "v1.88.0" / "dist" / "tropo-os-v1.88.0.zip").is_file(),
-                            "dist zip present — the artefact moved but the release did not")
-            self.assertFalse(build_dir.is_dir(), "build dir must be absent in the plant")
-
-    def test_verify_only_reconstructs_but_does_not_stage(self):
-        import tempfile
-        with tempfile.TemporaryDirectory() as t:
-            tmp = Path(t)
-            releases, payload, digest = self._studio(tmp)
+            releases, payload = self._studio(tmp)
             entered = []
-            rc = self._run_receive(
-                tmp, releases, payload, digest, verify_only=True,
-                stage_recorder=lambda a: entered.append(a.version) or 0,
-            )
-            self.assertEqual(rc, 0)
-            self.assertEqual(entered, [], "--verify-only must not stage")
-            self.assertTrue(
-                (releases / "v1.88.0" / "builds" / "tropo-os-v1.88.0").is_dir())
+            rc = self._run_receive(tmp, releases, payload, verify_only=True,
+                                   stage_recorder=lambda a: entered.append(a.version) or 0)
+            self.assertEqual((rc, entered), (0, []), "--verify-only must not stage")
+            self.assertTrue((releases / "v1.88.0" / "tropo-os-v1.88.0.zip").is_file())
 
-    def test_a_traversing_member_is_refused_before_anything_is_written(self):
-        """The bytes came from another host; a crafted archive must not escape."""
+    def test_a_hand_back_that_is_not_the_proven_zip_refuses_before_placing(self):
+        """Ordering: verification against the proof precedes placement."""
         import tempfile
         with tempfile.TemporaryDirectory() as t:
             tmp = Path(t)
-            releases, payload, digest = self._studio(
-                tmp, members=[("tropo-os-v1.88.0/ok.md", b"ok"),
-                              ("../escaped.md", b"nope")])
-            rc = self._run_receive(tmp, releases, payload, digest)
-            self.assertEqual(rc, 4)
-            self.assertFalse((tmp / "escaped.md").exists(), "traversal was written")
-            self.assertFalse((tmp.parent / "escaped.md").exists())
-
-    def test_a_second_box_root_is_refused(self):
-        import tempfile
-        with tempfile.TemporaryDirectory() as t:
-            tmp = Path(t)
-            releases, payload, digest = self._studio(
-                tmp, members=[("tropo-os-v1.88.0/ok.md", b"ok"),
-                              ("some-other-tree/x.md", b"x")])
-            rc = self._run_receive(tmp, releases, payload, digest)
-            self.assertEqual(rc, 4)
-
-    def test_a_digest_mismatch_still_refuses_before_unpacking(self):
-        """Ordering: verification precedes extraction, so bad bytes never land."""
-        import tempfile
-        with tempfile.TemporaryDirectory() as t:
-            tmp = Path(t)
-            releases, payload, _digest = self._studio(tmp)
-            rc = self._run_receive(tmp, releases, payload, "0" * 64)
+            releases, payload = self._studio(tmp, proof_sha="0" * 64)
+            rc = self._run_receive(tmp, releases, payload,
+                                   stage_recorder=lambda a: self.fail("staged unverified bytes"))
             self.assertEqual(rc, 3)
-            self.assertFalse((releases / "v1.88.0" / "builds").exists(),
-                             "nothing may be unpacked from an unverified bundle")
+            self.assertFalse((releases / "v1.88.0" / "tropo-os-v1.88.0.zip").exists(),
+                             "nothing may be placed from an unverified bundle")
 
 
 class CloserCompanionTests(unittest.TestCase):
@@ -944,44 +894,9 @@ class CloserCompanionTests(unittest.TestCase):
                          "with the emit removed, stamped companions carry no event")
 
 
-class JournalWeldTests(unittest.TestCase):
-    """AC5 — one publication, two records, and never a third."""
-
-    def setUp(self):
-        self.publish = _load("publish_under_test_ac5", PUBLISH_TOOL)
-
-    def test_the_finalizer_receives_the_run_identity(self):
-        """The pre-lock finding: it took (version, state, candidate) and had no run."""
-        source = _source(PUBLISH_TOOL)
-        signature = source[source.index("def _finalize_verified_publication_locked"):][:260]
-        self.assertIn("ac7_context", signature,
-                      "without the run identity the finalizer cannot reach the journal")
-
-    def test_the_mirror_runs_inside_finalization(self):
-        source = _source(PUBLISH_TOOL)
-        self.assertIn("_mirror_published_event_to_journal(ac7_context, event_data, receipt_sha256)",
-                      source)
-
-    def test_closure_reads_the_journal_the_mirror_writes(self):
-        """Both halves must agree on the assertion, or the weld proves nothing."""
-        closure = _source(TOOLS / "lib" / "release_closure.py")
-        self.assertIn("def assert_one_published_event", closure)
-        self.assertIn("release_closure.assert_one_published_event", _source(PUBLISH_TOOL))
-
-    def test_no_run_identity_is_a_no_op_not_a_refusal(self):
-        """Stage/verify paths legitimately have no run; they must not start failing."""
-        self.assertIsNone(
-            self.publish._mirror_published_event_to_journal(None, {"a": 1}, "sha")
-        )
-        self.assertIsNone(self.publish._run_journal_folder(None))
-        self.assertIsNone(self.publish._run_journal_folder({}))
-
-    def test_release_closure_is_actually_loaded_in_this_module(self):
-        """It was not, and the NameError would have fired during a real publish."""
-        self.assertTrue(hasattr(self.publish, "release_closure"))
-        self.assertEqual(
-            self.publish.release_closure.PUBLISHED_EVENT, "tropo.release.published"
-        )
+# JournalWeldTests (AC5, the published event mirrored into the run journal) left with
+# dev-spec f01509d2252a AC9: the publisher reads a release folder, has no run journal,
+# and closes no pipeline record (Argus A183, rulings 3 and 4).
 
 
 if __name__ == "__main__":

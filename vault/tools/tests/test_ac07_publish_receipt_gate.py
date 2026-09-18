@@ -51,41 +51,9 @@ def calls_in(name: str) -> set:
     return found
 
 
-class FireConsultsTheReceiptSet(unittest.TestCase):
-
-    def test_cmd_fire_calls_the_ac7_gate(self):
-        self.assertIn(
-            "require_ac7_receipt_set", calls_in("cmd_fire"),
-            "the real Fire path does not consult the AC7 receipt set, so "
-            "'four instruments passed against the shipping bytes' is a claim "
-            "nothing enforces at the only place it matters",
-        )
-
-    def test_the_gate_calls_the_bundle_resolver(self):
-        self.assertIn("assert_ready_to_publish", calls_in("require_ac7_receipt_set"))
-
-    def test_the_gate_binds_receipts_to_the_frozen_digest(self):
-        node = function("require_ac7_receipt_set")
-        body = ast.dump(node)
-        self.assertIn("package_sha256", body)
-        self.assertIn("active_frozen_payload", body)
-
-    def test_the_gate_runs_before_the_remote_is_touched(self):
-        """Order is the claim. A refusal after the first push is not a refusal."""
-        text = source()
-        fire = text.index("def cmd_fire(")
-        gate = text.index("require_ac7_receipt_set(state, version)", fire)
-        remote = text.index("_require_pinned_remote(state.get(\"remote\"))", fire)
-        self.assertLess(
-            gate, remote,
-            "the AC7 gate is consulted after the remote is resolved; the "
-            "verification must precede anything outward-facing",
-        )
-
-    def test_a_missing_package_frozen_event_refuses(self):
-        node = function("require_ac7_receipt_set")
-        body = ast.dump(node)
-        self.assertIn("no package_frozen event", body)
+# f01509d2252a AC9: FireConsultsTheReceiptSet and TheGateResolvesRealReleaseIdentity
+# asserted require_ac7_receipt_set, which the release folder's proof replaced (fire-proof).
+# Their successor is test_publish_reads_folder.py.
 
 
 class TheLegacyColdWalkFileAuthorisesNothing(unittest.TestCase):
@@ -125,18 +93,6 @@ class TheLegacyColdWalkFileAuthorisesNothing(unittest.TestCase):
         # and an assertion that breaks when a docstring is reflowed is testing
         # the formatter rather than the claim.
         self.assertIn("called from nowhere", " ".join(doc.lower().split()))
-
-
-class TheGateResolvesRealReleaseIdentity(unittest.TestCase):
-
-    def test_it_resolves_the_run_rather_than_trusting_state(self):
-        """State is a local file; identity comes from the governed chain."""
-        self.assertIn("resolve_release_run", calls_in("require_ac7_receipt_set"))
-
-    def test_it_reads_events_through_the_engine_not_a_second_reader(self):
-        calls = calls_in("require_ac7_receipt_set")
-        self.assertIn("read_events", calls)
-        self.assertIn("_load_pipeline_runtime", calls)
 
 
 if __name__ == "__main__":

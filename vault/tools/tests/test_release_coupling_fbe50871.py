@@ -39,33 +39,25 @@ def _load(name, path):
 relauth = _load("relauth_fbe50871", _TROPO_SCRIPTS / "lib" / "release_authorization.py")
 cps = _load("cps_fbe50871", _VAULT_TOOLS / "tropo-check-publish-state.py")
 pub = _load("pub_fbe50871", _VAULT_TOOLS / "tropo-publish-release.py")
+pub._saga()  # resolves through tropo_roots.VAULT_DIR, which the fire fixtures patch
 build = _load("build_fbe50871", _VAULT_TOOLS / "tropo-build-release.py")
 verlive = _load("verlive_fbe50871", _VAULT_TOOLS / "tropo-verify-release-live.py")
 
 
-def _named_release_fixture(publisher, root, activation_uid="deadbeef"):
-    """Real named resolver inputs, shared by caller fixtures (never the live index)."""
-    files = root / "vault/files"
-    files.mkdir(parents=True, exist_ok=True)
-    run = root / "vault/pipeline-runs/b0000001"
-    run.mkdir(parents=True, exist_ok=True)
-    entries = {
-        activation_uid: {"type": "activation", "pipeline_run_uid": "b0000001",
-                         "activation_root_uid": "d0000001"},
-        "b0000001": {"activation": activation_uid,
-                      "pipeline": publisher.release_package.RELEASE_PIPELINE_UID,
-                      "release_plan_uid": "c0000001",
-                      "run_folder": "vault/pipeline-runs/b0000001"},
-        "c0000001": {"release_activation_uid": activation_uid,
-                      "fan_in_digest": "d" * 64},
-    }
-    for uid, fields in entries.items():
-        (files / (uid + ".md")).write_text(
-            "---\n" + "\n".join(f"{key}: {value}" for key, value in fields.items()) + "\n---\n")
-    (run / "declaration-snapshot.json").write_text("{}\n")
-    identity = publisher.release_package.resolve_release_run(
-        activation_uid, files, root / "vault/pipeline-runs")
-    return run, identity
+def _release_folder_fixture(release_dir, version, files):
+    """A release folder in tropo-release-folder.py's shape (f01509d2252a AC9): the box
+    zipped with no root, and a proof whose zip_sha256 is those bytes."""
+    import hashlib
+    import zipfile
+    release_dir.mkdir(parents=True, exist_ok=True)
+    zip_path = release_dir / f"tropo-os-v{version}.zip"
+    with zipfile.ZipFile(zip_path, "w") as box:
+        for name, text in files.items():
+            box.writestr(name, text)
+    (release_dir / "release-proof.json").write_text(json.dumps({
+        "version": version, "release_commit": "a" * 40, "content_sha256": "c" * 64,
+        "zip_sha256": hashlib.sha256(zip_path.read_bytes()).hexdigest(), "checks": []}))
+    return zip_path
 
 
 class TestPrivateBuildRetryHonesty(unittest.TestCase):
@@ -280,9 +272,6 @@ class TestPublishReleaseStage(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp(prefix="pub-fbe50871-")).resolve()
         self.bare = self.tmp / "bare.git"
         self.release_dir = self.tmp / "releases" / "v9.9.9"
-        self.build_dir = (
-            self.release_dir / "builds" / "tropo-os-v9.9.9"
-        )
         self.clone_dir = self.tmp / "staged-clone"
         self.studio_root = self.tmp / "fake-studio"
 
@@ -300,15 +289,9 @@ class TestPublishReleaseStage(unittest.TestCase):
         subprocess.run(["git", "-C", str(seed), "remote", "add", "origin", str(self.bare)], check=True)
         subprocess.run(["git", "-C", str(seed), "push", "-q", "origin", "main"], check=True)
 
-        self.build_dir.mkdir(parents=True)
-        (self.build_dir / "CHANGELOG.md").write_text(
-            "## [Unreleased]\n\n## [9.9.9]\n- new stuff\n\n## [9.9.8]\n- old\n")
-        (self.build_dir / "README.md").write_text("# Tropo-OS v9.9.9\n")
-        (self.release_dir / "dist").mkdir()
-        (self.release_dir / "dist" / "tropo-os-v9.9.9.zip").write_bytes(b"PK\x03\x04fake")
-        (self.release_dir / "cold-walk-verdict.json").write_text(
-            json.dumps({"release_version": "9.9.9", "overall": "PASS"})
-        )
+        _release_folder_fixture(self.release_dir, "9.9.9", {
+            "CHANGELOG.md": "## [Unreleased]\n\n## [9.9.9]\n- new stuff\n\n## [9.9.8]\n- old\n",
+            "README.md": "# Tropo-OS v9.9.9\n"})
 
         self.studio_root.mkdir(parents=True)
         (self.studio_root / "CHANGELOG.md").write_text(
@@ -321,12 +304,12 @@ class TestPublishReleaseStage(unittest.TestCase):
         return (
             patch.object(pub.tropo_roots, "STUDIO_ROOT", self.studio_root),
             patch.object(pub.tropo_roots, "RELEASES_DIR", self.tmp / "releases"),
-            patch.object(pub, "require_release_authorization", lambda *a, **k: {"fingerprint": "fake"}),
+            patch.object(pub, "_record_publish_refusal", lambda *a, **k: None),
             patch.object(pub, "DEFAULT_REMOTE", str(self.bare)),
         )
 
     def _stage_args(self, **overrides):
-        base = dict(activation_uid="deadbeef", version="9.9.9", remote=str(self.bare),
+        base = dict(version="9.9.9", remote=str(self.bare),
                      clone=None, clone_dir=str(self.clone_dir), allow_delete=False)
         base.update(overrides)
         return types.SimpleNamespace(**base)
@@ -380,13 +363,8 @@ class TestPublishReleaseStage(unittest.TestCase):
         subprocess.run(["git", "-C", str(seed2), "remote", "add", "origin", str(bare2)], check=True)
         subprocess.run(["git", "-C", str(seed2), "push", "-q", "origin", "main"], check=True)
 
-        release2 = self.tmp / "releases" / "v9.9.10"
-        build2 = release2 / "builds" / "tropo-os-v9.9.10"
-        build2.mkdir(parents=True)
-        (build2 / "CHANGELOG.md").write_text("## [Unreleased]\n\n## [9.9.10]\n- x\n")
-        (release2 / "cold-walk-verdict.json").write_text(
-            json.dumps({"release_version": "9.9.10", "overall": "PASS"})
-        )
+        _release_folder_fixture(self.tmp / "releases" / "v9.9.10", "9.9.10", {
+            "CHANGELOG.md": "## [Unreleased]\n\n## [9.9.10]\n- x\n"})
         (self.studio_root / "CHANGELOG.md").write_text("## [Unreleased]\n\n## [9.9.10]\n- x\n")
 
         p1, p2, p3, p4 = self._patches()
@@ -412,9 +390,6 @@ class TestPublishReleaseFireAndDeferGates(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp(prefix="pub-firegates-")).resolve()
         self.bare = self.tmp / "bare.git"
         self.release_dir = self.tmp / "releases" / "v9.9.9"
-        self.build_dir = (
-            self.release_dir / "builds" / "tropo-os-v9.9.9"
-        )
         self.clone_dir = self.tmp / "staged-clone"
         self.studio_root = self.tmp / "fake-studio"
 
@@ -432,22 +407,20 @@ class TestPublishReleaseFireAndDeferGates(unittest.TestCase):
         subprocess.run(["git", "-C", str(seed), "remote", "add", "origin", str(self.bare)], check=True)
         subprocess.run(["git", "-C", str(seed), "push", "-q", "origin", "main"], check=True)
 
-        self.build_dir.mkdir(parents=True)
-        (self.build_dir / "CHANGELOG.md").write_text(
-            "## [Unreleased]\n\n## [9.9.9]\n- new stuff\n\n## [9.9.8]\n- old\n")
-        (self.release_dir / "cold-walk-verdict.json").write_text(
-            json.dumps({"release_version": "9.9.9", "overall": "PASS"})
-        )
+        _release_folder_fixture(self.release_dir, "9.9.9", {
+            "CHANGELOG.md": "## [Unreleased]\n\n## [9.9.9]\n- new stuff\n\n## [9.9.8]\n- old\n"})
         self.studio_root.mkdir(parents=True)
         (self.studio_root / "CHANGELOG.md").write_text(
             "## [Unreleased]\n\n## [9.9.9]\n- new stuff\n\n## [9.9.8]\n- old\n")
+        entry = self.studio_root / "vault" / "files" / "e0000001.md"
+        entry.parent.mkdir(parents=True)
+        entry.write_text("---\nuid: e0000001\ntype: release\nrelease_version: 9.9.9\n---\n")
 
         with patch.object(pub.tropo_roots, "STUDIO_ROOT", self.studio_root), \
              patch.object(pub.tropo_roots, "RELEASES_DIR", self.tmp / "releases"), \
-             patch.object(pub, "DEFAULT_REMOTE", str(self.bare)), \
-             patch.object(pub, "require_release_authorization", lambda *a, **k: {"fingerprint": "fake"}):
+             patch.object(pub, "DEFAULT_REMOTE", str(self.bare)):
             pub.cmd_stage(types.SimpleNamespace(
-                activation_uid="deadbeef", version="9.9.9", remote=str(self.bare),
+                version="9.9.9", remote=str(self.bare),
                 clone=None, clone_dir=str(self.clone_dir), allow_delete=False))
 
         self.fixture_stack = contextlib.ExitStack()
@@ -455,16 +428,6 @@ class TestPublishReleaseFireAndDeferGates(unittest.TestCase):
         self.fixture_stack.enter_context(patch.multiple(
             pub.tropo_roots, STUDIO_ROOT=self.studio_root,
             VAULT_DIR=self.studio_root / "vault", RELEASES_DIR=self.tmp / "releases"))
-        self.run_dir, self.identity = _named_release_fixture(pub, self.studio_root)
-        self.fixture_stack.enter_context(patch.object(
-            pub, "_run_journal_folder", return_value=self.run_dir))
-        zip_path = self.release_dir / "dist/tropo-os-v9.9.9.zip"
-        zip_path.parent.mkdir()
-        zip_path.write_bytes(b"verified fixture package")
-        self.ac7 = {"identity": self.identity,
-                    "package_sha256": pub.release_package.hash_final_zip(zip_path), "receipts": {}}
-        self.fixture_stack.enter_context(patch.object(pub, "require_ac7_receipt_set", return_value=self.ac7))
-        self.fixture_stack.enter_context(patch.object(pub, "_release_entry_uid_for", return_value="e0000001"))
         self.fixture_stack.enter_context(patch.object(pub, "_verify_live_module", return_value=verlive))
         # Keep the actual staged-state verifier: stale HEAD is this suite's
         # subject. Other gate legs belong to their own isolated adapter suites.
@@ -484,10 +447,9 @@ class TestPublishReleaseFireAndDeferGates(unittest.TestCase):
         with patch.object(pub.tropo_roots, "STUDIO_ROOT", self.studio_root), \
              patch.object(pub.tropo_roots, "RELEASES_DIR", self.tmp / "releases"), \
              patch.object(pub, "DEFAULT_REMOTE", str(self.bare)), \
-             patch.object(pub, "require_release_authorization", lambda *a, **k: {"fingerprint": "fake"}), \
              patch.object(sys.stdin, "isatty", lambda: False), \
              patch.object(pub, "_confirm_tty", wraps=pub._confirm_tty) as confirm:
-            rc = pub.cmd_fire(types.SimpleNamespace(activation_uid="deadbeef", version="9.9.9"))
+            rc = pub.cmd_fire(types.SimpleNamespace(version="9.9.9"))
         self.assertEqual(rc, 6)
         confirm.assert_called_once()
 
@@ -499,20 +461,19 @@ class TestPublishReleaseFireAndDeferGates(unittest.TestCase):
         with patch.object(pub.tropo_roots, "STUDIO_ROOT", self.studio_root), \
              patch.object(pub.tropo_roots, "RELEASES_DIR", self.tmp / "releases"), \
              patch.object(pub, "DEFAULT_REMOTE", str(self.bare)), \
-             patch.object(pub, "require_release_authorization", lambda *a, **k: {"fingerprint": "fake"}), \
              patch.object(pub, "_confirm_tty", side_effect=AssertionError("stale stage reached confirm")), \
              contextlib.redirect_stdout(out := io.StringIO()):
-            rc = pub.cmd_fire(types.SimpleNamespace(activation_uid="deadbeef", version="9.9.9"))
+            rc = pub.cmd_fire(types.SimpleNamespace(version="9.9.9"))
         self.assertNotEqual(rc, 0)
         self.assertIn("STALE-STAGE", out.getvalue())
 
     def test_defer_requires_reason(self):
-        rc = pub.cmd_defer(types.SimpleNamespace(activation_uid="deadbeef", version="9.9.9", reason=None))
+        rc = pub.cmd_defer(types.SimpleNamespace(version="9.9.9", reason=None))
         self.assertNotEqual(rc, 0)
 
     def test_defer_refuses_without_tty(self):
         with patch.object(sys.stdin, "isatty", lambda: False):
-            rc = pub.cmd_defer(types.SimpleNamespace(activation_uid="deadbeef", version="9.9.9", reason="testing"))
+            rc = pub.cmd_defer(types.SimpleNamespace(version="9.9.9", reason="testing"))
         self.assertNotEqual(rc, 0)
 
     def _marker(self, version, state="not-staged"):
@@ -527,7 +488,7 @@ class TestPublishReleaseFireAndDeferGates(unittest.TestCase):
         with patch.object(pub.tropo_roots, "STUDIO_ROOT", self.studio_root), \
              patch.object(pub, "_stamp_release_entry", lambda *a, **k: None), \
              patch.object(pub, "_confirm_tty", lambda prompt: True):
-            return pub.cmd_defer(types.SimpleNamespace(activation_uid="deadbeef", version=version, reason="testing"))
+            return pub.cmd_defer(types.SimpleNamespace(version=version, reason="testing"))
 
     def test_defer_flips_the_marker_to_deferred_by_mike(self):
         # 2026-09-05: cmd_defer stamped the release entry and left the marker at
@@ -777,35 +738,6 @@ class TestColdWalkPublishGate(unittest.TestCase):
             ):
                 self._write(payload)
                 self.assertEqual(pub._require_cold_walk_clearance("9.9.9"), payload)
-
-    def test_stage_no_longer_gates_on_the_legacy_cold_walk_verdict(self):
-        """Superseded contract, rewritten rather than deleted (Stage-6 V10).
-
-        Until Stage 6 this asserted that Stage refuses while the cold walk is
-        pending. That gate read a verdict file written by build Step 10.6
-        BEFORE the zip existed, so it attested to a walk over an artefact that
-        had not been produced, and it stood in for what AC7 now requires from
-        four instruments against the frozen digest.
-
-        Stage writes nothing public — it prepares a private clone — so the
-        Verify question belongs at Fire, where it can be asked against a
-        digest that exists. What this now pins is the absence: a pending walk
-        no longer stops Stage, and the authorization call it used to short-
-        circuit is reached.
-        """
-        self._write({"release_version": "9.9.9", "cold_walk": "elected-pending"})
-        args = types.SimpleNamespace(
-            activation_uid="deadbeef",
-            version="9.9.9",
-            remote="https://github.com/tropo-ai/tropo.git",
-            clone=None,
-            clone_dir=None,
-            allow_delete=False,
-        )
-        with patch.object(pub.tropo_roots, "RELEASES_DIR", self.tmp / "releases"), \
-             patch.object(pub, "require_release_authorization") as authorize:
-            pub.cmd_stage(args)
-        authorize.assert_called()
 
 
 class _FakeResponse:

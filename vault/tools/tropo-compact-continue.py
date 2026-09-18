@@ -971,7 +971,9 @@ def emit_broadcast(root: Path, slug: str, packet: Packet) -> tuple[str, str]:
         "attested_sources": attested_sources,
         "unavailable_sources": unavailable_sources,
         "identity_basis": packet.identity.get("identity_basis"),
-        "activation_run": packet.activation_run,
+        # Run identity only: which unrelated journals discovery skipped is this
+        # session's diagnostic, not crew state (f0156977c6a0).
+        "activation_run": {k: v for k, v in packet.activation_run.items() if k != "skipped_journals"},
         "observed_at": _now(),
         "continuation_kind": kind["kind"],
         "kind_evidence": kind["why"],
@@ -1282,6 +1284,8 @@ def render_human(packet: Packet) -> str:
         f"Continuation:  {packet.continuation_uid}",
         f"Activation:    {packet.activation_run.get('run_uid', '')} "
         f"({packet.activation_run.get('path', '')})",
+        *[f"Skipped:       {s['path']} (unreadable; not named for this target: {s['reason']})"
+          for s in packet.activation_run.get('skipped_journals', [])],
         f"Lineage:       unchanged (nothing born, nothing retired)",
         "",
         f"               local {git.get('local_sha', '')[:8]} | "

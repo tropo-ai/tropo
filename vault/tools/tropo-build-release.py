@@ -590,17 +590,72 @@ SHIP_RESOLVER = None
 SHIP_CENSUS = None
 
 
-def init_ship_verdicts(vault_root, index_path=None):
-    """Arm the verdict gate for this build. Returns (resolver, census)."""
+def init_ship_verdicts(vault_root, index_path=None, resolver=None):
+    """Arm the verdict gate for this build. Returns (resolver, census).
+
+    `resolver` is a ShipVerdictResolver the caller already built — the release-folder
+    program builds one from the COMMIT's rows (task f015063bf33c), so no index file needs
+    to exist for the gate to be armed. Absent it, the resolver is built from the index
+    exactly as before. An unarmed gate ships everything, which is why this seam is explicit.
+    """
     global SHIP_RESOLVER, SHIP_CENSUS
-    SHIP_RESOLVER = _build_verdict_resolver(vault_root, index_path)
+    SHIP_RESOLVER = resolver if resolver is not None else _build_verdict_resolver(
+        vault_root, index_path)
     SHIP_CENSUS = _ShipCensus()
     print(f'  Ship verdicts armed: {SHIP_RESOLVER.file_rule_count} file rules, '
           f'{SHIP_RESOLVER.folder_rule_count} folder rules')
     return SHIP_RESOLVER, SHIP_CENSUS
 
 
-def copy_file(src, dst, dry_run=False, verdict_exempt=None):
+#: The assembly's source root, passed explicitly or defaulted to this Studio.
+#:
+#: Dev-spec f01509d2252a, activation f01593a569d5, design ruled by Argus A182: additive
+#: keyword parameters with defaults equal to today's behaviour, threaded down the
+#: emit_box path only. The release-folder program assembles from a `git archive` export,
+#: so every step that resolves a source path must resolve it against the EXPORT and not
+#: against whichever Studio the tool happens to be running in.
+#:
+#: NO MODULE-LEVEL FALLBACK, deliberately. A first draft carried a global that any
+#: un-threaded site would quietly fall back to, which reads as "the refactor is complete"
+#: while a missed step still reads the Studio — a silent default in a change whose whole
+#: risk is a step nobody noticed. With the parameter alone, a site I failed to thread
+#: keeps reading `tropo_roots.STUDIO_ROOT` in plain sight, greppable, and the old-box
+#: versus new-box judge can catch it. A miss should look like a miss.
+def assembly_source_tree(explicit=None):
+    """The root an assembly step resolves its sources against."""
+    return str(explicit) if explicit else str(tropo_roots.STUDIO_ROOT)
+
+
+def assembly_vault_dir(source_tree=None):
+    """`<source tree>/vault`, resolved at call time rather than at import."""
+    return os.path.join(assembly_source_tree(source_tree), 'vault')
+
+
+def assembly_kernel_dir(source_tree=None):
+    """`<source tree>/.tropo`, resolved at call time rather than at import.
+
+    The module-level KERNEL_DIR is bound to this Studio when the module loads, and
+    copy_file's own refusal names it as the classic cause of a box built from the wrong
+    tree: a fixture once patched tropo_roots.STUDIO_ROOT but not this constant, and the
+    kernel channel copied the REAL studio's .tropo into a fixture box while the census
+    reported the whole channel as correctly default-denied. The constant stays for the
+    callers that import it; the assembly path asks this instead.
+    """
+    return os.path.join(assembly_source_tree(source_tree), '.tropo')
+
+
+def assembly_version_path(source_tree=None):
+    """`<source tree>/.tropo/version.md`, resolved at call time."""
+    return os.path.join(assembly_source_tree(source_tree), '.tropo', 'version.md')
+
+
+def assembly_ship_artifact_capsule_path(source_tree=None):
+    """The ship-artifact capsule inside the tree being assembled."""
+    return os.path.join(assembly_source_tree(source_tree), 'vault', 'capsules',
+                        'tropo-ship-artifact.capsule.md')
+
+
+def copy_file(src, dst, dry_run=False, verdict_exempt=None, source_tree=None):
     """Copy one file into the box, if and only if its verdict says so.
 
     verdict_exempt: a reason string for a path the build GENERATED rather than copied
@@ -611,7 +666,8 @@ def copy_file(src, dst, dry_run=False, verdict_exempt=None):
         # release path always arms it, and a test asserts the release path does.
         return _engine_copy_file(src, dst, dry_run)
 
-    rel = os.path.relpath(str(src), tropo_roots.STUDIO_ROOT)
+    root = assembly_source_tree(source_tree)
+    rel = os.path.relpath(str(src), root)
     if rel.startswith('..'):
         # LOUD, never silent. A source outside the Studio root cannot be addressed by
         # any rule -- every manifest key and every ship-artifact canonical_source is
@@ -627,18 +683,24 @@ def copy_file(src, dst, dry_run=False, verdict_exempt=None):
         # refusal: priced/false-success — the alternative is a box silently missing an
         # entire channel while the census reports those files as correctly default-denied.
         raise SystemExit(
-            f'BUILD INTEGRITY: copy source escapes the Studio root and cannot carry a '
-            f'verdict.\n  source : {src}\n  root   : {tropo_roots.STUDIO_ROOT}\n'
+            f'BUILD INTEGRITY: copy source escapes the assembly source root and '
+            f'cannot carry a verdict.\n  source : {src}\n  root   : {root}\n'
             f'  relpath: {rel}\n'
             f'Every verdict rule is Studio-relative. A source outside the root matches '
             f'no rule and would be silently denied. Usual cause: an import-time path '
             f'constant (KERNEL_DIR, VERSION_PATH, INDEX_PATH) still pointing at a '
             f'different Studio than tropo_roots.STUDIO_ROOT.'
         )
+    # The ledger records the REAL path. The verdict key below is normalized, and
+    # normalizing strips the leading dot: '.tropo/x' keys as 'tropo/x', a path that does
+    # not exist. Recorded as the key, 115 sources on the v1.98.0 box named nothing and
+    # read as transformed (talos-t82, measured before it reached a packing list).
+    source_rel = rel.replace(os.sep, '/')
     rel = _verdict_normalize(rel)
 
     if verdict_exempt:
         SHIP_CENSUS.record(SHIP_RESOLVER.generated(rel, verdict_exempt))
+        SHIP_CENSUS.copied(dst, source_rel, _V_GENERATED, verdict_exempt)
         return _engine_copy_file(src, dst, dry_run)
 
     decision = SHIP_CENSUS.record(SHIP_RESOLVER.resolve(rel))
@@ -652,6 +714,7 @@ def copy_file(src, dst, dry_run=False, verdict_exempt=None):
         return None
     if not decision.ships:
         return None
+    SHIP_CENSUS.copied(dst, source_rel, decision.verdict)
     return _engine_copy_file(src, dst, dry_run)
 
 
@@ -869,7 +932,7 @@ MANIFEST_SKIP_HANDLED_ELSEWHERE = {
 }
 
 
-def build_from_manifest(build_dir, entries):
+def build_from_manifest(build_dir, entries, source_tree=None):
     """Phase 3 (Build Output) — walk graph, apply source_mode per entry, emit recipient tree.
 
     MVP Phase E: handles all six source_modes per arch-spec §2.4 table.
@@ -925,7 +988,7 @@ def build_from_manifest(build_dir, entries):
             op = _resolve_argo_path(cs)
         op = op.rstrip('/')
 
-        src_abs = os.path.join(tropo_roots.STUDIO_ROOT, _resolve_argo_path(cs)) if cs else None
+        src_abs = os.path.join(assembly_source_tree(source_tree), _resolve_argo_path(cs)) if cs else None
         dst_abs = os.path.join(build_dir, op) if op else None
 
         counts[mode] = counts.get(mode, 0) + 1
@@ -947,13 +1010,13 @@ def build_from_manifest(build_dir, entries):
                     rel = os.path.relpath(root, src_abs)
                     rel = '' if rel == '.' else rel
                     if skip_dirs and os.path.join(
-                        os.path.relpath(root, tropo_roots.STUDIO_ROOT), ''
+                        os.path.relpath(root, assembly_source_tree(source_tree)), ''
                     ).startswith(skip_dirs):
                         dirs[:] = []
                         continue
                     for fname in files:
                         src_file = os.path.join(root, fname)
-                        src_file_rel = os.path.relpath(src_file, tropo_roots.STUDIO_ROOT)
+                        src_file_rel = os.path.relpath(src_file, assembly_source_tree(source_tree))
                         # Honor per-file override (skip or direct-copy under recursive parent)
                         if src_file_rel in overrides:
                             files_skipped_by_override += 1
@@ -962,7 +1025,7 @@ def build_from_manifest(build_dir, entries):
                         if should_exclude_kernel(src_file):
                             continue
                         dst_file = os.path.join(dst_abs, rel, fname) if rel else os.path.join(dst_abs, fname)
-                        copy_file(src_file, dst_file, DRY_RUN)
+                        copy_file(src_file, dst_file, DRY_RUN, source_tree=source_tree)
                         files_emitted += 1
             elif mode == 'recursive-ship-tagged':
                 # MVP: vault/ folder ships via step_4_copy_ship_entries (index-driven).
@@ -975,7 +1038,7 @@ def build_from_manifest(build_dir, entries):
                     os.makedirs(dst_abs, exist_ok=True)
         elif kind == 'file' and mode == 'direct-copy':
             if src_abs and os.path.exists(src_abs):
-                copy_file(src_abs, dst_abs, DRY_RUN)
+                copy_file(src_abs, dst_abs, DRY_RUN, source_tree=source_tree)
                 files_emitted += 1
             else:
                 # Phase 1 should have caught this; defensive
@@ -1315,7 +1378,7 @@ def step_3f_remove_per_studio_boot_derivations(build_dir):
 def step_phase0_bootstrap():
     """Phase 0 — Bootstrap: resolve manifest_root_uid, load graph, verify integrity."""
     print('Phase 0 — Bootstrap (resolve manifest_root_uid + load ship-artifact graph):')
-    manifest_root = read_manifest_root_uid(SHIP_ARTIFACT_CAPSULE_PATH)
+    manifest_root = read_manifest_root_uid(assembly_ship_artifact_capsule_path())
     print(f'  manifest_root_uid: {manifest_root}')
     entries = load_manifest_entries(INDEX_PATH, manifest_root)
     print(f'  Ship-artifact entries: {len(entries)}')
@@ -1329,7 +1392,7 @@ def step_phase0_bootstrap():
 
 # ─── Legacy build steps (preserved for kernel + vault entries) ───────────────
 
-def step_3_copy_kernel(build_dir):
+def step_3_copy_kernel(build_dir, source_tree=None):
     """Step 4c: Copy the .tropo/ kernel directory.
 
     NOTE (v1.12.1 MVP Phase E): This kernel copy is ALSO covered by ship-artifact
@@ -1338,7 +1401,7 @@ def step_3_copy_kernel(build_dir):
     manifest walker doesn't yet replicate. v1.12.2 evaluates collapsing into the
     manifest walker fully.
     """
-    src_kernel = KERNEL_DIR
+    src_kernel = assembly_kernel_dir()
     dst_kernel = os.path.join(build_dir, '.tropo')
     copied = 0
     skipped = 0
@@ -1375,7 +1438,7 @@ def step_3_copy_kernel(build_dir):
                 skipped += 1
                 continue
             dst = os.path.join(dst_kernel, rel)
-            copy_file(src, dst, DRY_RUN)
+            copy_file(src, dst, DRY_RUN, source_tree=source_tree)
             copied += 1
 
     # Also copy the concierge (it ships — it's the first-boot experience)
@@ -1387,7 +1450,7 @@ def step_3_copy_kernel(build_dir):
                 src = os.path.join(root, fname)
                 rel = os.path.relpath(src, src_kernel)
                 dst = os.path.join(dst_kernel, rel)
-                copy_file(src, dst, DRY_RUN)
+                copy_file(src, dst, DRY_RUN, source_tree=source_tree)
                 copied += 1
 
     print(f'  Kernel: {copied} files copied, {skipped} excluded')
@@ -1417,7 +1480,7 @@ def _applier_wired_migrations():
     return wired
 
 
-def step_4_copy_ship_entries(build_dir, entries):
+def step_4_copy_ship_entries(build_dir, entries, source_tree=None):
     """Step 4d-e: Copy scope:ship vault entries and build the output index."""
     dst_files = os.path.join(build_dir, 'vault', 'files')
     dst_index = os.path.join(build_dir, 'vault', '00-index.jsonl')
@@ -1453,7 +1516,7 @@ def step_4_copy_ship_entries(build_dir, entries):
                       f'not in the applier\'s WIRED_MIGRATIONS, excluded from the box')
                 continue
 
-        src = resolve_source_path(entry, tropo_roots.STUDIO_ROOT)
+        src = resolve_source_path(entry, assembly_source_tree(source_tree))
         if not os.path.exists(src):
             print(f'    MISSING: {entry["uid"]} — {src}')
             missing += 1
@@ -1480,7 +1543,7 @@ def step_4_copy_ship_entries(build_dir, entries):
             dst = os.path.join(dst_dir, f'{entry["uid"]}.md')
         if not DRY_RUN:
             os.makedirs(dst_dir, exist_ok=True)
-        copy_file(src, dst, DRY_RUN)
+        copy_file(src, dst, DRY_RUN, source_tree=source_tree)
         copied += 1
 
         # Build the output index row (strip argo-private fields)
@@ -1599,7 +1662,7 @@ def step_3a_regenerate_catalogs():
 VAULT_TOOLS_EXCLUDE_DIRS = {'__pycache__', '.pytest_cache'}
 
 
-def step_3b_copy_vault_tools(build_dir):
+def step_3b_copy_vault_tools(build_dir, source_tree=None):
     """Step 4c.2: Copy vault/tools/ wholesale alongside the kernel — RECURSIVELY.
 
     vault/tools/ holds the canonical tool implementations that .tropo/scripts/
@@ -1622,7 +1685,7 @@ def step_3b_copy_vault_tools(build_dir):
     Added: v1.63 P0 fix (Talos T12) per ruling fdef56ea + directive 03b17aaa.
     Fixed to recurse: v1.78 (Talos T23) per Argus A123 finding G1.
     """
-    src_tools = os.path.join(tropo_roots.VAULT_DIR, 'tools')
+    src_tools = os.path.join(assembly_vault_dir(source_tree), 'tools')
     dst_tools = os.path.join(build_dir, 'vault', 'tools')
 
     if not os.path.isdir(src_tools):
@@ -1642,14 +1705,14 @@ def step_3b_copy_vault_tools(build_dir):
             src_file = os.path.join(root, fname)
             rel = os.path.relpath(src_file, src_tools)
             dst_file = os.path.join(dst_tools, rel)
-            copy_file(src_file, dst_file, DRY_RUN)
+            copy_file(src_file, dst_file, DRY_RUN, source_tree=source_tree)
             copied += 1
 
     print(f'  vault/tools/: {copied} files copied recursively (scripting layer targets, incl. lib/ + tests/)')
     return copied
 
 
-def step_3d_copy_vault_playbooks(build_dir):
+def step_3d_copy_vault_playbooks(build_dir, source_tree=None):
     """Step 4c.3: Copy vault/playbooks/ wholesale alongside the kernel.
 
     vault/playbooks/ holds the canonical playbook implementations that
@@ -1660,7 +1723,7 @@ def step_3d_copy_vault_playbooks(build_dir):
 
     Added: v1.70 fix (Talos T18) per Orpheus finding b1f9c3d2.
     """
-    src_playbooks = os.path.join(tropo_roots.VAULT_DIR, 'playbooks')
+    src_playbooks = os.path.join(assembly_vault_dir(source_tree), 'playbooks')
     dst_playbooks = os.path.join(build_dir, 'vault', 'playbooks')
 
     if not os.path.isdir(src_playbooks):
@@ -1691,7 +1754,7 @@ def step_3d_copy_vault_playbooks(build_dir):
             superseded.append(fname)
             continue
         dst_file = os.path.join(dst_playbooks, fname)
-        copy_file(src_file, dst_file, DRY_RUN)
+        copy_file(src_file, dst_file, DRY_RUN, source_tree=source_tree)
         copied += 1
 
     print(f'  vault/playbooks/: {copied} files copied (playbook targets); '
@@ -1716,7 +1779,7 @@ def _playbook_status(path):
     return m.group(1).strip().lower() if m else ''
 
 
-def step_3e_copy_vault_updates(build_dir):
+def step_3e_copy_vault_updates(build_dir, source_tree=None):
     """Step 4c.4: Copy vault/updates/ wholesale alongside the kernel — RECURSIVELY.
 
     Ship-gap fix (G2, Argus A123 v1.78 artifact verification, 2026-07-02): the
@@ -1736,7 +1799,7 @@ def step_3e_copy_vault_updates(build_dir):
 
     Added: v1.78 (Talos T23) per Argus A123 finding G2.
     """
-    src_updates = os.path.join(tropo_roots.VAULT_DIR, 'updates')
+    src_updates = os.path.join(assembly_vault_dir(source_tree), 'updates')
     dst_updates = os.path.join(build_dir, 'vault', 'updates')
 
     if not os.path.isdir(src_updates):
@@ -1769,7 +1832,7 @@ def step_3e_copy_vault_updates(build_dir):
                 skipped_manifest_copy = True
                 continue
             dst_file = os.path.join(dst_updates, rel)
-            copy_file(src_file, dst_file, DRY_RUN)
+            copy_file(src_file, dst_file, DRY_RUN, source_tree=source_tree)
             copied += 1
 
     if skipped_manifest_copy:
@@ -1857,7 +1920,7 @@ def step_3c_assert_forward_targets(build_dir):
 # [talos-t65, 2026-09-08]
 
 
-def step_5c_copy_changelog(build_dir):
+def step_5c_copy_changelog(build_dir, source_tree=None):
     """The public user-facing changelog (Keep a Changelog), studio → box root.
 
     RELEASE-NOTES.md deliberately does NOT ship (Mike-ruled 2026-08-15, weld
@@ -1873,10 +1936,10 @@ def step_5c_copy_changelog(build_dir):
     The ship gate (require_release_authorization with version) enforces this file
     is current before upload is authorized (Metis G83 anti-drift gate, v1.74).
     """
-    cl_src = os.path.join(tropo_roots.STUDIO_ROOT, 'CHANGELOG.md')
+    cl_src = os.path.join(assembly_source_tree(source_tree), 'CHANGELOG.md')
     if os.path.exists(cl_src):
         cl_dst = os.path.join(build_dir, 'CHANGELOG.md')
-        copy_file(cl_src, cl_dst, DRY_RUN)
+        copy_file(cl_src, cl_dst, DRY_RUN, source_tree=source_tree)
         print('  CHANGELOG.md: copied from argo-os/CHANGELOG.md to build root')
     else:
         print(f'  ⚠ CHANGELOG.md not found at {cl_src} — ship gate will block until it exists')
@@ -1907,24 +1970,24 @@ D2_FOLDER_MIRROR_FILES = [
 ]
 
 
-def step_5d_copy_folder_mirror_files(build_dir):
+def step_5d_copy_folder_mirror_files(build_dir, source_tree=None):
     """D2: the folder-level AGENTS.md contracts and package.json."""
     for _entry in D2_FOLDER_MIRROR_FILES:
         rel_path, dest_dir = _entry[0], _entry[1]
         dest_name = _entry[2] if len(_entry) > 2 else os.path.basename(rel_path)
-        src = os.path.join(tropo_roots.STUDIO_ROOT, rel_path)
+        src = os.path.join(assembly_source_tree(source_tree), rel_path)
         if os.path.exists(src):
             dst_folder = os.path.join(build_dir, dest_dir) if dest_dir else build_dir
             if not DRY_RUN:
                 os.makedirs(dst_folder, exist_ok=True)
             dst = os.path.join(dst_folder, dest_name)
-            copy_file(src, dst, DRY_RUN)
+            copy_file(src, dst, DRY_RUN, source_tree=source_tree)
             print(f'  D2: {rel_path} → build root/{os.path.join(dest_dir, dest_name) if dest_dir else dest_name}')
         else:
             print(f'  ⚠ D2: {rel_path} not found at {src} — skipped')
 
 
-def step_7_1_seed_mission_brief_slot(build_dir):
+def step_7_1_seed_mission_brief_slot(build_dir, source_tree=None):
     """Step 7.1 — Seed the mission-brief boot slot (task 2ffda37e defects #1+#4).
 
     Ship the GENERIC <FILL> TEMPLATE, not Argo's real internal mission brief, into the
@@ -1938,7 +2001,7 @@ def step_7_1_seed_mission_brief_slot(build_dir):
     it ships separately as the labeled example (vault/templates/examples/mission-brief.example.md)
     — do not touch that.
     """
-    _mb_src = os.path.join(tropo_roots.VAULT_DIR, 'templates', 'root-docs', 'mission-brief.template.md')
+    _mb_src = os.path.join(assembly_vault_dir(source_tree), 'templates', 'root-docs', 'mission-brief.template.md')
     _mb_dst = os.path.join(build_dir, '.tropo-studio', 'mission-brief.md')
     if not os.path.exists(_mb_src):
         # refusal: misuse — the source mission-brief template is absent; missing input, and assert_mission_brief_slot re-checks the box
@@ -1958,11 +2021,11 @@ def step_7_1_seed_mission_brief_slot(build_dir):
     # in the census); the guard still verifies the slot IS the generic template. metis-g119, 2026-09-04.
     copy_file(_mb_src, _mb_dst, DRY_RUN,
               verdict_exempt='mission-brief boot slot seeded from the generic template (task 2ffda37e); '
-                             'the template path stays DENY by d340faf1; assert_mission_brief_slot checks the content')
+                             'the template path stays DENY by d340faf1; assert_mission_brief_slot checks the content', source_tree=source_tree)
     print('  Mission-brief slot: template → build root/.tropo-studio/mission-brief.md')
 
 
-def step_7_2_seed_score_formula_doctrine(build_dir):
+def step_7_2_seed_score_formula_doctrine(build_dir, source_tree=None):
     """Step 7.2 — place the memory score-formula doctrine (ship-artifact f0155122c0b8).
 
     MUST run AFTER step_7_create_vault_skeleton, for exactly the reason step_7_1
@@ -1992,7 +2055,7 @@ def step_7_2_seed_score_formula_doctrine(build_dir):
     argus-a175 (owner of the record) set it down mid-retirement. Ownership of
     f0155122c0b8 remains his line's; this is implementation, not adoption.
     """
-    _sfd_src = os.path.join(tropo_roots.STUDIO_ROOT, '.tropo-studio',
+    _sfd_src = os.path.join(assembly_source_tree(source_tree), '.tropo-studio',
                             'score-formula-doctrine.md')
     _sfd_dst = os.path.join(build_dir, '.tropo-studio', 'score-formula-doctrine.md')
     if not os.path.exists(_sfd_src):
@@ -2010,11 +2073,11 @@ def step_7_2_seed_score_formula_doctrine(build_dir):
     copy_file(_sfd_src, _sfd_dst, DRY_RUN,
               verdict_exempt='score-formula doctrine placed after the skeleton step '
                              '(ship-artifact f0155122c0b8); the pre-skeleton copy is '
-                             'destroyed by step_7_create_vault_skeleton')
+                             'destroyed by step_7_create_vault_skeleton', source_tree=source_tree)
     print('  Score-formula doctrine: → build root/.tropo-studio/score-formula-doctrine.md')
 
 
-def step_7_create_vault_skeleton(build_dir):
+def step_7_create_vault_skeleton(build_dir, source_tree=None):
     """Step 4g: Copy the .tropo-studio/ skeleton template into the release.
 
     Per 2026-04-20 amendment (Vela V31 per Mike direction), the .tropo-studio/
@@ -2029,7 +2092,7 @@ def step_7_create_vault_skeleton(build_dir):
     Fail-loud on template missing, per ADR-032 Tier Reachability amendment:
     declared-present-but-unreachable halts the build instead of silent-skip.
     """
-    skeleton_src = os.path.join(tropo_roots.VAULT_DIR, 'templates', '.tropo-studio-skeleton')  # ADR-045: moved from .tropo/templates/ (v1.21.0)
+    skeleton_src = os.path.join(assembly_vault_dir(source_tree), 'templates', '.tropo-studio-skeleton')  # ADR-045: moved from .tropo/templates/ (v1.21.0)
     vault_dst = os.path.join(build_dir, '.tropo-studio')
 
     if not os.path.exists(skeleton_src):
@@ -2062,7 +2125,7 @@ def step_7_create_vault_skeleton(build_dir):
             dst_file = os.path.join(vault_dst, rel)
             if not DRY_RUN:
                 os.makedirs(os.path.dirname(dst_file), exist_ok=True)
-            copy_file(src_file, dst_file, DRY_RUN)
+            copy_file(src_file, dst_file, DRY_RUN, source_tree=source_tree)
             file_count += 1
 
     print(f'  .tropo-studio/: skeleton copied from template ({file_count} files, verdict-ruled)')
@@ -2089,8 +2152,6 @@ def step_8_write_version(build_dir, new_version):
 #
 # Added 2026-04-22 by Vela V33 as v1.3.1 Stream 1 D1.1 deliverable.
 VERSION_STAMP_SITES = [
-    ('AGENTS.md', r'tropo_version:\s*"\d+\.\d+\.\d+"', 'tropo_version: "{version}"'),
-    ('operating-agreement.md', r'Tropo-OS v\d+\.\d+\.\d+', 'Tropo-OS v{version}'),
     ('.tropo/TROPO-CONTROL.md', r'tropo_version:\s*"\d+\.\d+\.\d+"', 'tropo_version: "{version}"'),
     (
         '.tropo/TROPO-CONTROL.md',
@@ -2115,6 +2176,13 @@ VERSION_STAMP_SITES = [
 # row's pattern is widened (capture + backreference) to survive the
 # parenthetical explanation already living in that cell, rather than
 # clobbering it on stamp.
+# 2026-09-16 (talos-t82, Argus A182 bus evt_b51c083be28ac6fe_00000936): AGENTS.md and
+# operating-agreement.md removed as sites, the same reason as above. The box ships them
+# from vault/templates/root-docs, where AGENTS.md says its tropo_version field was removed
+# at v1.43.0 and operating-agreement.md carries no version at all; measured in the shipped
+# v1.98.0 zip and a rebuild, neither matched, so every correct build warned "matched
+# nothing". The studio's own AGENTS.md still carries the field, which is why a check
+# against the live tree matched all six; this step stamps boxes, not the studio.
 
 
 def step_8b_stamp_versions(build_dir, new_version):
@@ -2442,7 +2510,7 @@ def step_9b2_render_studio_map(build_dir):
           f'{verdict[-1] if verdict else "check-stale produced no verdict"}')
     return out_path
 
-def step_9b3_render_release_board(build_dir):
+def step_9b3_render_release_board(build_dir, source_tree=None):
     """R1 contract f015bc9a82a5 section 6: "Build renders an empty customer board
     inside the actual box; shipped source supplies its default definition, not
     Argo's live roadmap."
@@ -2500,7 +2568,7 @@ def step_9b3_render_release_board(build_dir):
 
     #: The control. Each pattern is a leak this build has no other net for.
     rendered = Path(out_path).read_text(encoding='utf-8', errors='replace')
-    studio_root = str(tropo_roots.STUDIO_ROOT)
+    studio_root = str(assembly_source_tree(source_tree))
     leaks = []
     if studio_root in rendered:
         leaks.append(f"the authoring studio's path ({studio_root}) — the renderer "
@@ -2551,7 +2619,7 @@ def step_9b3_render_release_board(build_dir):
     return out_path
 
 
-def step_9c_generate_vendor_ref_manifest(build_dir, new_version):
+def step_9c_generate_vendor_ref_manifest(build_dir, new_version, source_tree=None):
     """S1 (v1.80 re-build): generate the vendor-ref manifest that ships in the box.
 
     Runs AFTER step_9b (so it reads the freshly-rebuilt, shipped-ledger-only
@@ -2573,7 +2641,7 @@ def step_9c_generate_vendor_ref_manifest(build_dir, new_version):
         return 0
 
     shipped_uids = _vendor_manifest_collect_all_uids(build_dir)
-    source_uids = _vendor_manifest_collect_all_uids(tropo_roots.STUDIO_ROOT)
+    source_uids = _vendor_manifest_collect_all_uids(assembly_source_tree(source_tree))
     referenced_uids = _vendor_manifest_collect_referenced_uids(build_dir)
 
     outward_refs = referenced_uids - shipped_uids
@@ -2590,7 +2658,7 @@ def step_9c_generate_vendor_ref_manifest(build_dir, new_version):
 
     manifest = {
         'schema_version': 1,
-        'generated': datetime.now().isoformat(timespec='seconds'),
+        # 'generated' removed (AC6): step 9c's clock; no reader consumes it.
         'generated_by': 'tropo-build-release.py step_9c (S1, v1.80)',
         'release_version': new_version,
         'count': len(vendor_refs),
@@ -2646,8 +2714,8 @@ def step_9d_emit_image_manifest(build_dir, new_version):
     payload = {
         'schema': 'tropo.image-manifest/v1',
         'version': str(new_version),
-        'generated_utc': datetime.now(timezone.utc).strftime(
-            '%Y-%m-%dT%H:%M:%SZ'),
+        # generated_utc removed (AC6): a clock in the one record a recipient
+        # integrity-checks the box against. `tropo-apply-image` reads `files` and `version`.
         'file_count': len(files),
         'files': files,
     }
@@ -2690,7 +2758,11 @@ def step_9_generate_manifest(build_dir, new_version):
 
     with open(manifest_path, 'w') as f:
         f.write(f'# Tropo-OS v{new_version} — Build Manifest\n\n')
-        f.write(f'**Generated:** {datetime.now().strftime("%Y-%m-%d %H:%M")}\n')
+        # NO GENERATED LINE. It was the build's clock in the box's most-read file, and
+        # nothing reads it: measured across the shipped tool corpus, .tropo, agents/tropo,
+        # templates, playbooks and the app, the update namespace predicate parses this
+        # file's TABLE ROWS, never its header. `built_at` lives in release-proof.json,
+        # where a reader that wants the moment can have it without putting it in the zip.
         f.write(f'**Files:** {len(entries)}\n')
         f.write(f'**Total size:** {total_size:,} bytes ({total_size / 1024:.1f} KB)\n\n')
         # Full SHA-256 (not truncated) — Gate 2 LOCK-AMENDMENT 2 (fc4874f4, finding 4496553c):
@@ -2730,6 +2802,30 @@ PORTABLE_PURGE_EXACT_RELATIVE = (
     'vault/00-index.sqlite',
     '.tropo-studio/locks/index-surfaces.meta.json',
     '.tropo-studio/locks/index-surfaces.ratchet.json',
+    # THE IN-BOX REBUILD'S OWN RUN RECORD. It carries `run_started_at`, so it is a clock:
+    # two builds of one commit differed here for no reason a source produced. It is purged
+    # WITH the index it describes — a run record for a database the box does not ship is
+    # not content, it is residue. (dev-spec f01509d2252a, AC6.)
+    '.tropo-studio/shards/index-rebuild-run.json',
+    # THE EVENT LEDGER IS NOT SHIPPED AT ALL. The box carried exactly one row: the
+    # `tropo.substrate.modified` event the in-box rebuild emitted at build time. That is
+    # both a clock and a leak — a shipped ledger whose only content is the build's own
+    # act. A recipient's first emit creates the file; genesis mints it. Argus A182's lean
+    # on his open question f0150510495f, taken by the spec.
+    'vault/events/00-events.jsonl',
+    # THE TWO STATE FILES THE EXCLUSION ALREADY RULED OUT, purged again here because a
+    # later step puts them back. lib/package_state_exclusions.py — "What is STATE and must
+    # never travel in a box" — names both (lines 134 and 137), and this module loads it, so
+    # the exclusion is wired and it runs. Then step_9b's in-box index rebuild RECREATES
+    # them, after the exclusion has had its say. The gate worked and a later step undid it.
+    #
+    # Measured across two builds of one commit (AC6): both carry day-granularity dates, and
+    # gardener-wall-clock.json carries per-uid AGE COUNTERS that increment daily — so the
+    # box drifted every day with no source change, and two builds in one hour would look
+    # identical. Purging after the rebuild is the placement that holds, exactly as it is
+    # for the index and its shard.
+    '.tropo-studio/dirty-counter.json',
+    '.tropo-studio/gardener-wall-clock.json',
 )
 
 
@@ -2778,7 +2874,68 @@ def step_10_2_purge_run_local_artifacts(build_dir):
     return removed
 
 
-def step_3j_copy_vault_schema(build_dir):
+#: The four capability catalogs the in-box rebuild regenerates, each carrying the date it
+#: ran. Named here rather than discovered, so a fifth catalog is a visible edit.
+CATALOG_CLOCK_MEMBERS = (
+    '.tropo/toolbelt.md',
+    '.tropo/tool-catalog.md',
+    '.tropo/skill-catalog.md',
+    '.tropo/sa-agent-catalog.md',
+)
+
+
+def step_9b4_pin_catalog_clocks(build_dir, commit_date, build_date=None):
+    """Pin the regenerated catalogs' dates to the RELEASE COMMIT's date, not the build's.
+
+    WHY THE REGENERATION STAYS. The in-box rebuild regenerates these four from the SHIPPED
+    index, which is the right content for a recipient: a catalog copied from our tree
+    describes our capabilities, not the ones in the box. So the content is correct and only
+    its clock is wrong — it says when we built, which makes two builds of one commit differ
+    by a day and made the box drift daily with no source change (AC6, measured 2026-09-16
+    when two builds straddled midnight UTC).
+
+    Ruled by Argus A182 after his own "the committed catalogs ship" line was measured false
+    — the box ships REGENERATED catalogs, and that became amendment row 4. He referenced the
+    release board render as precedent for this move; I looked for that pattern in this file
+    and did not find one, so this is written fresh rather than matched to it.
+
+    EVERY DATE SITE, NOT JUST THE FRONT MATTER. Each catalog carries the date two or three
+    times: `generated_at:`, an "Auto-generated <date> from ..." line, and a footer. Replacing
+    the build-date STRING wherever it appears is exact and does not go stale when the
+    generator changes its layout, which a per-site regex would.
+
+    A FILE WITH NO OCCURRENCE IS REPORTED, NEVER SKIPPED. If the generator stops writing the
+    date, or writes it in another form, this prints that it found none — the alternative is a
+    pin that silently does nothing while the clock stays in the box, which is the exact shape
+    this whole slice exists to remove.
+    """
+    build_date = build_date or datetime.now().strftime('%Y-%m-%d')
+    commit_date = str(commit_date)[:10]
+    if commit_date == build_date:
+        print(f'  Step 9b.4 — catalog clocks already equal the commit date ({commit_date})')
+        return 0
+    pinned = 0
+    for rel in CATALOG_CLOCK_MEMBERS:
+        path = os.path.join(build_dir, rel)
+        if not os.path.exists(path):
+            print(f'  Step 9b.4 — WARN: {rel} absent from the box; nothing to pin')
+            continue
+        with open(path, 'r', encoding='utf-8') as handle:
+            text = handle.read()
+        hits = text.count(build_date)
+        if not hits:
+            print(f'  Step 9b.4 — WARN: {rel} carries no build date {build_date}; '
+                  f'the generator may have changed its format, and this pin did nothing')
+            continue
+        with open(path, 'w', encoding='utf-8') as handle:
+            handle.write(text.replace(build_date, commit_date))
+        pinned += hits
+    print(f'  Step 9b.4 — pinned {pinned} catalog clock(s) from {build_date} '
+          f'to the commit date {commit_date}')
+    return pinned
+
+
+def step_3j_copy_vault_schema(build_dir, source_tree=None):
     """Step 3j (F1, v1.90.1, Mike-directed; G110 assignment 2026-08-22): ship
     vault/schema/ wholesale.
 
@@ -2791,7 +2948,7 @@ def step_3j_copy_vault_schema(build_dir):
     working, which is exactly the false-green shape this step exists to end.
     Ships wholesale on the fdef56ea atomic-infrastructure ruling — same shape
     as vault/tools/: per-file tagging re-opens the omission bug."""
-    src_schema = os.path.join(tropo_roots.VAULT_DIR, 'schema')
+    src_schema = os.path.join(assembly_vault_dir(source_tree), 'schema')
     if not os.path.isdir(src_schema):
         # refusal: misuse — the source vault/schema directory is absent; missing input, and step_10b re-checks the resulting box
         sys.exit(
@@ -2810,7 +2967,7 @@ def step_3j_copy_vault_schema(build_dir):
             src_file = os.path.join(root, fname)
             rel = os.path.relpath(src_file, src_schema)
             dst_file = os.path.join(dst_schema, rel)
-            copy_file(src_file, dst_file, DRY_RUN)
+            copy_file(src_file, dst_file, DRY_RUN, source_tree=source_tree)
             copied += 1
 
     print(f'  vault/schema/: {copied} files copied wholesale (import-time contracts — F1)')

@@ -20,6 +20,11 @@ from .boot_identity import find_activation_file, parse_frontmatter, extract_sect
 
 SCHEMA = 1
 MARKER = re.compile(r'<!--\s*tropo-boot-read\s+(\{.*?\})\s*-->')
+# Studio-wide default declared reads for agent mode (task f015f15fbdd4): the
+# markers the established-agent fast-path carries beside its own read steps, so
+# the procedure and the list it is measured against are one file. Same marker
+# grammar as a §Boot-Extension; `{slug}` / `{agent_uid}` fill per agent.
+DEFAULT_DECLARATIONS = '.tropo/boot-fast-path.md'
 
 # Two independent claims, deliberately not collapsed. A read is OBSERVED when a
 # successful in-window Read row carries the file's current content version; line
@@ -164,7 +169,38 @@ def active_window(rows):
     return active
 
 
+def default_declarations(root, values):
+    """The Studio-wide default reads, from the markers in DEFAULT_DECLARATIONS.
+
+    Returns (section, items); (None, []) when the file is absent or carries no
+    markers. Markers are read from the body (frontmatter excluded, so a
+    fingerprint regeneration never invalidates an open window); the body is
+    what the window binds. `{slug}` / `{agent_uid}` in a path are filled from
+    `values`; a declaration whose placeholder has no value is dropped for this
+    agent, never guessed.
+    """
+    path = root / DEFAULT_DECLARATIONS
+    if not path.is_file():
+        return None, []
+    text = path.read_text(encoding='utf-8')
+    if text.startswith('---\n') and '\n---\n' in text[4:]:
+        text = text[4:].split('\n---\n', 1)[1]
+    section = (DEFAULT_DECLARATIONS, text)
+    items = []
+    for m in MARKER.finditer(text):
+        item = json.loads(m.group(1))
+        if not isinstance(item, dict) or not isinstance(item.get('path'), str):
+            raise ValueError('invalid declaration in ' + DEFAULT_DECLARATIONS)
+        names = re.findall(r'\{(\w+)\}', item['path'])
+        if any(not values.get(n) for n in names):
+            continue
+        item['path'] = re.sub(r'\{(\w+)\}', lambda n: values[n.group(1)], item['path'])
+        items.append(item)
+    return (section, items) if items else (None, [])
+
+
 def manifest_for(root, manifest=None, agent=None):
+    defaults_section, defaults = None, []
     if manifest:
         path = root / relative(root, manifest)
     else:
@@ -172,7 +208,7 @@ def manifest_for(root, manifest=None, agent=None):
             raise ValueError('missing or invalid agent resolution')
         activation = find_activation_file(root, agent)
         if not activation:
-            raise ValueError('no activation file for ' + agent)
+            raise ValueError('no activation file for ' + agent + ' (looked in agents/' + agent + '/)')
         fm = parse_frontmatter(activation.read_text())
         candidates = []
         if fm.get('agent_uid'):
@@ -184,28 +220,51 @@ def manifest_for(root, manifest=None, agent=None):
         candidates.append(root / 'agents' / agent / 'agent-boot.extension.md')
         path = next((p for p in candidates if p.is_file() and
                      extract_section(p.read_text(), ('boot-extension',))), None)
-        if not path:
-            raise ValueError('no Boot-Extension resolved for ' + agent)
-    text = path.read_text(encoding='utf-8')
-    section = extract_section(text, ('boot-extension', 'boot protocol'))
-    if not section:
-        raise ValueError('manifest has no Boot Protocol or Boot-Extension')
-    items = [json.loads(m.group(1)) for m in MARKER.finditer(section[1])]
-    if not items:
-        raise ValueError('manifest has no declared reads')
-    seen = set()
-    for item in items:
-        if not isinstance(item, dict) or not item.get('id') or item['id'] in seen:
+        # Agent mode: the Studio-wide defaults apply to every agent; the agent's
+        # own §Boot-Extension adds to them and wins where both name one path.
+        defaults_section, defaults = default_declarations(
+            root, dict(slug=agent, agent_uid=fm.get('agent_uid')))
+        if not path and not defaults:
+            raise ValueError('no Boot-Extension resolved for ' + agent + ' (looked in ' +
+                             ', '.join(relative(root, p) for p in candidates) + ') and no default '
+                             'declarations in ' + DEFAULT_DECLARATIONS)
+    section = None
+    if path:
+        section = extract_section(path.read_text(encoding='utf-8'), ('boot-extension', 'boot protocol'))
+        if not section and not defaults:
+            raise ValueError('manifest ' + relative(root, path) + ' has no Boot Protocol or Boot-Extension')
+    own = [json.loads(m.group(1)) for m in MARKER.finditer(section[1])] if section else []
+    if not own and not defaults:
+        where = relative(root, path)
+        raise ValueError('manifest has no declared reads: ' + where + ' carries no '
+                         '<!-- tropo-boot-read {...} --> markers in its Boot-Extension/Boot Protocol' +
+                         ('' if manifest else ' and ' + DEFAULT_DECLARATIONS + ' carries none either') +
+                         '; declare Studio-wide reads as markers beside the read steps in ' +
+                         DEFAULT_DECLARATIONS + ' (then regenerate its self_fingerprint) or '
+                         'agent-specific reads in ' + where)
+    for item in own + defaults:
+        if not isinstance(item, dict) or not item.get('id'):
             raise ValueError('invalid or duplicate declaration')
-        seen.add(item['id'])
         if item.get('applicability') not in ('required', 'if-present'):
             raise ValueError('unknown declaration applicability')
         item['path'] = relative(root, item['path'])
+    by_path = {item['path']: item for item in own}
+    items = [by_path.pop(d['path'], d) for d in defaults] + [i for i in own if i['path'] in by_path]
+    seen = set()
+    for item in items:
+        if item['id'] in seen:
+            raise ValueError('invalid or duplicate declaration')
+        seen.add(item['id'])
     # Birth synchronizes lifecycle frontmatter after begin. Bind the authored
     # boot instructions, not unrelated mutable metadata or other entry sections.
     # A changed declaration/instruction within this section still invalidates it.
-    section_version = digest(('\n'.join(section)).encode('utf-8'))
-    return dict(manifest=relative(root, path), manifest_digest=section_version, agent=agent), items
+    bound = [s for s in (section, defaults_section if defaults else None) if s]
+    section_version = digest(('\n'.join('\n'.join(s) for s in bound)).encode('utf-8'))
+    binding = dict(manifest=relative(root, path) if path else DEFAULT_DECLARATIONS,
+                   manifest_digest=section_version, agent=agent)
+    if defaults:
+        binding['defaults'] = DEFAULT_DECLARATIONS
+    return binding, items
 
 
 def coverage(path, response):
@@ -370,7 +429,8 @@ def report(args):
                            (unknown, 'line coverage unknown')) if n)
         result = dict(status='observed', observed=observed, done=done, partial=partial,
                       coverage_unknown=unknown, due=due, items=results,
-                      summary=f'{observed}/{due} declared file reads observed in this Claude session '
+                      summary=('NOTHING OBSERVED: ' if due and not observed else '') +
+                              f'{observed}/{due} declared file reads observed in this Claude session '
                               'and activation window' + ('; ' + lines if lines else ''))
         append('reported', window_id=token, result=result, **binding)
         return result
@@ -396,11 +456,18 @@ def report_main(default_root):
     except Exception as exc:
         result = dict(status='unobservable', summary=str(exc))
     if args.agent and not args.begin and not args.audit:
+        # The closing report runs INSIDE the boot it reports on, before the
+        # Agent Active milestone exists, so it resolves the run with
+        # completed=False and states the run's actual milestone state instead
+        # of a verdict on completion. lifecycle_target's meaning of a complete
+        # boot is unchanged for every other reader (task f015f15fbdd4).
         try:
             from lib.orient_boot_current import ensure_boot_delivery
-            result['orient_delivery'] = ensure_boot_delivery(Path(args.vault_root), args.agent, args.generation)
+            result['orient_delivery'] = ensure_boot_delivery(Path(args.vault_root), args.agent, args.generation,
+                                                             completed=False)
         except Exception as error:
             result['orient_delivery'] = dict(status='unavailable', reason=str(error), recovery_attempted=False, observed_reads=False, use=None)
+        result['boot_run'] = boot_run_state(Path(args.vault_root), args.agent, args.generation)
     if args.json:
         print(json.dumps(result))
     else:
@@ -409,7 +476,39 @@ def report_main(default_root):
         print(result['summary'])
         if 'orient_delivery' in result:
             print('Orient delivery: ' + json.dumps(result['orient_delivery']))
+        if 'boot_run' in result:
+            print('Boot run: ' + result['boot_run']['summary'])
     return 0
+
+
+def boot_run_state(root, agent, generation=None):
+    """The activation run's actual milestone state, read without judging completion.
+
+    Warn-safe: every failure is a stated diagnostic, never an exception.
+    """
+    try:
+        from lib import lifecycle_target
+        run = None
+        if generation and re.fullmatch(r'[a-z][a-z0-9_-]*', agent) and re.fullmatch(r'[A-Za-z]+[0-9]+', generation):
+            # The fast-path names the run directory; look there first so one
+            # unrelated malformed journal elsewhere in playbook-runs cannot hide it.
+            named = sorted((Path(root).resolve() / 'playbook-runs').glob(f'agent-activation-{agent}-{generation}-*'))
+            if len(named) == 1:
+                run = str(named[0].relative_to(Path(root).resolve()))
+        identity = lifecycle_target.resolve(root, agent, generation, run, completed=False,
+                                            recovery=True, use_binding=not bool(generation))
+        run = identity['activation_run']
+        milestones = [r.get('milestone') for r in
+                      lifecycle_target.rows(Path(root).resolve() / run['path'] / 'run.jsonl')
+                      if r.get('event') == 'milestone_fired' and r.get('milestone')]
+        latest = milestones[-1] if milestones else None
+        summary = (f"{run['path']} ({identity['gen']}); latest milestone: {latest or 'none'}; " +
+                   ('Agent Active written, run complete' if run['complete'] else
+                    'Agent Active not yet written (expected: this report runs inside the boot, before it)'))
+        return dict(status='resolved', path=run['path'], generation=identity['gen'], milestones=milestones,
+                    latest_milestone=latest, complete=run['complete'], summary=summary)
+    except Exception as error:
+        return dict(status='unavailable', summary='unresolved: ' + str(error))
 
 
 def observer_main(default_root):

@@ -627,7 +627,7 @@ def _doc_currency_module(source_tree):
     return module
 
 
-def doc_currency_problems(source_tree, build_dir) -> List[str]:
+def doc_currency_problems(source_tree, build_dir, known_uids=None) -> List[str]:
     """AC7 row (a): every path a shipped instruction document names resolves
     INSIDE the box. Runs tropo-check-doc-currency's own scan (one definition)
     over the assembled box; a dead INSTRUCTION reference is a problem, retired
@@ -649,12 +649,22 @@ def doc_currency_problems(source_tree, build_dir) -> List[str]:
     # 2026-09-06: the arm was declared, the gate never reached it). An empty
     # governed set is not "nothing to check": it means the source has no index
     # here, and the row cannot pass on an arm that evaluated nothing.
-    known_uids = set()
-    if hasattr(module, "governed_uids") and hasattr(module, "scan_uids"):
-        known_uids = module.governed_uids(Path(source_tree))
+    # The set may be SUPPLIED (task f015063bf33c): a release built from a commit hands over
+    # the uids its own row provider read AT that commit, so the source tree needs no index
+    # and the release program derives none. Absent a supplied set, the tool resolves it from
+    # the source tree's index exactly as before. Either way an empty set is not a pass.
+    if known_uids is None:
+        known_uids = set()
+        if hasattr(module, "governed_uids") and hasattr(module, "scan_uids"):
+            known_uids = module.governed_uids(Path(source_tree))
+            if not known_uids:
+                problems.append("uid arm evaluated nothing: %s carries no vault/00-index.jsonl, "
+                                "so no token can be classified a governed uid" % source_tree)
+    else:
+        known_uids = set(known_uids)
         if not known_uids:
-            problems.append("uid arm evaluated nothing: %s carries no vault/00-index.jsonl, "
-                            "so no token can be classified a governed uid" % source_tree)
+            problems.append("uid arm evaluated nothing: the caller supplied an empty governed "
+                            "uid set, so no token can be classified a governed uid")
     for rel in files:
         try:
             text = box.read(rel)

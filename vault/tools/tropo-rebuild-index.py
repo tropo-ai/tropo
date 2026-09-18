@@ -355,6 +355,23 @@ _DERIVATION_IMPLEMENTATION_PATHS = {
 }
 
 
+def _is_docs_folder_chrome(relative: Path) -> bool:
+    """Folder-governance chrome inside docs/: markers and sidecars, not documents.
+
+    `.tropo-folder.md` and `*.tropo.md` live under `.tropo-studio/` and DO
+    carry uid frontmatter, so the uid requirement never skipped them (the
+    collector's docstring assumed it did). A marker with a vault mirror was
+    dropped at dedupe; `docs/.tropo-studio/.tropo-folder.md` (c99ca0ee) has
+    none, so it was indexed as a project whose source sits outside every
+    readable home, and each boot inventory that reached it failed with
+    GOVERNED_SOURCE_UNRESOLVED (f015cf27fb52). Folder markers are the
+    import walker's to mirror, never this family's to index.
+    """
+    parts = relative.parts
+    return ('.tropo-studio' in parts or relative.name == '.tropo-folder.md'
+            or relative.name.endswith('.tropo.md'))
+
+
 def _is_canonical_index_source(relative: Path) -> bool:
     """Whether the full rebuild can parse this path into a local index row."""
     parts = relative.parts
@@ -369,8 +386,9 @@ def _is_canonical_index_source(relative: Path) -> bool:
         # 00d776ae W1): the two canonical documents - the Studio Map and the
         # Architecture Review - carry uid frontmatter and must resolve in the
         # index, FTS, orient() and validation. Nested .md included: the Review
-        # lives one directory down (architecture-review-v4/).
-        return True
+        # lives one directory down (architecture-review-v4/). Folder chrome is
+        # not a document (f015cf27fb52).
+        return not _is_docs_folder_chrome(relative)
     if len(parts) == 3 and parts[:2] == ('vault', 'capsules'):
         return (
             relative.name.endswith('.capsule.md')
@@ -3286,14 +3304,17 @@ def collect_docs_records(
     frontmatter. Without this collector they were invisible to index, FTS,
     orient() and validation — the boot digest fingerprint-gates the Map by
     PATH while the index denied it existed. Recursive: the Review lives one
-    directory down. Internal chrome (.tropo-folder.md, *.tropo.md) is
-    skipped by the uid requirement — it carries no uid frontmatter.
+    directory down. Internal chrome (.tropo-folder.md, *.tropo.md) is skipped
+    by path: it DOES carry uid frontmatter, so the uid requirement never
+    skipped it (f015cf27fb52; see _is_docs_folder_chrome).
     """
     out: list[dict[str, Any]] = []
     docs_dir = vault_root / 'docs'
     if not docs_dir.is_dir():
         return out
     for f in sorted(docs_dir.rglob('*.md')):
+        if _is_docs_folder_chrome(f.relative_to(vault_root)):
+            continue
         if _skip_cached_archive_source(f, vault_root, skip_paths):
             continue
         try:
@@ -3426,6 +3447,88 @@ def collect_capsule_records(
             rec['path'] = str(f.relative_to(vault_root))  # v1.69 path-provenance
             out.append(rec)
     return out
+
+
+# ---------------------------------------------------------------------------
+# The collector seam — every source, one enumeration, no writes
+# ---------------------------------------------------------------------------
+
+def collect_all_records(
+    vault_root: Path,
+    skip_paths: Optional[set[str]] = None,
+    errors: Optional[list[str]] = None,
+) -> "tuple[list[dict[str, Any]], int, int]":
+    """Run every collector over `vault_root` and return `(records, discovered, skipped)`.
+
+    THE ENUMERATION OF SOURCES LIVES HERE AND NOWHERE ELSE. `rebuild_index()` calls
+    this; so does the commit-backed row provider (`lib/commit_rows.py`), which runs it
+    over a `git archive` export of a commit rather than over a live Studio. Two callers
+    that each listed the fourteen sources themselves would be one fact with two readers
+    — the family this studio pays most for — and the second list would go stale the
+    first time a fifteenth source is added.
+
+    THIS FUNCTION WRITES NOTHING. Every collector is a pure reader; all writing in
+    `rebuild_index()` is gated behind `apply_writes`, and genesis minting stays there,
+    with its own gates, where it belongs. Running this against an export is therefore
+    safe by construction rather than by care.
+
+    Added 2026-09-16 by talos-t81 for dev-spec f01509d2252a, on Argus A182's ruling:
+    *the surface is the index's own collectors run over the export, not a path list.*
+    No behaviour change — `rebuild_index()` collects exactly what it collected before,
+    in the same order, proven by rebuilding the index across the change and comparing.
+    """
+    source_one, discovered, skipped = collect_vault_files_records(
+        vault_root, skip_paths, errors)
+    remaining, _per_source = collect_remaining_records(vault_root, skip_paths)
+    return source_one + remaining, discovered, skipped
+
+
+def collect_remaining_records(
+    vault_root: Path,
+    skip_paths: Optional[set[str]] = None,
+) -> "list[dict[str, Any]]":
+    """Sources 2 through 14, in `rebuild_index`'s own order.
+
+    SPLIT FROM SOURCE 1 ON PURPOSE, and the purpose is genesis. `rebuild_index()` mints
+    the genesis pair BETWEEN source 1 and source 2, and its idempotence check reads the
+    records collected so far — source 1 only. Folding all fourteen into one call and
+    running genesis after them would widen that check from "no vault-entity under
+    vault/files/" to "no vault-entity anywhere", which is a different question and so a
+    behaviour change. It may even be the better question; it is not this commit's to ask,
+    because this commit's whole claim is that the index comes out byte-identical.
+
+    So the enumeration of the thirteen lives here, once, and `rebuild_index()` calls
+    source 1, then genesis, then this — exactly the order it has always had.
+    """
+    records: list[dict[str, Any]] = []
+    #: Per-source counts, so `rebuild_index()` reports exactly what it always did.
+    counts: dict[str, int] = {}
+
+    def take(name, collected):
+        counts[name] = len(collected)
+        records.extend(collected)
+        return collected
+
+    # Source 2: Studio-root *.md carrying uid frontmatter.
+    take("studio_root", collect_studio_root_records(vault_root, skip_paths))
+    # Source 2d: docs/**/*.md.
+    take("docs", collect_docs_records(vault_root, skip_paths))
+    # Source 3: vault/capsules/*.capsule.md and *.history.md.
+    take("capsule", collect_capsule_records(vault_root, skip_paths))
+    # Source 4: agents/**/*.md, then the .tropo kernel's admitted markdown.
+    take("agents", collect_agents_records(vault_root, skip_paths))
+    take("tropo_kernel", collect_tropo_kernel_records(vault_root, skip_paths))
+    # Sources 5-10: the vault/ families.
+    take("vault_tools", collect_vault_tools_records(vault_root, skip_paths))
+    take("vault_actions", collect_vault_actions_records(vault_root, skip_paths))
+    take("vault_session_agents", collect_vault_session_agents_records(vault_root, skip_paths))
+    take("vault_agents", collect_vault_agents_records(vault_root, skip_paths))
+    take("vault_playbooks", collect_vault_playbooks_records(vault_root, skip_paths))
+    take("vault_skills", collect_vault_skills_records(vault_root, skip_paths))
+    # Sources 11-12: memory entries, studio scope then agent scope.
+    take("studio_memory", collect_studio_memory_records(vault_root, skip_paths))
+    take("agent_memory", collect_agent_memory_records(vault_root, skip_paths))
+    return records, counts
 
 
 # ---------------------------------------------------------------------------
@@ -7959,95 +8062,13 @@ def rebuild_index(
             if isinstance(genesis_path, str):
                 genesis_minted_paths.add(genesis_path)
 
-    # Source 2: Studio-root *.md with uid: frontmatter (v1.15.1 Stream G)
-    studio_root_records = collect_studio_root_records(
-        vault_root, cached_archive_paths,
-    )
-    records.extend(studio_root_records)
-
-    # Source 2d: docs/**/*.md with uid: frontmatter (87788ed2, 00d776ae W1)
-    docs_records = collect_docs_records(vault_root, cached_archive_paths)
-    records.extend(docs_records)
-
-    # Source 3: vault/capsules/*.capsule.md with uid: frontmatter (v1.51 Argus A80 2026-05-23; ADR-045 One Home v1.76 e8d49d3a)
-    # First-class capsule UID queryability per Mike-A80 "fix it right" doctrine.
-    capsule_records = collect_capsule_records(vault_root, cached_archive_paths)
-    records.extend(capsule_records)
-
-    # Source 4: agents/**/*.md with uid: frontmatter (v1.51 Argus A80 2026-05-23)
-    # First-class agents/ substrate queryability — closes the b2c4f01e roadmap finding
-    # the dev-spec validator surfaced after capsule indexing fix.
-    agents_records = collect_agents_records(vault_root, cached_archive_paths)
-    records.extend(agents_records)
-    tropo_kernel_records = collect_tropo_kernel_records(vault_root, cached_archive_paths)
-    records.extend(tropo_kernel_records)
-
-    # Source 5: vault/tools/ .py/.md/.json (v1.56 E.1 Talos T10 2026-05-27)
-    # First-class vault/tools/ indexing per tool.capsule v1.6 §2.5 single-file-truth.
-    vault_tools_records = collect_vault_tools_records(
-        vault_root, cached_archive_paths,
-    )
-    records.extend(vault_tools_records)
-
-    # Source 6: vault/actions/ .md/.json (v1.60 Lane A-migrate Talos T10 2026-05-29)
-    # First-class vault/actions/ indexing per Pillar 1 single-file-truth pattern.
-    vault_actions_records = collect_vault_actions_records(
-        vault_root, cached_archive_paths,
-    )
-    records.extend(vault_actions_records)
-
-    # Source 7: vault/session-agents/ .md (v1.61 Lane S-migrate Talos T11 2026-05-29)
-    # First-class vault/session-agents/ indexing per session-agent.capsule v1.6 §2.5
-    # single-file-truth pattern. Session-agent class definitions live at
-    # vault/session-agents/<uid>.md; each carries YAML frontmatter.
-    vault_session_agents_records = collect_vault_session_agents_records(
-        vault_root, cached_archive_paths,
-    )
-    records.extend(vault_session_agents_records)
-
-    # Source 8: vault/agents/ .md (v1.69 P0.6 Talos T14 2026-06-11)
-    # First-class vault/agents/ indexing per agent.capsule v2.0 unified-entry shape.
-    # Unified agent entries live at vault/agents/<uid>.md (type:agent); created by the
-    # v1.69 per-agent migration. Directory may be absent pre-migration — skip silently.
-    vault_agents_records = collect_vault_agents_records(
-        vault_root, cached_archive_paths,
-    )
-    records.extend(vault_agents_records)
-
-    # Source 9: vault/playbooks/ .md (v1.69 P0.6 Talos T14 2026-06-11)
-    # First-class vault/playbooks/ indexing per playbook.capsule unification.
-    # Unified playbook entries live at vault/playbooks/<uid>.md (type:playbook); created
-    # by the v1.69 S2 move. Directory may be absent pre-migration — skip silently.
-    vault_playbooks_records = collect_vault_playbooks_records(
-        vault_root, cached_archive_paths,
-    )
-    records.extend(vault_playbooks_records)
-
-    # Source 10: vault/skills/ .md (v1.74 Talos T20 2026-06-21)
-    # First-class vault/skills/ indexing per how-to.capsule unification.
-    # Unified skill entries live at vault/skills/<uid>.md (type:how-to).
-    vault_skills_records = collect_vault_skills_records(
-        vault_root, cached_archive_paths,
-    )
-    records.extend(vault_skills_records)
-
-    # Source 11: .tropo-studio/memory/entries/*.md (v1.79 Memory Sovereignty Talos T24 2026-07-03)
-    # Studio-scope memory entries written via tropo-memory-write skill. Previously unscanned;
-    # rebuild wiped manually-added index rows making the skill's manual-fallback instruction
-    # futile. Fix: first-class scan so every rebuild registers studio-scope pins. (event 00005467)
-    studio_memory_records = collect_studio_memory_records(
-        vault_root, cached_archive_paths,
-    )
-    records.extend(studio_memory_records)
-
-    # Source 12: agents/*/.tropo-capsule/memory/entries/*.md (v1.79 Memory Sovereignty Talos T24 2026-07-03)
-    # Agent-scope memory entries. Excluded from collect_agents_records() by design (.tropo-capsule
-    # skip). This dedicated scanner targets only the memory/entries/ leaf — no workspace bleed.
-    # Symmetric fix to Source 11. (event 00005467)
-    agent_memory_records = collect_agent_memory_records(
-        vault_root, cached_archive_paths,
-    )
-    records.extend(agent_memory_records)
+    # Sources 2 through 14 — the enumeration lives in collect_remaining_records(),
+    # which lib/commit_rows.py also runs over a git-archive export of a commit
+    # (dev-spec f01509d2252a, activation f01593a569d5). Two copies of this list is
+    # the one-fact-two-readers family; source 1 and genesis stay above, untouched,
+    # so the order and the genesis idempotence check are exactly what they were.
+    _remaining, _source_counts = collect_remaining_records(vault_root, cached_archive_paths)
+    records.extend(_remaining)
 
     # A valid cache can only skip paths it already knows.  If a newly scanned
     # local source now routes to archive (new file or current→archive
@@ -8130,22 +8151,22 @@ def rebuild_index(
 
     print(f'\nFiles discovered (vault/files/): {files_discovered}')
     print(f'Archived files skipped by verified cache: {len(cached_archive_paths)}')
-    print(f'Studio-root records (Stream G): {len(studio_root_records)}')
-    print(f'Capsule records (v1.51 first-class): {len(capsule_records)}')
-    print(f'Agents records (v1.51 first-class): {len(agents_records)}')
+    print(f'Studio-root records (Stream G): {_source_counts["studio_root"]}')
+    print(f'Capsule records (v1.51 first-class): {_source_counts["capsule"]}')
+    print(f'Agents records (v1.51 first-class): {_source_counts["agents"]}')
     _k_admitted, _k_skipped = _tropo_kernel_sources(vault_root)
     print(
         f'Kernel doctrine records (.tropo/, ADR-064): '
-        f'{len(tropo_kernel_records)} ({len(_k_skipped)} skipped: no governed uid)'
+        f'{_source_counts["tropo_kernel"]} ({len(_k_skipped)} skipped: no governed uid)'
     )
-    print(f'Vault/tools records (v1.56 E.1): {len(vault_tools_records)}')
-    print(f'Vault/actions records (v1.60 A-migrate): {len(vault_actions_records)}')
-    print(f'Vault/session-agents records (v1.61 Lane S-migrate): {len(vault_session_agents_records)}')
-    print(f'Vault/agents records (v1.69 P0.6): {len(vault_agents_records)}')
-    print(f'Vault/playbooks records (v1.69 P0.6): {len(vault_playbooks_records)}')
-    print(f'Vault/skills records (v1.74): {len(vault_skills_records)}')
-    print(f'Studio memory records (v1.79): {len(studio_memory_records)}')
-    print(f'Agent memory records (v1.79): {len(agent_memory_records)}')
+    print(f'Vault/tools records (v1.56 E.1): {_source_counts["vault_tools"]}')
+    print(f'Vault/actions records (v1.60 A-migrate): {_source_counts["vault_actions"]}')
+    print(f'Vault/session-agents records (v1.61 Lane S-migrate): {_source_counts["vault_session_agents"]}')
+    print(f'Vault/agents records (v1.69 P0.6): {_source_counts["vault_agents"]}')
+    print(f'Vault/playbooks records (v1.69 P0.6): {_source_counts["vault_playbooks"]}')
+    print(f'Vault/skills records (v1.74): {_source_counts["vault_skills"]}')
+    print(f'Studio memory records (v1.79): {_source_counts["studio_memory"]}')
+    print(f'Agent memory records (v1.79): {_source_counts["agent_memory"]}')
     print(f'Mounted-vault shard records (v1.84 c6f6bea4): {len(mounted_records)} '
           f'({reused_count} shard(s) reused, {derived_count} re-derived, '
           f'{len(cannot_compose)} cannot-compose)')

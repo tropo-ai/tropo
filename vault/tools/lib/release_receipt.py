@@ -74,9 +74,30 @@ V2_ADDED_FIELDS = frozenset(
 )
 V2_RECEIPT_FIELDS = RECEIPT_FIELDS | V2_ADDED_FIELDS
 
+#: What a v3 receipt binds on top of v1 (dev-spec f01509d2252a AC9, Argus A183 ruling 2).
+#:
+#: The release is a folder built from a locked commit, so the receipt names that
+#: commit and the proof's two digests instead of an activation, run and fan-in that
+#: no longer exist. Its world side is `public_asset_observations`: the sha each public
+#: location served back, which the validator compares against `zip_sha256`. The
+#: publisher observes that number; it never copies it from the proof, because a
+#: copied number cannot disagree with the proof it came from.
+V3_ADDED_FIELDS = frozenset(
+    {
+        "release_entry_uid",
+        "release_commit",
+        "zip_sha256",
+        "content_sha256",
+        "public_asset_observations",
+        "transaction_id",
+    }
+)
+V3_RECEIPT_FIELDS = RECEIPT_FIELDS | V3_ADDED_FIELDS
+
 #: v1 receipts stay readable forever; nothing new is written at v1.
 SCHEMA_VERSION_V1 = "1.0.0"
 SCHEMA_VERSION_V2 = "2.0.0"
+SCHEMA_VERSION_V3 = "3.0.0"
 
 _SEMVER_CORE = r"(?:0|[1-9][0-9]*)"
 _SEMVER_IDENTIFIER = r"(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)"
@@ -720,7 +741,48 @@ def validate_release_receipt_v2(value: Any) -> dict[str, Any]:
     if not isinstance(value["transaction_id"], str) or not value["transaction_id"]:
         raise ReleaseReceiptError("transaction_id must be a non-empty string")
 
-    observations = value["public_asset_observations"]
+    _validate_observations(value["public_asset_observations"], value["package_sha256"])
+    return dict(value)
+
+
+def validate_release_receipt_v3(value: Any) -> dict[str, Any]:
+    """Validate a v3 receipt: the v1 contract plus the release folder's proof.
+
+    Same reuse as v2: the v1 fields are validated by the v1 validator, and the
+    observations by the one loop both schemas share, against `zip_sha256` here.
+    """
+    if not isinstance(value, dict):
+        raise ReleaseReceiptError("release receipt must be a JSON object")
+    actual = set(value)
+    if actual != V3_RECEIPT_FIELDS:
+        raise ReleaseReceiptError(
+            "v3 release receipt fields differ from contract "
+            f"(missing={sorted(V3_RECEIPT_FIELDS - actual)}, "
+            f"unknown={sorted(actual - V3_RECEIPT_FIELDS)})"
+        )
+    if value.get("schema_version") != SCHEMA_VERSION_V3:
+        raise ReleaseReceiptError(
+            f"schema_version must equal {SCHEMA_VERSION_V3!r} for a v3 receipt"
+        )
+    core = {k: v for k, v in value.items() if k in RECEIPT_FIELDS}
+    core["schema_version"] = SCHEMA_VERSION
+    validate_release_receipt(core)
+    if not isinstance(value["release_entry_uid"], str) or not is_governed_uid_shape(
+            value["release_entry_uid"]):
+        raise ReleaseReceiptError("release_entry_uid must be a governed uid")
+    if not re.fullmatch(r"[0-9a-f]{40}", str(value["release_commit"])):
+        raise ReleaseReceiptError("release_commit must be a full 40-hex commit sha")
+    for field in ("zip_sha256", "content_sha256"):
+        if not isinstance(value[field], str) or not SHA256_RE.fullmatch(value[field]):
+            raise ReleaseReceiptError(f"{field} must be a sha-256 hex digest")
+    if not isinstance(value["transaction_id"], str) or not value["transaction_id"]:
+        raise ReleaseReceiptError("transaction_id must be a non-empty string")
+    _validate_observations(value["public_asset_observations"], value["zip_sha256"])
+    return dict(value)
+
+
+def _validate_observations(observations: Any, expected_sha256: str) -> None:
+    """Every public location was downloaded, hashed, and served the expected bytes."""
     if not isinstance(observations, list) or not observations:
         raise ReleaseReceiptError(
             "public_asset_observations must list at least one downloaded "
@@ -739,15 +801,14 @@ def validate_release_receipt_v2(value: Any) -> dict[str, Any]:
         _validate_asset_url(entry["url"])
         if not SHA256_RE.fullmatch(str(entry["observed_sha256"])):
             raise ReleaseReceiptError("observed_sha256 must be a sha-256 hex digest")
-        if entry["observed_sha256"] != value["package_sha256"]:
+        if entry["observed_sha256"] != expected_sha256:
             raise ReleaseReceiptError(
                 f"public asset at {entry['url']} hashed to "
                 f"{str(entry['observed_sha256'])[:12]} but the package is "
-                f"{value['package_sha256'][:12]}. Silent divergence between "
+                f"{str(expected_sha256)[:12]}. Silent divergence between "
                 f"what shipped and what is downloadable is not allowed: the "
                 f"canonical asset and every mirror must be the same bytes."
             )
-    return dict(value)
 
 
 def validate_any_release_receipt(value: Any) -> dict[str, Any]:
@@ -763,6 +824,8 @@ def validate_any_release_receipt(value: Any) -> dict[str, Any]:
     """
     if isinstance(value, dict) and value.get("schema_version") == SCHEMA_VERSION_V2:
         return validate_release_receipt_v2(value)
+    if isinstance(value, dict) and value.get("schema_version") == SCHEMA_VERSION_V3:
+        return validate_release_receipt_v3(value)
     return validate_release_receipt(value)
 
 

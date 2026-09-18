@@ -957,30 +957,17 @@ class TheShadowJudgeReadsTheFrozenSelection(unittest.TestCase):
 class TheDoorsAreWired(unittest.TestCase):
     """Cases 28 (wiring half), 29 and 33."""
 
-    def test_the_fire_door_asks_the_frozen_policy_check_before_the_gate(self):
-        fire = _function_source(PUBLISH, "require_ac7_receipt_set")
-        self.assertIn("release_applicability.frozen_policy_refusal(", fire)
-        self.assertIn("if frozen_refusal:\n            raise PublishError(frozen_refusal)", fire,
-                      "the check is asked AND its answer refuses the fire")
-        self.assertIn("release_verify.assert_policy_unchanged(bound_mapping, selection)", fire)
-        self.assertLess(fire.index("frozen_policy_refusal("), fire.index("assert_ready_to_publish("))
-        self.assertLess(fire.index("active_frozen_payload("), fire.index("frozen_policy_refusal("))
 
     def test_the_freeze_retry_asks_the_same_helper(self):
         decide = _function_source(FREEZE, "decide")
         self.assertIn("release_applicability.frozen_policy_refusal(", decide)
 
-    def test_the_fire_prints_the_grouped_disclosure_and_the_derived_summary(self):
-        fire = _function_source(PUBLISH, "require_ac7_receipt_set")
-        self.assertIn("release_verify.disclosure_lines(resolved)", fire)
-        self.assertIn("release_verify.verdict_summary(resolved, package_sha256)", fire)
 
     def test_neither_door_says_four_instruments_any_more(self):
         """The immutable frozen event's own note included (sa.skeptic record 152 P2):
         `_frozen_event_body` wrote 'all four instrument receipts' under a policy
         that had just excluded some of them."""
-        for path, name in ((PUBLISH, "require_ac7_receipt_set"), (FREEZE, "decide"),
-                           (FREEZE, "_frozen_event_body")):
+        for path, name in ((FREEZE, "decide"), (FREEZE, "_frozen_event_body")):
             source = _function_source(path, name)
             self.assertNotIn("four instruments passed", source, path.name)
             self.assertNotIn("all four instrument", source, path.name)

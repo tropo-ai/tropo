@@ -22,8 +22,9 @@ schema_version: 2
 ---
 
 Release Coupling (dev-spec fbe50871, Mike-locked 2026-07-13). Closes cf84697d:
-build and publish become ONE flow with exactly two release gestures — Mike signs
-(existing gate, action_human_signoff) and Mike fires the single public act.
+build and publish become ONE flow with exactly two release gestures. Since dev-spec
+f01509d2252a AC9 they are: Mike names a commit and one command builds the release folder
+(tropo-release-folder.py), and Mike's terminal yes fires the single public act.
 
 Distinct, by design, from the federation tool `tropo-publish.py` — different
 concern entirely (this is the OS release channel: GitHub + Supabase + the update
@@ -31,9 +32,15 @@ manifest; federation publish is a different mechanism for a different substrate)
 
 STATE MACHINE (binding, per the dev-spec body):
 
+  The input contract is version -> release folder -> proof (dev-spec f01509d2252a
+  AC9): <releases>/v<version>/ holds the zip, packing-list.jsonl and release-proof.json
+  that tropo-release-folder.py built from a locked commit, and nothing here reads an
+  activation, pipeline run, receipt set or scorecard input.
+
   STAGE (automated, idempotent, PRIVATE):
-    - gate: require_release_authorization(require_human_signoff=True, version=...)
-    - rsync build output -> the staged clone (preserve-list; would-delete printed;
+    - the proof's zip_sha256 matches the zip, re-checked just before unpacking
+    - the publish clone is reset to the live remote main
+    - rsync the unpacked zip -> the staged clone (preserve-list; would-delete printed;
       refuse on non-allowlisted deletion)
     - CHANGELOG equality assert (staged clone vs argo-os's own CHANGELOG.md)
     - local commit + tag
@@ -41,11 +48,11 @@ STATE MACHINE (binding, per the dev-spec body):
     - state file {staged_sha, tag, version, staged_at}
     - EDGE SUMMARY -> STAGED, stop. Nothing public happened.
 
-  preflight --version <v> --activation-uid <uid> (S3 AC1/AC2, 176a8995 -- no TTY, asks nothing):
+  preflight --version <v> (S3 AC1/AC2, 176a8995 -- no TTY, asks nothing):
     - runs the pre-outward-fire phase of the ONE gate roster
       (tropo-release-preflight.py PRE_OUTWARD_FIRE_ROSTER): staged state,
       pinned remote, read-only `git ls-remote` + https credential probe,
-      AC7 receipt set + release_entry_uid, authorization + CHANGELOG, zip +
+      fire-proof (tropo-release-folder.py --verify on the folder), zip +
       sealed notes, release entry, gh auth, Supabase credentials, badge target
     - every gate is reported; any refusal -> exit 2 (operational -> 3), with
       the cure named. Green means the fire cannot refuse on a precondition.
@@ -54,7 +61,7 @@ STATE MACHINE (binding, per the dev-spec body):
 
   --fire (gesture 2 -- TTY-only, default NO):
     - PREFLIGHT (above) — red stops here, before anyone is asked
-    - re-run the SAME outward gate (composition law 1: one gate, consulted twice)
+    - the terminal yes, recorded as operator_confirmed in the folder's saga journal
     - HEAD == staged_sha, else STALE-STAGE refuse (restage cure named)
     - restore push URL -> push main + tags -> re-disable push URL
     - gh release create + zip asset
@@ -84,6 +91,7 @@ with a live remote check.
 from __future__ import annotations  # PEP 604 `X | None` annotations on py3.9
 import argparse
 import fcntl
+import hashlib
 import importlib.util
 import json
 import os
@@ -93,6 +101,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.error
@@ -173,41 +182,154 @@ def _load_vault_lib(module_name, file_name):
     existing = sys.modules.get(module_name)
     if existing is not None:
         return existing
-    spec = importlib.util.spec_from_file_location(
-        module_name, Path(__file__).resolve().with_name("lib") / file_name)
+    lib_path = Path(__file__).resolve().with_name("lib") / file_name
+    # One class identity per file (metis-g134, v1.98 fire, 2026-09-15). The
+    # helpers loaded here (release_applicability) reach the same files through
+    # `from lib import release_verify`; a second load of one file makes two
+    # `ClaimSelection` classes, and `policy_binding`'s isinstance check then
+    # refuses a valid selection with "needs an evaluated ClaimSelection, got
+    # ClaimSelection". Reuse the already-imported module object when it is this
+    # exact file, and register a fresh load under the `lib.` name so the lazy
+    # imports downstream resolve to the same object.
+    shared_name = "lib." + file_name[: -len(".py")]
+    shared = sys.modules.get(shared_name)
+    if shared is not None:
+        try:
+            same_file = Path(getattr(shared, "__file__", "")).resolve() == lib_path
+        except (OSError, ValueError):
+            same_file = False
+        if same_file:
+            sys.modules[module_name] = shared
+            return shared
+    spec = importlib.util.spec_from_file_location(module_name, lib_path)
     if spec is None or spec.loader is None:
         raise ImportError(f"{file_name} could not be loaded")
     module = importlib.util.module_from_spec(spec)
     sys.modules[module_name] = module
     spec.loader.exec_module(module)
+    sys.modules.setdefault(shared_name, module)
     return module
 
 
-# Stage-6 AC7: the four-instrument receipt set is the sole Verify authority.
-release_verify = _load_vault_lib("tropo_publish_release_verify", "release_verify.py")
 #: The one sealed-briefing reader, shared with both build paths (f015be3da939 item 1).
 briefing_notes = _load_vault_lib("tropo_publish_briefing_notes", "briefing_notes.py")
+# verify-only still resolves a release run by version; promote, stage and fire do not.
 release_package = _load_vault_lib("tropo_publish_release_package", "release_package.py")
-# F1 step 5b: the fire door asks the gate for the run's BOUND selection through
-# the same helper the freeze door uses, so the two live gates cannot disagree.
-release_applicability = _load_vault_lib("tropo_publish_release_applicability",
-                                        "release_applicability.py")
-# AC5 (cb194126): the finalizer mirrors its published event into the run journal,
-# so it needs the same assertion closure uses to read that journal back.
-release_closure = _load_vault_lib("tropo_publish_release_closure", "release_closure.py")
 # S3 AC4 (176a8995): the site's pinned identity (deploy repo, branch, badge
 # path, served endpoint) lives in release_site; the badge adapter reads it
 # from there rather than carrying a second copy.
 release_site = _load_vault_lib("tropo_publish_release_site", "release_site.py")
-# AC4: the canonical scorecard producer/reader contract. cmd_fire READS the
-# card this module names; it does not write one of its own.
-release_metrics = _load_vault_lib("tropo_publish_release_metrics", "release_metrics.py")
 
 _TROPO_SCRIPTS = tropo_roots.STUDIO_ROOT / ".tropo" / "scripts"
 if str(_TROPO_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(_TROPO_SCRIPTS))
-from lib.release_authorization import require_release_authorization, ReleaseAuthorizationError  # noqa: E402
 from lib._identity import _load_fm  # noqa: E402
+
+# ── f01509d2252a AC9: the input contract is version, then folder, then proof ──
+#
+# The release is a folder tropo-release-folder.py built from a locked commit: the zip,
+# packing-list.jsonl and release-proof.json. promote, stage and fire resolve that
+# folder from --version and read nothing else about the release: no activation, no
+# pipeline run, no receipt set, no scorecard inputs. The gates that read the world stay.
+PROOF_FILE_NAME = "release-proof.json"
+RELEASE_FOLDER_TOOL = Path(__file__).resolve().with_name("tropo-release-folder.py")
+OLD_SIGNATURE_CURE = (
+    "the publisher reads the release folder now and takes no --activation-uid. Build the "
+    "folder: python3 vault/tools/tropo-release-folder.py --plan <plan-uid>; then publish: "
+    "python3 vault/tools/tropo-publish-release.py promote --version <X.Y.Z>")
+
+
+def _release_folder(version: str) -> Path:
+    return tropo_roots.RELEASES_DIR / f"v{version}"
+
+
+def _folder_zip(version: str) -> Path:
+    return _release_folder(version) / f"tropo-os-v{version}.zip"
+
+
+def _refuse_old_signature(args) -> None:
+    """An --activation-uid caller (the orchestrator's old publish legs) is named, not obeyed."""
+    if getattr(args, "activation_uid", None):
+        raise PublishError(OLD_SIGNATURE_CURE)
+
+
+def _unrunnable_checks(proof: dict) -> list:
+    """Check ids in this proof whose verdict is `could-not-run` (amendment row 19).
+
+    NOT `blind`. A blind verdict means the check RAN and honestly reported that it cannot
+    discriminate in this situation — the build-day check on a build made on the commit's
+    own date is the case it was written for. `could-not-run` means the check never
+    executed. The two are one word apart in a proof and opposite in meaning, so the
+    distinction is drawn here once rather than at each reader.
+    """
+    return sorted(str(c.get("id") or "?") for c in (proof.get("checks") or [])
+                  if str(c.get("verdict") or "") == "could-not-run")
+
+
+def _require_proof(version: str, *, for_publication: bool = True) -> dict:
+    """The folder's proof, refused unless its zip_sha256 is the zip's bytes right now.
+
+    AND, for anything on the path to public, refused when the proof carries a
+    `could-not-run` verdict — amendment row 19 clause 3, ratified by Argus A183 at
+    `evt_b51c083be28ac6fe_00000990`.
+
+    WHY THIS EXISTS AS CODE AND NOT AS A SENTENCE. Row 19 clause 1 lets a check that
+    cannot run for a fact about the MACHINE record its verdict and not stop the build —
+    pytest absent is not the box's fault. Clause 3 is where the strictness went instead:
+    such a proof is not shippable, rebuild on a machine that can run every check. The
+    director's view was that clause 3 needed no gate, because RELEASING.md states it and
+    the release owner reads the proof before promote. Metis G136, verifying as non-author,
+    answered that clause 3 was then declared and not wired: no reader of `could-not-run`
+    existed in this tool, so a proof carrying one would publish.
+
+    She is right, and the reason is this session's whole theme. A rule whose only reader is
+    a human remembering to look is the first face of the declared-but-not-wired family, and
+    "does any check say could-not-run" is mechanically decidable — a shape question, not a
+    truth question, which is exactly what a deterministic gate is allowed to assert. The
+    doc line is written too; the two are complementary, not alternatives.
+
+    `for_publication=False` is the one exemption and it is named at its call site:
+    `verify-only` records remote proof for a release that is ALREADY public, so refusing
+    there would block recording what actually happened rather than prevent anything.
+    """
+    if not version:
+        raise PublishError("Name --version X.Y.Z; the release folder is resolved from it.")
+    folder = _release_folder(version)
+    proof_path = folder / PROOF_FILE_NAME
+    if not proof_path.is_file():
+        raise PublishError(
+            f"no {PROOF_FILE_NAME} in {folder}: nothing proves what this folder's zip holds, "
+            f"so it is not publishable. Build it: python3 vault/tools/tropo-release-folder.py "
+            f"--plan <plan-uid>")
+    try:
+        proof = json.loads(proof_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise PublishError(f"{proof_path} is unreadable ({exc}); rebuild the folder") from exc
+    if str(proof.get("version") or "") != version:
+        raise PublishError(f"{proof_path} proves version {proof.get('version')!r}, not {version!r}")
+    zip_path = _folder_zip(version)
+    if not zip_path.is_file():
+        raise PublishError(f"{PROOF_FILE_NAME} is present but {zip_path} is not; rebuild the folder")
+    digest = hashlib.sha256()
+    with zip_path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    if digest.hexdigest() != proof.get("zip_sha256"):
+        raise PublishError(
+            f"{zip_path} hashes to {digest.hexdigest()[:12]} but {PROOF_FILE_NAME} records "
+            f"{str(proof.get('zip_sha256'))[:12]}: these bytes are not the ones the proof "
+            f"checked. Rebuild the folder with tropo-release-folder.py; never edit the proof.")
+    if for_publication:
+        unrunnable = _unrunnable_checks(proof)
+        if unrunnable:
+            raise PublishError(
+                f"{proof_path} records {len(unrunnable)} check(s) that could not run: "
+                f"{', '.join(unrunnable)}. A proof carrying a could-not-run is not "
+                f"shippable (amendment row 19): the box may be fine, but this proof does "
+                f"not say so, because that check never executed. Rebuild the folder on a "
+                f"machine that can run every check — the verdict's detail names what was "
+                f"missing — then publish. Never edit the proof.")
+    return proof
 
 # Community/repo-only files preserved across every stage rsync — never deleted even
 # though they don't come from the ship-scoped vault extract. Enumerated in the SOP;
@@ -691,52 +813,26 @@ def verify_transfer_bundle(version: str, payload_dir: Path, expected_sha256: str
     return actual
 
 
-def reconstruct_build_dir(version: str, zip_path: Path, builds_root: Path) -> Path:
-    """Unpack a verified hand-back into the canonical box directory stage consumes.
+def _unpack_proven_zip(zip_path: Path, target: Path) -> Path:
+    """Unpack a proof-matched release zip for stage, restoring every member's mode.
 
-    A149's NO-GO, and it was a real functional gap rather than a test gap: receive
-    verified the digest and copied the zip to dist/, but cmd_stage stages the
-    UNPACKED box at builds/tropo-os-v<version>/ and exits 3 when it is absent. A
-    hand-back that verifies and then cannot stage has moved the artefact and not
-    the release.
-
-    Extraction is guarded because the bytes arrive from another host:
-      - every member must live under the single expected box root, so a bundle
-        carrying a second tree cannot quietly place files elsewhere;
-      - no absolute paths and no `..` traversal, so a crafted archive cannot
-        escape builds/ and write into the studio.
-    Both refuse rather than skipping the member — a hand-back is verified bytes or
-    it is nothing, and silently dropping part of a box would stage an incomplete
-    release that still passed its digest check.
+    The folder's zip has no box root and no directory entries: members sit at the top,
+    each carrying its git blob's mode in external_attr. A plain extractall drops the
+    mode, and the next commit in the public clone would strip every executable bit.
+    Traversing or absolute names refuse rather than skip, because a partial box that
+    stages is worse than no stage.
     """
-    expected_root = f"tropo-os-v{version}"
-    target = builds_root / expected_root
+    target.mkdir(parents=True, exist_ok=False)
     with zipfile.ZipFile(zip_path) as box:
-        names = [n for n in box.namelist() if not n.endswith("/")]
-        if not names:
-            raise PublishError(f"handed-back package {zip_path} is empty")
-        for name in names:
-            member = Path(name)
+        for info in box.infolist():
+            member = Path(info.filename)
             if member.is_absolute() or ".." in member.parts:
-                raise PublishError(
-                    f"refusing to unpack {name!r} from the hand-back: absolute or "
-                    f"traversing paths could write outside {builds_root}"
-                )
-            if member.parts[0] != expected_root:
-                raise PublishError(
-                    f"handed-back package contains {member.parts[0]!r} but this "
-                    f"release expects a single {expected_root!r} box root; refusing "
-                    f"to unpack a bundle whose shape is not the one stage consumes"
-                )
-        if target.exists():
-            shutil.rmtree(target)
-        builds_root.mkdir(parents=True, exist_ok=True)
-        box.extractall(builds_root)
-    if not target.is_dir():
-        raise PublishError(
-            f"unpack produced no {target} — stage would exit 3 on the next line"
-        )
-    print(f"  ✓ Box reconstructed at {target} ({len(names)} files)")
+                raise PublishError(f"refusing to unpack {info.filename!r} from {zip_path}: "
+                                   f"absolute or traversing paths could write outside {target}")
+            box.extract(info, target)
+            mode = (info.external_attr >> 16) & 0o777
+            if mode and not info.is_dir():
+                os.chmod(target / member, mode)
     return target
 
 
@@ -1088,42 +1184,6 @@ def _emit_published_event(data: dict) -> None:
     )
 
 
-def _release_entry_uid_for(identity) -> str:
-    """The release entry this run publishes, read from its activation."""
-    runtime = _load_pipeline_runtime()
-    activation = runtime.read_vault_entry(identity.activation_uid) or {}
-    uid = str((activation.get("frontmatter") or {}).get("release_entry_uid") or "")
-    if not uid:
-        raise PublishError(
-            f"activation {identity.activation_uid} names no release_entry_uid, "
-            f"so the receipt cannot bind the entry this release publishes"
-        )
-    return uid
-
-
-def _initiate_release_closure(ac7_context: dict, receipt_sha256: str) -> dict:
-    """Invoke the real closure saga. Never raise past the public act.
-
-    Everything before this point could refuse and leave the world unchanged.
-    Nothing after it can: the release is public. So a closure failure is
-    reported as PUBLIC AND OPEN with the exact retry, rather than raised —
-    an exception here would read as "the release failed" when the release
-    succeeded and only the bookkeeping is behind.
-    """
-    identity = ac7_context["identity"]
-    runtime = _load_pipeline_runtime()
-    try:
-        result = runtime.action_close_release(
-            identity.activation_uid, "tropo-publish-release.py",
-            receipt_sha256=receipt_sha256,
-            transaction_id=ac7_context["transaction_id"],
-        )
-        return {"ok": True, "closed": result.get("closed"),
-                "recovered": result.get("recovered")}
-    except Exception as exc:  # noqa: BLE001 -- publication already happened
-        return {"ok": False, "detail": f"{type(exc).__name__}: {exc}"}
-
-
 def _github_asset_url(version: str) -> str:
     return (f"https://github.com/{release_receipt.REPOSITORY}/releases/download/"
             f"v{version}/tropo-os-v{version}.zip")
@@ -1226,13 +1286,11 @@ def _validated_receipt_observation(
     ) != expected_release_fields:
         raise PublishError("release object observation fields differ from contract")
     if ac7_context is not None:
-        # BLOCKER 3: a v2 receipt binds the bytes and the identity chain.
-        # cmd_fire already resolved both to pass the AC7 gate and then threw
-        # them away, so the receipt it wrote could not be checked against
-        # anything afterwards.
-        identity = ac7_context["identity"]
-        package_sha256 = ac7_context["package_sha256"]
-        observations = observe_published_assets(version, package_sha256)
+        # f01509d2252a AC9: a v3 receipt binds the release folder's proof. Its world
+        # side is the sha each public location served back, compared against the
+        # proof's zip_sha256; the number is observed, never copied from the proof.
+        proof = ac7_context["proof"]
+        observations = observe_published_assets(version, proof["zip_sha256"])
         core = release_receipt.make_release_receipt(
             version=version,
             tag=tag,
@@ -1248,21 +1306,18 @@ def _validated_receipt_observation(
             verify_live_at=_utc_timestamp(),
         )
         core.update({
-            "schema_version": release_receipt.SCHEMA_VERSION_V2,
-            "release_plan_uid": identity.plan_uid,
+            "schema_version": release_receipt.SCHEMA_VERSION_V3,
             "release_entry_uid": ac7_context["release_entry_uid"],
-            "release_activation_uid": identity.activation_uid,
-            "release_pipeline_run_uid": identity.run_uid,
-            "activation_root_uid": identity.root_uid,
-            "fan_in_digest": identity.fan_in_digest,
-            "package_sha256": package_sha256,
+            "release_commit": proof["release_commit"],
+            "zip_sha256": proof["zip_sha256"],
+            "content_sha256": proof["content_sha256"],
             "public_asset_observations": observations,
             "transaction_id": ac7_context["transaction_id"],
         })
         try:
-            return release_receipt.validate_release_receipt_v2(core)
+            return release_receipt.validate_release_receipt_v3(core)
         except release_receipt.ReleaseReceiptError as exc:
-            raise PublishError(f"v2 release receipt is invalid: {exc}") from exc
+            raise PublishError(f"v3 release receipt is invalid: {exc}") from exc
 
     try:
         return release_receipt.make_release_receipt(
@@ -1284,197 +1339,6 @@ def _validated_receipt_observation(
         )
     except release_receipt.ReleaseReceiptError as exc:
         raise PublishError(f"release observations are invalid: {exc}") from exc
-
-
-def _run_journal_folder(ac7_context: dict | None) -> Path | None:
-    """Absolute run folder for the release run being finalized, or None.
-
-    The identity is already in hand — both callers of the finalizer receive
-    ac7_context and it carries `identity.run_uid` — but the run_folder lookup
-    itself lived ~250 lines away in the verify path, which is why the published
-    event reached the bus and not the journal.
-    """
-    if not ac7_context:
-        return None
-    identity = ac7_context.get("identity")
-    run_uid = getattr(identity, "run_uid", None)
-    if not run_uid:
-        return None
-    runtime = _load_pipeline_runtime()
-    run_entry = runtime.read_vault_entry(run_uid) or {}
-    run_folder = str((run_entry.get("frontmatter") or {}).get("run_folder") or "")
-    if not run_folder:
-        return None
-    return Path(tropo_roots.STUDIO_ROOT) / run_folder
-
-
-def _render_scorecard_so_far(run_folder: "Path | None") -> None:
-    """§1's render half: print the pre-handoff state beside the ask."""
-    if run_folder is None:
-        print("  · scorecard-so-far: no run folder resolved for this release "
-              "(nothing rendered)", flush=True)
-        return
-    path = run_folder / "scorecard-so-far.json"
-    if not path.is_file():
-        print(f"  · scorecard-so-far: ABSENT at {path} — the orchestrator "
-              f"writes it before handoff; proceeding without it", flush=True)
-        return
-    try:
-        card = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        print(f"  · scorecard-so-far: unreadable ({exc}) — proceeding", flush=True)
-        return
-    print("  · scorecard-so-far: %s journal rows seen at %s (saga %s)"
-          % (card.get("journal_rows_seen"), card.get("written_at"),
-             card.get("saga_id")), flush=True)
-
-
-def _record_verify_only_invoked(version: str, reason: str,
-                                run_folder: "Path | None") -> None:
-    """3d8d4351 §6: the verify-only path journals its invocation.
-
-    No run-resolving publish path escapes measurement. Machine-authored
-    (engine uid + invoked_via marker) per the §2/§4 authorship rule; the
-    counted reader is the v2 tally. Best-effort: a journaling failure must
-    never block a verification.
-    """
-    try:
-        runtime = _load_pipeline_runtime()
-        if run_folder is not None:
-            runtime.append_event(run_folder, runtime.make_event(
-                event="tropo.release.verify_only_invoked",
-                actor="4e8d1c60",
-                data={
-                    "saga_id": _saga().saga_id_for(run_folder.name),
-                    "pipeline_run_uid": run_folder.name,
-                    "invocation_uid": __import__("secrets").token_hex(4),
-                    "version": version,
-                    "reason": reason,
-                    "invoked_via": "verify-only",
-                }))
-    except Exception as exc:
-        print(f"WARN: verify_only_invoked journaling failed (non-blocking): {exc}",
-              file=sys.stderr)
-
-
-def _record_fire_authorized(ac7_context: dict) -> None:
-    """v1.91 S2 AC1/AC5 (3fb41c99): the moment the TTY confirm returns yes.
-
-    Argus A154's honest-emit-point ruling: `fire_authorized` is the
-    AUTHORIZATION half of the saga, declared with no writer (same shape as
-    `package_superseded`). This is the one place the fact becomes true --
-    not the rehearsal scorecard builder, which constructs SYNTHETIC
-    principal_inputs and would put a rehearsal on the permanent record.
-
-    `actor` resolves to "mike": `_confirm_tty` refuses outright when stdin
-    is not a real TTY (no silent auto-confirm), which is this tool's only
-    signal a human is present, and every other human-gated act in this
-    studio (tropo-lineage.py `--by mike`, et al.) uses the same convention.
-    `approval_uid` is minted fresh -- it identifies THIS yes, not a lookup
-    against something recorded earlier.
-
-    Best-effort: a failure here must never block the fire itself (the
-    public act this event merely records), matching
-    `_mirror_published_event_to_journal`'s own recoverable-by-rerun stance.
-    Idempotent per the declared cardinality ("once per active package"):
-    skips if this package_sha256 already has one on the record.
-    """
-    run_folder = _run_journal_folder(ac7_context)
-    if run_folder is None:
-        return
-    package_sha256 = ac7_context.get("package_sha256", "")
-    try:
-        runtime = _load_pipeline_runtime()
-        for row in runtime.read_events(run_folder):
-            if row.get("event") != "tropo.release.fire_authorized":
-                continue
-            if (row.get("data") or {}).get("package_sha256") == package_sha256:
-                return
-        identity = ac7_context.get("identity")
-        run_uid = getattr(identity, "run_uid", "")
-        runtime.append_event(run_folder, runtime.make_event(
-            "tropo.release.fire_authorized", "mike",
-            data={
-                "saga_id": _saga().saga_id_for(run_uid),
-                "pipeline_run_uid": run_uid,
-                "package_sha256": package_sha256,
-                "approval_uid": _chokepoint_mint_uid(),
-            },
-            trace_id=run_uid,
-        ))
-    except Exception as exc:
-        print(f"  ! fire_authorized not recorded ({exc}) -- the fire itself "
-              f"is unaffected", file=sys.stderr)
-
-
-def _chokepoint_mint_uid() -> str:
-    """The approval uid for `tropo.release.fire_authorized`, minted through
-    the orchestrator's collision-checked chokepoint (tropo-release.py's own
-    `_chokepoint_mint_uid`, one definition, ADR-050).
-
-    Found on the v1.96 fire, 2026-09-09: the recorder above called this name
-    and nothing in this file defined it, so every real fire printed
-    "fire_authorized not recorded (name '_chokepoint_mint_uid' is not
-    defined)" and the founder's authorization moment never reached the run
-    journal. The real-fire scorecard reads that moment as a principal input,
-    so the gesture tally has read "not recorded" on every real fire since the
-    recorder was written. The fire itself was never affected, which is why
-    nothing louder than a warning ever said so.
-    """
-    orchestrator = _load_vault_lib_by_path(
-        "tropo_publish_release_orchestrator", Path(__file__).with_name("tropo-release.py"))
-    return orchestrator._chokepoint_mint_uid()
-
-
-def _mirror_published_event_to_journal(
-    ac7_context: dict | None,
-    event_data: dict,
-    receipt_sha256: str,
-) -> None:
-    """AC5 (cb194126): the same publication, recorded in the run's own journal.
-
-    Closure calls assert_one_published_event() against the RUN JOURNAL, but the
-    finalizer emitted only to the studio bus, so v1.87 closed only after a human
-    copied the event across by hand. One publication should produce both records
-    in one finalization or neither.
-
-    Idempotent by the same rule the bus emission uses: scan for a matching event
-    first and append only when absent, because a retry that appends a second
-    record makes closure refuse for the opposite reason (two events, cannot say
-    which artefact the second carried).
-    """
-    run_folder = _run_journal_folder(ac7_context)
-    if run_folder is None:
-        return
-    runtime = _load_pipeline_runtime()
-    try:
-        existing = release_closure.assert_one_published_event(
-            runtime.read_events(run_folder), receipt_sha256
-        )
-    except Exception:
-        existing = None
-    if existing is not None:
-        return
-    # Normalize the journal envelope; publication payload remains unchanged.
-    # Historical type-keyed rows remain readable without rewriting evidence.
-    identity = (ac7_context or {}).get("identity")
-    journal_event = runtime.make_event(
-        release_closure.PUBLISHED_EVENT,
-        release_receipt.PUBLISHER_TOOL_UID,
-        actor_label=release_receipt.PUBLISHER_TOOL_SOURCE,
-        data=dict(event_data),
-        trace_id=getattr(identity, "activation_uid", "") or run_folder.name,
-    )
-    try:
-        runtime.append_event(run_folder, journal_event)
-    except Exception as exc:
-        # The bus already carries the event, so this is recoverable by re-running
-        # finalization: the scan above will skip the bus emit and land only this.
-        raise PublishError(
-            f"published event reached the bus but not the run journal at "
-            f"{run_folder}: {exc}. Closure reads the journal, so re-run "
-            f"finalization to complete the pair."
-        ) from exc
 
 
 def _finalize_verified_publication_locked(
@@ -1528,7 +1392,6 @@ def _finalize_verified_publication_locked(
         raise PublishError(
             "publication finalization requires exactly one receipt pointer event"
         )
-    _mirror_published_event_to_journal(ac7_context, event_data, receipt_sha256)
 
     state.update(
         {
@@ -1607,6 +1470,14 @@ def _complete_verified_publication(
             release_receipt_sha256=receipt_sha256,
             staged_sha=state["staged_sha"],
             fired_by=fired_by,
+            # f01509d2252a AC9: the proof outlives the machine on the entry, beside
+            # the terminal yes (declared in tropo-release.capsule.md). `built_by` is
+            # the builder's OS username and a release entry ships, so the entry's copy
+            # drops it while the folder's proof keeps it (Mike-ruled 2026-09-17).
+            **({"release_proof": {k: v for k, v in ac7_context["proof"].items()
+                                  if k != "built_by"},
+                "release_confirmation": ac7_context.get("confirmation")}
+               if ac7_context else {}),
         )
         if not stamped:
             raise PublishError(
@@ -1701,13 +1572,6 @@ def _changelog_equality_assert(build_dir: Path, version: str):
                             f"CHANGELOG.md — rebuild is the cure, not a hand-merge here.")
 
 
-def _load_pipeline_runtime():
-    """The engine, for its event reader. Not a second one."""
-    return _load_vault_lib_by_path(
-        "tropo_publish_pipeline_runtime",
-        Path(__file__).resolve().with_name("9e7003b1.py"))
-
-
 def _load_vault_lib_by_path(module_name, path):
     existing = sys.modules.get(module_name)
     if existing is not None:
@@ -1721,138 +1585,9 @@ def _load_vault_lib_by_path(module_name, path):
     return module
 
 
-def require_ac7_receipt_set(state: dict, version: str) -> dict:
-    """The AC7 gate: the release's selected instruments passed against the bytes
-    about to ship, its excluded ones are disclosed, and the policy the freeze
-    recorded is this run's bound policy (F1 steps 5b, 6, 7).
-
-    THIS REPLACES THE LEGACY COLD-WALK FILE (preflight §4, V10). The old gate
-    read `cold-walk-verdict.json`, written by build Step 10.6 before the zip
-    existed — so it attested to a walk over an artefact that had not been
-    produced yet, and it was one instrument standing in for four. Keeping both
-    would leave the Studio with two definitions of "walk passed", and the
-    weaker one would be the one that ran first.
-
-    Called before the push URL is restored and before any network write. A
-    refusal after the first outward byte is not a refusal.
-    """
-    activation_uid = str(state.get("activation_uid") or "")
-    try:
-        identity = release_package.resolve_release_run(
-            activation_uid,
-            Path(tropo_roots.VAULT_DIR) / "files",
-            Path(tropo_roots.VAULT_DIR) / "pipeline-runs",
-        )
-    except release_package.PackageRefusal as exc:
-        # A refusal must arrive as a refusal. PackageRefusal is not a
-        # PublishError, so uncaught it escapes cmd_fire's handler as a
-        # traceback — which reads as a crash rather than a gate doing its job,
-        # and an operator who sees a stack trace reaches for --force.
-        raise PublishError(str(exc)) from exc
-
-    runtime = _load_pipeline_runtime()
-    run_entry = runtime.read_vault_entry(identity.run_uid) or {}
-    run_folder = str((run_entry.get("frontmatter") or {}).get("run_folder") or "")
-    if not run_folder:
-        raise PublishError(
-            f"release run {identity.run_uid} declares no run_folder, so its "
-            f"verification receipts cannot be read"
-        )
-    events = runtime.read_events(Path(tropo_roots.STUDIO_ROOT) / run_folder)
-
-    receipts = []
-    for event in events:
-        data = event.get("data") or {}
-        if str(data.get("receipt_kind") or "") == release_verify.RECEIPT_KIND:
-            receipts.append(data)
-    frozen = release_package.active_frozen_payload(events, identity.run_uid)
-
-    if not frozen or not str(frozen.get("package_sha256") or ""):
-        raise PublishError(
-            f"release run {identity.run_uid} has no package_frozen event, so "
-            f"there is no digest for the receipts to be bound to. The package "
-            f"was produced outside the Stage-6 path, or not at all."
-        )
-    package_sha256 = str(frozen["package_sha256"])
-    # v1.91 S2 (3fb41c99), Argus A155's ruling parts 2/3: receipts bind
-    # candidate_sha256, not package_sha256 -- a receipt is written at verify
-    # time, before a freeze (and its package identity) exists. The frozen
-    # package's digest and the candidate's digest are the same bytes by
-    # construction (freezing does not rehash), so filtering against
-    # package_sha256 here is still correct -- only the receipt FIELD name
-    # changed.
-    receipts = [
-        receipt for receipt in receipts
-        if str(receipt.get("candidate_sha256") or "") == package_sha256
-    ]
-
-    # F1 step 5b: this release's bound selection, or the pre-F1 reader for a run
-    # with no verified binding; a drifted binding refuses before any network write.
-    _activation_fm = (runtime.read_vault_entry(identity.activation_uid) or {}).get("frontmatter") or {}
-    selection, bound_refusal = release_applicability.bound_selection(
-        events, run_entry.get("frontmatter") or {},
-        activation_uid=identity.activation_uid, run_uid=identity.run_uid,
-        release_root_uid=release_package.RELEASE_PIPELINE_UID,
-        # F1 step 6 (Argus: "the publish helper call as a narrow wording/parity
-        # update"): a drifted binding refuses here with the same recovery sentence
-        # the engine and the freeze door print. Fire authorization is unchanged.
-        recovery=release_applicability.drift_recovery(run_entry.get("frontmatter") or {}),
-        declared_pipeline_uid=release_applicability.declared_pipeline_uid(
-            _activation_fm, events) or None)
-    if bound_refusal:
-        raise PublishError(bound_refusal)
-
-    # F1 step 7: the fire reads the policy the FREEZE recorded, and refuses the
-    # one outward act if it is not this run's bound policy — the same three
-    # checks the freeze's retry pass asks, from the one home. And the policy that
-    # applies NOW must still be the lock's (Argus's C1): a contract strengthened
-    # after the freeze cannot relabel the old excluded set; the path is back
-    # through the lock. A historical (no-claims) run keeps the pre-F1 reader.
-    _run_fm = run_entry.get("frontmatter") or {}
-    if selection is not None and not selection.historical:
-        bound_mapping = release_applicability.bound_policy_mapping(_run_fm)
-        if bound_mapping is None:
-            raise PublishError(
-                f"release run {identity.run_uid} reads VERIFIED but its snapshot carries "
-                f"no complete policy mapping; nothing can be fired against")
-        try:
-            release_verify.assert_policy_unchanged(bound_mapping, selection)
-        except release_verify.VerifyRefusal as exc:
-            raise PublishError(
-                "%s The lock's mapping is the basis of every exclusion this run recorded; "
-                "a release cannot acquire a newer contract version while keeping the old "
-                "excluded set and the old evidence. %s"
-                % (exc, release_applicability.drift_recovery(_run_fm))) from exc
-        frozen_refusal = release_applicability.frozen_policy_refusal(
-            frozen, bound_mapping=bound_mapping,
-            binding_sha=release_applicability.bound_binding_sha(events),
-            selection=selection,
-            supersede=release_applicability.supersede_command(
-                Path(tropo_roots.STUDIO_ROOT) / run_folder, package_sha256))
-        if frozen_refusal:
-            raise PublishError(frozen_refusal)
-    try:
-        resolved = release_verify.assert_ready_to_publish(
-            receipts, identity.run_uid, package_sha256,
-            **release_applicability.selection_gate_kwargs(selection))
-    except release_verify.VerifyRefusal as exc:
-        raise PublishError(str(exc)) from exc
-
-    # The grouped disclosure, before the one ask, in the same words the freeze
-    # used (release_verify.disclosure_lines is the one home): the NOT APPLICABLE
-    # group, then the excusals. Mike-ruled 2026-09-09: "I should be warned."
-    # The summary is derived from the set (F1 step 7); the fixed-four sentence
-    # this door used to print is gone from every reader.
-    for line in release_verify.disclosure_lines(resolved):
-        print(f"  {line}")
-    print(f"  ✓ AC7: {release_verify.verdict_summary(resolved, package_sha256)} "
-          f"on run {identity.run_uid}")
-    return {"identity": identity, "package_sha256": package_sha256,
-            "receipts": resolved}
-
-
 def _require_cold_walk_clearance(version: str) -> dict:
-    """SUPERSEDED by require_ac7_receipt_set. Retained, uncalled, for v1 reading.
+    """SUPERSEDED twice: by the AC7 receipt set, and that by the release folder's proof
+    (f01509d2252a AC9). Retained, uncalled, for v1 reading.
 
     Kept so historical v1 releases remain interpretable — their verdict files
     are still on disk and this is what wrote the rules for them. It is called
@@ -1990,25 +1725,34 @@ _ADAPTERS = {
     "completion_verification": _adapter_completion_verification,
 }
 
-#: The eight checkpoints the fire itself wires (2cb346d6 AC1's real-path
-#: set — the same ids the spec's table counts as unwired before this build).
+#: The four act checkpoints the fire itself wires. f01509d2252a AC9 (Argus A183,
+#: ruling 4): run_published_event, closure, scorecard and completion_verification
+#: read a pipeline run that a release folder does not have, so they left the fire;
+#: site_endpoint is still the served read-back, so no world read left with them.
 FIRE_WIRED_CHECKPOINTS = (
     "site_prepare", "release_entry_projection", "site_ref", "site_endpoint",
-    "run_published_event", "closure", "scorecard", "completion_verification",
 )
 
 
-def _fire_journal(version: str, run_uid: str):
+def _fire_journal(version: str, zip_sha256: str):
     """Open (or resume) the release saga journal for one fired version.
 
-    The home is the release folder next to the staged state, and the saga id
-    derives from the staged activation uid — never minted — so a re-fire
-    resumes the same saga over the same release instead of opening a second
-    one, which is the failure that makes two partial publications look like
-    two releases.
+    The home is the release folder, its one home, and the saga id derives from the
+    proof's zip digest, never minted: a re-fire of the same bytes resumes the same saga
+    instead of opening a second one, which is what makes two partial publications look
+    like two releases.
     """
     journal_path = _state_path(version).parent / "release-saga.jsonl"
-    return _saga().SagaJournal.open(journal_path, _saga().saga_id_for(run_uid))
+    return _saga().SagaJournal.open(journal_path, _saga().saga_id_for(zip_sha256[:12]))
+
+
+def _record_operator_confirmed(journal, version: str, zip_sha256: str) -> dict:
+    """The terminal yes, on the record (Argus A183, ruling 971): one entry per yes, in the
+    folder's saga journal, carrying no username, hostname or path, because the release
+    entry it is copied onto can ship."""
+    entry = journal.append("operator_confirmed", "operator_confirmation", version=version,
+                           zip_sha256=zip_sha256, confirmed_at=_utc_timestamp(), tty=True)
+    return {key: entry[key] for key in ("version", "zip_sha256", "confirmed_at", "tty")}
 
 
 def _site_endpoint_url(state: dict) -> str | None:
@@ -2202,64 +1946,23 @@ def _record_publish_refusal(reason_code, category, retryability):
 
 def cmd_stage(args) -> int:
     version = args.version
-    # The BOX, not the release folder: rsync and the changelog assert both operate on
-    # what ships. Pointing this at the v<X> release folder synced builds/, dist/ and the walk
-    # reports into the public clone and deleted the real box files — caught on this
-    # code's first-ever live stage (v1.86.0, metis-g105 2026-08-08; clone healed via
-    # git before any commit; nothing was pushed).
-    build_dir = (
-        tropo_roots.RELEASES_DIR
-        / f"v{version}"
-        / "builds"
-        / f"tropo-os-v{version}"
-    )
-    if not build_dir.is_dir():
-        print(f"✗ Box directory not found: {build_dir} — run tropo-build-release.py first.",
-              file=sys.stderr)
-        _record_publish_refusal("dependency-missing", "environment", "retryable")
-        return 3
-
-    print(f"=== STAGE v{version} ===\n")
-    print("Gate: live Stranger-Walk clearance —")
     try:
-        # Stage no longer consults the legacy cold-walk verdict (preflight
-        # §4). Staging prepares a private clone and writes nothing public,
-        # so the Verify question belongs at Fire, where it can be asked
-        # against a frozen digest that exists.
-        print()
-    except PublishError as e:
-        print(f"  ✗ REFUSED: {e}", file=sys.stderr)
-        return 6
-
-    print("Gate: require_release_authorization(require_human_signoff=True) —")
-    try:
-        require_release_authorization(args.activation_uid, "produce-release-folder",
-                                       require_human_signoff=True, version=version)
-        print("  ✓ AUTHORIZED\n")
-    except ReleaseAuthorizationError as e:
-        print(f"  ✗ REFUSED: {e}", file=sys.stderr)
-        _record_publish_refusal("gate-refused", "policy-gate", "non-retryable")
-        return 4
-
-    try:
-        remote = _require_pinned_remote(
-            args.remote or args.clone or DEFAULT_REMOTE
-        )
-    except PublishError as e:
-        print(f"  ✗ REFUSED: {e}", file=sys.stderr)
-        return 3
-    try:
+        _refuse_old_signature(args)
+        proof = _require_proof(version)
+        remote = _require_pinned_remote(args.remote or args.clone or DEFAULT_REMOTE)
         clone_dir = _ensure_staged_clone(
             remote, Path(args.clone_dir) if args.clone_dir else None
         )
     except PublishError as e:
         print(f"  ✗ REFUSED: {e}", file=sys.stderr)
+        _record_publish_refusal("dependency-missing", "environment", "retryable")
         return 3
 
-    # Idempotent re-entry (AC-9): a clean tree + matching tag already staged ->
-    # report STAGED, exit 0, no new commit — never --allow-empty.
+    print(f"=== STAGE v{version} from {_release_folder(version)} ===\n")
+    # Idempotent re-entry (AC-9): the same proven bytes already staged on a clean tree
+    # -> report STAGED, exit 0, no new commit — never --allow-empty.
     existing = _read_state(version)
-    if existing and clone_dir.is_dir():
+    if existing and clone_dir.is_dir() and existing.get("zip_sha256") == proof["zip_sha256"]:
         head = _git(["rev-parse", "HEAD"], cwd=str(clone_dir), check=False).stdout.strip()
         status = _git(["status", "--porcelain"], cwd=str(clone_dir), check=False).stdout.strip()
         if head == existing.get("staged_sha") and not status:
@@ -2267,22 +1970,39 @@ def cmd_stage(args) -> int:
             print(f"\n=== STAGED (no-op re-entry) ===")
             return 0
 
-    print(f"rsync {build_dir} -> {clone_dir} (preserve-list: {sorted(PRESERVE_LIST)})")
-    would_delete = _rsync_preview_and_apply(build_dir, clone_dir, apply=False)
-    if would_delete and not args.allow_delete:
-        print(f"  ✗ REFUSED — {len(would_delete)} non-allowlisted deletion(s) would occur:", file=sys.stderr)
-        for p in would_delete[:25]:
-            print(f"      - {p}", file=sys.stderr)
-        print("    Pass --allow-delete to acknowledge and proceed, if this is expected.", file=sys.stderr)
-        return 5
-    if would_delete:
-        print(f"  --allow-delete: proceeding with {len(would_delete)} deletion(s) acknowledged.")
-    _rsync_preview_and_apply(build_dir, clone_dir, apply=True)
-    print("  ✓ rsync complete")
+    # f01509d2252a AC9: the staged commit's parent is the world's tip, not whatever the
+    # publish clone last saw.
+    print("Resetting the publish clone to the live remote main —")
+    _git(["fetch", "origin", "main"], cwd=str(clone_dir),
+         env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+    _git(["reset", "--hard", "FETCH_HEAD"], cwd=str(clone_dir))
 
-    print("\nCHANGELOG equality assert —")
-    _changelog_equality_assert(build_dir, version)
-    print("  ✓ CHANGELOG.md [version] section matches argo-os's own")
+    # The BOX, not the release folder: rsync and the changelog assert both operate on
+    # what ships (v1.86.0 synced the folder itself and deleted real box files). The box
+    # is the proven zip unpacked into scratch outside the folder, deleted afterwards.
+    scratch = Path(tempfile.mkdtemp(prefix=f"tropo-stage-{version}-")).resolve()
+    try:
+        # Re-checked immediately before unpacking (ruling 1): what is unpacked goes public.
+        _require_proof(version)
+        box = _unpack_proven_zip(_folder_zip(version), scratch / f"tropo-os-v{version}")
+        print(f"rsync {box} -> {clone_dir} (preserve-list: {sorted(PRESERVE_LIST)})")
+        would_delete = _rsync_preview_and_apply(box, clone_dir, apply=False)
+        if would_delete and not args.allow_delete:
+            print(f"  ✗ REFUSED — {len(would_delete)} non-allowlisted deletion(s) would occur:", file=sys.stderr)
+            for p in would_delete[:25]:
+                print(f"      - {p}", file=sys.stderr)
+            print("    Pass --allow-delete to acknowledge and proceed, if this is expected.", file=sys.stderr)
+            return 5
+        if would_delete:
+            print(f"  --allow-delete: proceeding with {len(would_delete)} deletion(s) acknowledged.")
+        _rsync_preview_and_apply(box, clone_dir, apply=True)
+        print("  ✓ rsync complete")
+
+        print("\nCHANGELOG equality assert —")
+        _changelog_equality_assert(box, version)
+        print("  ✓ CHANGELOG.md [version] section matches argo-os's own")
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
 
     tag = f"v{version}"
     print(f"\nLocal commit + tag {tag} —")
@@ -2304,8 +2024,8 @@ def cmd_stage(args) -> int:
     state = {
         "version": version, "tag": tag, "staged_sha": staged_sha,
         "staged_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "activation_uid": args.activation_uid, "remote": remote,
-        "clone_dir": str(clone_dir),
+        "zip_sha256": proof["zip_sha256"], "release_commit": proof["release_commit"],
+        "remote": remote, "clone_dir": str(clone_dir),
     }
     _write_state(version, state)
 
@@ -2313,44 +2033,28 @@ def cmd_stage(args) -> int:
     print(f"  would-delete acknowledged: {len(would_delete)}")
     print(f"  staged_sha: {staged_sha}")
     print(f"  tag: {tag}")
-    print(f"=== STAGED — nothing public happened. Run promote --version {version} --activation-uid {state['activation_uid']} to publish. ===")
+    print(f"=== STAGED — nothing public happened. Run promote --version {version} to publish. ===")
     return 0
 
 
 # ── FIRE ───────────────────────────────────────────────────────────────────────
 
-def _require_named_record(version, activation_uid) -> dict:
-    """Resolve precisely the staged version and activation supplied by the driver."""
-    if not version or not activation_uid:
-        raise PublishError("Name both --version X.Y.Z and --activation-uid from that version's publish-state.json; run stage first if no record exists.")
+def _require_named_record(version) -> dict:
+    """The staged record for this version's folder, bound to the proof it was staged from."""
+    proof = _require_proof(version)
     state = _read_state(version)
     if not state:
-        raise PublishError(f"No publish-state at {_state_path(version)}. Run stage --version {version} --activation-uid {activation_uid} first.")
-    actual = str(state.get("activation_uid") or "")
-    if actual != activation_uid:
-        raise PublishError(f"Named activation {activation_uid} differs from record activation {actual!r} for v{version}. Use --version {version} --activation-uid {actual}, or stage the intended activation first.")
+        raise PublishError(f"No publish-state at {_state_path(version)}. Run stage --version {version} first.")
+    if state.get("zip_sha256") != proof["zip_sha256"]:
+        raise PublishError(
+            f"v{version} was staged from zip {str(state.get('zip_sha256'))[:12]} but the "
+            f"folder's proof names {proof['zip_sha256'][:12]}; re-run stage --version {version}.")
     return state
 
 
-def _named_run_folder(state) -> Path:
-    try:
-        identity = release_package.resolve_release_run(
-            state["activation_uid"], Path(tropo_roots.VAULT_DIR) / "files",
-            Path(tropo_roots.VAULT_DIR) / "pipeline-runs")
-    except release_package.PackageRefusal as exc:
-        raise PublishError(str(exc)) from exc
-    folder = _run_journal_folder({"identity": identity})
-    if folder is None:
-        raise PublishError(f"Run {identity.run_uid} has no run_folder; restore its declared run_folder before firing activation {state['activation_uid']}.")
-    return folder
-
-
-def _refuse_if_published(version, state, run_folder):
+def _refuse_if_published(version, state):
     """Disclose completed re-publication; let an incomplete saga resume by name."""
     findings = []
-    for row in _load_pipeline_runtime().read_events(run_folder):
-        if release_closure.event_type(row) == release_closure.PUBLISHED_EVENT:
-            findings.append(f"published journal row in {run_folder / 'run.jsonl'}: {row.get('data') or row}")
     if state.get("published_at"):
         findings.append(f"publish-state published_at={state['published_at']}")
     directory = Path(tropo_roots.STUDIO_ROOT) / "vault/events/release-receipts"
@@ -2358,42 +2062,26 @@ def _refuse_if_published(version, state, run_folder):
         receipts = release_receipt.load_release_receipts(tropo_roots.STUDIO_ROOT)
     except release_receipt.ReleaseReceiptError as exc:
         receipts = {}
-        print(f"WARNING: unreadable receipt set {directory}: {exc}. Journal and published_at carry the decision; restore the named receipt set.", file=sys.stderr)
+        print(f"WARNING: unreadable receipt set {directory}: {exc}. published_at carries the decision; restore the named receipt set.", file=sys.stderr)
     else:
         if not receipts:
-            print(f"WARNING: no readable receipts at {directory}. Journal and published_at carry the decision; restore the committed receipt set.", file=sys.stderr)
+            print(f"WARNING: no readable receipts at {directory}. published_at carries the decision; restore the committed receipt set.", file=sys.stderr)
     for digest, receipt in receipts.items():
         if receipt.get("version") == version:
             findings.append(f"receipt {directory / (digest + '.json')} published_at={receipt.get('published_at')}")
     if not findings:
         return
     print(f"WARNING: v{version} already published: " + "; ".join(findings), file=sys.stderr)
-    journal = _fire_journal(version, state["activation_uid"])
+    journal = _fire_journal(version, state["zip_sha256"])
     missing = [c for c in FIRE_WIRED_CHECKPOINTS if journal.observed(c) is None]
     if missing:
-        print(f"WARNING: SAGA INCOMPLETE ({', '.join(missing)}). Resume by checkpoint with fire --version {version} --activation-uid {state['activation_uid']}; no extra confirmation for recovery.", file=sys.stderr)
+        print(f"WARNING: SAGA INCOMPLETE ({', '.join(missing)}). Resume by checkpoint with fire --version {version}; no extra confirmation for recovery.", file=sys.stderr)
         return
     consequence = (f"Re-publishing v{version}: the tag is force-pushed, the live asset is re-uploaded, "
                    "and the public manifest is regenerated. Cut a new version instead to preserve this publication.")
     print("WARNING: " + consequence, file=sys.stderr)
     if not _confirm_tty(consequence + " Re-publish anyway?"):
         raise PublishError(f"Re-publication of v{version} not confirmed (default NO). Cut a new version, or confirm explicitly at a TTY.")
-
-
-def _confirm_shipping_digest(version, ac7):
-    zip_path = tropo_roots.RELEASES_DIR / f"v{version}" / "dist" / f"tropo-os-v{version}.zip"
-    try:
-        actual = release_package.hash_final_zip(zip_path)
-    except release_package.PackageRefusal as exc:
-        raise PublishError(str(exc)) from exc
-    expected = ac7["package_sha256"]
-    if actual != expected:
-        message = (f"WARNING: {zip_path} digest {actual} differs from frozen receipt {expected}. "
-                   "Bytes nobody verified would become the public asset. Restore the frozen zip "
-                   f"with digest {expected}, or verify and freeze the changed package.")
-        print(message, file=sys.stderr)
-        if not _confirm_tty(message + " Publish these changed bytes anyway?"):
-            raise PublishError("Changed shipping bytes not confirmed (default NO); restore the frozen zip or verify the changed package.")
 
 
 def _load_supabase_credentials() -> tuple[str, str]:
@@ -2657,7 +2345,7 @@ def _gate_verifier(gates, gate_id: str, check):
     def verifier(context):
         try:
             detail = check(context)
-        except (PublishError, ReleaseAuthorizationError) as exc:
+        except PublishError as exc:
             return gates.GateOutcome(gate_id, gates.VERDICT_REFUSED, str(exc))
         except subprocess.TimeoutExpired as exc:
             return gates.GateOutcome(
@@ -2696,18 +2384,19 @@ def _pre_outward_fire_verifiers(gates) -> dict:
     def transport(ctx):
         return probe_git_transport(str(ctx["provider_reachability"]))
 
-    def receipt_set(ctx):
-        ac7 = require_ac7_receipt_set(ctx["publish_state"], ctx["version_string"])
-        entry_uid = _release_entry_uid_for(ac7["identity"])
-        return (f"receipt set bound to package {str(ac7.get('package_sha256'))[:12]}; "
-                f"activation {ac7['identity'].activation_uid} names "
-                f"release_entry_uid {entry_uid}")
-
-    def authorization(ctx):
-        require_release_authorization(
-            ctx["fire_authorization"], "produce-release-folder",
-            require_human_signoff=True, version=ctx["version_string"])
-        return "release-authorization key verifies with human signoff; CHANGELOG names the version"
+    def proof(ctx):
+        """fire-proof (f01509d2252a AC9): --verify re-exports release_commit, re-runs every
+        check on the folder's zip and matches the proof, before anyone is asked."""
+        folder = Path(ctx["frozen_package"]).parent
+        result = subprocess.run(
+            [sys.executable, str(RELEASE_FOLDER_TOOL), "--verify", str(folder)],
+            capture_output=True, text=True, timeout=1800, stdin=subprocess.DEVNULL)
+        if result.returncode != 0:
+            said = (result.stderr or result.stdout).strip().splitlines()[-3:]
+            raise PublishError(f"tropo-release-folder.py --verify {folder} refused: "
+                               + " | ".join(said))
+        verified = [line for line in result.stdout.splitlines() if line.startswith("verified:")]
+        return verified[-1] if verified else f"--verify exit 0 on {folder}"
 
     def package_asset(ctx):
         zip_path = Path(ctx["frozen_package"])
@@ -2753,63 +2442,16 @@ def _pre_outward_fire_verifiers(gates) -> dict:
     def badge_target(ctx):
         return probe_badge_target(_site_badge_remote(ctx["publish_state"]))
 
-    def scorecard_inputs(ctx):
-        """The release must be ABLE to measure what it cost the principal.
-
-        D-12 (adversarial review, 2026-08-26). The scorecard needs
-        `tropo.release.orchestrator_invoked` in the run journal; without it the
-        card cannot be valid, `completion_verification` is never observed, and
-        the saga ends "the release is public; the journal is not" — which is
-        exactly where v1.92.0 sits. Every link in that chain behaved correctly
-        and the measurement still did not happen.
-
-        Nothing on the fire path noticed until the card was already refused,
-        AFTER the outward act, when the only remedy left is re-firing a live
-        release. This moves the same fact to the earliest boundary where it is
-        knowable and where refusing is free. The runner's own gate protects
-        runner-driven releases; this protects every other route, including the
-        direct one v1.92 took.
-        """
-        state = ctx["publish_state"]
-        activation = str(state.get("activation_uid") or "")
-        if not activation:
-            raise PublishError(
-                "publish-state names no activation_uid, so the release run "
-                "cannot be located and the scorecard's inputs cannot be checked")
-        run_dir = _named_run_folder(state)
-        journal = run_dir / "run.jsonl"
-        moment = ""
-        if journal.is_file():
-            for line in journal.read_text(encoding="utf-8", errors="replace").splitlines():
-                try:
-                    row = json.loads(line)
-                except ValueError:
-                    continue
-                if str(row.get("event") or "") == "tropo.release.orchestrator_invoked":
-                    moment = str(row.get("ts") or "")
-                    break
-        if not moment:
-            raise PublishError(
-                "the orchestrator has not been run for this release, so the "
-                "release scorecard cannot be valid and the saga cannot close "
-                "after the fire. This is v1.92.0's exact state. Cure, before "
-                "firing: python3 vault/tools/tropo-release.py "
-                "--release-plan-uid <plan>")
-        return ("orchestrator moment recorded at %s — the scorecard has its "
-                "inputs" % moment)
-
     checks = {
         "fire-staged-state": staged_state,
         "fire-remote-identity": remote_identity,
         "fire-transport": transport,
-        "fire-receipt-set": receipt_set,
-        "fire-authorization": authorization,
+        "fire-proof": proof,
         "fire-package-asset": package_asset,
         "fire-release-entry": release_entry,
         "fire-gh-auth": gh_auth,
         "fire-supabase-credentials": supabase_credentials,
         "fire-badge-target": badge_target,
-        "fire-scorecard-inputs": scorecard_inputs,
     }
     return {gate_id: _gate_verifier(gates, gate_id, check) for gate_id, check in checks.items()}
 
@@ -2819,7 +2461,6 @@ def _pre_outward_fire_context(version: str, state: dict) -> dict:
     registry can tell an absent input from a failed check) plus the staged
     state itself for the verifiers."""
     remote = str(state.get("remote") or DEFAULT_REMOTE)
-    zip_path = tropo_roots.RELEASES_DIR / f"v{version}" / "dist" / f"tropo-os-v{version}.zip"
     return {
         "version_string": version,
         "publish_state": state,
@@ -2828,8 +2469,7 @@ def _pre_outward_fire_context(version: str, state: dict) -> dict:
         "remote_identity": state.get("remote"),
         "provider_reachability": remote,
         "provider_credentials": "git-https, gh, supabase",
-        "frozen_package": str(zip_path),
-        "fire_authorization": state.get("activation_uid"),
+        "frozen_package": str(_folder_zip(version)),
     }
 
 
@@ -2850,8 +2490,8 @@ def run_fire_preflight(version: str, state: dict) -> int:
     except preflight.ReleaseGateError as exc:
         print(f"PREFLIGHT INCOMPLETE — operational registry error: {exc}", file=sys.stderr)
         print("  Repair the named verifier binding, then rerun "
-              f"python3 vault/tools/tropo-publish-release.py preflight --version {version} "
-              f"--activation-uid {state.get('activation_uid')}", file=sys.stderr)
+              f"python3 vault/tools/tropo-publish-release.py preflight --version {version}",
+              file=sys.stderr)
         return 3
 
     print(f"--- preflight v{version}: pre-outward-fire ({len(outcomes)} gate(s)) ---")
@@ -2876,8 +2516,7 @@ def run_fire_preflight(version: str, state: dict) -> int:
             print("  No final-fire gates executed; restore the publisher's verifier roster.",
                   file=sys.stderr)
         print(f"  Nothing was asked and nothing was published. Cure the named gates, then: "
-              f"python3 vault/tools/tropo-publish-release.py preflight --version {version} "
-              f"--activation-uid {state.get('activation_uid')}",
+              f"python3 vault/tools/tropo-publish-release.py preflight --version {version}",
               file=sys.stderr)
         return 2 if refused else 3
     print(f"PREFLIGHT GREEN — {len(outcomes)} gate(s) passed; the fire cannot refuse "
@@ -2888,58 +2527,34 @@ def run_fire_preflight(version: str, state: dict) -> int:
 def cmd_preflight(args) -> int:
     """`preflight --version <v>` — S3 AC1's command. Same resolution as fire, no TTY."""
     version = getattr(args, "version", None)
-    state = _require_named_record(version, getattr(args, "activation_uid", None))
+    _refuse_old_signature(args)
+    state = _require_named_record(version)
     print(f"=== PREFLIGHT v{version} (every fire precondition, before anyone is asked) ===\n")
     return run_fire_preflight(version, state)
 
 
 def cmd_promote(args) -> int:
-    """Show both judgments, retain their comparison, then use the ordinary fire."""
+    """Preflight, then the ordinary fire. The folder's proof is the one judgment (AC9):
+    the ship shadow over a run folder left with the run (amendment row 14)."""
     version = getattr(args, "version", None)
-    state = _require_named_record(version, getattr(args, "activation_uid", None))
-    run_folder = _named_run_folder(state)
-    _refuse_if_published(version, state, run_folder)
+    _refuse_old_signature(args)
+    state = _require_named_record(version)
+    _refuse_if_published(version, state)
     preflight_rc = run_fire_preflight(version, state)
-    candidate = tropo_roots.RELEASES_DIR / f"v{version}" / "dist" / f"tropo-os-v{version}.zip"
-    command = [sys.executable, str(Path(__file__).with_name("tropo-ship.py")),
-               "--run-dir", str(run_folder), "--candidate", str(candidate), "--json"]
-    try:
-        shadow = subprocess.run(command, capture_output=True, text=True, timeout=120,
-                                stdin=subprocess.DEVNULL)
-        shadow_rc, output, errors = shadow.returncode, shadow.stdout, shadow.stderr
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        shadow_rc, output, errors = 3, "", str(exc)
-    print("--- tropo-ship shadow (full verdict) ---")
-    print(output)
-    if errors:
-        print(errors, file=sys.stderr)
-    comparison = {"version": version, "activation_uid": state["activation_uid"],
-                  "preflight_rc": preflight_rc, "ship_rc": shadow_rc,
-                  "ship_stdout": output, "ship_stderr": errors,
-                  "agreement": (preflight_rc == 0) == (shadow_rc == 0)}
-    (_state_path(version).parent / "promotion-comparison.json").write_text(
-        json.dumps(comparison, indent=2) + "\n", encoding="utf-8")
-    if not comparison["agreement"]:
-        print("WARNING: preflight and ship shadow disagree; comparison recorded. The existing fire machinery decides.", file=sys.stderr)
-    if preflight_rc == 0:
-        orchestrator = _load_vault_lib_by_path(
-            "tropo_publish_release_orchestrator", Path(__file__).with_name("tropo-release.py"))
-        args.scorecard_producer = orchestrator.real_fire_scorecard_producer(
-            run_folder, Path(tropo_roots.STUDIO_ROOT))
     return cmd_fire(args, preflight_rc=preflight_rc, prepared_state=state)
 
 
 def cmd_fire(args, preflight_rc=None, prepared_state=None) -> int:
     version = getattr(args, "version", None)
+    _refuse_old_signature(args)
     # Promotion's verdict belongs to this resolved record, not a later disk read.
     state = (prepared_state if prepared_state is not None else
-             _require_named_record(version, getattr(args, "activation_uid", None)))
-    if preflight_rc is None:
-        _refuse_if_published(version, state, _named_run_folder(state))
+             _require_named_record(version))
     # S3 AC1 (176a8995): the whole pre-outward-fire phase runs BEFORE the
     # confirm. Green here means nothing below may refuse on a precondition;
     # red here is a refusal, not an apology after the yes.
     if preflight_rc is None:
+        _refuse_if_published(version, state)
         preflight_rc = run_fire_preflight(version, state)
     if preflight_rc:
         verdict = "REFUSED" if preflight_rc == 2 else "OPERATIONALLY INCOMPLETE"
@@ -2947,15 +2562,18 @@ def cmd_fire(args, preflight_rc=None, prepared_state=None) -> int:
               file=sys.stderr)
         return preflight_rc
     try:
-        _ac7 = require_ac7_receipt_set(state, version)
-        _confirm_shipping_digest(version, _ac7)
-        _ac7["transaction_id"] = f"fire-{version}-{_ac7['package_sha256'][:12]}"
-        _ac7["release_entry_uid"] = _release_entry_uid_for(_ac7["identity"])
+        proof = _require_proof(version)
+        _entry_path, entry_fm = _find_release_entry(version)
+        if _entry_path is None:
+            raise PublishError(f"no type:release entry for {version}; the receipt binds the "
+                               f"entry this release publishes")
+        _ac7 = {"proof": proof, "package_sha256": proof["zip_sha256"],
+                "transaction_id": f"fire-{version}-{proof['zip_sha256'][:12]}",
+                "release_entry_uid": str((entry_fm or {}).get("uid") or "")}
     except PublishError as e:
         print(f"✗ REFUSED: {e}", file=sys.stderr)
-        print(f"    Nothing was published. Record the missing verification, "
-              f"then re-run: python3 vault/tools/tropo-publish-release.py "
-              f"fire --version {version} --activation-uid {state['activation_uid']}", file=sys.stderr)
+        print(f"    Nothing was published. Cure the folder, then re-run: python3 "
+              f"vault/tools/tropo-publish-release.py promote --version {version}", file=sys.stderr)
         return 6
     try:
         remote = _require_pinned_remote(state.get("remote"))
@@ -2964,25 +2582,14 @@ def cmd_fire(args, preflight_rc=None, prepared_state=None) -> int:
         return 3
 
     print(f"=== FIRE v{version} (the one public act) ===\n")
-    # 3d8d4351 §1: the ONE go/no-go renders the measured state — the
-    # scorecard-so-far the orchestrator wrote into the run folder before the
-    # handoff. Honest absent-line when it is missing: the publisher still
-    # never computes measurement (layering note below holds); it renders.
-    _render_scorecard_so_far(_run_journal_folder(_ac7))
+    print(f"  · release folder {_release_folder(version)}: zip {proof['zip_sha256'][:12]}, "
+          f"commit {proof['release_commit'][:12]}, {len(proof.get('checks') or [])} checks proven",
+          flush=True)
+    journal = _fire_journal(version, proof["zip_sha256"])
     if not _confirm_tty(f"Fire v{version} to GitHub + Supabase? This is the one public act."):
         print("  ✗ Refused (default NO / not confirmed).", file=sys.stderr)
         return 6
-
-    _record_fire_authorized(_ac7)
-
-    print("\nRe-running the outward gate —")
-    try:
-        require_release_authorization(state["activation_uid"], "produce-release-folder",
-                                       require_human_signoff=True, version=version)
-        print("  ✓ AUTHORIZED")
-    except ReleaseAuthorizationError as e:
-        print(f"  ✗ REFUSED: {e}", file=sys.stderr)
-        return 4
+    _ac7["confirmation"] = _record_operator_confirmed(journal, version, proof["zip_sha256"])
 
     clone_dir = Path(state["clone_dir"])
     try:
@@ -3001,8 +2608,6 @@ def cmd_fire(args, preflight_rc=None, prepared_state=None) -> int:
     # that dies mid-way is describable and resumable by checkpoint instead
     # of being a half-remembered script. The context is live: every value
     # below is read from the world this fire is about to act on.
-    run_uid = state["activation_uid"]
-    journal = _fire_journal(version, run_uid)
     context = {
         "parent": _git(["rev-parse", "--verify", "HEAD^"], cwd=str(clone_dir),
                        check=False).stdout.strip() or "root",
@@ -3012,7 +2617,7 @@ def cmd_fire(args, preflight_rc=None, prepared_state=None) -> int:
         "staged_sha": state["staged_sha"], "tag": state["tag"],
         "package_sha": _ac7["package_sha256"],
         "release_uid": _ac7["release_entry_uid"],
-        "site_commit": head, "run_uid": run_uid, "mode": "real",
+        "site_commit": head, "run_uid": proof["zip_sha256"][:12], "mode": "real",
         "site_clone_dir": str(clone_dir), "site_ref": "refs/heads/main",
     }
     if wire_checkpoint(journal, "site_prepare", context) is None:
@@ -3054,8 +2659,8 @@ def cmd_fire(args, preflight_rc=None, prepared_state=None) -> int:
         return 8
 
     print("\ngh release create —")
-    dist_dir = tropo_roots.RELEASES_DIR / f"v{version}" / "dist"
-    zip_file = dist_dir / f"tropo-os-v{version}.zip"
+    dist_dir = _release_folder(version)
+    zip_file = _folder_zip(version)
     try:
         release_observation = _view_release_object(
             state["tag"], clone_dir, allow_missing=True
@@ -3090,9 +2695,7 @@ def cmd_fire(args, preflight_rc=None, prepared_state=None) -> int:
 
     print("\nUploading Supabase zip + update manifest —")
     try:
-        _upload_supabase_zip(
-            tropo_roots.RELEASES_DIR / f"v{version}", version, dist_dir
-        )
+        _upload_supabase_zip(dist_dir, version, dist_dir)
         print("  ✓ Supabase zip uploaded")
         # AC2: the build stamped it; confirm the SEALED bytes agree before we go on.
         _verify_sealed_briefing_notes(version, dist_dir)
@@ -3103,7 +2706,7 @@ def cmd_fire(args, preflight_rc=None, prepared_state=None) -> int:
             state=state,
         )
         # AC4: flip BEFORE generation — the generator reads shipped entries from
-        # the index, so a later flip yields a manifest naming the prior version.
+        # their front matter, so a later flip yields a manifest naming the prior version.
         _flip_release_entry_to_shipped(version)
         _upload_update_manifest()
         # 4e9ce4cc step 2.5: BOTH legs (completeness + HEAD-every-url). The
@@ -3184,125 +2787,10 @@ def cmd_fire(args, preflight_rc=None, prepared_state=None) -> int:
         return 14
     print(f"  ✓ verify-live receipt {receipt_sha256}")
     print(f"  ✓ .tropo/version.md stamped to v{version}")
-
-    # v1.90 tail sites, in the enum's dependency order: the event mirror,
-    # closure, the real-fire scorecard, and the completion re-observation.
-    context["receipt_sha"] = receipt_sha256
-    wire_checkpoint(journal, "run_published_event", context)
-
-    # BLOCKER 4: closure is welded here, not left as an action someone might
-    # remember to run. The release is already public at this point, so a
-    # failure below leaves it PUBLIC AND OPEN — reported honestly and
-    # replayable with the same transaction id — never falsely closed.
-    closure = _initiate_release_closure(_ac7, receipt_sha256)
-    wire_checkpoint(journal, "closure", context)
-    if closure.get("ok"):
-        print(f"  ✓ release closed — {len(closure.get('closed') or [])} record(s)")
-    else:
-        print(f"  ! PUBLIC AND OPEN — {closure.get('detail')}", file=sys.stderr)
-        print(f"    Re-run: python3 vault/tools/9e7003b1.py "
-              f"--activation-uid {_ac7['identity'].activation_uid} close-release "
-              f"--receipt-sha256 {receipt_sha256} "
-              f"--transaction-id {_ac7['transaction_id']}", file=sys.stderr)
-
-    # THE SCORECARD IS READ HERE, NEVER WRITTEN HERE. v1.92 Stream 1 AC4.
-    #
-    # This wrote its own scorecard: a hand-built dict at
-    # _state_path(version).parent, under the same FILENAME the canonical
-    # producer uses but at a different LOCATION and in a different SHAPE. Against
-    # vault/schema/one-prompt-release-scorecard.schema.json (additionalProperties
-    # false) it was missing 8 of 10 required fields and carried 3 unknown keys,
-    # and it had no `verdict` — so the completion verifier, which reads
-    # release_metrics.scorecard_path(run_dir, REAL_FIRE), called the scorecard
-    # ABSENT even after a successful fire. Two producers, one filename, two
-    # locations, one reader.
-    #
-    # It mattered beyond tidiness: cmd_fire is what AC2 and AC5 bind to the
-    # terminal leaf 3dd817cb, so the release owner's ruling that the scorecard is
-    # REQUIRED from v1.92 forward was unsatisfiable through the bound path.
-    #
-    # And the divergence had a cause worth keeping: cmd_fire does not HAVE the
-    # measurement inputs. build_scorecard requires the orchestrator start stamp,
-    # the observed refusals and the baseline; the publisher knows none of them.
-    # A producer without the inputs cannot honestly build the artifact, which is
-    # exactly how the lean hand-built dict came to exist. So the orchestrator
-    # (tropo-release.py, which has them) writes it, and this reads it.
-    import hashlib as _hashlib
-    # The injected producer runs HERE — after the outward acts and verify-live
-    # have stamped this run's journal (so every measurement input is true), and
-    # before the read below that decides whether completion_verification can be
-    # observed. The orchestrator owns the inputs and builds the card; this call
-    # site owns only the timing. See tropo-release.py::real_fire_scorecard_producer for
-    # why the previous order (produce AFTER cmd_fire returned, gated on its exit
-    # code) could never converge.
-    _producer = getattr(args, "scorecard_producer", None)
-    if _producer is not None:
-        try:
-            _producer(version)
-        except Exception as _exc:  # noqa: BLE001
-            # A producer that raises must not take the release with it: the
-            # publish already happened. Record the absence honestly below.
-            print("  ⚠ scorecard producer raised (%s); recording the card absent"
-                  % _exc, file=sys.stderr)
-    _run_dir = _run_journal_folder(_ac7)
-    _canonical = (
-        release_metrics.scorecard_path(_run_dir, release_metrics.REAL_FIRE)
-        if _run_dir is not None else None
-    )
-    if _canonical is not None and _canonical.is_file():
-        # EXISTENCE IS NOT THE BAR — VALIDITY IS. This used to accept any file
-        # that happened to be at the path, so a scorecard naming no release,
-        # with null timestamps, failing its own schema, satisfied the completion
-        # act site and the fire reported LIVE. That is the false-success class
-        # wearing the costume of a measurement.
-        #
-        # Note what is deliberately NOT checked: `verdict`. A card reading
-        # verdict "fail" is a SUCCESSFUL measurement of an expensive release —
-        # too many principal gestures, or over the wall-clock target. Gating the
-        # fire on a passing verdict would conflate "did we publish correctly"
-        # with "was it cheap", and would make an honest expensive release
-        # unshippable. We require that the measurement was TAKEN and is
-        # well-formed, not that we liked the answer.
-        # (argus-a158, 2026-08-25.)
-        _findings: list[str] = []
-        try:
-            _card = json.loads(_canonical.read_text(encoding="utf-8"))
-            _schema = (tropo_roots.VAULT_DIR / "schema"
-                       / "one-prompt-release-scorecard.schema.json")
-            if _schema.is_file():
-                _findings = release_metrics.validate_scorecard(_card, _schema)
-            else:
-                _findings = ["schema not found at %s" % _schema]
-        except Exception as _exc:  # noqa: BLE001
-            _findings = ["scorecard unreadable: %s" % _exc]
-        if _findings:
-            context["scorecard_sha"] = None
-            context["scorecard_absent_reason"] = (
-                "real-fire scorecard at %s is INVALID (%d finding(s)): %s"
-                % (_canonical, len(_findings), "; ".join(_findings[:5]))
-            )
-            print("  ⚠ real-fire scorecard is invalid; recording completion "
-                  "unverified rather than accepting a malformed measurement:",
-                  file=sys.stderr)
-            for _f in _findings[:5]:
-                print("      - %s" % _f, file=sys.stderr)
-        else:
-            context["scorecard_sha"] = _hashlib.sha256(
-                _canonical.read_bytes()).hexdigest()
-            context["scorecard_path"] = str(_canonical)
-    else:
-        # Honestly absent beats fabricated. The completion verifier observes the
-        # world; a placeholder here would tell it a card exists.
-        context["scorecard_sha"] = None
-        context["scorecard_absent_reason"] = (
-            "no real-fire scorecard at %s — the orchestrator "
-            "(tropo-release.py) is its producer and did not write one for this "
-            "run" % (_canonical if _canonical is not None else "<run folder unresolved>")
-        )
-        print("  ⚠ no real-fire scorecard found at %s; recording it absent "
-              "rather than writing a placeholder" % _canonical, file=sys.stderr)
-    wire_checkpoint(journal, "scorecard", context)
-    wire_checkpoint(journal, "completion_verification", context)
+    # f01509d2252a: the pipeline records a release and never drives one, so fire closes
+    # no pipeline record (Argus A183, ruling 3); the scorecard left with the run (ruling 4).
+    print("  · closure: not performed by fire; the release entry carries release_proof, "
+          "release_confirmation and the receipt for the pipeline to record")
 
     # The success gate (AC1's real-path enforcement): a fire whose journal
     # cannot describe every wired act site is not a successful fire — it is
@@ -3346,7 +2834,8 @@ def _verify_live_module():
 
 def cmd_defer(args) -> int:
     version = getattr(args, "version", None)
-    _require_named_record(version, getattr(args, "activation_uid", None))
+    _refuse_old_signature(args)
+    _require_named_record(version)
     if not args.reason:
         print("✗ --reason is required for --defer.", file=sys.stderr)
         return 3
@@ -3425,38 +2914,31 @@ def cmd_verify_only(args) -> int:
     against a version already live by some other means. Never touches the
     outward gate (attested_build_authorization never satisfies it, by design)."""
     version = args.version
-    # 3d8d4351 §6: journal the invocation — no run-resolving publish path
-    # escapes measurement. The run folder resolves from the release entry's
-    # run linkage; a release resolving NO run gets the named refusal below
-    # (never a silent 0), and the journal row lands only when a run exists.
-    _vo_run_folder = None
+    # f01509d2252a AC9 (Argus A183, 2026-09-17): this resolved a release RUN, and the
+    # call did not match resolve_release_run's signature — TypeError, swallowed by a
+    # bare except, so the command refused with exit 14 every single time and could never
+    # verify anything. A command that cannot run is not preserved by leaving it alone.
+    # It now resolves the release folder and its proof, like every other command here.
     try:
-        _vo_identity = release_package.resolve_release_run(
-            _load_pipeline_runtime(), version=version)
-        _vo_entry = _load_pipeline_runtime().read_vault_entry(_vo_identity.run_uid) or {}
-        _vo_rf = str((_vo_entry.get("frontmatter") or {}).get("run_folder") or "")
-        if _vo_rf:
-            _vo_run_folder = Path(tropo_roots.STUDIO_ROOT) / _vo_rf
-    except Exception:
-        _vo_run_folder = None
-    try:
+        # THE ONE EXEMPTION from row 19 clause 3, named here rather than defaulted.
+        # verify-only records remote proof for a release that is ALREADY PUBLIC — the
+        # attested-manual path, where a human published and this command writes down what
+        # the remote actually says. Refusing a could-not-run proof here would not stop a
+        # publication; it would stop us recording one that already happened, which leaves
+        # the studio less honest, not more. Every path that leads TO public — stage, fire,
+        # receive — takes the default and refuses.
+        proof = _require_proof(version, for_publication=False)
         remote = _require_pinned_remote(args.remote or DEFAULT_REMOTE)
     except PublishError as e:
         print(f"  ✗ {e}", file=sys.stderr)
         return 13
     print(f"=== VERIFY-ONLY v{version} ===\n")
-    if _vo_run_folder is None:
-        # §6: one NAMED refusal for the unmeasurable case — an unmeasurable
-        # release needs its run identified; never a silent exit 0.
-        print("  ✗ REFUSED: v%s resolves no run folder — an unmeasurable "
-              "release cannot be verified-and-measured. Identify its run "
-              "(--run-dir or the release entry's run_folder) and re-run."
-              % version, file=sys.stderr)
-        return 14
-    _record_verify_only_invoked(version, "attested-class SOP path",
-                                _vo_run_folder)
-    print("  · verify_only_invoked journaled (run %s)"
-          % _vo_run_folder.name, flush=True)
+    # §6's rule stands, with the folder as the home: no publish path escapes measurement.
+    journal = _fire_journal(version, proof["zip_sha256"])
+    journal.append("verify_only_invoked", "verify_only", version=version,
+                   zip_sha256=proof["zip_sha256"], reason="attested-class SOP path",
+                   invoked_at=_utc_timestamp())
+    print("  · verify_only_invoked journaled (%s)" % journal.path, flush=True)
     state = _run_publish_state("--expect", version, remote=remote)
     if (
         state.get("status") != "verified"
@@ -3492,82 +2974,24 @@ def cmd_verify_only(args) -> int:
               file=sys.stderr)
         return 14
 
-    # 3d8d4351 §6 (second half): post-publish measurement + BOTH home flips.
-    # The verify-only path is the ONE place the publisher builds a card —
-    # from what the journal can know, absences recorded — because §6 exempts
-    # it from the fire-path layering rule (there is no producer injection on
-    # a path that never fired).
-    try:
-        from lib import release_metrics as _metrics
-        _journal_rows = []
-        _jp = _vo_run_folder / "run.jsonl"
-        if _jp.is_file():
-            for _line in _jp.read_text(errors="replace").splitlines():
-                _line = _line.strip()
-                if not _line:
-                    continue
-                try:
-                    _r = json.loads(_line)
-                    if isinstance(_r, dict):
-                        _journal_rows.append(_r)
-                except ValueError:
-                    continue
-        _card = _metrics.build_scorecard_v2(
-            mode=_metrics.REAL_FIRE, saga_id=_vo_run_folder.name,
-            pipeline_run_uid=_vo_run_folder.name, release_version=version,
-            journal_rows=_journal_rows,
-            principal_registry_path=(tropo_roots.STUDIO_ROOT / ".tropo-studio"
-                                     / "registries" / "agent-registry.yaml"),
-            timestamps={"scope_locked_at": None, "orchestrator_started_at": None,
-                        "primary_live_at": _utc_timestamp(), "all_targets_live_at": None},
-            active_machine_seconds=None, observed_refusals=[], baseline={})
-        _card_path = _metrics.scorecard_path(_vo_run_folder, _metrics.REAL_FIRE)
-        _card_path.parent.mkdir(parents=True, exist_ok=True)
-        _card_path.write_text(json.dumps(_card, indent=1) + "\n", encoding="utf-8")
-        print(f"  · measured: REAL_FIRE card v2 at {_card_path.name} "
-              f"(verdict {_card['verdict']}; absences recorded)", flush=True)
-    except Exception as _exc:
-        print(f"WARN: verify-only measurement failed (non-blocking): {_exc}",
-              file=sys.stderr)
-
+    # The REAL_FIRE card this path used to build came from the run's journal, which a
+    # release folder does not have; the measurement goes on the follow-on with the fire
+    # path's (Argus A183, ruling 4). The publisher measures nothing here.
     _stamp_release_entry(version, publish_state="live",
                          verified_via="verify-only",
                          completion_verdict="verified-live")
     # The second home, through its ONE named writer (fbe50871 — coordinated,
     # never forked): the verify-only case reaches the same flip path the
-    # verify-live walk uses, with the run folder it resolved.
+    # verify-live walk uses, with the release folder it resolved.
     try:
         _vl = _verify_live_module()
         print("  · " + _vl.clear_publish_pending(tropo_roots.STUDIO_ROOT,
-                                                 _vo_run_folder,
+                                                 _release_folder(version),
                                                  verified_version=version), flush=True)
     except Exception as _exc:
         print(f"WARN: publish-pending flip failed (non-blocking): {_exc}",
               file=sys.stderr)
     return 0
-
-
-def _frozen_package_sha256(version: str, activation_uid: str) -> str:
-    """The digest the release run froze — the receipt side of the comparison."""
-    runtime = _load_pipeline_runtime()
-    identity = release_package.resolve_release_run(
-        runtime, activation_uid=activation_uid, version=version
-    )
-    run_entry = runtime.read_vault_entry(identity.run_uid) or {}
-    run_folder = str((run_entry.get("frontmatter") or {}).get("run_folder") or "")
-    if not run_folder:
-        raise PublishError(
-            f"release run {identity.run_uid} declares no run_folder, so its frozen "
-            f"package digest cannot be read"
-        )
-    events = runtime.read_events(Path(tropo_roots.STUDIO_ROOT) / run_folder)
-    frozen = release_package.active_frozen_payload(events, identity.run_uid)
-    if not frozen:
-        raise PublishError(
-            f"release run {identity.run_uid} has no package_frozen event; there is "
-            f"no receipt digest to verify a hand-back against"
-        )
-    return str(frozen.get("package_sha256") or "")
 
 
 def _git(args, cwd, check=True, timeout=120, env=None):
@@ -3630,7 +3054,7 @@ def cmd_handback(args) -> int:
             return 6
         print(f"  ✓ {branch} pushed — the credentialed host can now run:\n"
               f"      python3 vault/tools/tropo-publish-release.py receive "
-              f"--version {version} --activation-uid <uid>")
+              f"--version {version}")
     finally:
         if current and current != branch:
             _git(["checkout", current], root)
@@ -3638,7 +3062,7 @@ def cmd_handback(args) -> int:
 
 
 def cmd_receive(args) -> int:
-    """Verify a handed-back bundle against the frozen receipt, then stage it."""
+    """Verify a handed-back zip against the release folder's proof, then stage it."""
     version = args.version
     root = Path(tropo_roots.STUDIO_ROOT)
     payload_dir = (
@@ -3647,27 +3071,21 @@ def cmd_receive(args) -> int:
     )
 
     print(f"=== RECEIVE HAND-BACK v{version} ===\n")
+    proof_path = _release_folder(version) / PROOF_FILE_NAME
     try:
-        expected = _frozen_package_sha256(version, args.activation_uid)
-        verify_transfer_bundle(version, payload_dir, expected)
-    except PublishError as exc:
+        _refuse_old_signature(args)
+        if not proof_path.is_file():
+            raise PublishError(
+                f"no {PROOF_FILE_NAME} at {proof_path}: a hand-back is verified against the "
+                f"release folder's proof, so place the folder's proof there first")
+        proof = json.loads(proof_path.read_text(encoding="utf-8"))
+        verify_transfer_bundle(version, payload_dir, str(proof.get("zip_sha256") or ""))
+        shutil.copy2(payload_dir / f"tropo-os-v{version}.zip", _folder_zip(version))
+        _require_proof(version)
+    except (PublishError, OSError, ValueError) as exc:
         print(f"  ✗ {exc}", file=sys.stderr)
         return 3
-
-    dist_dir = tropo_roots.RELEASES_DIR / f"v{version}" / "dist"
-    dist_dir.mkdir(parents=True, exist_ok=True)
-    placed = dist_dir / f"tropo-os-v{version}.zip"
-    shutil.copy2(payload_dir / f"tropo-os-v{version}.zip", placed)
-    print(f"  ✓ verified bundle placed at {dist_dir}")
-
-    # cmd_stage consumes the UNPACKED box, not dist/. Reconstruct it here or the
-    # next line exits 3 with the artefact sitting one directory away.
-    builds_root = tropo_roots.RELEASES_DIR / f"v{version}" / "builds"
-    try:
-        reconstruct_build_dir(version, placed, builds_root)
-    except PublishError as exc:
-        print(f"  ✗ {exc}", file=sys.stderr)
-        return 4
+    print(f"  ✓ verified zip placed at {_folder_zip(version)}")
 
     if args.verify_only:
         print("  → --verify-only: not staging")
@@ -3680,8 +3098,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="Release Coupling — stage, fire, defer, or verify-only")
     sub = ap.add_subparsers(dest="cmd")
 
-    s = sub.add_parser("stage", help="STAGE a build for publish (automated, private)")
-    s.add_argument("--activation-uid", required=True)
+    s = sub.add_parser("stage", help="STAGE a release folder for publish (automated, private)")
     s.add_argument("--version", required=True)
     s.add_argument("--remote", default=None)
     s.add_argument("--clone", default=None, help="alias for --remote (test seam)")
@@ -3691,27 +3108,23 @@ def main() -> int:
     s.set_defaults(func=cmd_stage)
 
     # S3 AC1 (176a8995): every fire precondition, before anyone is asked.
-    pf = sub.add_parser("preflight", help="run every fire precondition (transport, receipts, "
-                                          "authorization, credentials, badge target) with no "
-                                          "prompt; green means the fire cannot refuse on one")
+    pf = sub.add_parser("preflight", help="run every fire precondition (transport, the folder's "
+                                          "proof, credentials, badge target) with no prompt; "
+                                          "green means the fire cannot refuse on one")
     pf.add_argument("--version", required=True)
-    pf.add_argument("--activation-uid", required=True)
     pf.set_defaults(func=cmd_preflight)
 
     f = sub.add_parser("fire", help="--fire: the one public act (TTY-only, default NO)")
     f.add_argument("--version", required=True)
-    f.add_argument("--activation-uid", required=True)
     f.set_defaults(func=cmd_fire)
 
     d = sub.add_parser("defer", help="--defer: Mike-gestured skip (TTY-only, default NO)")
     d.add_argument("--version", required=True)
-    d.add_argument("--activation-uid", required=True)
     d.add_argument("--reason", required=True)
     d.set_defaults(func=cmd_defer)
 
-    promote = sub.add_parser("promote", help="compare preflight and ship shadow, then fire once")
+    promote = sub.add_parser("promote", help="preflight the release folder, then fire once")
     promote.add_argument("--version", required=True)
-    promote.add_argument("--activation-uid", required=True)
     promote.set_defaults(func=cmd_promote)
 
     h = sub.add_parser("handback", help="AC6: produce the transfer bundle (credential-less build host)")
@@ -3722,7 +3135,6 @@ def main() -> int:
 
     r = sub.add_parser("receive", help="AC6: verify a handed-back bundle against the receipt, then stage")
     r.add_argument("--version", required=True)
-    r.add_argument("--activation-uid", required=True)
     r.add_argument("--payload-dir", default=None, help="override the handback payload directory")
     r.add_argument("--verify-only", action="store_true", help="verify and place, do not stage")
     r.add_argument("--remote", default=None)
@@ -3748,6 +3160,13 @@ def main() -> int:
     # spec body writes it, without requiring the subcommand form.
     if len(sys.argv) > 1 and sys.argv[1] in ("--fire", "--defer", "--verify-only"):
         sys.argv[1] = sys.argv[1].lstrip("-")
+    # f01509d2252a AC9 (Argus A183, ruling 6): an old-signature call is named with its
+    # replacement, not left to argparse's "unrecognized arguments".
+    if any(a == "--activation-uid" or a.startswith("--activation-uid=") for a in sys.argv[2:]) \
+            and len(sys.argv) > 1 and sys.argv[1] in (
+                "stage", "preflight", "fire", "defer", "promote", "receive"):
+        print(f"✗ {OLD_SIGNATURE_CURE}", file=sys.stderr)
+        return 2
 
     args = ap.parse_args()
     if not args.cmd:

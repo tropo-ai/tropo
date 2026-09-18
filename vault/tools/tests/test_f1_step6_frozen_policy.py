@@ -132,12 +132,6 @@ class TheRecoverySentenceHasOneHome(unittest.TestCase):
         helper = _function_source(FREEZE, "_bound_selection")
         self.assertIn("recovery=release_applicability.drift_recovery(", helper)
 
-    def test_the_fire_door_passes_the_same_recovery(self):
-        """Argus's step 6 decisions approved "the publish helper call as a narrow
-        wording/parity update": the fire door's `bound_selection` call passes the
-        one sentence too. Fire authorization is untouched by it."""
-        publish = _function_source(PUBLISH, "require_ac7_receipt_set")
-        self.assertIn("recovery=release_applicability.drift_recovery(", publish)
 
 
 class TheWalkPreparesTheFreezeThroughTheOneWriter(unittest.TestCase):

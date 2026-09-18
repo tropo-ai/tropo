@@ -376,7 +376,7 @@
     },
     {
       "capsule_path": "vault/capsules/tropo-release.capsule.md",
-      "capsule_sha256": "8420305f5d4f2bfefaf363374421a0c47ef925fa4931289d5ecbb791875ce832",
+      "capsule_sha256": "85e64cfb8a5bb6d030d5a3248c671fed4ee0046b63c2821f3a01d261f4d7bb14",
       "capsule_version": "3.14",
       "mint_mode": "disabled",
       "type": "release"

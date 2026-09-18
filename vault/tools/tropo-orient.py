@@ -2743,7 +2743,10 @@ def _current_packet_output(args, principal, extra_terms):
             answer["packet"]["observations"]["board_written"] = str(path)
         if args.packet:
             output = answer["packet"]
-            if args.inventory_limit is not None:
+            if args.bounded:
+                from lib.orient_boot_current import bounded_boot_view
+                output = bounded_boot_view(ROOT, output)
+            elif args.inventory_limit is not None:
                 page = packet.page(args.inventory_offset, args.inventory_limit)
                 output["evidence"]["inventory"] = page["items"]
                 output["inventory_page"] = {key: value for key, value in page.items() if key != "items"}
@@ -2806,6 +2809,9 @@ def main() -> int:
     parser.add_argument("--ranking-time", help="fixed ISO reference for replay; otherwise bound once at request start")
     parser.add_argument("--inventory-offset", type=int, default=0)
     parser.add_argument("--inventory-limit", type=int, help="page packet inventory; never limits discovery")
+    parser.add_argument("--bounded", action="store_true",
+                        help="with --boot --packet: print the boot view (current_boot plus a capped window of "
+                             "activity addressed to the agent) instead of the full packet; delivery is recorded identically")
     parser.add_argument(
         "--read", action="store_true",
         help="PREVIEWS a provider read and asks before any call. Off by default.")
@@ -2863,6 +2869,10 @@ def main() -> int:
                       or args.inventory_limit is not None)
     if args.root and not current_packet:
         parser.error("--root is supported on the current packet/boot/session path; add --packet")
+    if args.bounded and not (args.boot and args.packet):
+        parser.error("--bounded is the boot view; it requires --boot --packet")
+    if args.bounded and args.inventory_limit is not None:
+        parser.error("--bounded omits the inventory; page the full packet with --inventory-limit instead")
     if current_packet:
         if args.read and (args.boot or args.session_action or args.feedback_json is not None or args.feedback_file is not None):
             parser.error("paid reads require a current task/question packet; boot/session/feedback never invoke a paid read")

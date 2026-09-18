@@ -33,7 +33,7 @@ audit_required: false
 writes_scope:
 - vault/updates/updates-manifest.json
 governance_category: lifecycle
-description: 'Implements the Update API (task f1d4b9e6) as a static-manifest transport (A122 walk lean confirmed at fc4874f4 lock): no live server, a JSON manifest generated + uploaded by tropo-build-release.py at ship time to the existing Supabase releases bucket at a STABLE (non-expiring, non-version-namespaced) path. User-agents GET the manifest, then do the version comparison CLIENT-SIDE against their local .tropo/version.md — offline simply means the fetch is skipped, no error state. Source of truth: type:release, status:shipped entries in vault/00-index.jsonl, each carrying release_version + description (+ optional min_compatible / update_type overrides). Chain order is ascending semver; min_compatible for each release defaults to the immediately-prior release'"'"'s version unless the release entry declares its own.'
+description: 'Implements the Update API (task f1d4b9e6) as a static-manifest transport (A122 walk lean confirmed at fc4874f4 lock): no live server, a JSON manifest generated + uploaded by tropo-build-release.py at ship time to the existing Supabase releases bucket at a STABLE (non-expiring, non-version-namespaced) path. User-agents GET the manifest, then do the version comparison CLIENT-SIDE against their local .tropo/version.md — offline simply means the fetch is skipped, no error state. Source of truth: type:release, status:shipped entries read from their own front matter under vault/files (archived included; never the index), each carrying release_version + description (+ optional min_compatible / update_type overrides). Chain order is ascending semver; min_compatible for each release defaults to the immediately-prior release'"'"'s version unless the release entry declares its own.'
 domain_tags:
 - update-api
 - static-manifest
@@ -81,7 +81,11 @@ def _load_tropo_roots():
 
 
 tropo_roots = _load_tropo_roots()
-INDEX_PATH = str(tropo_roots.VAULT_DIR / '00-index.jsonl')
+# f01509d2252a AC10: the catalog is read from the release entries themselves, never
+# from vault/00-index.jsonl. The index is a per-machine product, and the fire flips
+# the entry to shipped moments before this runs; a reader of anything but the file
+# answers with the prior version as current.
+RELEASE_ENTRIES_DIR = tropo_roots.VAULT_DIR / 'files'
 DEFAULT_OUT = str(tropo_roots.VAULT_DIR / 'updates' / 'updates-manifest.json')
 
 # Stable (non-expiring) path in the Supabase releases bucket — NOT version-namespaced,
@@ -119,12 +123,25 @@ def _semver_key(v):
     return tuple(int(g) for g in m.groups())
 
 
-def load_release_catalog(index_path):
-    """Load shipped releases from the ADR-047 current+archive index union.
+_FRONT_MATTER = re.compile(r'^---\r?\n(.*?\r?\n)---\r?\n?', re.DOTALL)
+_TYPE_RELEASE = re.compile(r'''^type:\s*['"]?release['"]?\s*$''', re.MULTILINE)
 
-    Historical shipped releases are expected to live on the archive surface;
-    update-chain generation is an explicitly history-aware consumer.
-    Load actual
+
+def _safe_load():
+    """lib/fast_yaml.safe_load: the C loader when this machine has it, pure Python otherwise."""
+    path = Path(__file__).resolve().with_name('lib') / 'fast_yaml.py'
+    spec = importlib.util.spec_from_file_location('_update_manifest_fast_yaml', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.safe_load
+
+
+def load_release_catalog(entries_dir=None):
+    """Load shipped releases from the release entries' own front matter.
+
+    Every type:release entry under vault/files is read, archived entries included
+    (state: archived is visibility, not a withdrawal: v1.72.0 to v1.84.1 are archived
+    and shipped), so no index, current or archive, is consulted. Load actual
     Tropo-OS product releases — ascending by semver, deduped by version (last wins).
 
     Two discriminators exclude non-product release records that share the same
@@ -133,29 +150,31 @@ def load_release_catalog(index_path):
     test cargo for the studio but not Tropo-OS versions); (2) release_version must
     be strict semver X.Y.Z (excludes non-OS version tags like 'mos-v13.0').
     """
-    by_version = {}
-    index_path = Path(index_path)
-    archive_path = index_path.parent / '00-archive-index.jsonl'
-    if not index_path.exists() and not archive_path.exists():
+    entries_dir = Path(entries_dir or RELEASE_ENTRIES_DIR)
+    if not entries_dir.is_dir():
         return []
-    for surface in (index_path, archive_path):
-        if not surface.exists():
+    safe_load = _safe_load()
+    by_version = {}
+    for path in sorted(entries_dir.glob('*.md')):
+        match = _FRONT_MATTER.match(path.read_text(encoding='utf-8', errors='replace'))
+        if not match or not _TYPE_RELEASE.search(match.group(1)):
             continue
-        with surface.open('r') as f:
-            for line in f:
-                if not line.strip():
-                    continue
-                row = json.loads(line)
-                if row.get('type') != 'release':
-                    continue
-                if row.get('status') != 'shipped':
-                    continue
-                if row.get('extraction_scope') == 'argo-private':
-                    continue
-                version = (row.get('release_version') or '').lstrip('v')
-                if _semver_key(version) == (-1, -1, -1):
-                    continue
-                by_version[version] = row  # last one wins on duplicate version records
+        try:
+            row = safe_load(match.group(1))
+        except Exception as exc:  # noqa: BLE001 -- name the entry, never drop it silently
+            print(f'  ⚠ release entry {path} has unreadable front matter, left out '
+                  f'of the catalog: {exc}', file=sys.stderr)
+            continue
+        if not isinstance(row, dict) or row.get('type') != 'release':
+            continue
+        if row.get('status') != 'shipped':
+            continue
+        if row.get('extraction_scope') == 'argo-private':
+            continue
+        version = str(row.get('release_version') or '').lstrip('v')
+        if _semver_key(version) == (-1, -1, -1):
+            continue
+        by_version[version] = row  # last one wins on duplicate version records
     releases = list(by_version.values())
     releases.sort(key=lambda r: _semver_key(r.get('release_version', '').lstrip('v')))
     return releases
@@ -194,7 +213,7 @@ def build_manifest(releases, package_url_base=None):
             'minimum_supported': None,
             'updates': [],
             'note': 'No shipped releases recorded in the vault release catalog yet '
-                    '(type:release, status:shipped in vault/00-index.jsonl).',
+                    '(type:release, status:shipped entries under vault/files).',
         }
 
     updates = []
@@ -360,7 +379,7 @@ def main():
     if '--out' in sys.argv:
         out_path = sys.argv[sys.argv.index('--out') + 1]
 
-    releases = load_release_catalog(INDEX_PATH)
+    releases = load_release_catalog()
     package_url_base = _resolve_package_url_base()
     if not package_url_base:
         print('  ⚠ NEXT_PUBLIC_SUPABASE_URL unresolvable — package URLs cannot be emitted '

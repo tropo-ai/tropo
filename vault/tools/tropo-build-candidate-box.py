@@ -237,16 +237,35 @@ RELEASE_ONLY_STEPS = (
 CONTENT_AFFECTING_RELEASE_ONLY_STEPS = ("step_3a", "step_3h", "step_8", "step_8b")
 
 
-def emit_box(builder, box: Path) -> dict:
+def emit_box(builder, box: Path, *, source_tree=None,
+             ship_entries=None, manifest_entries=None,
+             commit_date=None, release_version=None) -> dict:
     """Every emitter the release build runs, in the same order, MINUS
     `RELEASE_ONLY_STEPS`.
 
     It used to say "the same emitters, in the same order, as a real build",
     unqualified, which is not true and was never checked.
     """
-    root_uid = builder.read_manifest_root_uid(builder.SHIP_ARTIFACT_CAPSULE_PATH)
-    entries = builder.load_manifest_entries(builder.INDEX_PATH, root_uid)
-    builder.build_from_manifest(str(box), entries)
+    # THE FILE LIST AND THE SOURCE TREE ARE NOW INPUTS, with today's reads as their
+    # defaults (dev-spec f01509d2252a, activation f01593a569d5). A caller that passes
+    # nothing gets exactly what this function did before: the manifest root and the ship
+    # entries read from THIS studio's index, against THIS studio's tree. The release
+    # folder program passes the export and the packing list instead, so one assembly path
+    # serves the HEAD candidate build and the release build — which is the whole point:
+    # two assembly paths is two readers of one order, and the order is what a box IS.
+    # PASS THE TREE ONLY WHEN THERE IS ONE. The ruling was "defaults equal to today's
+    # behaviour", and today's behaviour includes the CALL SHAPE: several suites drive
+    # emit_box with a stub builder implementing the old signatures, and an unconditional
+    # keyword broke four of them with TypeError before this line existed. A default that
+    # changes how the function is CALLED is not a default. With the splat, a caller that
+    # passes no tree produces byte-identical calls to the ones this function made before.
+    _st = {"source_tree": source_tree} if source_tree else {}
+    root_uid = builder.read_manifest_root_uid(
+        builder.assembly_ship_artifact_capsule_path(source_tree)
+        if source_tree else builder.SHIP_ARTIFACT_CAPSULE_PATH)
+    entries = (manifest_entries if manifest_entries is not None
+               else builder.load_manifest_entries(builder.INDEX_PATH, root_uid))
+    builder.build_from_manifest(str(box), entries, **_st)
     # The kernel copy, which the official build runs and this tool did not. It
     # carries `.tropo/` including the concierge and its outcome playbooks —
     # the "make your first agent in 5 minutes" path START-TROPO advertises.
@@ -254,14 +273,14 @@ def emit_box(builder, box: Path) -> dict:
     # every walk of one under-represented the artifact and could report a
     # missing-file finding that exists only in the candidate. A walk is only
     # worth the paper it prints if the thing walked is the thing shipped.
-    builder.step_3_copy_kernel(str(box))
+    builder.step_3_copy_kernel(str(box), **_st)
     # The real build's wholesale playbook channel (step_3d), so a candidate box
     # carries what a release box carries -- the AC7 doc-currency exit instrument
     # (scripts/doc-currency-candidate-gate.py) reads this box as the build's
     # stand-in. Before this line the candidate shipped only the manifest-channel
     # playbooks (25 of 28 at HEAD 2026-09-05) and under-counted the gate by the
     # three superseded files the release build still copied (argus-a172).
-    builder.step_3d_copy_vault_playbooks(str(box))
+    builder.step_3d_copy_vault_playbooks(str(box), **_st)
     # The release build's other wholesale channels (the ship-manifest suite's
     # "every emitter a real build runs" list): vault/tools/ recursively by the A92
     # ruling fdef56ea (the scripting layer is atomic; per-tool tagging re-opens
@@ -269,11 +288,14 @@ def emit_box(builder, box: Path) -> dict:
     # carried 83 of 114 tools and the doc-currency exit instrument reported the
     # join ceremony's four group tools "absent" when every release box has
     # shipped them (argus-a172, 2026-09-06, second under-count found).
-    builder.step_3b_copy_vault_tools(str(box))
-    builder.step_3e_copy_vault_updates(str(box))
-    builder.step_3j_copy_vault_schema(str(box))
+    builder.step_3b_copy_vault_tools(str(box), **_st)
+    builder.step_3e_copy_vault_updates(str(box), **_st)
+    builder.step_3j_copy_vault_schema(str(box), **_st)
     builder.step_4_copy_ship_entries(
-        str(box), builder.load_ship_entries(builder.INDEX_PATH)
+        str(box),
+        (ship_entries if ship_entries is not None
+         else builder.load_ship_entries(builder.INDEX_PATH)),
+        **_st,
     )
     # The tree-resident files the manifest channel does not carry: CHANGELOG.md,
     # package.json, the four folder-level AGENTS.md contracts, and the
@@ -289,19 +311,19 @@ def emit_box(builder, box: Path) -> dict:
     # seven filenames into this file instead would have recreated the
     # two-producers-of-one-fact defect that has cost this studio most of the last
     # six releases. [talos-t65]
-    builder.step_5c_copy_changelog(str(box))
-    builder.step_5d_copy_folder_mirror_files(str(box))
+    builder.step_5c_copy_changelog(str(box), **_st)
+    builder.step_5d_copy_folder_mirror_files(str(box), **_st)
     try:
-        builder.step_7_create_vault_skeleton(str(box))
+        builder.step_7_create_vault_skeleton(str(box), **_st)
     except SystemExit as exc:
         print(f"  · skeleton step declined: {exc}")
     # AFTER the skeleton, exactly as the release build orders it: step_7 rmtree's
     # and recreates .tropo-studio/, so a slot seeded before it is clobbered.
-    builder.step_7_1_seed_mission_brief_slot(str(box))
+    builder.step_7_1_seed_mission_brief_slot(str(box), **_st)
     # Step 7.2 — the score-formula doctrine, same post-skeleton rule. Added
     # 2026-09-08 by talos-t66: the candidate lane is where beat 4 is scored, so a
     # candidate box missing this file is precisely the case that has been failing.
-    builder.step_7_2_seed_score_formula_doctrine(str(box))
+    builder.step_7_2_seed_score_formula_doctrine(str(box), **_st)
     # The address is DERIVED — from the publish environment, else from tracked
     # publication evidence. A candidate box that invented a URL would have
     # someone walk a lie, and a candidate that merely REPORTED the gap and
@@ -320,6 +342,14 @@ def emit_box(builder, box: Path) -> dict:
     # so a 3f before step_4 removed nothing -- measured on the first rebuild).
     builder.step_3f_remove_per_studio_boot_derivations(str(box))
     builder.step_3g_write_update_source(str(box))
+    # Step 8b, the release build's version stamp, at the release build's position: after
+    # every copy channel and before the manifest and the nav regeneration. Only when a
+    # release version is given, which the HEAD candidate lane never passes, so its boxes
+    # are unchanged. The release folder program passes the version read from the commit's
+    # own .tropo/version.md: without this, three shipped files stated 1.2.1, v1.7.0 and
+    # 1.33.0 on a v1.98.0 rebuild (Metis G135 at AC8; Argus A182 ruling, amendment row 13).
+    if release_version:
+        builder.step_8b_stamp_versions(str(box), release_version)
     # Step 9b (the box's own index, --no-genesis) then 9b2 (the Studio Map rendered
     # inside the box, AC8's build-step half): the release build runs both before
     # sanitize; without them a candidate has no boards/po/studio-map.html and AC8's
@@ -339,7 +369,13 @@ def emit_box(builder, box: Path) -> dict:
     # verification silently: §6 says "verify it on a newly built pristine box",
     # and the pristine box is built HERE, so the board would simply have been
     # absent and the absence read as a product defect rather than a builder one.
-    builder.step_9b3_render_release_board(str(box))
+    builder.step_9b3_render_release_board(str(box), **_st)
+    # Step 9b.4 — the regenerated catalogs keep their content and lose their clock. The
+    # rebuild above writes today's date into four capability catalogs; pinned to the
+    # source commit's committer date they become a function of the commit, which is what
+    # "one commit yields one box" requires (AC6, ruled by Argus A182 2026-09-16).
+    if commit_date:
+        builder.step_9b4_pin_catalog_clocks(str(box), commit_date)
     # The three artifacts the release build GENERATES rather than copies:
     # vault/vendor-refs-manifest.json (9c, before sanitize), MANIFEST.md (9,
     # after the purge so it cannot list files the freeze removed) and
@@ -377,7 +413,7 @@ def emit_box(builder, box: Path) -> dict:
             f"  This lane does not stamp (step_3h is release-only); it refuses rather "
             f"than seal the previous release's notes."
         )
-    builder.step_9c_generate_vendor_ref_manifest(str(box), version)
+    builder.step_9c_generate_vendor_ref_manifest(str(box), version, **_st)
 
     # A candidate that represents the FINAL box must end where the official
     # build ends. Stopping earlier shipped an intermediate shape: an unsanitized
@@ -454,13 +490,22 @@ def assemble_for_preflight(builder, box: Path) -> dict:
 # and asserted reproducibility on that basis; the double build said otherwise.
 # If a future emitter stamps a time, this list goes stale silently: the way to
 # find out is the same double build, not a re-reading of this comment.
-SELF_TIMESTAMPED_ARTIFACTS = (
-    "MANIFEST.md",                               # Step 9's "Generated:" header
-    "tropo-image-manifest.json",                 # Step 9d's generated_utc
-    "vault/vendor-refs-manifest.json",           # Step 9c's "generated"
-    ".tropo-studio/shards/index-rebuild-run.json",  # the box's own index rebuild: run_started_at
-    "vault/events/00-events.jsonl",              # the rebuild's ephemeral substrate.modified event
-)
+SELF_TIMESTAMPED_ARTIFACTS = ()
+#: EMPTY, AND THAT IS THE POINT. This tuple used to name five members that stamped their
+#: own build time, and `content_sha256` excluded them so two builds of one commit could be
+#: compared at all. As of dev-spec f01509d2252a (AC6, activation f01593a569d5) none of the
+#: five carries a clock: three writers stopped writing one, and two files are purged with
+#: the in-box index that recreates them. Measured under two calendar dates: 1,596 members,
+#: zero differing.
+#:
+#: So the exclusions became a five-file BLIND SPOT rather than a concession — content_sha256
+#: would have kept promising equality over a set that skipped the five members most likely
+#: to drift, and the box comparator that imports this list filed a deliberately restored
+#: clock under "expected" instead of naming it. The control found that, not reasoning.
+#:
+#: `content_sha256` now means every shipped byte, the same as `package_sha256`. The manifest
+#: keys are unchanged, so its readers keep working, and verify-sealed recomputes with this
+#: same code. Ruled by Argus A182, 2026-09-16.
 
 
 def _fold(files: dict) -> str:
@@ -829,7 +874,12 @@ def main(argv: list | None = None) -> int:
     print("[2/4] building the candidate's own index from those sources…")
     freshen_index(workspace)
     print("[3/4] emitting through production package functions…")
-    stats = emit_box(load_builder(workspace), box)
+    # The commit's own committer date, so every clock the assembly writes is a
+    # function of the commit rather than of the moment someone ran the build.
+    commit_date = subprocess.run(
+        ['git', 'show', '-s', '--format=%cI', commit],
+        capture_output=True, text=True).stdout.strip()[:10]
+    stats = emit_box(load_builder(workspace), box, commit_date=commit_date)
     print("[4/4] digesting and checking the Fresh-Box contract…")
     files, package_sha, content_sha = digest_tree(box)
     checks = contract_checks(box, workspace)

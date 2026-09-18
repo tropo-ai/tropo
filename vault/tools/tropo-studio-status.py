@@ -154,6 +154,20 @@ def section_ops(roster, rows, bad_lines):
         t, _ = parse_at(checks[-1].get('at'))
         if t is not None:
             hdr = since(t, NOW)
+    # Ops-log horizon (2026-09-16, vela-v83, Mike: "when will an agent boot and tell me
+    # there are no jobs to run?"): the schedule block above reads THIS machine's copy of
+    # the ops log. A behind-tree boot (measured: metis's clone 2 days stale reported
+    # loops overdue that had already run) must name its own horizon, or every stale
+    # verdict masquerades as current studio truth.
+    runs_at = [parse_at(e.get('at'))[0] for e in rows
+               if e.get('event') == 'run_complete' and parse_at(e.get('at'))[0] is not None]
+    if runs_at:
+        newest = max(runs_at)
+        age_h = (NOW - newest).total_seconds() / 3600
+        lines.append('  ops-log horizon: newest run_complete %s%s'
+                     % (newest.strftime('%Y-%m-%dT%H:%M:%SZ'),
+                        ('  (STALE VIEW — this tree has not seen runs newer than %.0fh; fetch before trusting any overdue verdict above)'
+                         % age_h if age_h > 24 else '')))
     return ('last status check: %s' % hdr), lines, attention, last
 
 
@@ -239,6 +253,58 @@ def section_git():
         '  last commit: %s' % subj,
     ]
     return 'git state (local vs origin at last fetch)', lines
+
+
+def section_disk(root=None):
+    """Machine health: the f015055e68c7 loud line (task item 3, Metis routing
+    2026-09-16, Mike word: 'we have a studio-ops fleet. this check should live
+    with that'). One loud line when free disk is under the threshold OR
+    registered worktrees exceed theirs; SILENT when healthy — task verification
+    4 is exactly this pair ('below: prints; above: silence'), and an
+    always-speaking line trains the founder to skip it.
+
+    Thresholds read env overrides (TROPO_DISK_WARN_GIB default 20,
+    TROPO_WORKTREE_WARN_COUNT default 50) so the fixture direction is forced
+    WITHOUT filling a disk: TROPO_DISK_WARN_GIB=999999 makes the measured
+    free space 'below threshold' honestly. Read-only; removes nothing (the
+    removal gesture is gated on Mike's one-line rule and does not exist yet).
+    """
+    root = root or ROOT
+    lines, attention = [], []
+    try:
+        warn_gib = float(os.environ.get('TROPO_DISK_WARN_GIB', '20'))
+    except ValueError:
+        warn_gib = 20.0
+    try:
+        warn_wt = int(os.environ.get('TROPO_WORKTREE_WARN_COUNT', '50'))
+    except ValueError:
+        warn_wt = 50
+    triggers = []
+    try:
+        st = os.statvfs(root)
+        free_gib = (st.f_bavail * st.f_frsize) / (1024 ** 3)
+        if free_gib < warn_gib:
+            triggers.append('free disk %.1f GiB below %g GiB' % (free_gib, warn_gib))
+            attention.append(('disk-free', 'low'))
+    except OSError as exc:
+        # An unreadable check is named, never silent — silence would recreate
+        # the all-green-over-stale-surfaces defect this report exists to end.
+        lines.append('  [WARN] free-disk check unavailable (%s) — NOT an all-clear' % type(exc).__name__)
+        attention.append(('disk-free', 'unknown'))
+    try:
+        r = subprocess.run(['git', '-C', root, 'worktree', 'list', '--porcelain'],
+                           capture_output=True, text=True, timeout=30)
+        n = r.stdout.count('\nworktree ') + (1 if r.stdout.startswith('worktree ') else 0)
+        if n > warn_wt:
+            triggers.append('%d registered worktrees above %d' % (n, warn_wt))
+            attention.append(('worktree-count', 'high'))
+    except Exception as exc:  # noqa: BLE001 — a broken census never takes the report down
+        lines.append('  [WARN] worktree census unavailable (%s) — NOT an all-clear' % type(exc).__name__)
+    if triggers:
+        lines.append('  !! DISK %s — f015055e68c7: the next full disk is a 3 AM build death,'
+                     ' not a surprise; census/removal run on the studio-ops loop, Mike word gates removal'
+                     % '; '.join(triggers))
+    return 'disk state', lines, attention
 
 
 # Work-shaped types an agent actually drives. Deliberately excludes 'pipeline'
@@ -855,9 +921,14 @@ def main():
 
     try:
         sla, ops_lines, attention, _ = section_ops(roster, rows, bad_lines)
+        # f015055e68c7: disk attention enters the SAME set the broadcast keys
+        # on, computed before attention_key() below — a full disk becomes a
+        # crew flash through the existing machinery, not a second emitter.
+        _disk_title, _disk_lines, _disk_attention = section_disk()
+        attention = attention + _disk_attention
         sections = [
             ('studio-ops schedule state', ops_lines),
-            section_crew(), section_git(), section_work(args.as_agent, args.board), section_meta(),
+            section_crew(), section_git(), (_disk_title, _disk_lines), section_work(args.as_agent, args.board), section_meta(),
             section_nightly(), section_identity(), section_bus(),
         ]
 
@@ -920,7 +991,11 @@ def main():
         if attention:
             print('\nSUGGESTION (relay to studio owner; do not act):')
             for r, b in attention:
-                print('  - %s [%s]: run on Mike word, or route if owned elsewhere (roster note)' % (r, b))
+                if r in ('disk-free', 'worktree-count'):
+                    print('  - %s [%s]: see the disk state section — f015055e68c7;'
+                          ' census names keeps/removes; REMOVAL IS MIKE-WORD-GATED' % (r, b))
+                else:
+                    print('  - %s [%s]: run on Mike word, or route if owned elsewhere (roster note)' % (r, b))
 
     if not args.no_emit:
         # F4: the attention key advances ONLY when the emit reached the bus;

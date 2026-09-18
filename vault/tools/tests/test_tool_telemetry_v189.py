@@ -853,12 +853,12 @@ class ReleasePilotTests(unittest.TestCase):
             self.assertEqual(_pilot_drain(root), [])
 
     def test_refused_publish_stage_records_telemetry(self) -> None:
-        """AC9 pilot 3/3: the publish stage gate (build box missing) records
+        """AC9 pilot 3/3: the publish stage gate (release folder has no proof) records
         a reconcilable refused record; same contract as its two twins."""
         import subprocess
         result = subprocess.run(
             [sys.executable, str(TOOLS / "tropo-publish-release.py"),
-             "stage", "--version", "0.0.0", "--activation-uid", "00000000"],
+             "stage", "--version", "0.0.0"],
             capture_output=True, text=True, cwd=str(STUDIO), timeout=120,
         )
         self.assertEqual(result.returncode, 3, "baseline: box-gate exit 3")
@@ -873,7 +873,7 @@ class ReleasePilotTests(unittest.TestCase):
         env = dict(os.environ, TROPO_TELEMETRY_OFF="1")
         silenced = subprocess.run(
             [sys.executable, str(TOOLS / "tropo-publish-release.py"),
-             "stage", "--version", "0.0.0", "--activation-uid", "00000000"],
+             "stage", "--version", "0.0.0"],
             capture_output=True, text=True, cwd=str(STUDIO), timeout=120,
             env=env,
         )
@@ -882,7 +882,7 @@ class ReleasePilotTests(unittest.TestCase):
         # from the sibling test, so assert on the fresh window instead: the
         # refused surface is identical either way.
         self.assertIn(
-            "Box directory not found",
+            "no release-proof.json",
             silenced.stdout + silenced.stderr)
 
     def test_a_failing_telemetry_handoff_never_moves_the_verdict(self) -> None:
@@ -920,14 +920,13 @@ class ReleasePilotTests(unittest.TestCase):
                 "occupied", encoding="utf-8")
             result = subprocess.run(
                 [sys.executable, str(TOOLS / "tropo-publish-release.py"),
-                 "stage", "--version", "0.0.0",
-                 "--activation-uid", "00000000"],
+                 "stage", "--version", "0.0.0"],
                 capture_output=True, text=True, cwd=str(root), timeout=120,
             )
             self.assertEqual(
                 result.returncode, 3,
                 "a failing telemetry handoff changed the gate's stable exit")
-            self.assertIn("Box directory not found",
+            self.assertIn("no release-proof.json",
                           result.stdout + result.stderr)
 
     def test_telemetry_cannot_flip_a_release_verdict(self) -> None:
