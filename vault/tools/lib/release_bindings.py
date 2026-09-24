@@ -61,92 +61,48 @@ __all__ = [
     "collect",
     "for_step",
     "EXAMPLE_DECLARATION",
-    "OPERATOR_TOOLING",
     "JUDGMENT_LEG_BINDINGS",
     "PIPELINE_ROOT_UID",
+    "RETIRED_EXECUTORS",
     "DECLARATION_ATTR",
     "declared_leaves",
     "leaf_names",
     "declarations_in_source",
     "declaring_tools",
     "collect_from_tools",
+    "resolve_tool_entry",
+    "ToolEntry",
 ]
 
 #: The release-pipeline root. Its leaves are what a binding may address.
 PIPELINE_ROOT_UID = "634913c2"
 
-#: 3d8d4351 §3 — the macro-sequence as DATA. The runner's DAG stays the
-#: micro-order authority (leaf uids live there, not here); this names the
-#: STAGES a fire --authorize walks, and for each: the evidence STORE that
-#: answers "did it happen" and the owning subsystem's DECLARED READER that
-#: answers it. Evidence functions call these readers — never re-parse
-#: another subsystem's file (the discipline tropo-release-run.py models at
-#: its _requires_orchestrator_invoked D-9 note).
+#: LEAVES WHOSE EXECUTOR WAS DELETED WITH THE OLD RELEASE PATH (dev-spec f015578a82ba,
+#: argus-a189, 2026-09-20). Declared, so that "this leaf binds no executor" is a DECISION
+#: rather than a decay. It is the third declaration of this shape made by that deletion,
+#: after `DECLARED_UNWIRED` (four library functions with no caller left) and
+#: `writers="historical"` (two run-journal events with no writer left), and for the same
+#: reason: the tools were deleted as having "no live reader", and they had none that
+#: IMPORTED them. What they had were readers of their EXISTENCE.
 #:
-#: The divergence predicate, concrete (the suite pins it):
-#:   * FIRE's `never_invoked_uid` names the runner's NEVER_INVOKED uid —
-#:     one fact, two homes, asserted equal so they cannot drift;
-#:   * the ORCHESTRATOR->FIRE edge's `precondition_key` names the runner's
-#:     precondition ("orchestrator") — the edge IS the precondition.
-#: Exactly one production consumer: the fire's --authorize preconditions
-#: (tropo-release.py). It re-lists no leaf uids by design.
-MACRO_SEQUENCE: Tuple[Dict[str, str], ...] = (
-    {
-        "stage": "LOCK",
-        "evidence_store": "canonical event bus (scope_locked never appears in run journals; joined on pipeline_run_uid)",
-        "reader_module": "tropo-release.py",
-        "reader": "_journal_timestamps",
-    },
-    {
-        "stage": "BOOTSTRAP",
-        "evidence_store": "run.state.json (activation present)",
-        "reader_module": "tropo-release-run.py",
-        "reader": "run_is_walkable",
-    },
-    {
-        "stage": "STEPS",
-        "evidence_store": "run.state.json step_status",
-        "reader_module": "tropo-release-run.py",
-        "reader": "step_status",
-    },
-    {
-        "stage": "BUILD",
-        "evidence_store": "run journal (package_frozen event) + frozen artifact digest",
-        "reader_module": "release_package.py",
-        "reader": "active_frozen_payload",
-    },
-    {
-        "stage": "STAGE",
-        "evidence_store": "staged publish-state (publish-pending.json)",
-        "reader_module": "tropo-publish-release.py",
-        "reader": "_run_publish_state",
-    },
-    {
-        "stage": "PREFLIGHT",
-        "evidence_store": "preflight journal (PRE_OUTWARD_FIRE_ROSTER verdicts)",
-        "reader_module": "tropo-release-preflight.py",
-        "reader": "PRE_OUTWARD_FIRE_ROSTER",
-    },
-    {
-        "stage": "ORCHESTRATOR",
-        "evidence_store": "run journal + canonical bus (orchestrator_invoked, joined)",
-        "reader_module": "tropo-release-run.py",
-        "reader": "_requires_orchestrator_invoked",
-    },
-    {
-        "stage": "FIRE",
-        # the one stage whose gate is AUTHORIZATION + completion, not occurrence:
-        "evidence_store": "publish_state live + release object on the remote",
-        "reader_module": "tropo-verify-release-live.py",
-        "reader": "clear_publish_pending",
-        "never_invoked_uid": "3dd817cb",
-        "reaches_via_precondition": "ORCHESTRATOR",
-    },
-)
-
-#: The ORCHESTRATOR-before-FIRE edge as data: the precondition key the fire
-#: must see satisfied. Named beside the sequence it constrains.
-ORCHESTRATOR_PRECONDITION_KEY = "orchestrator"
+#: WHY THE LEAVES ARE NOT ARCHIVED INSTEAD. The spec archives a pipeline node only when
+#: EVERY tool it names is deleted (amendment 3, metis-g137). Measured at the deletion
+#: commit, none of these three qualifies: each also names a kept tool, the engine still
+#: treats 4262d5fa as the full-validator instrument and 7de2c49f as the freeze step, and
+#: kept suites copy the real node files. So the leaves stay until the pipeline is retired
+#: whole (Tier C), and this says plainly what is true of them until then.
+#:
+#: LOUD BOTH WAYS, enforced by `test_release_runtime_binds_executors_v192`: a leaf here
+#: must still be a declared leaf, and must NOT also have a binding. Restore a tool or
+#: archive a node and this entry has to go in the same change.
+RETIRED_EXECUTORS: Dict[str, str] = {
+    "f9365ede": "validate-release-plan-fan-in ran the release validation gate's "
+                "capture_baseline; that tool was deleted with the old release path",
+    "4262d5fa": "full-release-validation ran the release validation gate's "
+                "compare_current; that tool was deleted with the old release path",
+    "7de2c49f": "release-freeze-verified-package ran the freeze door's main; that tool "
+                "was deleted with the old release path",
+}
 
 
 #: The module-level name a tool uses to declare its own bindings.
@@ -701,51 +657,6 @@ JUDGMENT_LEG_BINDINGS: Tuple[Dict[str, Any], ...] = (
 #: is the release-pipeline's own terminal step, which today is named in no tool
 #: at all. `entry` is the callable a runner would invoke; `description` is what
 #: it prints to whoever is standing there.
-#: THE PRODUCT'S OPERATOR TOOLING, declared here because this module is the
-#: bindings declaration and is allowed to know what is being shipped.
-#:
-#: The cold runner is not. `test_release_profile_seam_v192` asserts that
-#: tropo-release-run.py names no product literal at all — "the machine does not
-#: know what it is shipping" — and argus-a159 broke that guard by hardcoding
-#: eleven tool names and commands into the runner while building the v1.93
-#: release driver (05de711d). The runner carried ZERO such literals before that
-#: work and the guard was green; it was reported to him as a pre-existing red
-#: and it was not.
-#:
-#: The names live here and the runner reads them, which also removes the second
-#: source of truth: the runner had its own idea of what the release tools are
-#: called, alongside the profile that declares them.
-OPERATOR_TOOLING: Dict[str, str] = {
-    # module the runner loads to read a run's recorded moments + identity
-    "orchestrator_module": "tropo-release.py",
-    # what an operator runs to perform the orchestrator step
-    "orchestrator_command": "python3 vault/tools/tropo-release.py --release-plan-uid %s",
-    # what an operator runs for the one irreversible outward act
-    "publish_command": "python3 vault/tools/tropo-publish-release.py fire",
-    # argv[0] the build step's main() expects to see
-    "build_argv0": "tropo-build-release.py",
-    # the enforced path for recording that a human gate was satisfied
-    "signoff_command": ("python3 vault/tools/9e7003b1.py --activation-uid %s "
-                        "resume --confirmation-granted-by <principal> "
-                        "--satisfies-criteria <step_uid#index,...>"),
-    # THE AUTHORITATIVE subsystem registry. Declared here, and read by the
-    # runner's release-history adapter, because this module is allowed to know
-    # what is being shipped and tropo-release-run.py is not
-    # (test_release_profile_seam_v192).
-    #
-    # It is declared at all because the step's own script DEFAULTS to
-    # `<studio-root>/subsystem-registry.jsonl` — a path that has never been
-    # authoritative. That default has already fired once: the repo-root file
-    # holds exactly ONE orphaned row, v1.54.0, written 2026-05-26 by
-    # argus-a84, while the real store carries 146. One release's registry row
-    # went to the wrong file and nobody noticed for three months. The build
-    # reads the authoritative store, so a row written to the stub is simply
-    # absent from the box with nothing failing loudly.
-    # (argus-a160, 2026-08-27, found by driving v1.93's release-history step.)
-    "subsystem_registry_path": ".tropo-studio/registries/subsystem-registry.jsonl",
-}
-
-
 EXAMPLE_DECLARATION: Tuple[Dict[str, Any], ...] = (
     {
         "step_uid": "3dd817cb",
@@ -784,3 +695,139 @@ EXAMPLE_DECLARATION: Tuple[Dict[str, Any], ...] = (
 # example of the contract written to stop it. That is not irony worth a comment
 # — it is the reason the AC2 test below asserts every playbook entry resolves
 # to a live procedure rather than merely being non-empty.
+
+
+# ---------------------------------------------------------------------------
+# Does a tool binding's entry point actually EXIST? (task f0157d692861)
+# ---------------------------------------------------------------------------
+#
+# Found by argus-a191 2026-09-20 while running a grep from metis-g143 rather
+# than reasoning about it: `ExecutorBinding` validates that `entry` is non-empty
+# and nothing more, while its KIND_PLAYBOOK sibling has been wired since
+# argus-a157 caught a binding that named the AGENT RETIREMENT playbook for a
+# release leaf. Non-emptiness would not have caught that either — `e2c7d185` is
+# a real uid. What catches it is requiring the target to EXIST.
+#
+# WHY IT BECOMES LOAD-BEARING: `8654900a` binds `tropo-build-release.py:main`,
+# and `main()` is ruled KEEP only for the CURRENT stage of `f015578a82ba`. Its
+# later stage removes the symbol. On that day the registry names a callable that
+# does not exist and no test goes red — the registry asserting fiction is exactly
+# the human-in-the-gap condition it was built to remove.
+#
+# TWO SHAPES, MEASURED — and the task's own method named only one. Running
+# `collect_from_tools()` rather than reading the record found FOUR tool bindings
+# in two shapes:
+#
+#     tropo-build-release.py:main                          <script>:<callable>
+#     tropo-check-harness-receipt.py:main                  <script>:<callable>
+#     tropo-publish-release.py:cmd_fire                    <script>:<callable>
+#     python3 .tropo/scripts/dev-pipeline/update-...py     a shell COMMAND
+#
+# "Split on ':' and assert the script exists under vault/tools/" — the method as
+# written — produces a FALSE RED on the fourth: no colon, and it lives under
+# `.tropo/scripts/`. A check that reds a legitimate binding is how a gate gets
+# overridden into camouflage (`f01518b9a6e7`), so both shapes are handled and
+# named rather than one being treated as malformed.
+#
+# STATIC, NEVER IMPORTED, for the same reason `declarations_in_source` is: these
+# tools build and publish releases, and importing one to ask what it declares
+# would run its module body.
+
+
+class ToolEntry:
+    """What a tool binding's `entry` resolves to, or why it does not.
+
+    A result object rather than a bool: "this entry is bad" and "this entry is
+    bad BECAUSE the callable is gone while the script is fine" are different
+    answers, and the second is the one that tells a reader what to edit.
+    """
+
+    __slots__ = ("entry", "shape", "path", "callable_name", "reason")
+
+    def __init__(self, entry, shape, path=None, callable_name=None, reason=None):
+        self.entry = entry
+        self.shape = shape                  # "script:callable" | "command"
+        self.path = path                    # resolved Path, when it exists
+        self.callable_name = callable_name
+        self.reason = reason                # None when it resolves
+
+    @property
+    def ok(self) -> bool:
+        return self.reason is None
+
+    def __repr__(self) -> str:
+        return "ToolEntry(%r, shape=%r, ok=%r, reason=%r)" % (
+            self.entry, self.shape, self.ok, self.reason)
+
+
+def _module_level_defs(path: Path) -> set:
+    """Module-level `def`/`async def` names in this file, by AST. No import.
+
+    Module level only, deliberately: a binding names something a runner can call
+    on the module, and a method or a conditionally-defined inner function is not
+    that. Same narrowing `declarations_in_source` makes one screen up.
+    """
+    tree = ast.parse(Path(path).read_text(errors="replace"), filename=str(path))
+    return {node.name for node in tree.body
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))}
+
+
+def resolve_tool_entry(entry: str, studio_root: Optional[Path] = None) -> ToolEntry:
+    """Resolve a KIND_TOOL `entry` statically, naming what it could not find.
+
+    Never imports and never executes. Returns a `ToolEntry`; callers decide what
+    a failure means.
+
+    THE VERDICT SHAPE IS THE CALLER'S, AND THAT IS A RULING, NOT AN OVERSIGHT
+    (task f0157d692861 item 3, ruled by talos-t88). `collect()` does NOT raise on
+    a dead entry. Warn-safe is the default and a refusal must name its
+    irreversible harm in one sentence (`deb77758`); a dead entry point loses no
+    data and is one line to correct. Raising here would let one bad row take down
+    every reader of the registry, including a release that has nothing to do with
+    it — and Mike's standing rule is that a machine refuses only the structurally
+    impossible, everything else being a loud warning (`f015cb737702`). The gate is
+    the test, which goes red in `npm test` before anything ships; this function is
+    exported so a runner may also check before it dispatches.
+    """
+    root = Path(studio_root) if studio_root is not None else _studio_root()
+    text = str(entry or "").strip()
+    if not text:
+        return ToolEntry(entry, "unknown", reason="the entry is empty")
+
+    # Shape 2: a shell command. Resolve the .py it names and require it on disk.
+    if ":" not in text:
+        script = next((tok for tok in text.split() if tok.endswith(".py")), None)
+        if script is None:
+            return ToolEntry(entry, "command",
+                             reason="names no .py file, so nothing can be resolved")
+        path = (root / script).resolve()
+        if not path.exists():
+            return ToolEntry(entry, "command", callable_name=None,
+                             reason="names %s, which does not exist" % script)
+        return ToolEntry(entry, "command", path=path)
+
+    # Shape 1: <script>:<callable>.
+    script, _, callable_name = text.partition(":")
+    script, callable_name = script.strip(), callable_name.strip()
+    if not callable_name:
+        return ToolEntry(entry, "script:callable",
+                         reason="names a script but no callable after the ':'")
+    candidates = [root / "vault" / "tools" / script, root / script]
+    path = next((c for c in candidates if c.exists()), None)
+    if path is None:
+        return ToolEntry(entry, "script:callable", callable_name=callable_name,
+                         reason="names script %s, which exists in neither "
+                                "vault/tools/ nor the studio root" % script)
+    try:
+        defs = _module_level_defs(path)
+    except SyntaxError as exc:
+        return ToolEntry(entry, "script:callable", path=path,
+                         callable_name=callable_name,
+                         reason="%s does not parse: %s" % (script, exc))
+    if callable_name not in defs:
+        return ToolEntry(entry, "script:callable", path=path,
+                         callable_name=callable_name,
+                         reason="names %s(), which is not a module-level def in "
+                                "%s — the binding asserts a callable that is not "
+                                "there" % (callable_name, script))
+    return ToolEntry(entry, "script:callable", path=path, callable_name=callable_name)

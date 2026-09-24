@@ -116,6 +116,40 @@ TOOLS_DIR = Path(__file__).resolve().parent
 PIPELINE_RUN_SCAN_LIMIT = 60
 RECENT_COMMIT_LIMIT = 8
 
+# --------------------------------------------------------------------------- #
+# The attempt record (f015cdfd8a8a AC3)                                        #
+#                                                                              #
+# Until this existed, three different states left the SAME evidence on disk —  #
+# nothing:                                                                     #
+#                                                                              #
+#   1. the hook never fired at all (no PreCompact mechanism, or it was not     #
+#      wired) — argus-A179's continuation on 2026-09-13, six days after the    #
+#      hook went live, has no snapshot and nothing anywhere says why;          #
+#   2. the hook fired and this tool degraded (main() below has always caught   #
+#      everything and returned 0, by design — it must never block a           #
+#      compaction — and it said so only on stderr, which no one reads later);  #
+#   3. the hook fired, succeeded, and captured nothing worth having.           #
+#                                                                              #
+# A reader cannot tell those apart from an absent file, and the agent doing    #
+# the reading is precisely the one with no memory to check the answer          #
+# against. So the attempt writes its own record, before it can fail.           #
+#                                                                              #
+# HOME: the activation run's continuation directory, and THERE IS NO SECOND
+# ONE. An earlier cut added a studio-level fallback for the case where no
+# target resolves; it carried a caller-supplied agent slug onto a shared log
+# and broke the invariant that a mismatched invocation writes nothing
+# (talos-t87's red on test_observer_clone_root). Where no target resolves
+# there is no attributable home, and inventing one is worse than silence.
+# The ruled home, per metis-g139's item 2, is the run's continuation dir —     #
+# metis-g139's ruling on this spec's open item 2, because that is the surface  #
+# recovery already reads. The studio-level fallback below exists for the ONE   #
+# case that ruling cannot cover: the target could not be resolved, so there is #
+# no run directory to write into. The two are disjoint by construction (the    #
+# run record is written once a target exists; the fallback only when none      #
+# does), and recovery reads both — never one as a substitute for the other.    #
+# --------------------------------------------------------------------------- #
+ATTEMPT_FILENAME = "precompact-attempt.json"
+
 
 def resolve_studio_root(explicit: Optional[str] = None) -> Path:
     if explicit:
@@ -397,6 +431,119 @@ def write_snapshot(root: Path, slug: str, snapshot: dict) -> Path:
     return target
 
 
+def sections_resolved(snapshot: dict) -> dict:
+    """Which of the snapshot's five best-effort sections actually resolved.
+
+    This is what makes "succeeded and is empty" a distinguishable third state
+    rather than a guess. Every section in this tool degrades to a recorded
+    reason instead of raising, which is correct for a hook — but it means a
+    snapshot file existing is NOT evidence that it carries anything. A reader
+    with no memory cannot tell a rich capture from a hollow one by presence.
+    """
+    identity = snapshot.get("identity") or {}
+    rr = snapshot.get("open_reply_required") or {}
+    pipeline = snapshot.get("pipeline_work") or {}
+    git = snapshot.get("git") or {}
+    resolved = {
+        # An identity card that is only a `note` is a degraded section; a real
+        # one carries the party uid recovery needs to emit anything at all.
+        "identity": bool(identity.get("party_uid")),
+        "git": bool(git.get("local_sha")),
+        "recent_commits": bool(snapshot.get("recent_commits")),
+        "open_reply_required": bool(rr.get("resolved")),
+        "pipeline_work": bool(pipeline.get("resolved")),
+    }
+    return {
+        "resolved": resolved,
+        "count": sum(1 for ok in resolved.values() if ok),
+        "of": len(resolved),
+        # origin_watch is excluded on purpose: it is honestly unknowable from
+        # disk (see origin_watch_state), so counting it would make every
+        # snapshot look one section poorer than it is.
+        "note": "origin_watch excluded — unknowable from disk by design",
+    }
+
+
+def clear_attempt(root: Optional[Path], identity: Optional[dict]) -> None:
+    """Remove the in-progress record once the snapshot exists. Never raises."""
+    try:
+        if root is None or identity is None:
+            return
+        run_path = (identity.get("activation_run") or {}).get("path")
+        if run_path:
+            (Path(root) / run_path / "continuation" / ATTEMPT_FILENAME).unlink(missing_ok=True)
+    except Exception:  # noqa: BLE001 — a cleanup may never break a hook
+        return
+
+
+def record_attempt(root: Optional[Path], identity: Optional[dict], slug: Optional[str],
+                   trigger: str, outcome: str, *, reason: Optional[str] = None,
+                   snapshot_path: Optional[str] = None,
+                   sections: Optional[dict] = None) -> None:
+    """Record that a capture was ATTEMPTED, whatever became of it.
+
+    Never raises. This runs inside a PreCompact hook, and a tool whose whole
+    contract is "must never block a compaction" cannot acquire a new way to
+    fail while recording that it failed. Every path here is wrapped; a lost
+    attempt record costs a reader one distinguishable state, which is strictly
+    better than costing the agent its compaction.
+
+    `outcome` is one of: in-progress | succeeded | failed.
+    "in-progress" left behind on disk is itself meaningful — it means this
+    process died between resolving a target and finishing, which no exception
+    handler could have caught.
+    """
+    record = {
+        "written_by": "tropo-precompact-snapshot.py",
+        "tool_uid": TOOL_UID,
+        "attempted_at": _now(),
+        "agent": slug,
+        "trigger": trigger,
+        "outcome": outcome,
+        "reason": (str(reason)[:500] if reason is not None else None),
+        "snapshot_path": snapshot_path,
+        "sections": sections,
+    }
+    try:
+        if root is None:
+            return
+        if identity is not None:
+            run_path = (identity.get("activation_run") or {}).get("path")
+            if run_path:
+                record["activation_run"] = run_path
+                record["activation_run_uid"] = (
+                    identity.get("activation_run") or {}).get("run_uid")
+                directory = Path(root) / run_path / "continuation"
+                directory.mkdir(parents=True, exist_ok=True)
+                targets.atomic_write(
+                    directory / ATTEMPT_FILENAME,
+                    json.dumps(record, indent=2, sort_keys=True) + "\n")
+                return
+        # NO RESOLVABLE TARGET: NOTHING IS WRITTEN, and that is a deliberate
+        # reversal. An earlier version appended to a studio-level log here so
+        # the attempt was never lost. Two things were wrong with it, and
+        # talos-t87's red on test_observer_clone_root_f015eb7acf96 surfaced
+        # both:
+        #
+        #   1. THE ATTRIBUTION WAS CALLER-CONTROLLED. The row carried `agent`
+        #      straight from --agent, unverified, on a SHARED log — so any
+        #      caller could write rows attributed to another agent. "A
+        #      provenance field a caller can supply is a gate defended with a
+        #      caller-controlled value."
+        #   2. IT BROKE A REAL INVARIANT. An invocation whose session/root does
+        #      not match is required to write NOTHING (`refuse_without_writes`,
+        #      10 cases). Turning that into a write was a behaviour change
+        #      nobody asked for, hidden inside a fix about honest absence.
+        #
+        # AC3 is untouched by this: the state it measures is a capture that had
+        # a resolvable run and still produced no snapshot — A179's case
+        # exactly. Where no target resolves there is no attributable home, and
+        # inventing one is worse than the silence.
+        return
+    except Exception:  # noqa: BLE001 — see docstring; recording must never raise
+        return
+
+
 def render_human(snapshot: dict, target: Path) -> str:
     git = snapshot.get("git") or {}
     rr = snapshot.get("open_reply_required") or {}
@@ -489,24 +636,62 @@ def main(argv: Optional[list] = None) -> int:
 
     hook_payload = _read_stdin_hook_payload()
 
+    # Resolved OUTSIDE the try so the failure handler can still name them.
+    # The trigger in particular is knowable before anything can go wrong, and
+    # "an auto-compaction was attempted and the capture died" is a materially
+    # different thing for a reader to learn than "something happened".
+    root: Optional[Path] = None
+    identity: Optional[dict] = None
+    agent_slug: Optional[str] = (args.agent or "").strip().lower() or None
+    trigger = args.trigger or hook_payload.get("trigger") or "unknown"
+    if trigger not in ("manual", "auto", "unknown"):
+        trigger = "unknown"
+
     try:
         root = resolve_studio_root(args.studio)
         root = targets.native_work_root(root, hook_payload or None, args.agent)
         identity = targets.resolve(root, args.agent, args.generation, args.activation_run,
                                    recovery=True, completed=False, payload=hook_payload or None)
-        agent_slug = identity['agent']
-        trigger = args.trigger or hook_payload.get("trigger") or "unknown"
-        if trigger not in ("manual", "auto", "unknown"):
-            trigger = "unknown"
-        agent_slug = agent_slug.strip().lower()
+        agent_slug = identity['agent'].strip().lower()
+        # The attempt is on disk BEFORE the capture runs. Everything below this
+        # line can fail; none of it can erase the fact that it was tried.
+        record_attempt(root, identity, agent_slug, trigger, "in-progress")
         snapshot = build_snapshot(root, agent_slug, trigger, identity)
+        sections = sections_resolved(snapshot)
+        snapshot["sections"] = sections
         target = write_snapshot(root, agent_slug, snapshot)
+        # SUCCESS CLEARS THE ATTEMPT RECORD rather than overwriting it with a
+        # "succeeded" row, and the reasoning is worth keeping: on the success
+        # path the SNAPSHOT ITSELF is the evidence, so a second file beside it
+        # says nothing the first does not. Leaving one there doubled the writes
+        # in a hook's hot path and added a file to a run directory that
+        # talos-t87's suite quite correctly asserts the exact contents of.
+        #
+        # The in-progress write above still earns its place: it is the only
+        # thing that survives a HARD KILL between resolving the target and
+        # finishing the capture, which no exception handler can catch. An
+        # in-progress record left on disk means exactly that, and AC3's three
+        # states are unaffected — absent snapshot + attempt = attempted-failed,
+        # absent both = never-attempted, snapshot present = succeeded.
+        clear_attempt(root, identity)
     except (Exception, SystemExit) as exc:  # noqa: BLE001 — never block a hook, not even
         # on the SystemExit resolve_studio_root raises when a studio root
         # can't be found -- this tool's contract is stricter than that
         # shared helper's own callers, so it degrades here rather than
         # letting a bare SystemExit escape main() with a non-zero code.
-        print(f"precompact-snapshot: degraded, wrote nothing ({exc})", file=sys.stderr)
+        record_attempt(root, identity, agent_slug, trigger, "failed", reason=exc)
+        # TRUTHFUL EITHER WAY. The attempt is only recorded when a target
+        # resolved; with no target this wrote nothing, and saying otherwise
+        # would be the confident-wrong-answer this whole contract forbids —
+        # inside its own failure handler.
+        recorded = identity is not None
+        print(
+            "precompact-snapshot: degraded, wrote nothing"
+            + (" except the ATTEMPT, so recovery can tell this from a hook that "
+               "never fired" if recorded else " (no resolvable target to record against)")
+            + f" ({exc})",
+            file=sys.stderr,
+        )
         return 0
 
     if args.json:

@@ -7,6 +7,7 @@ name: pipeline-run
 type: capsule-definition
 extends: core
 version: '2.2'
+body_ownership_amendment_note: 'talos-t87 2026-09-20, authorized by argus-a190 as capsule owner (crew consensus; Mike hears the outcome as one line on the board). ONE sentence added to the field table beside thread.md: the record body is machine-rendered from run.jsonl, agent prose goes to thread.md, rulings to the governing spec. No version bump — no schema change. It rules f015f19b6aa0 item 1: the body is MACHINE-OWNED, because it is a rendered projection and a rendered surface must be safe to regenerate (OP-12), and because thread.md was already declared here as the append-only prose home. The cure is preservation, never destruction: bootstrap regenerates its own block and preserves anything else below a delimiter with a warn naming the bytes and this cure (9e7003b1 body_preserving_rewrite). Found by the destruction happening: 67 lines removed silently from f015ad3650a6 at 2026-09-19T22:30Z, exit 0.'
 supersedes_version: '2.1'
 tier: vault
 author: argus
@@ -122,7 +123,7 @@ Every run folder MUST contain these files. Before writing to the folder, read th
 |---|---|
 | `definition.md` | Run identity. The capsule entry. Required frontmatter per above. |
 | `context.md` | Free-form markdown. Instance specifics — who/what this run is for. Written by invoking entity at run-start. |
-| `thread.md` | LLM working memory across sessions. Append-only by convention. |
+| `thread.md` | LLM working memory across sessions. Append-only by convention. **The record body is machine-rendered from `run.jsonl`; agent prose goes to `thread.md`, rulings to the governing spec.** |
 | `run.jsonl` | Append-only structured event log. See §run.jsonl Event Schema. Seed with `run_created` event at creation; **(NEW v2.0)** immediately followed by `activation_contract_locked` event + one `step_declared` event per locked step. |
 | `run.state.json` | Typed resumption anchor. Written at every stage boundary. NEVER groomed. Gives executor current state without replaying full event log. |
 | `artifacts/` | Directory for files produced by this run. Create empty at run start. |

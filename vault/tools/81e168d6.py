@@ -56,6 +56,14 @@ from pathlib import Path
 
 import yaml
 
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+# f0154d5d9753 (argus-a187, 2026-09-19): "is this task open?" is answered by the one
+# shared reader. This file hand-wrote it twice: it required `state == "active"`, so the
+# 875 records with no state dropped off the board, and it left `retired`,
+# `superseded`, `complete` and `recycled` open.
+from lib.open_work import is_closed, is_open  # noqa: E402
+
 VAULT_ROOT = Path(__file__).resolve().parents[2]
 VAULT_FILES = VAULT_ROOT / "vault" / "files"
 INDEX_PATH = VAULT_ROOT / "vault" / "00-index.jsonl"
@@ -183,7 +191,7 @@ def render_hello_tropo_board(project_uid: str, project_fm: dict, index: dict) ->
                 "state": state,
                 "uid": uid,
             })
-            if state == "active" and status not in ("done", "cancelled", "closed"):
+            if is_open(entry):
                 open_tasks.append({
                     "title": title_str,
                     "owner": entry.get("owner", ""),
@@ -203,8 +211,8 @@ def render_hello_tropo_board(project_uid: str, project_fm: dict, index: dict) ->
 
     # Build summary stats
     total_tasks = len(task_status_all)
-    done_count = sum(1 for t in task_status_all if t["status"] in ("done", "closed"))
-    open_count = sum(1 for t in task_status_all if t["state"] == "active" and t["status"] not in ("done", "cancelled", "closed"))
+    done_count = sum(1 for t in task_status_all if is_closed(t))
+    open_count = sum(1 for t in task_status_all if is_open(t))
 
     out = [
         f"# {title} — Project Board",

@@ -66,7 +66,12 @@ except ImportError:  # check-one imports validator modules directly from this di
 
 DEV_SPEC_V18 = (1, 8, 0)
 DEV_SPEC_VERSION_RE = re.compile(r"^(\d+)\.(\d+)(?:\.(\d+))?$")
-AC_ID_RE = re.compile(r"^AC[1-9]\d*$")
+#: `AC<number>`, and two shapes the substrate legitimately uses and the first
+#: rule did not anticipate (Mike, 2026-09-19, "q1 - Yes"; crew call by argus-a185
+#: and metis-g138 on activation run f0151c95e0ad): `AC0` for a criterion that runs
+#: BEFORE AC1, and one lower-case letter suffix for a sibling of a criterion, as in
+#: `AC4b`. Both are stable and machine-pairable, which is what this rule protects.
+AC_ID_RE = re.compile(r"^AC(?:0|[1-9]\d*)[a-z]?$")
 NA_COMMAND_RE = re.compile(
     r"^N/A(?=$|\s|[:—–-])(?:\s*[:—–-]\s*|\s+)?(?P<reason>.*)$",
     re.IGNORECASE,

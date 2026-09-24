@@ -84,6 +84,64 @@ ENVIRONMENTAL_SKIPS = {
         "Retiring with ADR-066 — delete this entry when the chain goes.",
 }
 
+#: Suites that CAN pass here but cost minutes, each with its budget and the
+#: MEASURED reason. Deliberately NOT folded into ENVIRONMENTAL_SKIPS: that list
+#: means "cannot pass on an ordinary developer machine", and these can. Putting a
+#: slow suite there would make the list say something untrue about it, and the
+#: list's value is that it is auditable.
+#:
+#: These are DEFERRED by default and measured with `--include-slow`. Deferred is
+#: its OWN status, counted and named apart from EMPTY and UNMEASURED, because
+#: "I chose not to run this, and here is the budget it needs" must never print
+#: like "I could not measure this" (f01537fce4f1). The first is a decision; the
+#: second is a gap.
+SLOW_SUITES = {
+    "test_release_folder.py": (
+        1500.0,
+        "MEASURED WHOLE, 2026-09-20 talos-t87: 48 passed in 1041.6s. The breakdown — "
+        "45 tests take 341.6s, of which 337.6s is ONE module-scoped fixture "
+        "(`utc_build`) running a REAL release build against a bare clone through "
+        "tropo-release-folder.py; the remaining 3 tests each run their own real build, "
+        "~233s apiece. Strip the builds and 45 tests take 4.0s. It is an integration "
+        "suite in a unit-test file's clothes; splitting it would make 45 tests "
+        "measurable on every run, and that is the test owner's call. "
+        "Budget 1500s = the measured 1041.6s plus headroom for a loaded machine.",
+    ),
+}
+
+#: Where a slow suite's last measured outcome is recorded. MACHINE-LOCAL: it is a
+#: fact about this machine's last run, not about the substrate, so it is gitignored
+#: and declared in test_machine_local_state_untracked.MACHINE_LOCAL — one list that
+#: .gitignore and that test both agree with, so a new machine-local writer cannot
+#: join quietly.
+#:
+#: IT EXISTS BECAUSE "DEFERRED" IS TWO STATES. Without a record, "deferred, ran
+#: green last night" and "deferred, has never run in its life" print identically —
+#: one reader unable to distinguish two worlds (f015a7546c60), which is the same
+#: defect DEFER was introduced to cure one level up. argus-a191 found that I had
+#: drawn the distinction for the reader I was thinking about and not for the next
+#: one.
+SLOW_RUN_RECORD = STUDIO_ROOT / ".tropo-studio" / "slow-suite-runs.json"
+
+
+def _slow_history() -> dict:
+    try:
+        return json.loads(SLOW_RUN_RECORD.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def _record_slow_run(suite: str, status: str, tests: int, seconds) -> None:
+    hist = _slow_history()
+    hist[suite] = {"status": status, "tests": tests, "seconds": seconds,
+                   "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+    try:
+        SLOW_RUN_RECORD.parent.mkdir(parents=True, exist_ok=True)
+        SLOW_RUN_RECORD.write_text(json.dumps(hist, indent=1, sort_keys=True) + "\n",
+                                   encoding="utf-8")
+    except OSError:
+        pass          # a record we cannot write must never fail the run it describes
+
 _VERBOSE_RESULT = re.compile(
     r"^.+ \(.+\) \.\.\. "
     r"(?:ok|FAIL|ERROR|expected failure|unexpected success|skipped .+)$"
@@ -97,15 +155,91 @@ def discover(pattern: str | None) -> list[Path]:
     return found
 
 
+#: pytest's own summary line, e.g. "3 passed, 1 failed in 0.12s" or "24 passed".
+_PYTEST_COUNT = re.compile(r"\b\d+ (?:passed|failed|error|errors|skipped|xfailed|xpassed)\b")
+_PYTEST_N = re.compile(r"\b(\d+) (?:passed|failed|error|errors|xfailed|xpassed)\b")
+
+
 def _tests_executed(output: str) -> int:
     """Read a final unittest count, or completed verbose rows before a timeout."""
+    return _measurement(output)[0]
+
+
+def _measurement(output: str) -> tuple:
+    """(count, the runner SAID so).
+
+    THE SECOND VALUE IS THE WHOLE POINT — f015bda876ac, p1. `_tests_executed`
+    returns 0 both when a suite ran zero tests and when nothing in the output
+    could be read as a count, and the caller then treated exit 0 as green. So
+    24 of this Studio's 414 suites reported `green` with `tests: 0` on every
+    harness run ever recorded: files holding 50 `def test_` functions and no
+    `unittest.main()`, which execute NOTHING when run as a script and exit 0.
+
+    That is the empty-state class (`f01537fce4f1`): "there was nothing to check"
+    and "I could not look" printing the same thing. It is not cosmetic — a
+    per-suite diff read `test_f1_step14a_reuse_integration` as red-to-green, a
+    cure that never happened.
+    """
     for line in output.splitlines():
         if line.startswith("Ran ") and " test" in line:
             try:
-                return int(line.split()[1])
+                return int(line.split()[1]), True
             except (ValueError, IndexError):
                 pass
-    return sum(bool(_VERBOSE_RESULT.match(line)) for line in output.splitlines())
+    rows = sum(bool(_VERBOSE_RESULT.match(line)) for line in output.splitlines())
+    return rows, bool(rows)
+
+
+#: Budget for the one pytest re-run. See _pytest_measure.
+PYTEST_RETRY_SECONDS = 120.0
+
+
+def _pytest_measure(path, timeout: float, budget: float = None) -> tuple:
+    """(count, status, detail) from one `python3 -m pytest -q` run, or None.
+
+    argus-a190's cure, and the reason it is a SECOND run rather than a rewrite
+    of 24 files: the defect is the harness calling an unmeasured suite green,
+    not the files' choice of idiom. pytest collects bare `def test_` functions
+    that a bare script execution never reaches.
+
+    Returns None when pytest cannot be used at all, so the caller reports
+    UNMEASURED rather than inventing a verdict.
+    """
+    # THE SECOND ATTEMPT GETS A BOUNDED BUDGET, not the suite's full one.
+    # Measured: `pytest test_release_folder.py` (50 test functions that a script
+    # run never reaches) exceeds 600 SECONDS. Spending the whole suite timeout
+    # on a re-run — for every such suite, on every whole-harness run the release
+    # is judged with — is a cost Metis's diff pays repeatedly for no extra truth:
+    # "not measured within the budget" is the same honest answer at 120s as at
+    # 600s, and it arrives five times sooner.
+    # A suite may DECLARE its own budget (SLOW_SUITES) with a measured reason.
+    # Absent that, the generic cap applies. The declared budget is not a licence
+    # to run forever: it is a number someone measured and wrote down, and it is
+    # still bounded by the suite timeout.
+    budget = (min(float(timeout), float(budget)) if budget
+              else min(float(timeout), PYTEST_RETRY_SECONDS))
+    try:
+        proc = subprocess.run(
+            [sys.executable, "-m", "pytest", "-q", str(path)],
+            capture_output=True, text=True, cwd=str(STUDIO_ROOT),
+            env=_suite_env(), timeout=budget)
+    except subprocess.TimeoutExpired:
+        return 0, "UNMEASURED", (
+            f"a script run executed no tests and pytest did not finish within "
+            f"{budget:.0f}s; this suite has not been measured (f015bda876ac)")
+    except OSError:
+        return None
+    out = (proc.stdout or "") + (proc.stderr or "")
+    if "No module named pytest" in out or "No module named 'pytest'" in out:
+        return None
+    count = 0
+    for line in out.splitlines():
+        match = _PYTEST_COUNT.search(line)
+        if match:
+            count = max(count, sum(int(n) for n in _PYTEST_N.findall(line)))
+    if proc.returncode == 5:      # pytest's own "no tests collected"
+        return 0, "EMPTY", "no collectable tests (pytest exit 5)"
+    return count, ("green" if proc.returncode == 0 else "RED"), _first_failure(out)
 
 
 def _terminate_process_group(
@@ -132,18 +266,44 @@ def _terminate_process_group(
         process.wait()
 
 
-def _cleanup_completed_process_group(process: subprocess.Popen[str]) -> None:
-    """Do not let a completed suite leave pipe-holding descendants behind."""
+def _cleanup_completed_process_group(process: subprocess.Popen[str]) -> str:
+    """Do not let a completed suite leave pipe-holding descendants behind.
+
+    IT CAN NEVER CHANGE A SUITE'S VERDICT — f015ef208c5f, Metis's p1. This ran
+    AFTER `proc.wait()`, so the suite had already finished and already printed
+    its result; and it caught only `ProcessLookupError`. Under load `os.killpg`
+    also raises `PermissionError: [Errno 1] Operation not permitted`, which
+    escaped to run_one's generic handler and returned `status: ERROR, tests: 0`
+    for a suite that had just passed.
+
+    MEASURED, not reasoned: with the machine loaded, 6 of 12 runs of the
+    pipe-inheritor case came back ERROR at 0.0 seconds with exactly that
+    PermissionError. It cost Metis a scare in the deletion pass, where it was
+    the ONLY green-to-RED in the whole-harness diff and therefore the only
+    blocking result — a false regression in the instrument the release is
+    judged with.
+
+    Tidying up is housekeeping. A suite's verdict is evidence. Letting the first
+    overwrite the second is how an idle box and a busy box disagree about the
+    same code, which is the property that makes a harness untrustworthy.
+
+    Returns a note for the caller to REPORT, never raises.
+    """
     if os.name != "posix":
-        return
-    try:
-        os.killpg(process.pid, signal.SIGTERM)
-    except ProcessLookupError:
-        return
-    try:
-        os.killpg(process.pid, signal.SIGKILL)
-    except ProcessLookupError:
-        pass
+        return ""
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(process.pid, sig)
+        except ProcessLookupError:
+            return ""          # already gone; nothing to tidy
+        except OSError as exc:
+            # EPERM and friends: the group is not ours to signal, or the pid was
+            # reaped and its group no longer belongs to us. Nothing to do about
+            # it here, and nothing about it says anything about the suite.
+            return (f"cleanup could not signal the suite's process group "
+                    f"({type(exc).__name__}: {exc}); the suite's own result "
+                    f"stands (f015ef208c5f)")
+    return ""
 
 
 def _read_capture(stream) -> str:
@@ -170,7 +330,7 @@ def _suite_env() -> dict:
     return env
 
 
-def run_one(path: Path, timeout: int) -> dict:
+def run_one(path: Path, timeout: int, budget: float = None) -> dict:
     started = time.monotonic()
     with (
         tempfile.TemporaryFile(mode="w+", encoding="utf-8") as stdout_capture,
@@ -187,15 +347,49 @@ def run_one(path: Path, timeout: int) -> dict:
                 start_new_session=os.name == "posix",
             )
             proc.wait(timeout=timeout)
-            _cleanup_completed_process_group(proc)
+            # Housekeeping, AFTER the suite has finished. Its note is reported;
+            # it can never become the suite's verdict (f015ef208c5f).
+            cleanup_note = _cleanup_completed_process_group(proc)
             out = _read_capture(stdout_capture) + _read_capture(stderr_capture)
-            ran = _tests_executed(out)
+            ran, measured = _measurement(out)
+            status = "green" if proc.returncode == 0 else "RED"
+            detail = "" if proc.returncode == 0 else _first_failure(out)
+
+            # AN EXIT CODE IS NOT A MEASUREMENT (f015bda876ac). A suite that
+            # exits 0 having reported no count has not been looked at, and
+            # calling that green is how 24 suites stayed off the evidence for
+            # every run this Studio has recorded. Give it one more chance under
+            # pytest — which collects the bare `def test_` functions a script
+            # execution never reaches — and record THAT verdict with its count.
+            if status == "green" and not measured:
+                again = _pytest_measure(path, timeout, budget)
+                if again is None:
+                    status, detail = "UNMEASURED", (
+                        "exited 0 with no test count and pytest is unavailable; "
+                        "this suite is not evidence (f015bda876ac)")
+                else:
+                    ran, status, pytest_detail = again
+                    if status == "green" and ran == 0:
+                        status = "EMPTY"
+                    if status == "green":
+                        # A GREEN RESULT CARRIES NO FAILURE TEXT. `_first_failure`
+                        # scrapes any output it is given, so the pytest run's
+                        # chatter leaked "non-zero exit, no unittest summary
+                        # found" onto a suite that had just passed 4 tests — a
+                        # detail line contradicting its own verdict, which is the
+                        # shape that makes a reader stop trusting the column.
+                        detail = ""
+                    else:
+                        detail = ((pytest_detail or detail or "")
+                                  + " [measured under pytest after a silent script run]")
+            if cleanup_note:
+                detail = (detail + " · " if detail else "") + cleanup_note
             return {
                 "suite": path.name,
-                "status": "green" if proc.returncode == 0 else "RED",
+                "status": status,
                 "tests": ran,
                 "seconds": round(time.monotonic() - started, 1),
-                "detail": "" if proc.returncode == 0 else _first_failure(out),
+                "detail": detail,
             }
         except subprocess.TimeoutExpired:
             _terminate_process_group(proc)
@@ -232,6 +426,8 @@ def main() -> int:
     ap.add_argument("--json", action="store_true", help="machine-readable record")
     ap.add_argument("--include-environmental", action="store_true",
                     help="also run the suites that need a specific machine")
+    ap.add_argument("--include-slow", action="store_true",
+                    help="also run the SLOW_SUITES, each with its own declared budget")
     args = ap.parse_args()
 
     suites = discover(args.filter)
@@ -239,23 +435,65 @@ def main() -> int:
         print("no suites matched", file=sys.stderr)
         return 2
 
-    results, skipped = [], []
+    results, skipped, deferred = [], [], []
     for path in suites:
         if path.name in ENVIRONMENTAL_SKIPS and not args.include_environmental:
             skipped.append({"suite": path.name,
                             "reason": ENVIRONMENTAL_SKIPS[path.name]})
             continue
-        results.append(run_one(path, args.timeout))
+        if path.name in SLOW_SUITES and not args.include_slow:
+            budget, why = SLOW_SUITES[path.name]
+            last = _slow_history().get(path.name)
+            deferred.append({"suite": path.name, "budget_seconds": budget,
+                             "reason": why, "last_run": last})
+            continue
+        # A declared budget REPLACES the generic pytest retry cap for this suite
+        # only. Without it the run would spend 120s and report UNMEASURED — the
+        # answer would be wrong about the world, not merely incomplete.
+        timeout = args.timeout
+        if path.name in SLOW_SUITES:
+            timeout = max(timeout, int(SLOW_SUITES[path.name][0]))
+        outcome = run_one(path, timeout, budget=(
+            SLOW_SUITES[path.name][0] if path.name in SLOW_SUITES else None))
+        results.append(outcome)
+        if path.name in SLOW_SUITES:
+            # Only a real run writes the record. A DEFER never touches it, so the
+            # record can never claim a measurement that did not happen.
+            _record_slow_run(path.name, outcome["status"], outcome["tests"],
+                             outcome["seconds"])
 
     green = [r for r in results if r["status"] == "green"]
-    bad = [r for r in results if r["status"] != "green"]
+    # COUNTED SEPARATELY, as the task requires (f015bda876ac item 1). A suite
+    # that produced no measurement is neither green nor a failing test — folding
+    # it into "RED" would hide it in a number a reader treats as broken code,
+    # and folding it into green is the defect being cured. It is its own state:
+    # nobody has looked at this suite.
+    # EMPTY AND UNMEASURED ARE NOT THE SAME FACT, and collapsing them would be
+    # this task's own defect one level up (argus-a190 left the call to me and
+    # asked that it be stated).
+    #
+    #   EMPTY      pytest collected nothing: this file CONTAINS NO TESTS. A true,
+    #              stable fact. `test_scripts_one_home.py` is the worked example —
+    #              a check script that prints "PASS — no duplicates" and exits 0.
+    #              It DID look. Failing the run on it would say the opposite.
+    #   UNMEASURED nobody could determine whether it was looked at. That is the
+    #              dangerous state and the one that must break an exit code,
+    #              because a reader takes exit 0 for "fine".
+    #
+    # Both are reported and counted apart from green; only UNMEASURED fails.
+    empty = [r for r in results if r["status"] == "EMPTY"]
+    unmeasured = [r for r in results if r["status"] == "UNMEASURED"]
+    bad = [r for r in results if r["status"] not in ("green", "EMPTY", "UNMEASURED")]
     total_tests = sum(r["tests"] for r in results)
 
     if args.json:
         print(json.dumps({"green": len(green), "red": len(bad),
-                          "skipped": len(skipped), "tests": total_tests,
-                          "results": results, "environmental_skips": skipped}))
-        return 1 if bad else 0
+                          "empty": len(empty), "unmeasured": len(unmeasured),
+                          "skipped": len(skipped), "deferred": len(deferred),
+                          "tests": total_tests,
+                          "results": results, "environmental_skips": skipped,
+                          "deferred_suites": deferred}))
+        return 1 if bad or unmeasured else 0
 
     for r in sorted(results, key=lambda r: (r["status"] == "green", r["suite"])):
         mark = "  ok  " if r["status"] == "green" else f" {r['status']} "
@@ -264,10 +502,36 @@ def main() -> int:
             print(f"        {r['detail']}")
     for s in skipped:
         print(f" SKIP  {s['suite']:<56} — {s['reason'][:70]}")
+    for d in deferred:
+        # DEFER is not SKIP and not UNMEASURED. It says: this suite can pass, we
+        # know what it costs, and we chose not to spend it on this run.
+        last = d.get("last_run")
+        if not last:
+            stamp = ("NEVER MEASURED under --include-slow on this machine — these "
+                     "tests have never been evidence here")
+        else:
+            stamp = (f"last measured {last['at']}: {last['status']} "
+                     f"({last['tests']} tests, {last['seconds']}s)")
+        print(f" DEFER {d['suite']:<56} — needs {d['budget_seconds']:.0f}s; {stamp}")
 
     print()
-    print(f"{len(green)} green · {len(bad)} RED · {len(skipped)} skipped "
-          f"· {total_tests} tests executed")
+    if empty:
+        print(f"{len(empty)} EMPTY — contain no tests; they are not failures and not "
+              f"evidence (f015bda876ac): "
+              + ", ".join(r["suite"] for r in empty[:6]))
+    if unmeasured:
+        print(f"{len(unmeasured)} UNMEASURED — could not be measured at all; exit is "
+              f"non-zero because a reader takes exit 0 for 'fine' (f015bda876ac)")
+    if deferred:
+        print(f"{len(deferred)} DEFERRED — CAN pass, with a measured budget written "
+              f"down; not run on this pass. This is a DECISION, not a gap: "
+              + ", ".join(f"{d['suite']} ({d['budget_seconds']:.0f}s)"
+                          for d in deferred))
+        for d in deferred:
+            print(f"        {d['suite']}: {d['reason']}")
+    print(f"{len(green)} green · {len(bad)} RED · {len(empty)} empty · "
+          f"{len(unmeasured)} unmeasured · {len(skipped)} skipped · "
+          f"{len(deferred)} deferred · {total_tests} tests executed")
     if bad:
         print("\nRED suites, in the order they were found:")
         for r in bad:

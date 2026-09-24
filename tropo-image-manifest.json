@@ -1,5 +1,5 @@
 {
- "file_count": 1607,
+ "file_count": 1695,
  "files": {
   ".claude/settings.json": {
    "bytes": 1049,
@@ -206,16 +206,16 @@
    "sha256": "0c14371b354082e49fcc9d66bf30d685a33f4e861dc25e2f920589ea11a7090c"
   },
   ".tropo/MODES-AND-PROTOCOLS.md": {
-   "bytes": 4229,
-   "sha256": "56cc7e27542d98601a620a14b6494b8d8d776d0648c561f28684d1d2ea855c4a"
+   "bytes": 4617,
+   "sha256": "43e8d26c229f71db585c315ef7973fc916f46ba989434769c5bc0577d7c92d12"
   },
   ".tropo/SELF-HEALING.md": {
    "bytes": 22639,
    "sha256": "563755565f4151f71edbb0dae90e115baf4d9ba4cfe714430014bef90f56f66c"
   },
   ".tropo/TROPO-CONTROL.md": {
-   "bytes": 10522,
-   "sha256": "977237abe368e8e4b8c4e2d26a24ddbefeaf3acaabcf3b9c6bb4ca3d856960b5"
+   "bytes": 10524,
+   "sha256": "4c04cb71e4ab449113984fe9168f7d05c80d3e66d7841bd2c5fc67479e6fa0d1"
   },
   ".tropo/WAKE-DISCIPLINE.md": {
    "bytes": 22922,
@@ -238,8 +238,8 @@
    "sha256": "ffeb3c577619f601b09d6608bdb72c0959899e6ec0a2e9ce2af0e14b9083a9a4"
   },
   ".tropo/concierge/activate.md": {
-   "bytes": 93057,
-   "sha256": "0bf085f5d60e697b7e33b8575398216120ee15f162e5eb0f5ca9a156226d9059"
+   "bytes": 93058,
+   "sha256": "189617c9240d7242077f96a2b123727868e299005cd87b15798aa424ebfb6852"
   },
   ".tropo/definitions/AGENTS.md": {
    "bytes": 642,
@@ -391,7 +391,7 @@
   },
   ".tropo/sa-agent-catalog.md": {
    "bytes": 5994,
-   "sha256": "d3b114d4a34b2c92c87d92689a3d003a75a12dc25d2b5372f5e8d41ea779b2e8"
+   "sha256": "11beb86581d4623dcb5ede2e1a94796eb4d7f21b9dd20fa9e1c95b6160a6a024"
   },
   ".tropo/scheduled-agents.md": {
    "bytes": 692,
@@ -454,8 +454,8 @@
    "sha256": "565b6d9237e5699c273e67ff45daa226c176946df27612c84ded07e267d731ad"
   },
   ".tropo/scripts/dev-pipeline/update-subsystem-canonical-docs.py": {
-   "bytes": 37376,
-   "sha256": "f3cc84bf5d56b7b8a14fd112ccd117f3c28631ca68470d8327ad52b020f194dc"
+   "bytes": 43850,
+   "sha256": "e9d1dd7929574f93e19aa722ec431b7b1cdbe7da1b2e7deed91c8e6d8cbbaccc"
   },
   ".tropo/scripts/docx_styles_bundle.py": {
    "bytes": 20026,
@@ -478,20 +478,20 @@
    "sha256": "0c368364cccfe948ccac684cf9a9bbe097bff9ee832eadb631310e8c0f903826"
   },
   ".tropo/scripts/lib/dev_spec_validators.py": {
-   "bytes": 30897,
-   "sha256": "ceac652d9f76d59b5bf9586f0ab40d7a454ed06bc7b9bcaf3e183a011fb59c5b"
+   "bytes": 31319,
+   "sha256": "73f2ad7959ba73fa2fdd810ec816d75971e50545273976f5c3975768b7a5e1d5"
   },
   ".tropo/scripts/lib/doc_spec_validators.py": {
    "bytes": 34680,
    "sha256": "379726a34d47b539c4b1f5e031e41f0d97d58ca1180828f2bfc4f2dcf03c488c"
   },
   ".tropo/scripts/lib/event_emitter.py": {
-   "bytes": 3736,
-   "sha256": "e36dd0676a6d9864dade323a40dfd55614676eaa3dc269b494fa02606349514e"
+   "bytes": 8189,
+   "sha256": "db59f4aa51dd07be3def0be1eb71a955dc0e8257a7196befe636c0c37211a3cb"
   },
   ".tropo/scripts/lib/event_validators.py": {
-   "bytes": 23689,
-   "sha256": "88f6db547dade94b0fd9e11dbdf5fc2bba04c4a2c239f8ded5c5c40e000d4b46"
+   "bytes": 27454,
+   "sha256": "af7aba82094cae84e349d989bc6cb125d5da62d59a342eba11044df5865e30bc"
   },
   ".tropo/scripts/lib/fast_yaml.py": {
    "bytes": 2324,
@@ -510,8 +510,8 @@
    "sha256": "c055bbe86a37b61b297e8e9db606f3efd705fc7a7e0211ba465bdc81e7b17e10"
   },
   ".tropo/scripts/lib/pipeline_test_helpers.py": {
-   "bytes": 7217,
-   "sha256": "b81c88d1e653cc35734f01cda3e3aab4c27879efea4925b691458e3dd8f6b78f"
+   "bytes": 8171,
+   "sha256": "699fd303ffecf501a40501554979e951a1b9f9566b9c79d8286028bc586bce3e"
   },
   ".tropo/scripts/lib/release_authorization.py": {
    "bytes": 56671,
@@ -546,8 +546,8 @@
    "sha256": "1e377a0456d22d5a12088b3f524965bb8fd815214ca9371408c89c22b00e0225"
   },
   ".tropo/scripts/lib/spec_lock_validators.py": {
-   "bytes": 12379,
-   "sha256": "6f4633bf3c20e32b98a9784e4a1ff32e1c6a6f313a168149c2c75ac9a7083d93"
+   "bytes": 14019,
+   "sha256": "14110c248cf048832a3065c1e891318f5dc60c6042e29c868ee34a4d14302ef0"
   },
   ".tropo/scripts/lib/spec_substrate_refs.py": {
    "bytes": 7221,
@@ -679,7 +679,7 @@
   },
   ".tropo/skill-catalog.md": {
    "bytes": 25043,
-   "sha256": "c239d11c79fccd10b9b841b820f439020ea6ebbf476229b040bb7a5d029b91ca"
+   "sha256": "6eb7c89df7f79417f4370bd8e2b5c283c0d30d6cfc2b6f5555fec92b7d70963f"
   },
   ".tropo/state-pairing-debt-baseline.json": {
    "bytes": 137179,
@@ -694,20 +694,20 @@
    "sha256": "91230b0c67c07dc77a6e689f603977f702e84fd9a31ee1e4dc35869efb23d17a"
   },
   ".tropo/tool-catalog.md": {
-   "bytes": 67735,
-   "sha256": "dd509c3c89b98fbe397f5bd9a97aa62c326a41a08511d9fb4aea19d5e64c3a77"
+   "bytes": 72943,
+   "sha256": "9df8362628abdedcc6caca1352798a930e59945d5b93039a5dfb8f8efcf58a00"
   },
   ".tropo/toolbelt.md": {
-   "bytes": 5153,
-   "sha256": "27478eecea9ab20b9ad3aad5f300d516eb2fbb70994401f56f9486d30137b598"
+   "bytes": 5462,
+   "sha256": "029f4833d29c193fcd7d8ec3aaabb634477b3467bcb4a1040e1da3ad91e3783b"
   },
   ".tropo/update-source.json": {
    "bytes": 428,
    "sha256": "d730fc04413708a6b0cabce4b8d738de2becfe4b57d7370b3d708cdddb3d3de9"
   },
   ".tropo/version.md": {
-   "bytes": 8,
-   "sha256": "ec6c20c24054fd529fcd5466a19fa36c954a486d0954d5916f47c06e88f3bc0e"
+   "bytes": 9,
+   "sha256": "6036acad52b51667b60cee15e9760d70d0723528eb371ebc43c1c5dba357fc80"
   },
   ".tropo/vocabulary/edge-types.md": {
    "bytes": 3300,
@@ -722,8 +722,8 @@
    "sha256": "d65633f4214b07a16cc7fa990d6861e7159687fa64536ad51df624e57b09c50a"
   },
   "00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Documentation/f87e33f0 \u2014 Tropo Documentation.md": {
-   "bytes": 12325,
-   "sha256": "290120f54a32f026332c29edbf36563f8de53ad064e342a865343d27ad7f6fad"
+   "bytes": 12819,
+   "sha256": "a446b58426416a890d848a3b25fe1456b128545fcc36d41fc2499cb1bcde3bee"
   },
   "00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Governance/8dd772a0 \u2014 Tropo Governance.md": {
    "bytes": 20657,
@@ -770,8 +770,8 @@
    "sha256": "9d3747fb7e1fd5e847a7c938af5d0f772144a4195d79858eb2b3e33878b99e34"
   },
   "00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Test Harness/952f3aa3 \u2014 Tropo Test Harness.md": {
-   "bytes": 4793,
-   "sha256": "aeb94d83627937c55ad896c37a72d608df2fc40e31e60d9be1caba48a2768903"
+   "bytes": 5089,
+   "sha256": "7b1a33ec6a3f14a947d89047f5f822fe91bb1310211ccddda4d9e70909025ff6"
   },
   "00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/2026 Customer Event Plan \u2014 Master Pipeline/Booth Workstream \u2014 2026 Customer Event Plan/c6a1f483 \u2014 Booth Workstream \u2014 2026 Customer Event Plan.md": {
    "bytes": 2507,
@@ -1114,8 +1114,8 @@
    "sha256": "d65633f4214b07a16cc7fa990d6861e7159687fa64536ad51df624e57b09c50a"
   },
   "00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Documentation/f87e33f0 \u2014 Tropo Documentation.md": {
-   "bytes": 12325,
-   "sha256": "290120f54a32f026332c29edbf36563f8de53ad064e342a865343d27ad7f6fad"
+   "bytes": 12819,
+   "sha256": "a446b58426416a890d848a3b25fe1456b128545fcc36d41fc2499cb1bcde3bee"
   },
   "00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Governance/8dd772a0 \u2014 Tropo Governance.md": {
    "bytes": 20657,
@@ -1162,8 +1162,8 @@
    "sha256": "9d3747fb7e1fd5e847a7c938af5d0f772144a4195d79858eb2b3e33878b99e34"
   },
   "00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Test Harness/952f3aa3 \u2014 Tropo Test Harness.md": {
-   "bytes": 4793,
-   "sha256": "aeb94d83627937c55ad896c37a72d608df2fc40e31e60d9be1caba48a2768903"
+   "bytes": 5089,
+   "sha256": "7b1a33ec6a3f14a947d89047f5f822fe91bb1310211ccddda4d9e70909025ff6"
   },
   "00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/2026 Customer Event Plan \u2014 Master Pipeline/Booth Workstream \u2014 2026 Customer Event Plan/c6a1f483 \u2014 Booth Workstream \u2014 2026 Customer Event Plan.md": {
    "bytes": 2507,
@@ -1530,8 +1530,8 @@
    "sha256": "746156509579ef9510b497e0dd8842f7a64db1f8f29aadce82e3d8a86f1c5356"
   },
   "CHANGELOG.md": {
-   "bytes": 70510,
-   "sha256": "869ee7535a0b17b8ee52a7516bb559b04bac47752eca6846ff5ee926d475ee7f"
+   "bytes": 73960,
+   "sha256": "f9d6849ba502f0d9ec23ed0da0da8a23a4f668badc3f081d7a4911241223c5d9"
   },
   "CLAUDE.md": {
    "bytes": 6651,
@@ -1550,16 +1550,16 @@
    "sha256": "177efa1f59a62625c95e35018abbe6f2f6a69d956ee61b72cb4991501967397a"
   },
   "MANIFEST.md": {
-   "bytes": 217802,
-   "sha256": "9709ab5c80974bc63abbe6f5f2c5b7e0236243e805db6a274b3918349d2b97f8"
+   "bytes": 229716,
+   "sha256": "7da0eeb5b789f5ae47e5efad9ee56a6d895cc10d5db9cfa6113e4096441832bf"
   },
   "README.md": {
    "bytes": 6631,
    "sha256": "7fab687eab75fcba91fe9225f294416b4d1ca7578190ac811cbf669072c1b634"
   },
   "RELEASING.md": {
-   "bytes": 11801,
-   "sha256": "39c8228cb6507f6f91ae8de1644428911c61765c7e5bbd15421ec8d23bf256bd"
+   "bytes": 11948,
+   "sha256": "17d9e0c8567a400b89ba82aa46dd25f35f368e46ea2a3823601c0bc27583546b"
   },
   "START-TROPO.md": {
    "bytes": 8136,
@@ -1570,8 +1570,8 @@
    "sha256": "480ff4b1c6ace4f388cc61241cc715289198a90a86445fbdcd385c45169e9ea7"
   },
   "TROPO-CAPABILITIES.md": {
-   "bytes": 42390,
-   "sha256": "0ec2bc9980b9b01acdb6318f650862181ba792cb1f19ba4ab21e39ef80f84202"
+   "bytes": 44300,
+   "sha256": "2a56870126c724972ab82090f9ebf38918a0297da8470f4da3262b26dfb91215"
   },
   "agents/AGENTS.md": {
    "bytes": 591,
@@ -1586,8 +1586,8 @@
    "sha256": "e295b3b1c3721bc1122eeaa159731286370e5950572da49e0384555f51402ad9"
   },
   "agents/sa/commission-quickref.md": {
-   "bytes": 17435,
-   "sha256": "c5824b26c0e41d22b89879d5d68b1ce30cf6fe0195b0cde623fc031939fa61c3"
+   "bytes": 18466,
+   "sha256": "0ada46ab5ac1ca0eb36d3d4813d67ef183dc9aa3022e307ca5ebfe1973abb70a"
   },
   "agents/sa/sa.channel-health-monitor/sa.channel-health-monitor.md": {
    "bytes": 7041,
@@ -1598,8 +1598,8 @@
    "sha256": "0fba7fc13ae069de876a245532b0d71eaca8aaaaa009d10a3f739ef533e3d71b"
   },
   "agents/sa/sa.vault-janitor/sa.vault-janitor.md": {
-   "bytes": 10025,
-   "sha256": "43f7eb2a372bf4ae3fd742cfc79f11153be18f0942133e82b9cc6a7ccf05acbb"
+   "bytes": 10730,
+   "sha256": "5cb4c2598169e65767792a16faa8ba5a8044881d64caa31bf12f796e21caea15"
   },
   "agents/tropo/CAPSULE.md": {
    "bytes": 9391,
@@ -1610,8 +1610,8 @@
    "sha256": "db754e224814b93c5bc255f5fcc52b3e212e7df7e825647b76bd5536578f89b9"
   },
   "agents/tropo/briefing-package/current-release-notes.md": {
-   "bytes": 3008,
-   "sha256": "accba54108f040192aaaa52cd7b80d1699f5dd47ed03493daf91248ddc6e7fbc"
+   "bytes": 2673,
+   "sha256": "1b900b95fbbc677803ced49ebb6d7f0c9b0808ca37fd45eb0d83c1986ca36ccd"
   },
   "boards/_formats/README.md": {
    "bytes": 3736,
@@ -1634,12 +1634,12 @@
    "sha256": "dd71262e0b031fd8efbd78fbcc877b5fc6a5b975b5e0ea712f7c4fe100084e35"
   },
   "boards/po/studio-map.html": {
-   "bytes": 49882,
-   "sha256": "5a1ec140a280d478879b72ca9a8fac991447e337c7ebf4db82a89bf3978c398d"
+   "bytes": 49996,
+   "sha256": "f3d5d6783e23e9990302703dfc928eb011c0aa2aeed8a7552881c786c249c4ff"
   },
   "boards/roadmap.html": {
-   "bytes": 964,
-   "sha256": "efb3c46c2eac51515918e7194b33cd4f10aeab819c781593a504e8e4de9ea56e"
+   "bytes": 4851,
+   "sha256": "b483486fee0c863ee8e6e7bcd3ac40966f7d77f26e8989614cdd45a0eb02cd3a"
   },
   "channels/AGENTS.md": {
    "bytes": 626,
@@ -1682,8 +1682,8 @@
    "sha256": "a3e6b0e6687adcbb10737c389fec66171784f066be11208a9c0df06a92ed8f1b"
   },
   "docs/architecture-review-v5/svg/12-two-pipeline-dag.svg": {
-   "bytes": 14001,
-   "sha256": "1c77be32d13a65152cd1ef01effb2f8e17a36bf1870f3b8deb9c4a83bed7d007"
+   "bytes": 14020,
+   "sha256": "90c17862d3eaa711013d64d11d2e647b4b005b2d061d30bf0fb811b91eef9d77"
   },
   "docs/architecture-review-v5/svg/14-event-ledger-v2.svg": {
    "bytes": 9268,
@@ -1702,8 +1702,8 @@
    "sha256": "fcb8313b96876d9c0c065e600cff8cb93799fe421daa5c8fc5ac3fe770900abb"
   },
   "docs/architecture-review-v5/svg/18-release-path.svg": {
-   "bytes": 24460,
-   "sha256": "70724f788aabb652b7ef80e4175906926b60cba0522a21f4e790dbbb0196bf7b"
+   "bytes": 24701,
+   "sha256": "7a996fa8e2a909b6965d018b38fc27e30878429a3f464909443bf0f4edb18772"
   },
   "docs/architecture-review-v5/svg/19-defect-families.svg": {
    "bytes": 13082,
@@ -1714,12 +1714,12 @@
    "sha256": "16ff14677804724833df26ddcd9c361ed5f78b5f0b50c7f7b9d39b61d08b8222"
   },
   "docs/architecture-review-v5/tropo-l1-architecture-review.html": {
-   "bytes": 514515,
-   "sha256": "15546c6f842244f5cc9297eb34b6c8aabe7c164ac5cfd0f5210360892875da5c"
+   "bytes": 519100,
+   "sha256": "f91348c057745ed1197c2e236e71f8c66ce0645fa7f4790b9296b504793d62af"
   },
   "docs/architecture-review-v5/tropo-l1-architecture-review.md": {
-   "bytes": 236778,
-   "sha256": "0c83a66a64bd4cf86188b642629a47227fa9eabc66d02d00e78c1fe9d10480cb"
+   "bytes": 240399,
+   "sha256": "9c73d16664e36138126d3a55c48b2817e16e87c5ac298ac19dbad99ec4e1771b"
   },
   "docs/tropo-studio-map.md": {
    "bytes": 12339,
@@ -1734,16 +1734,16 @@
    "sha256": "d387e348ae038adc6f54fa8bdbaa5d6de20f70e95a47fda331e018f96600c13b"
   },
   "package.json": {
-   "bytes": 915,
-   "sha256": "84bca0ed4b4ef60ce28c626c7572df86c055ac83f443d0fe7ca0cd3a6197f87d"
+   "bytes": 916,
+   "sha256": "09370082bcb18ba7145886b6270c34372a803915e158c23cb9ac05bdcd9230c2"
   },
   "requirements.txt": {
    "bytes": 3713,
    "sha256": "096e9369484983164aa4f2978a54d72e76d24e6ab8cf473c20d21b9f92dceadb"
   },
   "test-report.md": {
-   "bytes": 1284,
-   "sha256": "db54325e8135d4dba38ea7e41ede098cf1d62be3a8231c35edcc17b5a4c5669d"
+   "bytes": 1287,
+   "sha256": "16fcc8e349ffb738987bdaea243180a82f082ab8cdde5962d0dc36e59845d724"
   },
   "vault/AGENTS.md": {
    "bytes": 22623,
@@ -1798,8 +1798,8 @@
    "sha256": "0c979c91c56a696d6cb39cf4f5e4c24339208e0318a2fc0794e6e5d16862dd4a"
   },
   "vault/capsules/mint-registry.json": {
-   "bytes": 20477,
-   "sha256": "834aa9ed6d0486b3ad65d25041a59093322608980bb717e702e14436c54e28a8"
+   "bytes": 20970,
+   "sha256": "844b53037df3063079c0696d861e91e4a5f7ede84cbf63c2a0ebeaad47545ad7"
   },
   "vault/capsules/templates/decision.template.md": {
    "bytes": 1283,
@@ -1816,6 +1816,10 @@
   "vault/capsules/templates/document.template.md": {
    "bytes": 549,
    "sha256": "123f8be65d88558cad9260248a62ccf385de1bd96465f518756c71dbbadbb8f9"
+  },
+  "vault/capsules/templates/list.template.md": {
+   "bytes": 4455,
+   "sha256": "9fe20a91f7eb6682a367b96d83f37736802b8f4e46bd009a3d0b0b54f7b87ff6"
   },
   "vault/capsules/templates/note.template.md": {
    "bytes": 480,
@@ -1922,8 +1926,8 @@
    "sha256": "62a3582611fd0cdfa005057d983e3395b0f0b969e2816d75a7d715f42b9e8bd0"
   },
   "vault/capsules/tropo-dev-spec.capsule.md": {
-   "bytes": 54559,
-   "sha256": "378a22af6cab68fe2ede36380011dd14c46fb6b12c76dd7f5058f9fccbfd83b7"
+   "bytes": 61902,
+   "sha256": "33603f97f333b4e268b396e31be8953c1b0c1c4a41b03be53cc53bb75593c769"
   },
   "vault/capsules/tropo-doc-spec.capsule.md": {
    "bytes": 37752,
@@ -1942,8 +1946,8 @@
    "sha256": "17994871521e7b9e8b6550ab6ccd8e37b74b769d8c718b9225630bc53dfcbb33"
   },
   "vault/capsules/tropo-events.capsule.md": {
-   "bytes": 68615,
-   "sha256": "a742b7c6e5c27b1d0d2e164602539383d9c789bc98c670925b6408ac7829b893"
+   "bytes": 73563,
+   "sha256": "df0fa9d3e47311df5379acf94e105314aa762a9a61109f276da5373d043f0157"
   },
   "vault/capsules/tropo-external-artifact.capsule.md": {
    "bytes": 36795,
@@ -1968,6 +1972,10 @@
   "vault/capsules/tropo-kernel.capsule.md": {
    "bytes": 7394,
    "sha256": "d12eb3f999a5a4efcd3916d9b4305c887b9d7e6a069e88cf57b287c70eb92630"
+  },
+  "vault/capsules/tropo-list.capsule.md": {
+   "bytes": 7503,
+   "sha256": "bc6a38ba92a3b915cd9673f4ebb9e866ba2855675188df2cea5d86bf16109f52"
   },
   "vault/capsules/tropo-loop-run.capsule.md": {
    "bytes": 11983,
@@ -1998,8 +2006,8 @@
    "sha256": "47cf275de742fd5f29a1dc9d4dedbed0d3dd2eb2966c4ef3555d79fae72c170e"
   },
   "vault/capsules/tropo-pipeline-run.capsule.md": {
-   "bytes": 49740,
-   "sha256": "72f1a808e5d32b2996fd7592e43568185e1bb5251f6efe7da6393f39eb5c2494"
+   "bytes": 50781,
+   "sha256": "3d914789fa8ba07f0cd1da487ff12d04d75dee86a7fb6cf45e540e65afd2d0e6"
   },
   "vault/capsules/tropo-pipeline.capsule.md": {
    "bytes": 50870,
@@ -2090,8 +2098,8 @@
    "sha256": "5616dff8623e43ffe1340ab3fcef9ed75dd594eba62ca1fbfba02fea64380be0"
   },
   "vault/capsules/tropo-test-spec.capsule.md": {
-   "bytes": 53218,
-   "sha256": "672d679dbab2c51c6d70c5ea47a816796c6b92fb99f113648a2d331a0fecf48a"
+   "bytes": 58007,
+   "sha256": "93c843fb27b32102b8f83cc26a10a4bba875b42a13477a8c9c7e6a4ca4d95c48"
   },
   "vault/capsules/tropo-tool.capsule.md": {
    "bytes": 26708,
@@ -2686,8 +2694,8 @@
    "sha256": "b2019f2cdb0b614a7ce3750c1d931ed39bcc2493dbe25e821ff8b978024afd5e"
   },
   "vault/files/952f3aa3.md": {
-   "bytes": 4793,
-   "sha256": "aeb94d83627937c55ad896c37a72d608df2fc40e31e60d9be1caba48a2768903"
+   "bytes": 5089,
+   "sha256": "7b1a33ec6a3f14a947d89047f5f822fe91bb1310211ccddda4d9e70909025ff6"
   },
   "vault/files/98de904e.md": {
    "bytes": 4385,
@@ -2732,6 +2740,10 @@
   "vault/files/9e4f7a5c.md": {
    "bytes": 4586,
    "sha256": "cc930d3fe30880f57ebe36c22bacae13980bee2061d9e0fd66bf00d6ddf31fe4"
+  },
+  "vault/files/a-control-that-never-ran-satisfies-control-expect-so-f01565c0b4a5.md": {
+   "bytes": 5433,
+   "sha256": "2db8656138cd25e20ab69332b66501d86aa5a6e7c2e8e2c5aaa73a357234485b"
   },
   "vault/files/a0f2bea8.md": {
    "bytes": 3259,
@@ -2897,6 +2909,10 @@
    "bytes": 4990,
    "sha256": "cfc23c4a1655ec509d86e72ffa3fea6c978145ffa97b9e35f18bc888c405b9dd"
   },
+  "vault/files/control-means-two-incompatible-things-and-the-better-f01538df4957.md": {
+   "bytes": 11276,
+   "sha256": "4c01147b5a37778d640ddf029eaca01a2b7fb9de29467c2c19a53326440122b8"
+  },
   "vault/files/d1a4f8e2.md": {
    "bytes": 2732,
    "sha256": "4247078e82b71caab1362bd02379b22f2fba7e10a1599fab04862d55e82cb526"
@@ -3034,8 +3050,8 @@
    "sha256": "e87d7cdae9ef04b9a0119d53cde1c16660257b6fb149849c71a0b995db65d96b"
   },
   "vault/files/f87e33f0.md": {
-   "bytes": 12325,
-   "sha256": "290120f54a32f026332c29edbf36563f8de53ad064e342a865343d27ad7f6fad"
+   "bytes": 12819,
+   "sha256": "a446b58426416a890d848a3b25fe1456b128545fcc36d41fc2499cb1bcde3bee"
   },
   "vault/files/f9365ede.md": {
    "bytes": 3378,
@@ -3049,6 +3065,10 @@
    "bytes": 11773,
    "sha256": "c935304ef24734cc3c7cef4953a8795bff6ab6bca4598137cf22d0d4e460e19e"
   },
+  "vault/files/four-of-v1100s-seven-ship-gates-can-be-green-without-f015d7e90844.md": {
+   "bytes": 6845,
+   "sha256": "ced4ffeb600e91f066874261823c8a93112f09d67ef5ab0c498b8695292a92c9"
+  },
   "vault/files/operating-agreement-public-edition-f0155ddd04f7.md": {
    "bytes": 8630,
    "sha256": "ee7b8aea80fecc6e8861cea09afe37cc134b7cac276c6577334868ad19c461f0"
@@ -3057,9 +3077,53 @@
    "bytes": 5819,
    "sha256": "48bcb4db405cfb116f6d48aa512a4d69704dc34302439cda4cf98eddd8541d36"
   },
+  "vault/files/run-the-everyday-studio-operations-cold-on-a-weaker-glm-f015d440df04.md": {
+   "bytes": 4694,
+   "sha256": "69deb66681c610928e98c3b92a7f9278e6b4592b96c81a5ee3e09c7559858b24"
+  },
+  "vault/files/six-unittest-testcases-live-in-files-the-suite-runner-f01529b13a75.md": {
+   "bytes": 4527,
+   "sha256": "4181c0e749655e8b0ee49d3d92b3057670417a62db6ffc96ef76066cda3b96d8"
+  },
+  "vault/files/the-deletions-judge-and-ship-gate-5-compare-the-digest-f015e0e1d16e.md": {
+   "bytes": 5820,
+   "sha256": "075c72118d61764475d978bfdf273de78c3c35c1f457a6487678e08675fcb269"
+  },
+  "vault/files/the-front-door-fails-the-cold-librarian-gate-four-stale-f015554b106b.md": {
+   "bytes": 6636,
+   "sha256": "185643f6c5e12383c2665ff894c5f23dc0d41d0fa4255cab1d95f3e437943ded"
+  },
+  "vault/files/the-navblock-filter-pointed-into-a-deleted-worktree-and-f015d25f8e70.md": {
+   "bytes": 5223,
+   "sha256": "af74e6b97cff08d28dac83d66759f22cd39e79f7fecbd131270a2bb1c0670b4c"
+  },
+  "vault/files/the-release-lock-check-resolves-test-ids-from-the-studio-f015d78d8cea.md": {
+   "bytes": 5726,
+   "sha256": "58c4a8c46484103225eccf29f99db69f23c5799b8d9ca557e478925817f086ef"
+  },
+  "vault/files/the-studio-map-says-the-records-label-follows-a-row-move-f015bf5ccc4c.md": {
+   "bytes": 4387,
+   "sha256": "5ef823df85588cd787de255919661364bfb55525f1024531a4e20f8173f0c392"
+  },
   "vault/files/tropo-disk-census-f015b9241655.md": {
    "bytes": 2249,
    "sha256": "82c09fb53ea249d2e5024aec175b3b514c6a8948cf7886ef550e978a5217acb5"
+  },
+  "vault/files/tropo-verify-cannot-see-a-skip-so-a-criterion-that-f0152dd99f6d.md": {
+   "bytes": 4649,
+   "sha256": "e6ad46ad81066c0e5f506d2c9ff9cdd567c3b3e8ec178409fff7da85ddb5bfc8"
+  },
+  "vault/files/tropo-verify-reads-criteria-from-the-working-tree-and-code-f015c9eb85e0.md": {
+   "bytes": 6409,
+   "sha256": "6d36cb428c0e3dc4269f8efa10f01c06acd3e8532e64a80ed96daf5f781f6c95"
+  },
+  "vault/files/twenty-four-controls-are-already-designed-and-unwired-f015c6b9627f.md": {
+   "bytes": 6017,
+   "sha256": "1016f27add581737d94468719d937b81c86d56eeb8f40816974207e08deaeb86"
+  },
+  "vault/files/vacuous-success-the-release-close-reports-reservations-f01537fce4f1.md": {
+   "bytes": 5550,
+   "sha256": "a675922e4cbcb83d7c0ccd2d2f7cad777618e3dd18941924a199e4ca4dd8ed55"
   },
   "vault/playbooks/166c07db.md": {
    "bytes": 7869,
@@ -3114,12 +3178,12 @@
    "sha256": "06d80d8bfeb378d1ef0dc8d3f629fcbd9c61f95eb2b4a14fffe18b07981e308a"
   },
   "vault/playbooks/91d8f2c5.md": {
-   "bytes": 7519,
-   "sha256": "586c121a1deac9fe1942e72420b6ea99583949d4460af4f1f19dfe5b92603c67"
+   "bytes": 8905,
+   "sha256": "9f3b6dc6242fcda8f24620c92301029e24463ff33c6995faf999bc417b4be30d"
   },
   "vault/playbooks/99341618.md": {
-   "bytes": 85581,
-   "sha256": "58b06c63df13bcfdaf3ad3f07317f92b8515b5c23e976a82de472d15547d36e2"
+   "bytes": 85676,
+   "sha256": "ad05c921bcd497f15ebd1f03feee332fe7331facefc2a2ac5dfef9aa09231f6e"
   },
   "vault/playbooks/a5fb24a6.md": {
    "bytes": 41937,
@@ -3170,8 +3234,8 @@
    "sha256": "783230ba15f6039418d47149503066e489a615fce3db8ddecbb56cabca8600bc"
   },
   "vault/schema/tool-telemetry-registry.json": {
-   "bytes": 4296,
-   "sha256": "f6973370f863768bae44f8fef2ece18cd6c610bb8ad225b63f54eeb61467401c"
+   "bytes": 4224,
+   "sha256": "9e89686ec3347e2bcac1058ee04ba2f2a6479167d185e03faf50b6b1f06758b0"
   },
   "vault/session-agents/06104842.md": {
    "bytes": 7214,
@@ -3538,20 +3602,20 @@
    "sha256": "152d7dbf6a5b159497bea7ffef340697d5197e51bc31fca38f4c50834e00cad5"
   },
   "vault/tools/6510afc7.py": {
-   "bytes": 15729,
-   "sha256": "1a0d6ff7e85221d9aea9dc91228e70d934f0daf7e1fd94b1a5dd3acef4ffc2ba"
+   "bytes": 15857,
+   "sha256": "04ff606dd23622e48201f2b29f79db65c151ec0a7f6b2247a302ec2ce5ebe71a"
   },
   "vault/tools/81e168d6.py": {
-   "bytes": 11780,
-   "sha256": "782d4bafc752e28a02ba745e694d0840947cfd875182b88adfb7488b83e04936"
+   "bytes": 12112,
+   "sha256": "fba7a86395686ccee45f87ab0939fa4a78f7e81cbb755309806c78d9ca45bc54"
   },
   "vault/tools/8c4cea94.py": {
    "bytes": 18410,
    "sha256": "0d9be44abf6be3331532e37cf9ec94c2d0935f55a46a749b858bbde2ead991de"
   },
   "vault/tools/9e7003b1.py": {
-   "bytes": 522877,
-   "sha256": "4aa377a061e988556866ee3f758afe2e0e19eb171b3e369a96c2050f775b6cb2"
+   "bytes": 553429,
+   "sha256": "12433712ea242542ac62bc48fca2923cad3ddd4666b075f7982c045c659f2f32"
   },
   "vault/tools/c778f748.py": {
    "bytes": 8723,
@@ -3674,8 +3738,8 @@
    "sha256": "9ce5abce37fbeaf50d0c698f79ed48388155ce55c4d088b7c265807421f84f5e"
   },
   "vault/tools/lib/boot_reads.py": {
-   "bytes": 26963,
-   "sha256": "6ce6082ae58df723c33da539618820bd0b34b19c8ff4f0f003399fca32ecd421"
+   "bytes": 29222,
+   "sha256": "43d9e4a50ffac9ff093e5cb9b23dfa4bdf18cbcf8720f6e13d004f5296582b41"
   },
   "vault/tools/lib/briefing_notes.py": {
    "bytes": 4464,
@@ -3696,6 +3760,10 @@
   "vault/tools/lib/capture_segment.py": {
    "bytes": 8996,
    "sha256": "87ce54bb8828b8d5b1d43df63810740042c440bdc79a1bca1a46194f64747337"
+  },
+  "vault/tools/lib/close_receipt.py": {
+   "bytes": 4503,
+   "sha256": "0e67d43d72260fcda80f19baa3e89ab073d8716e7da0cf6fc85cb507205c2983"
   },
   "vault/tools/lib/commit_rows.py": {
    "bytes": 22616,
@@ -3718,8 +3786,8 @@
    "sha256": "6cad5f2d1d54977595951a11e26ea1562e860adbda3633b733ad0ba7dcc8ac54"
   },
   "vault/tools/lib/debt_rule.py": {
-   "bytes": 2513,
-   "sha256": "101c0cc62e581da1e80eee6248f3aaeb12c8b4a13fd036032a4f48d920d6a6b4"
+   "bytes": 2552,
+   "sha256": "ad9ef5e3435ae2a3dca1dbc13d504d0345365c4798b48427394bd26baa869504"
   },
   "vault/tools/lib/decay_gate.py": {
    "bytes": 2007,
@@ -3750,24 +3818,28 @@
    "sha256": "2e4f49930d867d65492148475a7036424937718abf71a7c168b76dad87e9b1a0"
   },
   "vault/tools/lib/distiller_ranker.py": {
-   "bytes": 43906,
-   "sha256": "cef33795f568d24ec096391ba6ab8f565000f6c1227f584db5e3d6ca1dc097da"
+   "bytes": 45869,
+   "sha256": "ccee868e7d2e2f06d2394c48f6b2ad72bf7e5926764f0e9937da20c372df6d3b"
   },
   "vault/tools/lib/draft_status.py": {
    "bytes": 5519,
    "sha256": "2ce2f83fb1d994ffe374573d29d06372331bcfc41dac70cf1003df7e0ececf04"
   },
   "vault/tools/lib/event_identity.py": {
-   "bytes": 41946,
-   "sha256": "b0b702d75da065f3d7d5667a19bcbf1bfb2e6e884125469bdc307ef22dbc5c40"
+   "bytes": 61357,
+   "sha256": "8d8f708ea485ee0b3aaa0c2998ae790bd5cf81be9bcbfe3f2e6bb59a4193d2a4"
+  },
+  "vault/tools/lib/event_types.py": {
+   "bytes": 16345,
+   "sha256": "5f89236ff356c8114295fcc0ebf26520878b609b332dc28c2a1622310e87be8b"
   },
   "vault/tools/lib/event_visibility.py": {
    "bytes": 3112,
    "sha256": "ef8813a423dad27874c3f91d31aba8bc393d3779f67316f28da25ad9dd099012"
   },
   "vault/tools/lib/event_writers.py": {
-   "bytes": 5108,
-   "sha256": "04427add8c2484d2ae70856a0c4dd19aa0528661f8ddf61476aed0bbaed7b02b"
+   "bytes": 10802,
+   "sha256": "5eb0db8407a050314074f928baa5b91510aac29c1290493d264eae9c5683a09a"
   },
   "vault/tools/lib/fan_in.py": {
    "bytes": 12200,
@@ -3806,8 +3878,8 @@
    "sha256": "d4cc65c784aeeda7c249a2059380a03de34abdf6a15809063a572dcd3bea1a56"
   },
   "vault/tools/lib/governed_path.py": {
-   "bytes": 23254,
-   "sha256": "a6d066345019740e06a837fed30607b46908e5878acf1c330f293a5259f82ef7"
+   "bytes": 29387,
+   "sha256": "3139c60651aae3879afd90ee332851a18c55b38d6d9108096f97bb9fbcb3e4f6"
   },
   "vault/tools/lib/group_authority.py": {
    "bytes": 63308,
@@ -3821,9 +3893,13 @@
    "bytes": 31131,
    "sha256": "95ea7526593e9b4ccb890440d6c464e92d78876850f0bb82cd80119069f5dbef"
   },
+  "vault/tools/lib/identifier_resolution.py": {
+   "bytes": 21977,
+   "sha256": "c8ff152cca017667cc68f5a70ca2eb6033da3f7fd66a40c569800ea3fda27aca"
+  },
   "vault/tools/lib/ignition.py": {
-   "bytes": 19227,
-   "sha256": "3952d0346591c6979a58176eb89ccd7f49cfc5ae95a2f97f629824e9f7ad099c"
+   "bytes": 20862,
+   "sha256": "71d6568b5c793be54f03b725a16b9680fae1ef417f87e056189e54a645f81934"
   },
   "vault/tools/lib/index_surfaces.py": {
    "bytes": 146957,
@@ -3848,6 +3924,10 @@
   "vault/tools/lib/lifecycle_target.py": {
    "bytes": 14815,
    "sha256": "c15cb5e6503832773d6ac0788ccd28d6400a395ca2735121fabccfd8c55976ee"
+  },
+  "vault/tools/lib/list_rows.py": {
+   "bytes": 23592,
+   "sha256": "25044eefde09bcfd3b1b8a02894de3fd1859fdaf1de0316aa6277915866f0ae0"
   },
   "vault/tools/lib/llm.py": {
    "bytes": 20357,
@@ -3877,13 +3957,21 @@
    "bytes": 4441,
    "sha256": "11e1e5c25f80adbba16658eb9a1456d19979c5db6bd2e6e2b195e3924b3aa0c4"
   },
+  "vault/tools/lib/open_work.py": {
+   "bytes": 9107,
+   "sha256": "a4f74e488d5175c33c4f92cc5a111764779d04a560689d4e732e65d02ea28c0f"
+  },
+  "vault/tools/lib/ops_log.py": {
+   "bytes": 7989,
+   "sha256": "8434f6aed46e38d34a34d28309a54bd9dcbaf4995ae767c3a6a423e3dd87f399"
+  },
   "vault/tools/lib/orient_boot_current.py": {
-   "bytes": 37326,
-   "sha256": "6d1fdd95184239fb6008fec73267a929f017111cff31c7bddd28035b0ddc3475"
+   "bytes": 58991,
+   "sha256": "fb70f6ce0ca214f211e99897ddbc712b9c0a93308ebf486da29d3a1fcf96cc98"
   },
   "vault/tools/lib/orient_context.py": {
-   "bytes": 40250,
-   "sha256": "c9e705b21012c6d7f76fd6f0529fed4162b7898ab901b13c773210044e9c9477"
+   "bytes": 40754,
+   "sha256": "d5d960eb1b1e83e008d229b9bb2ab2065b02a48ef41d99ce26b3be1ac558de46"
   },
   "vault/tools/lib/orient_reach.py": {
    "bytes": 27402,
@@ -3894,8 +3982,8 @@
    "sha256": "d5fc3f917c930a68f5f8cb391bf843e32492b48d47dc4828d8b10e5507e2261c"
   },
   "vault/tools/lib/orient_stage_c.py": {
-   "bytes": 74360,
-   "sha256": "01e58ef330f792d7e1536e4380b1e16b061186e9b10bbffb53a4df9d780038ab"
+   "bytes": 74796,
+   "sha256": "b631ffdb802aa6843b1b7bef67cacdc9abe4948d96de6875f728dbb5c2b74e3d"
   },
   "vault/tools/lib/orient_usage.py": {
    "bytes": 33833,
@@ -3916,6 +4004,10 @@
   "vault/tools/lib/portable_tree.py": {
    "bytes": 56057,
    "sha256": "ab2dbc853609944f829d3cd1f73848367b51eec49dabe1a6e2de85fc8d7678cb"
+  },
+  "vault/tools/lib/projection_refresh.py": {
+   "bytes": 3935,
+   "sha256": "3141e66c040f8afd249cbf832fe2c3642d5fe9ca7419dc0de7b9191e8b076f2b"
   },
   "vault/tools/lib/pruning_contract.py": {
    "bytes": 53414,
@@ -3938,8 +4030,8 @@
    "sha256": "c511b4500023b1a83e76933c90838e8915cb84c8ec5dfeccd391855c599be50e"
   },
   "vault/tools/lib/python_tool_frontmatter.py": {
-   "bytes": 7375,
-   "sha256": "5d0bc20fe6df1244a678818fad23442e85437382e5e78f4f00a1f0b4f50eda03"
+   "bytes": 7410,
+   "sha256": "9969da9aa63a5d51a863519da7d7f8b5468246a046c31216cbef85f6ca366462"
   },
   "vault/tools/lib/receipt_ref.py": {
    "bytes": 10829,
@@ -3950,20 +4042,20 @@
    "sha256": "e40dd23c20bcbf584666f00ebc08c0626567b36d04a155f25fb7ab87e34838f6"
   },
   "vault/tools/lib/refusal_dispositions.py": {
-   "bytes": 20929,
-   "sha256": "1c4bdf216a212a1ccb13b54a99a30176510b0bb6b41f9228d626c417d800d06d"
+   "bytes": 20961,
+   "sha256": "0522851dad2d1af3d12254a5dda8d43ef33b22cbbd194e0a5ed42542667459bc"
   },
   "vault/tools/lib/relation_registry.py": {
-   "bytes": 4138,
-   "sha256": "083fab6d56e67098c4634c7572eb697cd991b631cd64d576af15defdd3ecb480"
+   "bytes": 5051,
+   "sha256": "1f7d52e722d566c685fa690c7e2313c7decb89247a7bfd927ea9aa9bf157bfc1"
   },
   "vault/tools/lib/release_applicability.py": {
-   "bytes": 32477,
-   "sha256": "727e561f1e0fcb8870a27c0ec54303292cacd130553b86f7aeaba3378acc029b"
+   "bytes": 32735,
+   "sha256": "283417f7b024fc5f11756d43827347fe27647da28b032a25a5aa41670329666d"
   },
   "vault/tools/lib/release_bindings.py": {
-   "bytes": 34108,
-   "sha256": "5ed1b3ee695a8ae2791229d56be93d338f48114bcacd9a62438aab75393725c7"
+   "bytes": 37211,
+   "sha256": "8c85faaadb0849be3dde4444045b647e9e3feef7669f7832e80bf80dac7c88ff"
   },
   "vault/tools/lib/release_capsule_contract.py": {
    "bytes": 55819,
@@ -3982,16 +4074,16 @@
    "sha256": "aff7404aa38149700148d13c54990bf9923cb5e2036eaba2409b2def0906b87c"
   },
   "vault/tools/lib/release_events.py": {
-   "bytes": 28401,
-   "sha256": "2d4abdb99af38f91d2d288a7c961d37fdb26d1518408cbaa49ce3ca61c5c81e6"
+   "bytes": 29965,
+   "sha256": "32d03f216d533a6aa5b62d8158361435e5c8ad5b973905fabc360b24ea574d28"
   },
   "vault/tools/lib/release_gate_inputs.py": {
-   "bytes": 19327,
-   "sha256": "28552ec32bd5bd03f6ca18308c20aaec6fc97238643bde535f8a8d827badc034"
+   "bytes": 21143,
+   "sha256": "93ab35c30d96ee5cc24c1e88247866f99a19356de43f2afba05b902e2f6b3848"
   },
   "vault/tools/lib/release_gates.py": {
-   "bytes": 21302,
-   "sha256": "5d217f42297d5049bb4f606b9b00ad7a188dfe967f8a1021f021a709a4bdbf7b"
+   "bytes": 21320,
+   "sha256": "6cb203176dcc36b37bc89b8bf9e1b1cbef96017747ecf30615a1ec0bfd07b9ee"
   },
   "vault/tools/lib/release_legs.py": {
    "bytes": 22529,
@@ -4026,16 +4118,20 @@
    "sha256": "84fd83dedc2fe6249bfc7336ff525b233303a6a9f47fb3f87b12ada25987e03f"
   },
   "vault/tools/lib/release_verify.py": {
-   "bytes": 196867,
-   "sha256": "6303547a4d95721ab719bdf670c1483875cfb3fef2eafb3d20b02bf20d77199f"
+   "bytes": 197132,
+   "sha256": "d2884f327a474231fb43fa3e93530656abd3ec8007a1cef671d731eb19efaa77"
   },
   "vault/tools/lib/roadmap.py": {
-   "bytes": 23205,
-   "sha256": "fbf5bc3fa84e9bac7ebdc50aa988dcd3061eb48d18f77985f7ffda55244987d4"
+   "bytes": 23225,
+   "sha256": "7c3b56d6d54341f98fbfc1700f84ae78d4ae8bf2ba786a237dd04596dcbe17ee"
   },
   "vault/tools/lib/run_journal.py": {
    "bytes": 6170,
    "sha256": "71c6977b876ba786fb6753f4b1ed19d68ea7b1d755c8f7c8db37fb1ad95e7ecc"
+  },
+  "vault/tools/lib/scoped_commit.py": {
+   "bytes": 18855,
+   "sha256": "c94c80b9d8d4231acde2420453b7af62cd65437563f71228c0018e991b060bcf"
   },
   "vault/tools/lib/segment.py": {
    "bytes": 23161,
@@ -4065,17 +4161,21 @@
    "bytes": 50848,
    "sha256": "d0c505de236efd88cb366f5408cad455fc352922fb5830b372f34cc6032311f1"
   },
+  "vault/tools/lib/terminal_events.py": {
+   "bytes": 7996,
+   "sha256": "f13c67249a3f75e06e391bd6dd90dd341287f739287377726dae696f63594b14"
+  },
   "vault/tools/lib/tested_tree.py": {
-   "bytes": 7036,
-   "sha256": "c3ac7a212a4296ad427c571ac0aa5923aa18c32d10ea70867ab3538a6dfaf225"
+   "bytes": 10029,
+   "sha256": "a34acb5b05111d05f1fc2be7beeba73ab93f608dc51b4b8434a4cee90ed43e96"
   },
   "vault/tools/lib/tool_telemetry.py": {
-   "bytes": 16809,
-   "sha256": "30ffdebd0e2159bb9e419dff9ec61a42059cdc4f1eeb29a1105afae49f67e7e0"
+   "bytes": 23260,
+   "sha256": "00d5c49f73735c52df856199adcc72616f6b73116ef405c8d17929fee5078599"
   },
   "vault/tools/lib/tropo_git_history.py": {
-   "bytes": 19735,
-   "sha256": "0f05b10eb21263bd49d33bfab5c62c3a8b99a9ae09e1b72e5e9a63c0aa1c6574"
+   "bytes": 21330,
+   "sha256": "04a46bcc14edf94c4058d920a43d7dac36e94feb573974e3a9b7b5c10e50106f"
   },
   "vault/tools/lib/tropo_roots.py": {
    "bytes": 6694,
@@ -4097,17 +4197,29 @@
    "bytes": 12604,
    "sha256": "58973e098328b6aa52c2f5c1c6b407a340b1eeea37cb4d33ded3637e5d918ae5"
   },
+  "vault/tools/lib/verification_class.py": {
+   "bytes": 3605,
+   "sha256": "ae53b1804f2be74df61e483f2d44887208970d2aaa7c66ea36c32db578c47367"
+  },
+  "vault/tools/lib/verification_receipt.py": {
+   "bytes": 10957,
+   "sha256": "73444a47a5f6d24ed6a1ded9969000b57127bc6252bc7815d478899bbcf939a6"
+  },
   "vault/tools/lib/viewer_projection.py": {
    "bytes": 43848,
    "sha256": "ded80dfb2c816a2790e4e95c20ae94c0818dbcea828748d3ee90e746352d3874"
   },
+  "vault/tools/lib/work_activity.py": {
+   "bytes": 9180,
+   "sha256": "acedd4c16a6389a175df3247cbeafd9d12ea57eb20b9e74e0f541245bf03580f"
+  },
   "vault/tools/lib/work_graph.py": {
-   "bytes": 20618,
-   "sha256": "bfc229f23da0f0ea5d6a1f60c61f219cf92248a10a25ec82ae79fedf5afe395c"
+   "bytes": 36101,
+   "sha256": "9d1f67a5d9992451a0f071de38ac506e73cf47620e236ff387c334f6f464999f"
   },
   "vault/tools/lib/work_item_types.py": {
-   "bytes": 1401,
-   "sha256": "80aaaddc65c27b0e5b6a0297555470e5e190e2cc42d70dff37219b884df744d6"
+   "bytes": 6735,
+   "sha256": "6d09eb1a150f08010d623ced686688fde9048997fecb613efe1cbac1ee8ef6c1"
   },
   "vault/tools/loop_metering_gateway.py": {
    "bytes": 39990,
@@ -4145,41 +4257,101 @@
    "bytes": 0,
    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
   },
+  "vault/tools/tests/ac4b_census_f015578a82ba.py": {
+   "bytes": 10788,
+   "sha256": "c23503bf43c99483e9ff2bf373bb524247a24f0e2f512aa3c058f13fd21892b0"
+  },
+  "vault/tools/tests/ac5_isolating_pair_f015578a82ba.py": {
+   "bytes": 18875,
+   "sha256": "aa83e02d9b461a250de6c88b11673f72f9b7b4a93e0189a74feaad87c5890b06"
+  },
   "vault/tools/tests/check_seam_rule_amendment.py": {
    "bytes": 9187,
    "sha256": "6868753456c7e9f95957a246496cf7bf28d6ecf1383da1a07a9ac2d009c0d6d3"
   },
+  "vault/tools/tests/control_ac11_f015053eb8c7.sh": {
+   "bytes": 3035,
+   "sha256": "a7dd8617c0bc34e37db1b1d8706331f6f51f936e3139707763513240f525d517"
+  },
+  "vault/tools/tests/control_ac11_f015053eb8c7_wired.sh": {
+   "bytes": 4613,
+   "sha256": "aff72ca5043c9627311e8efbe897704dd25d56bc2bd71752da055f6d8d2669fb"
+  },
+  "vault/tools/tests/control_ac1_f015578a82ba.sh": {
+   "bytes": 4413,
+   "sha256": "ecbb8ccc950aa8d1a0dc37198ac6c626fa06e7611c3c5fd8e80dda9026602b05"
+  },
+  "vault/tools/tests/control_ac2_f0153d5c0e74.sh": {
+   "bytes": 2831,
+   "sha256": "02d0cb3c7761af7e709dd6aecec4bd7a9d03b8b15f73c4a0887a609ebf20e1e9"
+  },
+  "vault/tools/tests/control_ac2_f015aaec5748.sh": {
+   "bytes": 3176,
+   "sha256": "24638148a46d2c481758994a7ee074868bec0f001277ad2b007d2a72a14c97a1"
+  },
+  "vault/tools/tests/control_ac4_f015cdfd8a8a.sh": {
+   "bytes": 4226,
+   "sha256": "9cf031f5291ee73347c6f2f6dea1c25cf917ccb6777b050bbb4198776a4cfb96"
+  },
+  "vault/tools/tests/control_ac4b_f015578a82ba.sh": {
+   "bytes": 2205,
+   "sha256": "2171927ea5f616b17afc2e337449e6d6208364c9635e7c9ce54630f79f7c01e8"
+  },
+  "vault/tools/tests/control_ac5_f015578a82ba.sh": {
+   "bytes": 2142,
+   "sha256": "6087ff56f0e2e98ed779e0b1d38a0b9647e1dda7f55cd51a02a2dd38a20bdf2f"
+  },
+  "vault/tools/tests/control_boot_report_size_f0159d1e5288.py": {
+   "bytes": 6520,
+   "sha256": "582f753114e53b3702d250657c41a0ab9a039dfb482dce4c3a50db1a9fb899dc"
+  },
+  "vault/tools/tests/control_linkage_f0152aba5a10.py": {
+   "bytes": 7660,
+   "sha256": "4fdeda512625f2cf8d0051c54241bc171fb150f6381bc454c6d1d7c32f72d61c"
+  },
+  "vault/tools/tests/control_list_f0152f241971.py": {
+   "bytes": 7429,
+   "sha256": "0c68b7e693f57a079fdd15ba55619965072209a4b4cd5937f56a434c8d215800"
+  },
+  "vault/tools/tests/control_pair_f0152c17aaf0.py": {
+   "bytes": 6949,
+   "sha256": "3632ca89a04875221f6758437bc04ba19a8c2ce803e12d7a523d51fc610c3d43"
+  },
+  "vault/tools/tests/control_pair_refused_f0152c17aaf0.py": {
+   "bytes": 7403,
+   "sha256": "46ce601e54831c7e94ca7f1bea99625b71f48a40f9db8dce402caf2b1629e6fc"
+  },
+  "vault/tools/tests/control_tool_entry_f0157d692861.py": {
+   "bytes": 6041,
+   "sha256": "1b689c920d78961adbb74e9860166252126631cbd67414d2cf9320e8d861c4f0"
+  },
   "vault/tools/tests/f1_s13_cases.py": {
-   "bytes": 43838,
-   "sha256": "f5adc94f2a615fd8922f7cd0ebc340869f158694ee1e32b4d53b72a4f1c50d88"
+   "bytes": 38217,
+   "sha256": "9c04eec6f75d67e87b0e5f7409c510c2d41993737e75226c4582089af4e291b1"
   },
   "vault/tools/tests/f1_s3_cases.py": {
-   "bytes": 58771,
-   "sha256": "cf2e7c93bc8d16285c5a9dc0fff86c4427356865486d91187889928363c17bdf"
+   "bytes": 58779,
+   "sha256": "1cd48393611b457f9a107e007ffd81e18051314a5a8f26d06ce65b9c2af205fa"
   },
   "vault/tools/tests/f1_s4_cases.py": {
-   "bytes": 92477,
-   "sha256": "d945a4e080bab950921a141d470d339ec8d41525527007f653e91cf31d134da2"
+   "bytes": 92654,
+   "sha256": "050722c3c957f7fed350cf285f9024648534fea2de6a76b541d2bc79e80002a1"
   },
   "vault/tools/tests/f1_s5_cases.py": {
-   "bytes": 103498,
-   "sha256": "80db1164f261b18e8d127cbcd2e589a8bfa4f2fcbadfc6f6cec2f4613f306461"
+   "bytes": 100313,
+   "sha256": "98becb5f4622640ba113b3b2675aa0a0c003189a8774f9bed227646c7410cb7e"
   },
   "vault/tools/tests/f1_s5b_cases.py": {
-   "bytes": 35580,
-   "sha256": "041823fdde4c342d4e10bb2743edf8c86001711a43fcd624f063e45199422da9"
-  },
-  "vault/tools/tests/f1_s6_cases.py": {
-   "bytes": 51773,
-   "sha256": "edda0a7e55f35b3c9acf4fdf3d6e7eff120c556e50289005104eebf89a17a5a2"
+   "bytes": 27025,
+   "sha256": "150ab7fcee8c494ca6b2252cb53ae01774a70d9d9e5cce726c93502439e43bf5"
   },
   "vault/tools/tests/f1_s7_cases.py": {
-   "bytes": 34543,
-   "sha256": "f7b8ab361f4114ba8070959ea1765e88388dcc190c5501e99b699a0d292ebc69"
+   "bytes": 31754,
+   "sha256": "42473527bbea1be7430344241da896d366af10d2f5b975ed404e5a036f325869"
   },
   "vault/tools/tests/f1_s9_cases.py": {
-   "bytes": 72720,
-   "sha256": "3369c31e6bc81f1441b16d140f3c780aabe495835ed12ec48bf73f1ec1c55f4c"
+   "bytes": 71113,
+   "sha256": "5e2850f55940bd4d3290a9bdb621c475cfb7a94372b3e9053d1eb13aa344ade0"
   },
   "vault/tools/tests/fixtures/b4a-authority-v1/artifact-manifest.json": {
    "bytes": 430,
@@ -4349,6 +4521,18 @@
    "bytes": 4597,
    "sha256": "c4975dada71a1a6681fc8b5be9afbf77514a400fdc9858c276df0166f2a2591e"
   },
+  "vault/tools/tests/lib/control_guard.sh": {
+   "bytes": 3924,
+   "sha256": "f75c0e50d2008f3edae8389f7d71bfc0dc874d3321f0ea6903079133e4906246"
+  },
+  "vault/tools/tests/mutate_tropo_commit_f015bb19bd47.py": {
+   "bytes": 6561,
+   "sha256": "1bafee915c45169a1388da39b6bad2b058fbd132fb132ce0779c7e8a4da36445"
+  },
+  "vault/tools/tests/mutation_event11_cure_removed.py": {
+   "bytes": 2170,
+   "sha256": "9bfd24a2d74c2a7cca0e64887d3022c476f5d0c1f2a98e343a1a7d2056913a09"
+  },
   "vault/tools/tests/prove-boot-arc.sh": {
    "bytes": 4543,
    "sha256": "8b573ae5dd474418861dcb4edd478b615cccfb0b8f2e17693d5b06d958ec32c8"
@@ -4426,8 +4610,12 @@
    "sha256": "1566f8e9c1ddd5b9ed96b9fe03b998bd8694abd1419bab86744168be1afb1a16"
   },
   "vault/tools/tests/test_ac2_isolation_and_production_identity.py": {
-   "bytes": 46034,
-   "sha256": "08705ba77db2d7a6b4aaaf2ecda5bbd78b214bdc378153944bd9bffc5ca008c6"
+   "bytes": 47098,
+   "sha256": "df19131f9ff1b5f7f7f764b5fdb4b6aca08f90111f25509752cd0a9ad2887c07"
+  },
+  "vault/tools/tests/test_ac5_count_lines_f015578a82ba.py": {
+   "bytes": 8000,
+   "sha256": "6650f57faab687525e8d39aa4340946bda43b16d338cea88b0025c47c4940761"
   },
   "vault/tools/tests/test_ac7_closer_companions_runtime_cb194126.py": {
    "bytes": 15239,
@@ -4458,8 +4646,8 @@
    "sha256": "787f7b198b2af3fee041296bf1cb97159aed4aed65aeaab0b9b9337648ff6bf1"
   },
   "vault/tools/tests/test_archive_restore_uid_shapes.py": {
-   "bytes": 9574,
-   "sha256": "2c4e78006a26996474930e0416c8a9197d8a9b43a1ab923217fd549768dc63b5"
+   "bytes": 10769,
+   "sha256": "0bc51bff0cc599e8f02d0b993a37b3b7033e5f2e115d4f2bcdcb868728acd831"
   },
   "vault/tools/tests/test_authority_chain.py": {
    "bytes": 239371,
@@ -4509,21 +4697,33 @@
    "bytes": 7457,
    "sha256": "67586284dacb95f2c9263f84234ee77e115ad6587fd02706c8cdd28e6c106b0f"
   },
+  "vault/tools/tests/test_board_types_f0158e31abd9.py": {
+   "bytes": 6822,
+   "sha256": "34af6c229877f17cb42c4b8577dbe6e8c7593d48b498e5dfaab393fa038a0715"
+  },
   "vault/tools/tests/test_boot_identity_c1328363.py": {
    "bytes": 34689,
    "sha256": "a8d94cda939b52b8ab0242433a4566bcb99b36700c8ea0487f0e9d78e26d5b9f"
   },
   "vault/tools/tests/test_boot_packet_f015cf27fb52.py": {
-   "bytes": 15055,
-   "sha256": "3a0b7fe870d3b42807bdc0db4199eb5135bb7e1e4c3b2dbc6fd06469659e5b5e"
+   "bytes": 15208,
+   "sha256": "0e407788c763af76ebe6b5f9a26cb3d6c5e483d769f8d7faf8a4bd31da683d24"
+  },
+  "vault/tools/tests/test_boot_packet_f015f142e521.py": {
+   "bytes": 24767,
+   "sha256": "7019ed3ec7b8c3069e8c7591e56be21116bb27f8d75581d6c08f4dac5f17640c"
   },
   "vault/tools/tests/test_boot_read_report.py": {
-   "bytes": 43358,
-   "sha256": "c6e04c65c83d5adbc7b1d6a73c06eea929afac41d7421fec415946e7d56f827b"
+   "bytes": 53236,
+   "sha256": "b50556009a5551cf1908c343b4d9a16eba0d1884508b1f0fa8730333e105ffaf"
   },
   "vault/tools/tests/test_boot_reconcile_additive_only.py": {
    "bytes": 9509,
    "sha256": "082e4ed565c84a90671bbace493b41b4d86f28d29801fbdc71e1e95eeedb42d1"
+  },
+  "vault/tools/tests/test_boot_run.py": {
+   "bytes": 19995,
+   "sha256": "877eeaecd3cd1b480ba6eacd0c4956606f95d800f517c5e49c6ef7ef796bad85"
   },
   "vault/tools/tests/test_boot_single_source_22289459.py": {
    "bytes": 17954,
@@ -4532,6 +4732,14 @@
   "vault/tools/tests/test_boundary3_receipt_sha_pushdown.py": {
    "bytes": 13089,
    "sha256": "228c65c02386fd493219d60de57b653c9547ae480d06293e807f7157b0412b00"
+  },
+  "vault/tools/tests/test_bounded_amend_f01586a26b64.py": {
+   "bytes": 10671,
+   "sha256": "1f3e727e2f235ce7995728d1c92a0370d700ad5e03aacde306cd8c08326b4fca"
+  },
+  "vault/tools/tests/test_bounded_event_lookup_f01537039742.py": {
+   "bytes": 5842,
+   "sha256": "71be66b2815685fddc366956cec85b93257b61b5e758869fd8aacb5cc67d03a7"
   },
   "vault/tools/tests/test_box_claims_b1_b2.py": {
    "bytes": 3958,
@@ -4574,8 +4782,8 @@
    "sha256": "597c54ba75d05054f0355a89a12faa562372cd1ecdcdeada0a3dd7d2f993e706"
   },
   "vault/tools/tests/test_build_refusals_dispositioned_v192.py": {
-   "bytes": 23032,
-   "sha256": "605d323940572dd970e2db0cd130c9533156e212371eb28958050eaf9e9c55c9"
+   "bytes": 22659,
+   "sha256": "272cd30cc43f47b56e3c2428ad7058a83789e6517ad2b5c972d3e3c17b7ee26a"
   },
   "vault/tools/tests/test_bypass_is_recorded_v191.py": {
    "bytes": 3000,
@@ -4592,6 +4800,10 @@
   "vault/tools/tests/test_candidate_rehearsal_f1.py": {
    "bytes": 288669,
    "sha256": "34bc9b93e9ffa15eefeab1458dbb43d8ea95c0f3b5171c8a1413935935406491"
+  },
+  "vault/tools/tests/test_canonical_identity_set_f01537039742.py": {
+   "bytes": 6226,
+   "sha256": "11524093fe15ed055e8a28d6534fe47da1fa4d9e8e4a32dc36832a4f09531f4f"
   },
   "vault/tools/tests/test_canonical_l0_stale_surface.py": {
    "bytes": 7248,
@@ -4626,16 +4838,24 @@
    "sha256": "487860a60766f935ca2dead7757a21cd8c51bbfa94485523151c19404fe042d3"
   },
   "vault/tools/tests/test_close_compares_spec_digests_f01519144119.py": {
-   "bytes": 9600,
-   "sha256": "557865f800495d10d35ca32f4ca25da4b9a267e97b59ff0b57493ed8fdc66a35"
+   "bytes": 10772,
+   "sha256": "39ccaaec8583489c9ccbb90b4cf0aaa53e14958875d7e44fe91c3b84a0f69db3"
   },
   "vault/tools/tests/test_close_dev_single_source.py": {
    "bytes": 3927,
    "sha256": "89b3a1b5259b64b479cf7d8e68a33300d6e62669e59ab67d37493fd4c798650c"
   },
+  "vault/tools/tests/test_close_evidence_skip_emits_f015a59ed5ca.py": {
+   "bytes": 4641,
+   "sha256": "5ea517464893de32509315d3da54b4d78c7bad1a2ceed65f489ea57a1f4e04c5"
+  },
   "vault/tools/tests/test_close_out_ordering_guard.py": {
    "bytes": 3545,
    "sha256": "349788b656ced9d6d51acb1db894e37e44b0e24f5846835ddac2159968343e3c"
+  },
+  "vault/tools/tests/test_close_receipt_one_source_ac4.py": {
+   "bytes": 6757,
+   "sha256": "159dc4290704aff57e2c74626780323decf810459dd253a1ddf979eeb85077e5"
   },
   "vault/tools/tests/test_close_tool_substance_gates_ef65fccd.py": {
    "bytes": 20325,
@@ -4653,9 +4873,13 @@
    "bytes": 5745,
    "sha256": "9a3c315374435098c9769abe284d50c9b051c44434602314e10f292ac00e596d"
   },
+  "vault/tools/tests/test_committed_substrate_deprecated_later_f015578a82ba.py": {
+   "bytes": 8084,
+   "sha256": "775b8b5b9de266b85c1d0cba4c40905d70c7542db7cc1e4e3022820336ca3074"
+  },
   "vault/tools/tests/test_compact_continue.py": {
-   "bytes": 46788,
-   "sha256": "0e2c218e7a288fe723a3f4682df8b2dfda0518bb532a30f2a51e72b4f34188aa"
+   "bytes": 47356,
+   "sha256": "faf733fbf93a38f926fe737e2f3a3790f484e4cac75d3c983d6677b9a8396ff4"
   },
   "vault/tools/tests/test_compact_continue_boot_derivation.py": {
    "bytes": 6338,
@@ -4674,8 +4898,8 @@
    "sha256": "c81e7a2f457941bf1d34c70d78d40c54df6d137eb69277c7ad35dda30d30380d"
   },
   "vault/tools/tests/test_completion_reads_producers_v192.py": {
-   "bytes": 29115,
-   "sha256": "3433211e802c2cb99bd88625f6242316b4ae569e0a4ac29370f6f63b821dbb07"
+   "bytes": 29310,
+   "sha256": "6a4db7785d94e45664d27b2adaf7095e7d42178be578a3200a3bcd55ea1e63cd"
   },
   "vault/tools/tests/test_contract_c0_portability.py": {
    "bytes": 30065,
@@ -4717,6 +4941,10 @@
    "bytes": 3608,
    "sha256": "e7bcac344cd2c45c36a1d8c29fddf05a9640aa6102841b81b2f00cdfa87c6c70"
   },
+  "vault/tools/tests/test_deletion_census_f015578a82ba.py": {
+   "bytes": 9210,
+   "sha256": "4685b22ad70896e9aeb638dc7e4c41c342cae54a34453802ca4493679f2fdede"
+  },
   "vault/tools/tests/test_delivery_channel_e2e.py": {
    "bytes": 14474,
    "sha256": "25ad22b961b2ca1ad27687f9c280f9528023a27b0d08cc226e6b33daca8cc867"
@@ -4750,8 +4978,8 @@
    "sha256": "2d871eb8834b14872f94feb2e66ad592f9adecd7ce4c92320df46219c088b4a1"
   },
   "vault/tools/tests/test_dev_spec_composed_path_ac.py": {
-   "bytes": 15966,
-   "sha256": "80d3ecc4ea9aba04ad3570f2870d09059018ac49aaac0e0034c660f47397767e"
+   "bytes": 15998,
+   "sha256": "ca9641f0b03088d415d636c0cd457d5628d1612aec930200ce18693c09a413d1"
   },
   "vault/tools/tests/test_dev_spec_plan_membership_drift.py": {
    "bytes": 6193,
@@ -4817,6 +5045,10 @@
    "bytes": 24984,
    "sha256": "1f2313980c5dc13f93ec216218bd2bd2a69eb9793033588f801bfdea1504fc3a"
   },
+  "vault/tools/tests/test_event11_grandfather_cutover.py": {
+   "bytes": 6063,
+   "sha256": "71a3808100b6be1e90336d04437b6dde5475ef36fb131cbbecb843e0459b6523"
+  },
   "vault/tools/tests/test_event_body_cap_f015474ddf77.py": {
    "bytes": 6688,
    "sha256": "23f978c482aabb159363d637a8c7744f3f3e222e492262398cc742c31286b861"
@@ -4825,17 +5057,25 @@
    "bytes": 83286,
    "sha256": "54b082762b44af3ec71ce99886550cc4c8f5423e5f92a742be08f6b4f4b1e3f9"
   },
+  "vault/tools/tests/test_event_to_work_linkage_f0152aba5a10.py": {
+   "bytes": 36483,
+   "sha256": "8bf5aaf5e07d64f9121e604c9ba3b208d372440698372c889580042ea14de249"
+  },
+  "vault/tools/tests/test_event_type_registry_parity_f0159e461f5d.py": {
+   "bytes": 15263,
+   "sha256": "c6f6036a6ee5eda4ed0d2eb331df5f8887b11240284a433842378d69c5fb0380"
+  },
   "vault/tools/tests/test_event_usage_visibility.py": {
    "bytes": 15461,
    "sha256": "77a53ddaefb40f1cd7d8182e29a7f4cbe5c0f7e9e194c992d3d366274f662a9f"
   },
   "vault/tools/tests/test_every_gate_has_a_caller.py": {
-   "bytes": 15088,
-   "sha256": "d06883b018d6dededb6494ca03b40c3b41b43187f7f1a10b1c860296195470fa"
+   "bytes": 16944,
+   "sha256": "c6ab7e63075969f4df37df30d961e14eeb5867d33b5f65ebafd351a98c2d8e95"
   },
   "vault/tools/tests/test_f1_piece_f_refresh.py": {
-   "bytes": 26106,
-   "sha256": "55dbc12ea8e3bd0c3adf6a3a1bc3e00808cd47a35f998a02902ee59cd0d94d4d"
+   "bytes": 19000,
+   "sha256": "0579b9ee48436364cf55cf35d54b754eafe33d6fd90f64ff912a2df6f9fe2a3a"
   },
   "vault/tools/tests/test_f1_step11_execute.py": {
    "bytes": 30530,
@@ -4854,40 +5094,40 @@
    "sha256": "7b9dedcc15e030ec7fe2e3dbd2a9c6dd6c628e7ed8460026d8af38e562640226"
   },
   "vault/tools/tests/test_f1_step14a_candidate_reuse.py": {
-   "bytes": 48558,
-   "sha256": "3d99f48a672d9591ee4fa9ed1a8a72a4a1b8d1d9dd4de06962f91ba43265b1ad"
+   "bytes": 48078,
+   "sha256": "0b3d941e1c6dbb7a348e09710ed08eb304dac9b4b732869f9951a07690bb1e84"
   },
   "vault/tools/tests/test_f1_step14a_reuse_integration.py": {
    "bytes": 10975,
    "sha256": "d0ed03e39e8b9075095797d79fbe654f028b5a7d7f8da7ba6d1cd23d700309eb"
   },
   "vault/tools/tests/test_f1_step14b_resume_binding.py": {
-   "bytes": 14080,
-   "sha256": "d81554124fa2707e32a24905710c9b887660637f8a9e52ec88e28b0eb3dda497"
+   "bytes": 13797,
+   "sha256": "36ed475d2166cdb4f9337c070f7c66e868a24bc03d5ef211bab219c1e3ea6926"
   },
   "vault/tools/tests/test_f1_step14b_signoff_fanout.py": {
-   "bytes": 29504,
-   "sha256": "9afc08a41cb164e15d7d3a5fb5ff660585ec2e37476f7c3ddfe578e361336ad0"
+   "bytes": 25103,
+   "sha256": "3ddedb12c0cf64401624a867e95c4ff8d27d7497e2c810b7f061796de512bc18"
   },
   "vault/tools/tests/test_f1_step5_library.py": {
    "bytes": 26663,
    "sha256": "851bf34ae1fcf73e9d2f05d6ce04fa940e962cd7e89b174cc1c9ef4cab5e5767"
   },
   "vault/tools/tests/test_f1_step5b_legs_and_produce_key.py": {
-   "bytes": 19864,
-   "sha256": "8ea579f446495407d0aadc209fd304032e77844c053b302a9f7870c8bef1cb43"
+   "bytes": 17884,
+   "sha256": "9206d1e4075908b70c4b3183856208fdf0e2f94bf299788e2ea35d57b653452e"
   },
   "vault/tools/tests/test_f1_step6_frozen_policy.py": {
-   "bytes": 7690,
-   "sha256": "23ed2a215f7b4395f070259d134b884e63e789559745aad8b40911d9354c72f8"
+   "bytes": 3204,
+   "sha256": "88258018cd310b0b29df0d435b82d06dca567938ff9123a28e873c83ba00df63"
   },
   "vault/tools/tests/test_f1_step7_frozen_readers.py": {
-   "bytes": 55607,
-   "sha256": "044a409f0cdd31d22ab1b4894b1d9c4e340483de33d43e3fad3e3c1c83931600"
+   "bytes": 40451,
+   "sha256": "33e911e736c0bb7687974d52c89e232bb525bb45af9fe75cfbf1b081f5addb33"
   },
   "vault/tools/tests/test_f1_step8_one_view.py": {
-   "bytes": 7749,
-   "sha256": "e97dd1cbec02364184a78c376f84fa44ca9cde594ad7f0ea1b1b4cf6079066d7"
+   "bytes": 5445,
+   "sha256": "726c3346eeda6b159c26ed79a15a4a725d2136d34a22ca693558373be97c5c5c"
   },
   "vault/tools/tests/test_fast_yaml.py": {
    "bytes": 12998,
@@ -4912,10 +5152,6 @@
   "vault/tools/tests/test_fleet_health_language.py": {
    "bytes": 6117,
    "sha256": "5fdc6b074f4dd7e23760c9ff2946f7dfe598a069e94cf5f372dc952dc2c98917"
-  },
-  "vault/tools/tests/test_freeze_release_candidate_2fae6312.py": {
-   "bytes": 17850,
-   "sha256": "a3c1e211f16bce09a39df91326ff894118b21c8becee69ef3cdbb5d3d363daf7"
   },
   "vault/tools/tests/test_fresh_box_gate_e52826c5.py": {
    "bytes": 55277,
@@ -4949,6 +5185,10 @@
    "bytes": 21115,
    "sha256": "10ae594325921c8598601a534d85bb01a2909edd83d4bcf40a47e116ae445959"
   },
+  "vault/tools/tests/test_gates_never_pass_on_an_unreadable_index.py": {
+   "bytes": 14909,
+   "sha256": "d90abe3cd320327c063a09f79ba862dbe03864a15d405c066f5ec59b158d07ce"
+  },
   "vault/tools/tests/test_generation_targeted_lifecycle.py": {
    "bytes": 25297,
    "sha256": "2999293d19f401b4c91f409de0ab904a91186d1e27401a7cf76fe69f3e4ebdb8"
@@ -4978,8 +5218,8 @@
    "sha256": "9c1514603ef840fe45a7c8bbd3aec5a78757b2e3c7d0babca1620e5c7e0df47c"
   },
   "vault/tools/tests/test_governed_path.py": {
-   "bytes": 37434,
-   "sha256": "e395cd34518e8da47e5dffb9a9a7e18b0f3c365aac33a06bca1be63f88cd1d10"
+   "bytes": 49659,
+   "sha256": "bfb115d35ff96488f7eedfe7dde3e9a4090b582d21b1b58e26d5dda4aa18756d"
   },
   "vault/tools/tests/test_governed_skips_d9ca03fd.py": {
    "bytes": 18638,
@@ -4989,17 +5229,21 @@
    "bytes": 6665,
    "sha256": "ecb5d39c39ada784ae05cbcc6f4460c26d6c8889d01ecf5553e1ff37059bbf08"
   },
+  "vault/tools/tests/test_identifier_resolution_f0154c56c8fa.py": {
+   "bytes": 13722,
+   "sha256": "a64872a01e42e38ad146e80225c045c394fa499b2923fe68028e2b8461a76e2f"
+  },
   "vault/tools/tests/test_identity_layer_v194.py": {
-   "bytes": 46527,
-   "sha256": "8d5605524645ea81e1232ae1be726b0eecd62c32fc68f1576d6f453917a045ef"
+   "bytes": 46315,
+   "sha256": "840605bb2a10de802aee6677186775495a8b46139a1ba1e37045c488a73e2e62"
   },
   "vault/tools/tests/test_identity_shape_classes_v194.py": {
    "bytes": 10053,
    "sha256": "d8b2c41530670b2039d04be7fb9808d1480d4f23bf781d11f85319003adb2988"
   },
   "vault/tools/tests/test_ignition_snapshots.py": {
-   "bytes": 17259,
-   "sha256": "89023a716eaba6059b608771e573a6b44623a2560b5c1c2130a668d302bcf648"
+   "bytes": 19074,
+   "sha256": "025c22f3cd4aac99258d77feb76590858147e4ce1794318d50280e9d5542bc2a"
   },
   "vault/tools/tests/test_index_coverage_no_330.py": {
    "bytes": 3813,
@@ -5054,8 +5298,8 @@
    "sha256": "4bbd96b798425406a3bf525672b179dac088968a56734c05398e6d78c0199fbd"
   },
   "vault/tools/tests/test_lifecycle_pairing_v189.py": {
-   "bytes": 68611,
-   "sha256": "39ae9635956059c6f21d75280db9e399d44ade68857c1be0dbc3d3487f68205d"
+   "bytes": 69011,
+   "sha256": "88f21dc2cdc46ffdce70c6504e2b81930f2aa04cb1e9f8bdafd9ca5afc6060a2"
   },
   "vault/tools/tests/test_lift_and_replace_v190.py": {
    "bytes": 27877,
@@ -5065,9 +5309,25 @@
    "bytes": 16210,
    "sha256": "c3b38124fc760005a4fd0596e9188cfbfa96aff01c79b509f0d3ce696128a1b2"
   },
+  "vault/tools/tests/test_list_first_build.py": {
+   "bytes": 50720,
+   "sha256": "bdcb5853e3a66846dc55f1b162d95f842b5b50eb42f19c4307cb5aec8096d685"
+  },
+  "vault/tools/tests/test_list_migration_fidelity_f0152f241971.py": {
+   "bytes": 7557,
+   "sha256": "b4f01774a401415fbbffbffb9f99204b38d3f744efac21408ecbbec08e2433d7"
+  },
   "vault/tools/tests/test_llm.py": {
    "bytes": 18151,
    "sha256": "6dca482e10af215a3cda6af1e6df02999c3e30f760c4aa380a21c57f17a1d5d4"
+  },
+  "vault/tools/tests/test_lock_and_e3_speak_one_sentence_f0157d270400.py": {
+   "bytes": 7389,
+   "sha256": "cba62a670d7ddc43789515ae49cebf252695d934b111cf0d037dc0c21395ca42"
+  },
+  "vault/tools/tests/test_lock_gate_reads_the_record_f01596130235.py": {
+   "bytes": 4605,
+   "sha256": "6ae67c989a855481b79961e1aacd1aff81dc37774eaec338a01e863b9caf386c"
   },
   "vault/tools/tests/test_lock_refuses_on_own_findings_v191.py": {
    "bytes": 4868,
@@ -5094,8 +5354,8 @@
    "sha256": "cf563b045fef657c769ccd70e4f8c27b27bb477b9e051ff9c2f80aa85c3a24ef"
   },
   "vault/tools/tests/test_lock_verify_commands_runnable_manual.py": {
-   "bytes": 13576,
-   "sha256": "3386c1be7dadfe1333739f5f27d98540bad22107e79461b586cfb02cf395f3b4"
+   "bytes": 25563,
+   "sha256": "128b39f1183a79d7e999feca613fce96d20a5dad1b22b05cd55cc96b575ea015"
   },
   "vault/tools/tests/test_lock_writes_entry_uid_v191.py": {
    "bytes": 4104,
@@ -5126,8 +5386,8 @@
    "sha256": "6e6f2ce703e34c72d12d2fc42fe2fd550d1e103a72a46e64dca0a2c0aa87c2c4"
   },
   "vault/tools/tests/test_machine_local_state_untracked.py": {
-   "bytes": 4889,
-   "sha256": "b3265b6aa2bfd65473c9ad7e85bad8d69288cba7860cdbdcca94f7a0e54a438e"
+   "bytes": 5214,
+   "sha256": "895eaca619f82b25e2943b963fd277fe9f6cb14bf4b2f482a504983310ca6ace"
   },
   "vault/tools/tests/test_manifest_regen_after_sanitize.py": {
    "bytes": 7911,
@@ -5210,8 +5470,12 @@
    "sha256": "b16d59ebb74c9169e417b4da0e85de46fe0469890abd438262b9e8add0be193a"
   },
   "vault/tools/tests/test_observer_clone_root_f015eb7acf96.py": {
-   "bytes": 27325,
-   "sha256": "1c8a2aec1a7ae4314e9f90e8209c60ccb5b97b5c8e7019ccf9128f367caab0fc"
+   "bytes": 27721,
+   "sha256": "f4165d3a5b23a97ac319454fb9a4e05fd9e55022bd1bf3d8ac2debc450fd4c9d"
+  },
+  "vault/tools/tests/test_one_call_retirement.py": {
+   "bytes": 22938,
+   "sha256": "cfa5679eeee8a8082fcb5ce26d6906d4f879a07c42b5496ab0803e8c25a6df4b"
   },
   "vault/tools/tests/test_one_home_no_duplicates.py": {
    "bytes": 3257,
@@ -5222,24 +5486,36 @@
    "sha256": "aaf130ae670e88ffb55c81852c0a7e6a3e1e92d72c6892a93e1b5786d3d5bc72"
   },
   "vault/tools/tests/test_one_prompt_release_2fae6312.py": {
-   "bytes": 49672,
-   "sha256": "22878ca2954c642dd21682a9dd8ee846e85cba9288042b9e57f1839ad8a03234"
+   "bytes": 45489,
+   "sha256": "271bc276c733b4d0dbf65e562d492d20a7e42820dc03295e8fd935448be981af"
   },
   "vault/tools/tests/test_one_writer_per_event_v191.py": {
-   "bytes": 5722,
-   "sha256": "7dc65ce5a6b4a2cc2b7cd0371fd6c9b3cb3dbb998bec2a09bdc82b9a983a1720"
+   "bytes": 12787,
+   "sha256": "9e44b3200ce089a12915d218257827498c6fcd7ffca951fcc9093adcae8dc6c9"
+  },
+  "vault/tools/tests/test_open_work.py": {
+   "bytes": 14337,
+   "sha256": "3e5ec69f77c4e4b4bd3ab354a6a3b8f6e620a3054bf6159219eaf58c393b1184"
+  },
+  "vault/tools/tests/test_open_work_ownership_f01577646714.py": {
+   "bytes": 7940,
+   "sha256": "b8a0d23e923342fd5958d9fefae1c885e5ae2799b77356e8092c0a2e9bac346b"
   },
   "vault/tools/tests/test_operator_candidate_source.py": {
    "bytes": 11855,
    "sha256": "2648af95cf3eb26ad12d35a0da43d559439e8af5cf3f5ae7072068120d297477"
   },
   "vault/tools/tests/test_operator_source_binding.py": {
-   "bytes": 15219,
-   "sha256": "80edc81733690b5f9ac1e33331c2aebbe0f7b7283ebc31b742ab8ee3c596bb58"
+   "bytes": 13165,
+   "sha256": "2ab7cb6c66e4c25a010ec4051b3a5db24a7e9c294f95d251009920c94fd1edc2"
+  },
+  "vault/tools/tests/test_ops_log_shards.py": {
+   "bytes": 10472,
+   "sha256": "47f3fd5eeb5f60fdd0a04c8c9b8eca90d4a563233d1a0330c0efc7f6dddf23d2"
   },
   "vault/tools/tests/test_orient_adoption.py": {
-   "bytes": 65309,
-   "sha256": "966ae4cdf5a9a6faae0612d459b179e21afb45c6c6ffedf791731e0e093bdac7"
+   "bytes": 69270,
+   "sha256": "b501a063460d37763f6e822501cbee63738dbabcd1db043b0a3a898e0640b9ee"
   },
   "vault/tools/tests/test_orient_board_read.py": {
    "bytes": 3296,
@@ -5301,6 +5577,10 @@
    "bytes": 19110,
    "sha256": "a7a2f11f5e8876ffdf2c41c03759ae25ece6e7fba328afffa70549abae67c03c"
   },
+  "vault/tools/tests/test_pinned_evidence_wall_f015007cf0c6.py": {
+   "bytes": 4846,
+   "sha256": "3454f1984d67363aaed135f0f8fe57d8b8352a9dc4396d48ba056a6df557d8c0"
+  },
   "vault/tools/tests/test_pipeline_durable_closure.py": {
    "bytes": 26324,
    "sha256": "b2d6934e4d5d400bd645726e009199cd76b623b2d51d9559e777327228de92b2"
@@ -5318,8 +5598,8 @@
    "sha256": "8ed16fcdfac8b43b67c88b67eb4425b1d9b1b395ab3482025176b5d1420c81d5"
   },
   "vault/tools/tests/test_preflight_evidence_name_parity.py": {
-   "bytes": 9375,
-   "sha256": "d78f9663278e57bffd7d2766f4fb722943e76f02dda19b51b760a9d0bce017ec"
+   "bytes": 2075,
+   "sha256": "f0fefcfa5b546cb28b0ad6ddcc86c7c63c0dd6587fcae61c06a6f4ac49ab48b1"
   },
   "vault/tools/tests/test_preflight_skips_are_not_green.py": {
    "bytes": 7477,
@@ -5330,8 +5610,8 @@
    "sha256": "72da2ea60a45471cff498fce4fea33bd177b687c904e54065536e330f921b3d7"
   },
   "vault/tools/tests/test_promote_is_one_gesture.py": {
-   "bytes": 7076,
-   "sha256": "bb92d6b9c5a3471341c196bc3a97ff88b4e57a94d3aacdbb81f46848dadbda4c"
+   "bytes": 6786,
+   "sha256": "57451ca39ad19a78b9a2f93c2d002dd6fe669a7f83b7af16a3226db0fc3730b8"
   },
   "vault/tools/tests/test_provenance_before_close_0caad12b.py": {
    "bytes": 19263,
@@ -5366,8 +5646,8 @@
    "sha256": "3fd45e615be58cd6ea7ff7469a1fcecc99a09b9ae3240329ec5f9280f7b48162"
   },
   "vault/tools/tests/test_published_journal_compatibility.py": {
-   "bytes": 10567,
-   "sha256": "1357a597edeb46cf83fa1ad2d6db52813d0e1d45d4b14634c01ada779ec097c9"
+   "bytes": 9671,
+   "sha256": "48dbbb576bffc7a83f5288414bee4894d73e06b3de5978807a54df3c4c205c19"
   },
   "vault/tools/tests/test_q9_harness_evidence.py": {
    "bytes": 8689,
@@ -5378,24 +5658,20 @@
    "sha256": "75889beb263ecbc782ec7eadbc592f3b78f63a3d3b51c0a136c56c260e23ff45"
   },
   "vault/tools/tests/test_redeclare_after_reverify.py": {
-   "bytes": 7517,
-   "sha256": "0513e7c118c6a1ce88690128b6a71e309fdf5432b9d024c109092f7510f34b7b"
+   "bytes": 7515,
+   "sha256": "3b7d38f7a509981fe57ccf089672cf7073caf1a1d116606343d49645a5a323e0"
   },
   "vault/tools/tests/test_regenerated_carveout_d9.py": {
    "bytes": 6601,
    "sha256": "7308e3bb341fa5c7eb872c385c71c3ee491b68f9eaa9d3a0126db3718bd8a081"
-  },
-  "vault/tools/tests/test_rehearsal_version_derived_not_guessed.py": {
-   "bytes": 6901,
-   "sha256": "dc95fd302359db2db7e735e005268582cb58b2e627062cdd70a8efe7868e9aa4"
   },
   "vault/tools/tests/test_rehydrate_navigation_components.py": {
    "bytes": 19302,
    "sha256": "8340055874b48555b580a9f3426a88852a891149fd217afc2a411ec7ef318a0b"
   },
   "vault/tools/tests/test_release_adapters_v190.py": {
-   "bytes": 27120,
-   "sha256": "1057b913309fde9331e1542dcb4d12557fbe29313a3d8645dd3bc3a2ef3c6607"
+   "bytes": 27146,
+   "sha256": "4b4b2d7c6b4ea78d44d180e21568056ce1dde6a9dc3670d84a000ae93a2b270b"
   },
   "vault/tools/tests/test_release_auth_uid_shape.py": {
    "bytes": 6639,
@@ -5410,12 +5686,12 @@
    "sha256": "f18c033d5ccbe56679771c053fef8fac72696b9344c50b298a7205bf72cf032c"
   },
   "vault/tools/tests/test_release_claims_f1.py": {
-   "bytes": 180299,
-   "sha256": "40c82b43819392d8235a5f05ae1bbc8f90c7b7de456377b4f66992d4d39effe4"
+   "bytes": 180548,
+   "sha256": "75be7b55f22c4cbce80fdc39b9fe3d3606a954d0dda0a9b3aba43829fae80100"
   },
   "vault/tools/tests/test_release_close_recognition.py": {
-   "bytes": 14840,
-   "sha256": "9f861ac002ac01b6aa0fd87c8887dc9a6bdd51c3ecc7aceb57f202e19d5474e8"
+   "bytes": 14285,
+   "sha256": "3f1bb1f6013b1e8810aa2669c93903763f09e02cd48eeb7562afa54749dce403"
   },
   "vault/tools/tests/test_release_completion_2fae6312.py": {
    "bytes": 20074,
@@ -5425,10 +5701,6 @@
    "bytes": 52762,
    "sha256": "eb12920936f7783a1bfacf1dd2e67fd841e38ddcdc4c4a8cf90b7800935d8aa1"
   },
-  "vault/tools/tests/test_release_engine_sequence.py": {
-   "bytes": 11225,
-   "sha256": "8e13c25b36486496a5c10a57a71496853b5da19555b62f076b4db32b0a6611c7"
-  },
   "vault/tools/tests/test_release_entry_reverse_map_v191.py": {
    "bytes": 8320,
    "sha256": "81842863bc5f159d3d52af3a52b555213d06d54c22fda6ff6d5f9574ff696241"
@@ -5437,17 +5709,13 @@
    "bytes": 13603,
    "sha256": "44bc30887e76af637e7daa6a6d87fdbf24a23599c9e6b0d75c483f057c43f3ad"
   },
-  "vault/tools/tests/test_release_facade_2fae6312.py": {
-   "bytes": 8133,
-   "sha256": "4e37b421dd9e10ee4d127300e7d3ac429ca56bb868aafa7d6a1192a5a5c5b4d3"
-  },
   "vault/tools/tests/test_release_folder.py": {
    "bytes": 58565,
    "sha256": "18710081997d9069630e4cbc9b323ecd7662404df9cf025de538837da4ae2b64"
   },
   "vault/tools/tests/test_release_gate_inputs_v192.py": {
-   "bytes": 18998,
-   "sha256": "8d74d78adb2fe0b9f4d8021cc2026813bbdec32f3a580d7511157f586a435cb6"
+   "bytes": 19827,
+   "sha256": "32e50108501d4dbb94711b85cda3a4374b993ee189393804c0a38b492da81f0b"
   },
   "vault/tools/tests/test_release_gate_registry_2fae6312.py": {
    "bytes": 19117,
@@ -5458,8 +5726,8 @@
    "sha256": "dd48a5a993d4e144c6cc3e380206df0776499237f54d7fe4c8e30cd3be68578c"
   },
   "vault/tools/tests/test_release_guard_registry.py": {
-   "bytes": 53379,
-   "sha256": "a1c76a9f0fe9c4be48c0a2c770e710fab49c4e499a1aefd1cf9f485ad11e7bd9"
+   "bytes": 49698,
+   "sha256": "5c00ddfbd4e8c33761972d2e4797f8650b7aff9a11bfff4d66d13354e4732948"
   },
   "vault/tools/tests/test_release_harness_preflight_v186.py": {
    "bytes": 21101,
@@ -5481,13 +5749,17 @@
    "bytes": 10479,
    "sha256": "ec21aaa64469b0ed69e5c43958e03bdee8d5952c5630d0188efb017a80d4da1a"
   },
+  "vault/tools/tests/test_release_moved_checks.py": {
+   "bytes": 20307,
+   "sha256": "d412f1c941ccf1d3b52a97a19d30015cdcefde6beb8bae7f14116e55c424b0c1"
+  },
   "vault/tools/tests/test_release_package_identity.py": {
    "bytes": 9923,
    "sha256": "4e691adb8bebaa2b8fb1e2b55cc3421e931332cc7cdfb03fcebaa19fab7e8b4a"
   },
   "vault/tools/tests/test_release_plan_lock_end_to_end.py": {
-   "bytes": 70343,
-   "sha256": "897213160693107c9592d34f4098bfebe0def65fce5d1353b23016c8c904c374"
+   "bytes": 70949,
+   "sha256": "504aaa78c880ddace161022b1b106897039ca3ae2b359f8d30b857177c49dedf"
   },
   "vault/tools/tests/test_release_plan_status_set_one_reader.py": {
    "bytes": 4383,
@@ -5498,56 +5770,36 @@
    "sha256": "3e6670cd136213c5ac660fff701a846790ea721412b2f54e1d6ec520047ff575"
   },
   "vault/tools/tests/test_release_profile_seam_v192.py": {
-   "bytes": 16013,
-   "sha256": "1dd8147fc5eafc166ceb54b3a0ee28ca332bbff6a12a284b30a16f8eeb186bfe"
+   "bytes": 11750,
+   "sha256": "8b04ae03a8a7a19f675537c39b9765a0ca5bca2405d07d7c75633f118e60601e"
   },
   "vault/tools/tests/test_release_receipt_adapter.py": {
    "bytes": 56535,
    "sha256": "475d4afb02ac6a0ec2ca4db24acfdba2fd0ba5766ef5b09050929ffd63428e39"
   },
-  "vault/tools/tests/test_release_runner_cold_v192.py": {
-   "bytes": 17347,
-   "sha256": "594d8cecf76956dbe2f27fb5af7c42cc8f377c91d9428d11b703fe8bcb9db5a8"
-  },
-  "vault/tools/tests/test_release_runner_executes.py": {
-   "bytes": 84830,
-   "sha256": "5e0f795e9206a9bcdb3671dc858e59f322c819e9ccf4b5ba5cc226867901e7d5"
-  },
   "vault/tools/tests/test_release_runtime_binds_executors_v192.py": {
-   "bytes": 24617,
-   "sha256": "1c2f2815bf54aa2c6e73a6b6283335a0cd6a8b16c51a9c4446eeda7de6aaa35e"
+   "bytes": 25815,
+   "sha256": "118bd7d995e141da90be916bb292384a20e4e69d110f3056100b7f3dc7b0bb42"
   },
   "vault/tools/tests/test_release_scorecard_produced.py": {
-   "bytes": 23365,
-   "sha256": "3636c64a15ff14ac8444ccd6bcedb10f0254ba69ab97936d179958b18a776477"
+   "bytes": 16741,
+   "sha256": "35a98e7d7b2b0e66160157e70cee14b4a7187d527b06fb366a82c4cac9f05955"
   },
   "vault/tools/tests/test_release_scorecard_verdict.py": {
-   "bytes": 8131,
-   "sha256": "1e728bb04fa2a125782d1c6c2d46e1714378d52604f9dbb10cc138267a372062"
-  },
-  "vault/tools/tests/test_release_scorecard_writer_chain.py": {
-   "bytes": 8348,
-   "sha256": "5af2bff77c6efd5257a82febf5cd627c860f0d7658ef28e1869ffee14c299812"
+   "bytes": 8249,
+   "sha256": "0b8722cccb269d0d4e53c4d40e315dee95196d1a9cde9c25cf34f7813bf3616b"
   },
   "vault/tools/tests/test_release_site_target_2fae6312.py": {
    "bytes": 12079,
    "sha256": "51678d8e59f3b66effc0be0eb3501e271c52a757bedc9175e728a57ea53da2ee"
   },
-  "vault/tools/tests/test_release_validation_gate.py": {
-   "bytes": 18550,
-   "sha256": "cd0e5ff81e1f539ce3a8de6823b01601645fa2ce3076aaa415f3a49bf589d5ad"
-  },
   "vault/tools/tests/test_release_velocity_v187.py": {
    "bytes": 8387,
    "sha256": "3350ea32ca4724fc4997ac38bca44c9321015d30fab1f44b436bb61ac95b810d"
   },
-  "vault/tools/tests/test_release_verifier_commands.py": {
-   "bytes": 1252,
-   "sha256": "a4035e0c89cc9bcbd3905fe29049893fc623ddafbb27402b14aa4ae152884f76"
-  },
   "vault/tools/tests/test_release_verify_command_path_handles_v195.py": {
-   "bytes": 5922,
-   "sha256": "3808f13beea475b1f5daa1baa8fdf1ceace15b3c02222fd914db761ef09ad7ad"
+   "bytes": 6124,
+   "sha256": "6c4e1b5df48398016d53a0771adcfd362fb16fc83af073dc1f6697fa85d879e1"
   },
   "vault/tools/tests/test_release_verify_uid_shape_negative_controls.py": {
    "bytes": 3852,
@@ -5576,6 +5828,10 @@
   "vault/tools/tests/test_retire_driver_v192.py": {
    "bytes": 22388,
    "sha256": "e6bc2204dc933acc97a9c2d9c61c6bbf2b3da5ce6daa01e23ced3ad677cd8665"
+  },
+  "vault/tools/tests/test_retire_prints_receipts_f015671d8547.py": {
+   "bytes": 17701,
+   "sha256": "842dfeee3c56b9d745060843a4a19896dcd875c234e22370d8033b830d45f00c"
   },
   "vault/tools/tests/test_retirement_broadcast_body.py": {
    "bytes": 7305,
@@ -5629,17 +5885,21 @@
    "bytes": 6549,
    "sha256": "08a3d360fe9898f8d6b329035f13aa4062c53f5f9351a14464298a778d4b585b"
   },
+  "vault/tools/tests/test_same_generation_recovery_f015cdfd8a8a.py": {
+   "bytes": 33051,
+   "sha256": "a71e79bb9cbe92a649cb3d3500697e90fa740b418443ffcd3022896957d28f85"
+  },
   "vault/tools/tests/test_scan_import_state_shipped_box.py": {
    "bytes": 7226,
    "sha256": "08f045906521e343de36e57df874a066a3770ed0ac1bede956df027a29af8e8a"
   },
   "vault/tools/tests/test_scorecard_seam_v192.py": {
-   "bytes": 10121,
-   "sha256": "02dfff9d242ab395a874df44bb0e8d600c9136cb953a7ba837f4cd6eb97eb64d"
+   "bytes": 4102,
+   "sha256": "634e7561fb855a7451f6193a84b70dffad8103d32b3079252290683c2affcf89"
   },
   "vault/tools/tests/test_scorecard_uid_shape_accepts_both.py": {
-   "bytes": 6168,
-   "sha256": "3d56dc99e3d21aa3c98662e819b56e1b0a938150f3b9556d70069aefe9488ee2"
+   "bytes": 6172,
+   "sha256": "d84f261fe89d6efc6b32964ce1889cf0176c1eedf7cb4298c6512adcdb2e36bd"
   },
   "vault/tools/tests/test_scripts_one_home.py": {
    "bytes": 3398,
@@ -5661,10 +5921,6 @@
    "bytes": 6163,
    "sha256": "7615cf7dfe70b744dc294fd9c90f66e9b1728255714d0071420dfe825b0eb172"
   },
-  "vault/tools/tests/test_ship_decision.py": {
-   "bytes": 10139,
-   "sha256": "b034e08c6e7d8c4794b98d13e81ac41fdf1b3da5829384c703a29bd37970853d"
-  },
   "vault/tools/tests/test_ship_list.py": {
    "bytes": 14784,
    "sha256": "34336dfb2b950b932f61580b183aaca32204ccb3f570131e964c9fee20549ea5"
@@ -5674,8 +5930,8 @@
    "sha256": "f9cba8c8f9e634ce9f03bad4975c545b774ebfa13232010e948496b40b591d71"
   },
   "vault/tools/tests/test_ship_python_interpreter_floor.py": {
-   "bytes": 24298,
-   "sha256": "6acdae17422e9a2703e918a56a2b0a49dfd897f6d49d040e54ec9ec87064cf62"
+   "bytes": 24372,
+   "sha256": "aee1dba2f59e6d9db35658ea84318fa1be4582793c6082c5707f2d9d9c196986"
   },
   "vault/tools/tests/test_shipgate_signoff_independence.py": {
    "bytes": 12712,
@@ -5686,16 +5942,16 @@
    "sha256": "434958dbeaeeedb4450ef9af0bba19f7c88af169468db8eb68185ae19bbcb26d"
   },
   "vault/tools/tests/test_single_debt_rule_v191.py": {
-   "bytes": 3129,
-   "sha256": "9925bd0a87d4c0787a96de886e90f3b4a868f643311a9113e2548f5729703d3f"
+   "bytes": 2784,
+   "sha256": "78b0801bd3401dd9dacb2554d24df4bb0ee74401244598ba44edd9f664fb9c17"
   },
   "vault/tools/tests/test_single_reader_v191.py": {
-   "bytes": 11846,
-   "sha256": "233a7a2573f12d34d750ccd6877312915a01a95d7e1e0fac36e3dc9dc047681e"
+   "bytes": 8387,
+   "sha256": "8e171656ca2288f5c0bb91bfe84c1172b2ea193d722c7758c6e67d8ce836bbbb"
   },
   "vault/tools/tests/test_single_receipt_shape_v191.py": {
-   "bytes": 12026,
-   "sha256": "ec608de13104e6bcfdca1c20a8a6a1472668756e11b8a600672a1ba3b1cd728e"
+   "bytes": 11820,
+   "sha256": "5b3beced7fb532bcfe30831329b4d3adf843fd32af4206de4fcf7f03e693f756"
   },
   "vault/tools/tests/test_site_endpoint_observed_v191.py": {
    "bytes": 5679,
@@ -5718,8 +5974,8 @@
    "sha256": "989ab2e7b8e41ac38c5f19528f43a3d997af4955aae611e9c438fd7a0b8af822"
   },
   "vault/tools/tests/test_spec_verifiability_v192.py": {
-   "bytes": 17809,
-   "sha256": "778612d2447b7e83f64dc4942b13eb485b2d6223d2f2febd11c635b60245a395"
+   "bytes": 21859,
+   "sha256": "c8f0cecfe257aa07ea424e30e16ae9e0fd16b8e39d33c2243bdf7a450350cb51"
   },
   "vault/tools/tests/test_stage_eradication_v189.py": {
    "bytes": 22803,
@@ -5738,8 +5994,8 @@
    "sha256": "2fd7549a1cf282a22306077dfe6d1be253d1afaf4f9c8e01836fe96513c3f5a9"
   },
   "vault/tools/tests/test_step_reopen.py": {
-   "bytes": 11829,
-   "sha256": "83132bd76766b78410427692a2b9dd92fcd1a653db3e9e45880be08b45cbdebb"
+   "bytes": 12669,
+   "sha256": "f0bd25fc84cb2881b9f2eb8d029bb7b70a7e2a3ada6f1ee97f08d3b68c360386"
   },
   "vault/tools/tests/test_stranger_dev_chain_ships_v192.py": {
    "bytes": 13835,
@@ -5797,13 +6053,21 @@
    "bytes": 40890,
    "sha256": "801833dc8cb644d7a0336aace9bd53a883f625714db784e516a91f872d6ad1cc"
   },
+  "vault/tools/tests/test_terminal_events.py": {
+   "bytes": 11795,
+   "sha256": "5968a7b6ba6983ec6919d399310bcaa3a4315f9eff77f83c71c16a41e17c4514"
+  },
   "vault/tools/tests/test_test_spec_mint_v13.py": {
    "bytes": 21929,
    "sha256": "243e1a583c4717d6ea025d29ddc281b3264a661d336b97dbe47d25a66e84f4a2"
   },
+  "vault/tools/tests/test_tool_entry_resolves_f0157d692861.py": {
+   "bytes": 9355,
+   "sha256": "06400edd05bd5ed6326b54a37bbadd2af9f9031053bb6ab375dea199ccbea6a3"
+  },
   "vault/tools/tests/test_tool_telemetry_v189.py": {
-   "bytes": 47486,
-   "sha256": "d76de57d47f78c30146fc7f956f32c44c3bb808b5075745b44cba2e0a47f2493"
+   "bytes": 49824,
+   "sha256": "ce0de608d16b6e6853984c3ca29a5bf4cca2be9d8df9a6ab5e36eadad791177d"
   },
   "vault/tools/tests/test_transport_preflight_v191.py": {
    "bytes": 8764,
@@ -5812,6 +6076,14 @@
   "vault/tools/tests/test_trigger_seed_bootstrap_adoption.py": {
    "bytes": 2730,
    "sha256": "0916f4a20def3f8cda0ad82a36268ac355dc4106164f3a20111e9c475ec98f5d"
+  },
+  "vault/tools/tests/test_tropo_backlog.py": {
+   "bytes": 7519,
+   "sha256": "8161527638b37d4f64ecb68b254eed0955b068a51af99dad05eae35974bab0c7"
+  },
+  "vault/tools/tests/test_tropo_commit_f015bb19bd47.py": {
+   "bytes": 21621,
+   "sha256": "f916e9198350e26c7e966d25b37dca86ebccc8367597a646763228e44bef7ec2"
   },
   "vault/tools/tests/test_tropo_folder.py": {
    "bytes": 187150,
@@ -5834,8 +6106,8 @@
    "sha256": "9393451eae53098ef335608e302b204927fa38f340d5c5c33c7e2fbd5afb957e"
   },
   "vault/tools/tests/test_tropo_run_suites.py": {
-   "bytes": 4473,
-   "sha256": "915a0249ec12d41cb7eceee889b6aa8dbf228d8131960c964d307ae15f2cdaf0"
+   "bytes": 15197,
+   "sha256": "caadb3133766b9f6ce075a4edc3f312be3d5d64b808a22ee47c0eddc8817df81"
   },
   "vault/tools/tests/test_tropo_smoke.py": {
    "bytes": 248884,
@@ -5844,6 +6116,10 @@
   "vault/tools/tests/test_tropo_test_health.py": {
    "bytes": 5862,
    "sha256": "18088129df25032b98b02d61c7ceaa15f7ec8408cb386574126babe92e178f44"
+  },
+  "vault/tools/tests/test_tropo_verify.py": {
+   "bytes": 58115,
+   "sha256": "0b8bff1891f7e413df9ab2b7edf109c405a432bf9c719719a48f1cbb6f1964c9"
   },
   "vault/tools/tests/test_two_machine_sovereignty_44badb55.py": {
    "bytes": 37701,
@@ -5858,16 +6134,20 @@
    "sha256": "fe94645710388ce8fdf8f55fc8f3d994cf1755099a57ded56830a65baee3adbe"
   },
   "vault/tools/tests/test_typed_mint_phase1.py": {
-   "bytes": 75766,
-   "sha256": "3492fe2aa9087ccf2816d333c60e46a3b3551c7f963914076d5327f0fc0ce3ca"
+   "bytes": 76034,
+   "sha256": "69a29c4f0b26b8daf59fd13c26b1e36b02aeb0269a585d817a8742a5d825125b"
   },
   "vault/tools/tests/test_uid_shape_authority_parity.py": {
    "bytes": 3880,
    "sha256": "e2b359c250d4f3e685b02416c7cf3e855592ad721d0d6952af8b6da4ac6d7c9a"
   },
   "vault/tools/tests/test_uid_shape_has_one_home.py": {
-   "bytes": 12226,
-   "sha256": "4b6c319c56f6e13094d56af75eee95e32488d7b6f7a77c2dd4de6066e4f1d4cb"
+   "bytes": 12140,
+   "sha256": "75bc26aced2c5d77c4c2608e0201b1af822f53f3995043655e4fca86d18c1683"
+  },
+  "vault/tools/tests/test_unmeasured_is_not_green.py": {
+   "bytes": 10190,
+   "sha256": "3fe2477711b9c22d4281147aa0ee47defec8a5af0d24af7d8e90accbf4f5193f"
   },
   "vault/tools/tests/test_update_manifest_box_url.py": {
    "bytes": 6823,
@@ -5921,9 +6201,29 @@
    "bytes": 2728,
    "sha256": "4b4f49e0aca061ad08ad809efb80def40b348297964abf3fe3a24641b8bdef00"
   },
+  "vault/tools/tests/test_verifiability_at_lock_f0150fa5a708.py": {
+   "bytes": 11612,
+   "sha256": "5908bceb01f63fbe4bf8e3f39a1fe5ed14809e36e3391a399e09deae445e8d75"
+  },
+  "vault/tools/tests/test_verify_control_is_runnable_f0152c17aaf0.py": {
+   "bytes": 7468,
+   "sha256": "9c29c49e692daa4eda5c604eb3f85580b1be1b640565c54e4de496b917e2fea7"
+  },
+  "vault/tools/tests/test_verify_control_refused_f0152c17aaf0.py": {
+   "bytes": 20663,
+   "sha256": "ff9a9961d4da0e5c7dd70cd157b58e1600e9a04c8b09f1af6d5f7931ccd50d3d"
+  },
+  "vault/tools/tests/test_verify_live_plan_uid_alone_f015578a82ba.py": {
+   "bytes": 2382,
+   "sha256": "48b45aa483754d4bf52eeac9db50c45cba238b3f90290f60a7f4af34997d8ad0"
+  },
   "vault/tools/tests/test_verify_reads_producer_shape_a156.py": {
    "bytes": 6935,
    "sha256": "5b43a99eeb717826d82dc97e7a8e39b590e6d527266df61e93a9e0e9741d3741"
+  },
+  "vault/tools/tests/test_verify_skip_count_f0153e9ef4cf.py": {
+   "bytes": 2364,
+   "sha256": "729e55e5cdd991b9e76bc6aabab28a32a9b33cc37763cb16d50f5f3ea9f64bb0"
   },
   "vault/tools/tests/test_verify_step_evidence_passthrough_b3f620fc.py": {
    "bytes": 10736,
@@ -5945,13 +6245,37 @@
    "bytes": 27493,
    "sha256": "8bd8b26b9f29d5b434c458fcc9baf4c209ee05b7863a9b9bc72531671f57e4b3"
   },
+  "vault/tools/tests/test_work_graph_compatibility_ac9.py": {
+   "bytes": 9541,
+   "sha256": "dee48c3967d673a28991e399689fe717c929f47a4ccedafde5bb523803c29796"
+  },
+  "vault/tools/tests/test_work_graph_five_questions_ac7.py": {
+   "bytes": 9007,
+   "sha256": "c1962bbf23a49543f3969304a00c1c81bd196f1df77d5b2aef72671adb3ef457"
+  },
   "vault/tools/tests/test_work_graph_gestures.py": {
-   "bytes": 32402,
-   "sha256": "c740a3d3b7363d2b8b97089db96d58e36e79c2b295625613d9a11f552f22b809"
+   "bytes": 107218,
+   "sha256": "9c87c67d3856efc7cf4855c9010cdfd92ddd128a35fa9dbca4885f94cbc18618"
+  },
+  "vault/tools/tests/test_work_graph_projection_freshness_ac6.py": {
+   "bytes": 12802,
+   "sha256": "bfec78e2ecfff6a58d6c0e16000c507aaefe588bc70de409328e6d73dcbbae62"
+  },
+  "vault/tools/tests/test_work_graph_ranking_parity_ac8.py": {
+   "bytes": 10388,
+   "sha256": "9664c166fb67709d718bcf644f608ffa72e55978885d3d87dd031bf2d35685d2"
   },
   "vault/tools/tests/test_work_graph_readers.py": {
-   "bytes": 12068,
-   "sha256": "d25d122a908f0ab8810ee07178fc208b6222262f68582b1c210be09afe3c237e"
+   "bytes": 24483,
+   "sha256": "d66f483433da2b66540cfa0c9eba6d065e2d6a175c2422335a8e4aea892322c5"
+  },
+  "vault/tools/tests/test_work_graph_supersession_ac5.py": {
+   "bytes": 9309,
+   "sha256": "57fe3b8b693e590148343c8714cbd2dd5748985da650c89da6176b2b0a956f68"
+  },
+  "vault/tools/tests/test_work_record_hygiene_f01583a5be60.py": {
+   "bytes": 4450,
+   "sha256": "91ee65e118fa07406a2ffdd060d674499f14d703e15245d4d196d9312412a34d"
   },
   "vault/tools/tropo-activate.py": {
    "bytes": 63497,
@@ -5962,8 +6286,8 @@
    "sha256": "8c02a3f9cbc244ca21f56100be70d4cd58343b555182913c30ffc91d077a9736"
   },
   "vault/tools/tropo-archive.py": {
-   "bytes": 12463,
-   "sha256": "f21089fc2242e171ec4f17ccd7def0927bcadd123685a93bed7234e19b7bf755"
+   "bytes": 18482,
+   "sha256": "3520578a9bf06c8615aaf4c6831f34c5dd9ea02db4281e8b44df5ec32b45f785"
   },
   "vault/tools/tropo-backfill-styles.py": {
    "bytes": 23699,
@@ -5981,13 +6305,21 @@
    "bytes": 3234,
    "sha256": "ead8c0ef3f49c87d781abd238798d7b6fdcea5b276f19c3bb064318cd967a8ee"
   },
+  "vault/tools/tropo-boot-run.py": {
+   "bytes": 22288,
+   "sha256": "1869e78021d79de03ab9835669e3208f4baaf22c179036ffb8d4acf7955b85d5"
+  },
+  "vault/tools/tropo-bounded-amend.py": {
+   "bytes": 13194,
+   "sha256": "75403efeefc63c9bd93dd5493561897a75ccb017e68324be6307441731dc4269"
+  },
   "vault/tools/tropo-build-candidate-box.py": {
    "bytes": 51043,
    "sha256": "a263815f4e3525396603505ef09e7303f97475ee7fcacb4890ce8ef111d04ef7"
   },
   "vault/tools/tropo-build-release.py": {
-   "bytes": 348505,
-   "sha256": "baea1f5678d8d63f9b362bcc0a5dd24161e37fecedae08c121e32947b0deb78c"
+   "bytes": 350023,
+   "sha256": "6ed639886ed8c5a3eaafaaaa1ace9e0476d996e3b7dcd50d43782711ec4da250"
   },
   "vault/tools/tropo-candidate-rehearsal.py": {
    "bytes": 87753,
@@ -5998,12 +6330,16 @@
    "sha256": "0e816749d2d543a0863f7fa775be15cf65551163ea47d2be10406f2d736a9290"
   },
   "vault/tools/tropo-check-events.py": {
-   "bytes": 51988,
-   "sha256": "68bea243728be3b79bbfabeef88d8be29fbf9586c73991c88b87131a27c5cebc"
+   "bytes": 52452,
+   "sha256": "f23b4174628fc6875666b0ca10a229c9533e20181d7c053e07adc28d388ba046"
   },
   "vault/tools/tropo-check-harness-receipt.py": {
    "bytes": 21482,
    "sha256": "2badb52467a697a1a797e8fe976c28611e6a1411d54d68b4ed6ae3260a9a3480"
+  },
+  "vault/tools/tropo-check-identifiers.py": {
+   "bytes": 7591,
+   "sha256": "6f2e0d2ca06f742856b559ba762be1c4817020fdd908627b69e83d210da6dfb2"
   },
   "vault/tools/tropo-check-memory-freshness.py": {
    "bytes": 9774,
@@ -6018,24 +6354,28 @@
    "sha256": "6a49c4782e48d53f6d71d89ef528269fc3a0d3557a59884d433d9b402aa299c9"
   },
   "vault/tools/tropo-check-spec-verifiability.py": {
-   "bytes": 24767,
-   "sha256": "7f6bd63b0fe71ff48074b112ed0ff853d228f1741e54bd8b11a294458fa2e6ec"
+   "bytes": 35136,
+   "sha256": "5aca82eebc58fb2a153567693c57aa279f3f42cdef688e17c04870f6bd1b87b1"
   },
   "vault/tools/tropo-close-dev.py": {
-   "bytes": 22065,
-   "sha256": "c43d71e55a35cb7f0461253043b0b93c8af8cc91d0085c60b651fb45e84192e1"
+   "bytes": 37125,
+   "sha256": "ea3e536ff28496a5b641847e1e4adb977fa0a27d9fbde1d551b8236f518fb0a4"
+  },
+  "vault/tools/tropo-commit.py": {
+   "bytes": 7405,
+   "sha256": "ed25d761cd39ec656054a741949a05d55d6c2a5e98e7cb60f810ed70a2f50669"
   },
   "vault/tools/tropo-compact-continue.py": {
-   "bytes": 61637,
-   "sha256": "54627d697eb21dd515d6acdd768b17afa225417335481b8ed0ebc6431a946655"
+   "bytes": 104417,
+   "sha256": "ff2f58e70411eda4690a2412cf1b22afa60be186892f0d1b1437d089e00fd60a"
   },
   "vault/tools/tropo-disk-census.py": {
-   "bytes": 11669,
-   "sha256": "d604510ed7fe8fd1439c38359dc337c351a0ec1f575ec89f0527f227926e6c8c"
+   "bytes": 15980,
+   "sha256": "3b40dcf4d425006725f13da557748b72301b1fdabf1ffc09b4a39c468087d48c"
   },
   "vault/tools/tropo-disposition.py": {
-   "bytes": 18073,
-   "sha256": "4ab0f28979475f5c49abf3c69c49460f4b806e70c893c0445d17b8d418048230"
+   "bytes": 18711,
+   "sha256": "19288fa2f03bfe5ce732fc81689b5582bb06a45a50061fcfe4d79dceb6c94472"
   },
   "vault/tools/tropo-distiller-metered-canary.py": {
    "bytes": 46942,
@@ -6054,8 +6394,12 @@
    "sha256": "61f45f3b3a9186e424e2c0872318e0049087abbc87d04122381ed495ee3ad6fb"
   },
   "vault/tools/tropo-emit-event.py": {
-   "bytes": 49651,
-   "sha256": "18191fd574812cffeedb7720e190ad2141db682a1e1b5dd33ec292b4351d2549"
+   "bytes": 52190,
+   "sha256": "1e8534e0f996d27b4dc27fa7ef80d0b73bf64f947dea9fc403d86e9c7abe1f5d"
+  },
+  "vault/tools/tropo-evidence-bridge.py": {
+   "bytes": 19828,
+   "sha256": "ac6dc86d1e7f42d4ccf7c3aba100903b89462db8e7f47476e25c92c15ea5093c"
   },
   "vault/tools/tropo-export-public-snapshot.py": {
    "bytes": 28957,
@@ -6078,16 +6422,12 @@
    "sha256": "e28441d22f29377f089d82b30e96c0411237d1ba68a5fbc0e4470ed7986f3d52"
   },
   "vault/tools/tropo-fleet-ops-night.py": {
-   "bytes": 8238,
-   "sha256": "1df4f2d7d17c688fc576eccdb81c0baf804df29e29c82da8524f4bd0bcfd5f9b"
+   "bytes": 12341,
+   "sha256": "ea7975267d7a490480a0db6a996e423c87d7e794fc2090fa183a101beb3d3f87"
   },
   "vault/tools/tropo-folder.py": {
    "bytes": 137731,
    "sha256": "781fd2c6efbf4aae09f5b490e5e3b3c3b25a8eb928ab3283faaf3001adc2b2c1"
-  },
-  "vault/tools/tropo-freeze-release-candidate.py": {
-   "bytes": 35238,
-   "sha256": "a99ee68d41b3b8a8f16e1b0b1fe41507a42368d83491aa473a1432e3f70f382a"
   },
   "vault/tools/tropo-gardener-body-judge.py": {
    "bytes": 50787,
@@ -6118,8 +6458,8 @@
    "sha256": "dba231fd88d3a1fc3871a92c7f0883ccfdf70c9ad020ce7adbd44137825d0000"
   },
   "vault/tools/tropo-genesis-companions.py": {
-   "bytes": 38446,
-   "sha256": "5cc360a0390a80efa2b99f7be772c157acdf18401e410f832bd938fd39ab74ee"
+   "bytes": 38494,
+   "sha256": "52429de10fa4ebb95055a556a9c9c29113cfad4df697719d2cf75c8ff0914937"
   },
   "vault/tools/tropo-group-authority.py": {
    "bytes": 49768,
@@ -6137,21 +6477,29 @@
    "bytes": 20102,
    "sha256": "1d96e9ca7007c55cdaafb857cbd2ce1ce029814be3214b8ae46893e550f61166"
   },
+  "vault/tools/tropo-judgement.py": {
+   "bytes": 6859,
+   "sha256": "d9fbe00dd38ac57b26d8de37bc543729f96ab62d4bd971a2798f35e8ca4a0074"
+  },
   "vault/tools/tropo-lineage-backfill.py": {
    "bytes": 4106,
    "sha256": "61897da8548044944c76e160d423d032536c874987518df04735c096cc5cd647"
   },
   "vault/tools/tropo-lineage.py": {
-   "bytes": 29393,
-   "sha256": "31320e9c7df4876fcf3e21e666dbafd2435afd5069b293de24ab55760903a984"
+   "bytes": 61191,
+   "sha256": "8c6a7bcd26c6d2b7434cafd3c5954ee9a0bdab8f351e06b8ab707b855372e915"
+  },
+  "vault/tools/tropo-list.py": {
+   "bytes": 21956,
+   "sha256": "9dcf677a6f85f7e5878602b8dd6e9b26197afd7a18a330b5dfb70f4c24b18d12"
   },
   "vault/tools/tropo-lock-dev-spec.py": {
-   "bytes": 70677,
-   "sha256": "ef6f65998a0d531de4c21b3df2e4e7dbf58dff229f7ac06a099517474094f641"
+   "bytes": 76273,
+   "sha256": "100704ab4a5f27891d0e9bfb3e2850f4f45b989c33eb086ae6ebcbe720dc90ef"
   },
   "vault/tools/tropo-lock-release-plan.py": {
-   "bytes": 83376,
-   "sha256": "99be42266a2a06c0d487bef789d04f5cbc192c53813a6320fc7420034356cb35"
+   "bytes": 85024,
+   "sha256": "21b4124771ae566aa1f65981c0b6e52c9e1e7d90248db5d7c3e1a6be6601b2e8"
   },
   "vault/tools/tropo-migrate-memory-schema.py": {
    "bytes": 9025,
@@ -6166,8 +6514,8 @@
    "sha256": "fc428823479deba8f36c1d20460bd9bb77aa7eabbaa23d128ed3250c3890dc3a"
   },
   "vault/tools/tropo-mint-id.py": {
-   "bytes": 103705,
-   "sha256": "b2a8537739d502733b1e15fd3eab364fd77b8f33f61e8cecc462881d5561b5c5"
+   "bytes": 104156,
+   "sha256": "016ff43d0740ce3975aefb95cafc2ad71fd2c4d3401ebd61332cef0528906388"
   },
   "vault/tools/tropo-mount.py": {
    "bytes": 45041,
@@ -6181,13 +6529,21 @@
    "bytes": 19233,
    "sha256": "de48cb1260cf4959d31bfcd416b6f5b7c1094f3cd95253489047dc49e7e5ed7a"
   },
+  "vault/tools/tropo-ops-log.py": {
+   "bytes": 4891,
+   "sha256": "e541131b1c2ad1408c248c702e81bc7d78efbe7c9271bdb3fac5ebf526d9d815"
+  },
   "vault/tools/tropo-orient.py": {
    "bytes": 137728,
    "sha256": "071d6de9cc659a095e60ae5638743a1ee9a3b720298d162ee493566926c541b3"
   },
+  "vault/tools/tropo-pipeline-run-freshness.py": {
+   "bytes": 6426,
+   "sha256": "b9d6513fd6cea26be458eb831a5c8989d76afee8d5bfc974a701e361b958d216"
+  },
   "vault/tools/tropo-precompact-snapshot.py": {
-   "bytes": 24279,
-   "sha256": "29b208c612710b02dab53462217b6dc6db64e2582d6db1ab33a0dad47e79b4c3"
+   "bytes": 34656,
+   "sha256": "b81a437e15ea4355c145bd877e2a86ecd68f4d3005b5465363e4c10b21378235"
   },
   "vault/tools/tropo-preflight.py": {
    "bytes": 20223,
@@ -6218,8 +6574,8 @@
    "sha256": "a3441fb769f2c09606378c16c6aac984b4535df826429be74ce30269ad3fd97e"
   },
   "vault/tools/tropo-rebuild-index.py": {
-   "bytes": 375828,
-   "sha256": "7aadc56ce57cb848b0d12abacbab0f722d9bc8497fa70efd9778c0481c15d07d"
+   "bytes": 377521,
+   "sha256": "76a1249a7c1648d9bfd2b412a359684e4e72539c9c65b173984022e66f272983"
   },
   "vault/tools/tropo-rebuild-project-index.py": {
    "bytes": 14357,
@@ -6228,6 +6584,10 @@
   "vault/tools/tropo-rebuild-vault.py": {
    "bytes": 34040,
    "sha256": "df41d4701784728d1e1b73beee1254efabd8bc004156f2faa7cfd331c4994e1d"
+  },
+  "vault/tools/tropo-recycle-purge.py": {
+   "bytes": 5654,
+   "sha256": "5a38f186a09840e8ea4be4d33630ba8e48b72a8eb1718f510ca704a0832dd0bc"
   },
   "vault/tools/tropo-recycle.py": {
    "bytes": 17297,
@@ -6246,32 +6606,24 @@
    "sha256": "02c26d7c293cff216490c4a927f46455caf7afa6d77c3f7a5eb477c4eb2d88b4"
   },
   "vault/tools/tropo-release-folder.py": {
-   "bytes": 68285,
-   "sha256": "76fc4b006c5c6d6cd2db95d0d0fcc93763672f335b091707965428215fe71ad9"
+   "bytes": 72116,
+   "sha256": "95b80308e43ce58786f69102db1bdd39d147202f671bb2402d000c5c86236b90"
   },
   "vault/tools/tropo-release-preflight.py": {
-   "bytes": 104664,
-   "sha256": "98698fcc2851ba23dc38e8924c8f45b8603ba781efc79b33948ddb01cf420318"
+   "bytes": 118022,
+   "sha256": "eef03849c279e48ac860e908e579243046952a591d2c3c3a22042da116e6bd1b"
   },
-  "vault/tools/tropo-release-run.py": {
-   "bytes": 77638,
-   "sha256": "e79768faee403008172d9204ad6d0a5d744d5d984d7fe46d7637f97a928e76a2"
-  },
-  "vault/tools/tropo-release-validation-gate.py": {
-   "bytes": 37619,
-   "sha256": "7baa63ab97200e2217405f78c35c0120b163bee4437b2f7519157176182d7f23"
-  },
-  "vault/tools/tropo-release.py": {
-   "bytes": 73294,
-   "sha256": "34940b0f72686ff90ce7c392920cfbcde1d2e00493af29509b3d46716766a048"
+  "vault/tools/tropo-release-receipts.py": {
+   "bytes": 8925,
+   "sha256": "e7d03a0064b2a37376531f282185eccb890c6ced240d7218cc805452267deba7"
   },
   "vault/tools/tropo-render-architecture-review.py": {
    "bytes": 19435,
    "sha256": "0765f8079e12dc5c5a6cf08a18f33034534f7af8f94f4d136423a6a84c655605"
   },
   "vault/tools/tropo-render-backlog-board.py": {
-   "bytes": 15704,
-   "sha256": "9ccc98f5081a0a1d5e7364235e6a28b0d0538d1be0d989fb2f214919e0bc7356"
+   "bytes": 16080,
+   "sha256": "f0cda71fdc3d0f1c9765cf5da416ac3b7f989d14f23fc87989f49c375b0521a7"
   },
   "vault/tools/tropo-render-roadmap.py": {
    "bytes": 19908,
@@ -6282,16 +6634,16 @@
    "sha256": "465f006ba8fd086c6741f283dd05b12fea50aa874150d77008d73503270fd0e5"
   },
   "vault/tools/tropo-render-systems-explorer.py": {
-   "bytes": 25258,
-   "sha256": "507877c9bb8bded3efc78dc00c13f4b48be8a471867195942945c68a6261dadf"
+   "bytes": 25530,
+   "sha256": "a6a04718a7d86f562968b34ddcdfadb28bab43d02978ec5fac002f6091757fb7"
   },
   "vault/tools/tropo-restore.py": {
    "bytes": 7838,
    "sha256": "bdaca727b95dbe4bb5078f2296c7bca9c60b9eb5ef6969a5ff079fc764e0a17d"
   },
   "vault/tools/tropo-retire-driver.py": {
-   "bytes": 38232,
-   "sha256": "b4648c2f1a0a478a734a6cfd1499fabfbd051f6a58a4bc70a2fd4646733ddba4"
+   "bytes": 41533,
+   "sha256": "cbba100dfd5c6ab5943a74eedfcdaac4f667e2a92c64485cc24dfe299440130c"
   },
   "vault/tools/tropo-retire.py": {
    "bytes": 53623,
@@ -6306,8 +6658,8 @@
    "sha256": "8abaa046d9db2a2d2aa62814ddeba004a8338dd611488dd5f32cafaf02abf888"
   },
   "vault/tools/tropo-run-suites.py": {
-   "bytes": 10591,
-   "sha256": "797b5ef398be811ffe348883a2943ee4e91d3eda0d7d753661018818165ef7be"
+   "bytes": 25396,
+   "sha256": "d8c49b364e6f8a7467afdb79b4406b904653aa268a5196925dc86354b59d006a"
   },
   "vault/tools/tropo-scan-import-state.py": {
    "bytes": 13757,
@@ -6321,10 +6673,6 @@
    "bytes": 12307,
    "sha256": "7e08b912952a9aae6e7727a7a50faf2a9984aa555ce375187095039d11402a2b"
   },
-  "vault/tools/tropo-ship.py": {
-   "bytes": 22904,
-   "sha256": "6e272c18510424d2d3f754d79043cddf7b83014545008b9e9641e0917da380f9"
-  },
   "vault/tools/tropo-sleeve-attribution.py": {
    "bytes": 6149,
    "sha256": "71f4c570a56387e599d7aa5826868b7a982c349bee255beae18059860d2460ab"
@@ -6334,12 +6682,8 @@
    "sha256": "651a7b71458e7628ee6025a812e643fe3dbc10d2a57d17690b0ebac09e52e9ba"
   },
   "vault/tools/tropo-studio-status.py": {
-   "bytes": 51381,
-   "sha256": "c8b9bca49bd2dbd7dec8eb590019cb02627213f3def70dfd7f85b639da1e3380"
-  },
-  "vault/tools/tropo-supersede-release-package.py": {
-   "bytes": 17815,
-   "sha256": "d47c6a3b30bd07dd3d4a3a2afbe8d568b9f0cd93169952f74ec979fefad5fcae"
+   "bytes": 67012,
+   "sha256": "7f0a50845fa437218a031489301350804ad4a571c1625a28ee6ac2aeed062b77"
   },
   "vault/tools/tropo-sweep-stale-roots.py": {
    "bytes": 7792,
@@ -6374,12 +6718,12 @@
    "sha256": "7942b8643451f63ba415e75d25e099db77cdfeb714cbcbdced482e58a09e2570"
   },
   "vault/tools/tropo-validate.py": {
-   "bytes": 811930,
-   "sha256": "fc24c960e58f2d5ea397fb3df0459f27ce9974e0c25d1b1e0bf682ca2f9a6baa"
+   "bytes": 827809,
+   "sha256": "966dacc023374c4004adaa8d6b86d88760805c26fe66784970c3d97fa6265040"
   },
   "vault/tools/tropo-vault-git-commit.py": {
-   "bytes": 1832,
-   "sha256": "ca21390b3590a5a1038579906fd0248d44b052343c735fc4346b8f5b1d39cc5c"
+   "bytes": 4791,
+   "sha256": "d05873393b42dfd08096d9d85c5545dd30384f8b31ee754428798e79bc8fbf74"
   },
   "vault/tools/tropo-vault-search.py": {
    "bytes": 9897,
@@ -6390,8 +6734,16 @@
    "sha256": "02ce34ffe5c04552ea2698d6a9c63def56fe104fc0b3777a029659cba2c7040f"
   },
   "vault/tools/tropo-verify-release-live.py": {
-   "bytes": 50846,
-   "sha256": "3274535c84f240af1f957f6014cc448be897276ff1874db22d682ebf8e27aefe"
+   "bytes": 51013,
+   "sha256": "5de6c514e8b777f2f960693d544bf14cf0f04b0bd67b93468f74dfed4eb152d0"
+  },
+  "vault/tools/tropo-verify.py": {
+   "bytes": 72162,
+   "sha256": "c24cbdb02e888e4873c734fb43c32fc83738eb99cd656e46c061ca428e1a1f89"
+  },
+  "vault/tools/tropo-work-record-hygiene.py": {
+   "bytes": 9279,
+   "sha256": "00d6247c34a5911185534f89633f49c1efc32e7397ec403360729f1badd6892b"
   },
   "vault/tropo-vault-steward/CAPSULE.md": {
    "bytes": 2464,
@@ -6426,10 +6778,10 @@
    "sha256": "a1f82d469adb4a653319882c6763d562d8204e5cb99af7375729eba3a79d2b9c"
   },
   "vault/vendor-refs-manifest.json": {
-   "bytes": 6236,
-   "sha256": "4ace59235468cc96913e8ee564d728c9ff19ee68b614b173ef621c4355d737f1"
+   "bytes": 6585,
+   "sha256": "75f7a10d71a83d50cea8e3c663323997fc14f9e43f28617e1b37057ce4289b11"
   }
  },
  "schema": "tropo.image-manifest/v1",
- "version": "1.99.0"
+ "version": "1.100.0"
 }

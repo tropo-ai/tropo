@@ -533,75 +533,6 @@ class EvidenceRowsCarryTheTree(unittest.TestCase):
         self.assertRegex(ctx["tree_commit"], r"^[0-9a-f]{40}$")
 
 
-class Runner(unittest.TestCase):
-    """AC3: the runner refuses a real build without a clean lock-static preflight
-    for THIS tree. Four arms including the positive; mutation: remove the
-    require_clean_lock_static call from the adapter and the three refusals go
-    red while the positive stays green."""
-
-    @classmethod
-    def setUpClass(cls):
-        cls.runner = _load("release_run_guard_registry", "tropo-release-run.py")
-        cls.runner.RUNTIME_DRIVER = lambda *a, **k: None
-        cls.head = cls.runner._tree_head(TOOLS.parents[1])
-        assert cls.head, "this suite needs a git tree"
-
-    def setUp(self):
-        self.run_dir = Path(tempfile.mkdtemp(prefix="guard-runner-")).resolve()
-        self.addCleanup(shutil.rmtree, self.run_dir, True)
-        self.calls = []
-
-    def _ctx(self):
-        return self.runner.RunContext(vault_root=TOOLS.parents[1], release_plan_uid="f015ba71c711",
-                                      run_dir=self.run_dir, activation_uid="f0157194f1e2",
-                                      version="9.9.9")
-
-    def _rows(self, tree_commit, verdicts):
-        import json
-        registry = PREFLIGHT.build_registry()
-        with (self.run_dir / release_gates.PREFLIGHT_EVIDENCE_FILENAME).open("a") as fh:
-            for gate in registry.gates_for_phase("lock-static"):
-                fh.write(json.dumps({"phase": "lock-static", "gate_id": gate.gate_id,
-                                     "verdict": verdicts.get(gate.gate_id, "pass"),
-                                     "tree_commit": tree_commit}) + "\n")
-
-    def _fn(self):
-        def fn():
-            self.calls.append(list(sys.argv))
-            return 0
-        return fn
-
-    def test_refuses_without_preflight_row(self):
-        with self.assertRaisesRegex(ValueError, "no lock-static preflight"):
-            self.runner._adapt_build_release(self._fn(), self._ctx())
-        self.assertEqual(self.calls, [])
-
-    def test_refuses_stale_commit_row(self):
-        self._rows("0" * 40, {})
-        with self.assertRaisesRegex(ValueError, self.head[:12]) as cm:
-            self.runner._adapt_build_release(self._fn(), self._ctx())
-        self.assertIn("000000000000", str(cm.exception))   # names BOTH commits
-        self.assertEqual(self.calls, [])
-
-    def test_refuses_on_any_refused_outcome(self):
-        self._rows(self.head, {"build-covenant-floor": "refused"})
-        with self.assertRaisesRegex(ValueError, "build-covenant-floor \\[refused\\]"):
-            self.runner._adapt_build_release(self._fn(), self._ctx())
-        self.assertEqual(self.calls, [])
-
-    def test_proceeds_on_clean_row(self):
-        self._rows(self.head, {"lock-plan-record": "skipped-inputs-absent"})   # skipped is honest at lock-static
-        self.assertIsNone(self.runner._adapt_build_release(self._fn(), self._ctx()))
-        self.assertEqual(len(self.calls), 1)
-        self.assertIn("--target", self.calls[0])
-
-    def test_latest_row_per_gate_wins(self):
-        """A cured gate's later PASS supersedes its earlier refusal for the same tree."""
-        self._rows(self.head, {"build-covenant-floor": "refused"})
-        self._rows(self.head, {})
-        self.assertIsNone(self.runner._adapt_build_release(self._fn(), self._ctx()))
-
-
 class OneDefinitionTwoReaders(unittest.TestCase):
     def test_build_tool_wrapper_reads_the_lib_not_its_own_markers(self):
         src = (TOOLS / "tropo-build-release.py").read_text(encoding="utf-8")
@@ -742,7 +673,11 @@ class CandidatePhase(_Box):
 
 
 class ComposedPath(unittest.TestCase):
-    """AC5 fixture half: refuse -> preflight -> cure -> build -> catch -> cure.
+    """AC5 fixture half: preflight -> cure -> catch -> cure.
+
+    [2026-09-20, f015578a82ba: it was `refuse -> preflight -> cure -> build -> catch ->
+    cure`. The `refuse` and the `build` were the release runner's adapter, deleted with
+    the old release path; the four steps that are the gate registry's are unchanged.]
 
     One throwaway tree, one run folder, the whole chain in order, every count
     computed from the registry and never hard-coded. Inherits Preflight's tree
@@ -757,8 +692,6 @@ class ComposedPath(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.runner = _load("release_run_composed_path", "tropo-release-run.py")
-        cls.runner.RUNTIME_DRIVER = lambda *a, **k: None
         cls.build = _load("build_release_composed_path", "tropo-build-release.py")
 
     # Preflight's fixture, borrowed as behaviour rather than inherited as a base
@@ -785,25 +718,19 @@ class ComposedPath(unittest.TestCase):
         registry = PREFLIGHT.build_registry()
         lock_static_count = len(registry.gates_for_phase("lock-static"))
         tmp, tools, releases = self._tree()
-        git_env.init_repo(tmp)                      # the runner needs a real tree to name
+        git_env.init_repo(tmp)                      # the evidence names a real tree
         git_env.git_run("add", "-A", cwd=tmp)
         git_env.git_run("commit", "-q", "-m", "fixture tree", cwd=tmp)
-        head = self.runner._tree_head(tmp)
-        self.assertTrue(head, "the fixture tree has no HEAD for the runner to name")
+        head = git_env.git_run("rev-parse", "HEAD", cwd=tmp).stdout.strip()
+        self.assertTrue(head, "the fixture tree has no HEAD for the evidence to name")
         run_dir = tmp / "run"
         run_dir.mkdir()
         ctx = self._context(tmp, releases)
         ctx["tree_commit"] = head
 
-        # --- 1. THE RUNNER REFUSES THE BUILD (AC3): no lock-static evidence yet
-        rc = self.runner.RunContext(vault_root=tmp, release_plan_uid="f015ba71c711",
-                                    run_dir=run_dir, activation_uid="f0157194f1e2",
-                                    version="9.9.9")
-        calls = []
-        with self.assertRaisesRegex(ValueError, "no lock-static preflight"):
-            self.runner._adapt_build_release(lambda: calls.append(1), rc)
-        self.assertEqual(calls, [], "the build ran despite the refusal")
-        self._journal(run_dir, "refused_build")
+        # --- 1. (was: THE RUNNER REFUSES THE BUILD, AC3.) Steps 1 and 4 were the
+        # release runner's and went with it, 2026-09-20, f015578a82ba. Steps 2, 3,
+        # 5 and 6 are the gate registry's, which is kept, and are unchanged.
 
         # --- 2. THE PREFLIGHT REPORTS ALL THREE AT ONCE (AC2)
         self._plant_three(tools, releases)
@@ -822,10 +749,7 @@ class ComposedPath(unittest.TestCase):
         release_gates.write_evidence(run_dir, "lock-static", second, registry,
                                      tree_commit=head)
 
-        # --- 4. THE RUNNER NOW BUILDS
-        self.assertIsNone(self.runner._adapt_build_release(lambda: calls.append(1), rc))
-        self.assertEqual(len(calls), 1, "the runner did not build on clean evidence")
-        self._journal(run_dir, "candidate_built")
+        # --- 4. (was: THE RUNNER NOW BUILDS. Went with the runner; see step 1.)
 
         # --- 5. THE CANDIDATE PHASE CATCHES THE BOX PLANT AND REFUSES (AC4)
         box = self._fixture_box(tmp)
@@ -857,7 +781,7 @@ class ComposedPath(unittest.TestCase):
                          len(registry.gates_for_phase("candidate")))
         events = [json.loads(l)["event"] for l in
                   (run_dir / "run.jsonl").read_text().splitlines() if l.strip()]
-        self.assertEqual(events, ["refused_build", "candidate_built", "seal"])
+        self.assertEqual(events, ["seal"])
 
     def test_live_sequencing_reads_the_run_and_refuses_an_unsequenced_one(self):
         """AC5's live arm, both ways, against a fixture run folder."""

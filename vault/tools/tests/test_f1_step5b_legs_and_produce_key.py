@@ -17,8 +17,9 @@ THREE KINDS OF CLAIM, one module:
     module). One fact, many readers: each copy is pinned to the library's, so a
     change to one cannot be read differently by another (the studio's dominant
     defect family, boot digest §"declared but not wired");
-  * wiring — both leg-wait callers pass `required=`, both live doors read the
-    bound selection through the one shared helper, every production caller of
+  * wiring — both leg-wait callers pass `required=`, the fire door's old reader
+    stays out of the publisher (both doors that read the bound selection are
+    gone: f01509d2252a AC9, then f015578a82ba), every production caller of
     the binding reader passes the declared pipeline identity (5a correction 1),
     and the release-entry validator is NAMED as the one reader still on the
     pre-F1 rule (step 7's; a wiring test that "passes" it would be a lie).
@@ -206,7 +207,6 @@ class TheWiring(unittest.TestCase):
 
     ENGINE = TOOLS / "9e7003b1.py"
     BUILD = TOOLS / "tropo-build-release.py"
-    FREEZE = TOOLS / "tropo-freeze-release-candidate.py"
     PUBLISH = TOOLS / "tropo-publish-release.py"
     VALIDATOR = TOOLS / "lib" / "release_capsule_contract.py"
     AUTH = _SCRIPTS / "lib" / "release_authorization.py"
@@ -227,17 +227,12 @@ class TheWiring(unittest.TestCase):
         self.assertIn('payload["release_legs"]', freeze_body)
         self.assertIn("legs=_stage6_legs", _source(self.BUILD))
 
-    def test_both_live_doors_read_the_bound_selection_through_the_one_helper(self):
-        """The pinned seam named both doors on the loose side; now both pass the
-        bound selection through `bound_selection` + `selection_gate_kwargs`, so
-        they cannot disagree. Mutation: call the gate positionally in one door."""
-        decide = _function_source(self.FREEZE, "decide")
-        self.assertIn("_bound_selection(", decide)
-        self.assertIn("selection_gate_kwargs(", decide)
-        freeze_helper = _function_source(self.FREEZE, "_bound_selection")
-        self.assertIn("bound_selection(", freeze_helper)
-        # The fire door's reader, require_ac7_receipt_set, left the publisher with
-        # dev-spec f01509d2252a AC9; the publisher now reads the release folder's proof.
+    def test_the_fire_doors_reader_did_not_come_back_to_the_publisher(self):
+        """This test once pinned two doors reading the bound selection through one
+        helper. Both are gone: the fire door's reader, require_ac7_receipt_set, left the
+        publisher with dev-spec f01509d2252a AC9 (the publisher now reads the release
+        folder's proof), and the freeze door was deleted whole with f015578a82ba. What
+        is left to pin is that the first did not come back."""
         self.assertNotIn("def require_ac7_receipt_set", self.PUBLISH.read_text(encoding="utf-8"))
 
     def test_the_release_entry_validator_is_named_as_the_one_reader_still_pre_f1(self):
@@ -248,11 +243,13 @@ class TheWiring(unittest.TestCase):
         self.assertNotIn("bound_selection(", _source(self.VALIDATOR))
 
     def test_every_production_binding_reader_passes_the_declared_identity(self):
-        """5a correction 1 reaches every door: the engine, the build, the two
-        doors' shared helper, and the produce-key module all pass
+        """5a correction 1 reaches every door: the engine, the build, the doors'
+        shared helper, and the produce-key module all pass
         `declared_pipeline_uid=` to `bound_policy`. A caller that omits it falls
         back to the run entry's mutable field, which is the P1 the correction
-        closed. Mutation: drop the keyword from any one call."""
+        closed. Mutation: drop the keyword from any one call. (The freeze door's
+        own `_bound_selection` was a fifth reader until it was deleted with
+        f015578a82ba; the shared helper it called is still pinned here.)"""
         for path, name in ((self.ENGINE, "_policy_view"),
                            (self.BUILD, "stage6_package_authority"),
                            (TOOLS / "lib" / "release_applicability.py", "bound_selection"),
@@ -261,10 +258,6 @@ class TheWiring(unittest.TestCase):
             self.assertIn("bound_policy(", body, f"{path.name}:{name} no longer reads the binding")
             self.assertIn("declared_pipeline_uid=", body,
                           f"{path.name}:{name} calls bound_policy without the declared identity")
-        for path, name in ((self.FREEZE, "_bound_selection"),):
-            body = _function_source(path, name)
-            self.assertIn("declared_pipeline_uid=", body,
-                          f"{path.name}:{name} calls bound_selection without the declared identity")
 
     def test_the_mint_and_the_gate_pass_the_activation_to_the_fingerprint(self):
         """No activation, no exemption: both produce-key entry points hand their
@@ -292,9 +285,9 @@ class TheWiring(unittest.TestCase):
         self.assertEqual(kwargs["excluded"], tuple(sel.excluded))
 
 
-
 class GovernedDoorReaders(unittest.TestCase):
-    """Run the real freeze/key readers across legal names and ambiguous records."""
+    """Run the real key reader across legal names and ambiguous records. (The freeze
+    reader's two cases went with the freeze door, f015578a82ba.)"""
 
     def case(self):
         import f1_s5b_cases as b
@@ -303,37 +296,6 @@ class GovernedDoorReaders(unittest.TestCase):
         self.addCleanup(case.doCleanups)
         return b, case
 
-    def freeze_fixture(self):
-        import f1_s7_cases as s7
-        b, case = self.case()
-        studio = s7.ComposedStudio(case)
-        studio.lock(); studio.bootstrap(); studio.run('candidate')
-        for name in ('full-validator', 'release-harness'):
-            studio.run('executed', name)
-        for name in ('external-test', 'cold-walk'):
-            studio.run('cli', 'apply-policy-skip', name)
-        return studio, case.scratch_freeze_door(studio)
-
-    def test_freeze_resolves_both_run_and_activation_after_legal_renames(self):
-        studio, door = self.freeze_fixture()
-        candidate = studio.root / 'tropo-9.9.9.zip'
-        self.assertIsNone(door.decide(studio.run_dir, candidate)[1])
-        for uid in (studio.run_uid, studio.activation_uid):
-            with self.subTest(uid=uid):
-                original = studio.root / 'vault/files' / f'{uid}.md'
-                renamed = original.with_name('governed-' + original.name)
-                original.rename(renamed)
-                self.assertIsNone(door.decide(studio.run_dir, candidate)[1])
-        studio.assert_production_untouched()
-
-    def test_freeze_refuses_an_ambiguous_run_instead_of_using_historical_fallback(self):
-        studio, door = self.freeze_fixture()
-        original = studio.root / 'vault/files' / f'{studio.run_uid}.md'
-        original.with_name('duplicate-' + original.name).write_bytes(original.read_bytes())
-        refusal = door.decide(studio.run_dir, studio.root / 'tropo-9.9.9.zip')[1]
-        self.assertIn('cannot be resolved', refusal)
-        self.assertIn('2 files claim uid', refusal)
-        studio.assert_production_untouched()
 
     def test_produce_key_resolves_run_and_activation_and_refuses_ambiguity(self):
         b, case = self.case()

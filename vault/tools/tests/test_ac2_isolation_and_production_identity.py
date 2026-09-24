@@ -65,8 +65,23 @@ class ProductionIsUntouched(unittest.TestCase):
             "version: 2.0.0", "default_trust_gradient: pinned-at-lock",
             "children:", "  - 0c6518ef", "  - fa3a49c8"])
         for uid, title in (("0c6518ef", "specify"), ("fa3a49c8", "build")):
+            # `verification_class: false` is DECLARED as of f015aee4cdd5 item 2
+            # (talos-t87, 2026-09-19). These seed nodes declared neither
+            # verification_class nor exit_criteria and relied on the producer's
+            # old default (False) to stay out of B2's ship/close-step selector
+            # (9e7003b1 §"B2 (v1.62)"). Once the one default became True, they
+            # became gates with no criteria and bootstrap refused the whole
+            # fixture: "ship/close steps have empty exit_criteria".
+            #
+            # False here preserves exactly what this suite has always exercised.
+            # It is the same unvisited-seed class this file's own comment below
+            # records from 2026-08-24 — a rule changed and the seed was not
+            # revisited. The wider question (should B2 treat a DEFAULTED gate the
+            # same as a DECLARED one?) is Argus's and is raised separately; it is
+            # not settled by this line.
             self.studio.write_entry(uid, ["type: pipeline", "subtype: workflow-node",
-                                          f"title: {title}", "status: active"])
+                                          f"title: {title}", "status: active",
+                                          "verification_class: false"])
         self.studio.write_entry("10c40001", [
             "type: dev-spec", "title: isolated fixture plant", "status: draft",
             "state: active", "owner: talos", "schema_version: 2",

@@ -197,10 +197,6 @@ class IdentityLayerReceipt(unittest.TestCase):
     def test_row_import_walker(self) -> None:
         self.assertTrue(has_marker(src("vault/tools/tropo-import-walker.py"), 2))
 
-    def test_row_release_mint(self) -> None:
-        t = src("vault/tools/tropo-release.py")
-        self.assertIn("_chokepoint_mint_uid", t)
-        self.assertNotIn('"invocation_uid": secrets.token_hex(4)', t)
 
     def test_row_emit_event(self) -> None:
         self.assertTrue(has_marker(src("vault/tools/tropo-emit-event.py"), 2))

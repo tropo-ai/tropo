@@ -351,8 +351,8 @@ def bound_selection(events, run_frontmatter: dict, *, activation_uid: str,
                     declared_pipeline_uid: Optional[str] = None) -> tuple:
     """`(ClaimSelection | None, refusal | None)`: what a release DOOR passes to the receipt gate.
 
-    F1 step 5b. The freeze door (`tropo-freeze-release-candidate.py`) and the
-    fire door (`tropo-publish-release.py`) both ask this, so the two live gates
+    F1 step 5b. The freeze door (deleted with the old release path, f015578a82ba)
+    and the fire door (`tropo-publish-release.py`) both asked this, so the two live gates
     cannot disagree about which instruments a release had to report — the
     pinned seam `test_the_mode_rule_is_opt_in_and_that_is_a_disclosed_gap`
     named both doors on the loose side, and this is the one reviewed edit it
@@ -522,9 +522,12 @@ def frozen_policy_matches_binding_row(policy, row_data) -> str:
 
 
 def supersede_command(run_dir, frozen_sha: str) -> str:
-    """§1's invalidation/re-freeze path, spelled as the command that takes it."""
-    return ("python3 vault/tools/tropo-supersede-release-package.py --run-dir %s "
-            "--old-sha %s --reason '<what moved>'" % (run_dir, frozen_sha or "<frozen-sha>"))
+    """§1's invalidation/re-freeze path. It WAS a command. The tools that superseded and
+    re-froze a package were retired with the old release path (dev-spec f015578a82ba),
+    so this says that, rather than hand an operator a command for a tool that is gone."""
+    return ("no command remains: the tools that superseded and re-froze a package were "
+            "retired with the old release path, dev-spec f015578a82ba; run %s, frozen at %s"
+            % (run_dir, frozen_sha or "<frozen-sha>"))
 
 
 def frozen_policy_refusal(frozen: Optional[dict], *, bound_mapping: Optional[dict],

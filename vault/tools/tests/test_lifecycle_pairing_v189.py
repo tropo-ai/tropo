@@ -1146,9 +1146,13 @@ class StableAcIdPairingTests(unittest.TestCase):
             self.assertIn("AC1", line)
 
     def test_a_stable_id_matches_the_declared_pattern(self) -> None:
-        for good in ("AC1", "AC2", "AC10"):
+        # AC0 (a criterion that runs before AC1) and one letter suffix (a sibling, AC4b)
+        # were admitted on 2026-09-19 (Mike "q1 - Yes" on the crew's call; the deletion
+        # spec f015578a82ba carries both and the ids carry meaning). They were "bad" here
+        # until then, which is why a locked spec failed the validator's lock check.
+        for good in ("AC1", "AC2", "AC10", "AC0", "AC4b", "AC1a"):
             self.assertRegex(good, self.dsv.AC_ID_RE)
-        for bad in ("AC0", "ac1", "AC", "1", "AC1a", ""):
+        for bad in ("ac1", "AC", "1", "", "AC01", "AC00", "AC4bb", "AC1A", "AC-1"):
             self.assertNotRegex(bad, self.dsv.AC_ID_RE, bad)
 
     def test_the_locked_spec_declares_stable_ids_and_is_v18(self) -> None:

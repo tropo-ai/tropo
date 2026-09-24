@@ -137,7 +137,7 @@ INPUT_FIRST_AVAILABLE: Dict[str, str] = {
 #:
 #: Why a constant rather than two matching literals: it was two literals, and
 #: they disagreed. `write_evidence` created "preflight.jsonl" while the PREFLIGHT
-#: sequence gate in tropo-release.py checked for "preflight-journal.jsonl" — a
+#: sequence gate in the release facade (since deleted) checked for "preflight-journal.jsonl" — a
 #: name nothing in the studio ever wrote. The gate refused every run that HAD
 #: passed preflight, and its refusal told the operator to run preflight again,
 #: which wrote the name the gate could not see. A permanent wedge on the release

@@ -6297,6 +6297,17 @@ def _freshen_one_locked(uid: str, vault_root: Path) -> int:
                     'INSERT INTO index_observations VALUES (?,?,?,?,?)',
                     observation_rows,
                 )
+            # ── list_rows for THIS list only (AC6) ──
+            # `--only <list-uid>` after a row gesture must make the cross-list
+            # query reflect it. Scoped to this uid on purpose: one gesture on one
+            # list must not cost a re-read of every list in the vault.
+            try:
+                from lib import list_rows as _list_rows
+                if any(u == uid for u, _o, _d in _list_rows.iter_list_wrappers(vault_root)):
+                    _list_rows.write_list_rows(conn, vault_root, only_list_uid=uid)
+            except Exception as _exc:  # noqa: BLE001 — never fail a freshen on this
+                print(f'[rebuild --only] [WARN] list_rows not refreshed for {uid} '
+                      f'({type(_exc).__name__}: {_exc})', file=sys.stderr)
             return True
 
         sqlite_raw, _changed = _prepare_sqlite_image(
@@ -7286,6 +7297,21 @@ def build_sqlite_index(
             'INSERT INTO index_observations VALUES (?,?,?,?,?)',
             observation_rows,
         )
+
+        # ── list_rows (AC6, f0152f241971) ──
+        # Rows must be queryable ACROSS lists: "mine, not finished, by rank" is
+        # the same question a booting agent asks, and a per-list reader cannot
+        # answer it. Derived from the SOURCE data files, like every other surface
+        # here — the jsonl files are the truth and this is a projection.
+        try:
+            from lib import list_rows as _list_rows
+            _written = _list_rows.write_list_rows(conn, vault_root)
+            if _written:
+                print(f'  list_rows: {_written} row(s) from list data files')
+        except Exception as _exc:  # noqa: BLE001
+            # A broken list must never take the index build down. The list's own
+            # reader reports corruption to its owner by name; here it is a warn.
+            print(f'  [WARN] list_rows not built ({type(_exc).__name__}: {_exc})')
 
         # ── Populate meta_status_map from capsule rollup declarations ──
         rollups, rollup_errors = load_meta_status_rollups(vault_root)

@@ -573,7 +573,10 @@ class TypedMintPhase1Tests(unittest.TestCase):
                     title=title,
                 )
                 with mock.patch.object(mint, "mint", return_value=[uid]), mock.patch.object(
-                    mint._dt, "date", FixedDate
+                    # freeze moved to the _utc_today() seam (argus-a186 red 2026-09-19):
+                    # the mint stamps UTC dates through ONE function now, so the freeze
+                    # patches the seam instead of datetime internals
+                    mint, "_utc_today", lambda: FixedDate(2026, 8, 3)
                 ):
                     minted_uid, path = mint.mint_file(
                         type_name,

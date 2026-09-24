@@ -170,9 +170,18 @@ class TheCorpusRootIsTheStudioRoot(unittest.TestCase):
             context["fan_in_manifest"],
             context["governed_index"],
         )
+        # ONE v1.92 member names a suite whose SUBJECT was deleted with the old release path:
+        # 5b608d28 AC6, the cold runner (dev-spec f015578a82ba, 2026-09-20). It is a DONE spec,
+        # its text is history, and it is recorded as a known phantom in
+        # test_spec_verifiability_v192's BASELINE. Every OTHER target must still resolve, and
+        # the known one must still be REPORTED: if it stops being refused, this gate stopped
+        # looking, which is the direction this class exists to catch.
+        refused = [part.strip() for part in outcome.detail.split(";") if "which does not" in part]
+        known = [part for part in refused if "5b608d28 AC6" in part]
+        self.assertEqual(len(known), 1, f"the deleted cold-runner suite is no longer reported: {outcome.detail}")
         self.assertEqual(
-            outcome.verdict, VERDICT_PASS,
-            f"every v1.92 member's verify targets exist: {outcome.detail}",
+            [part for part in refused if part not in known], [],
+            f"every OTHER v1.92 member's verify targets exist: {outcome.detail}",
         )
 
     def test_corpus_root_is_not_the_tools_directory(self) -> None:

@@ -325,10 +325,10 @@ def load_bus_rows(vault_root, bus_events=None, no_bus: bool = False):
     is unobserved" was the 2026-08-25 defect cured in main() below.
 
     It was cured there and ONLY there. The release facade
-    (tropo-release.py::_completion_observers) called build_observers() directly
+    (its `_completion_observers`; the facade has since been deleted) called build_observers() directly
     and handed it `run_dir / "bus-events.jsonl"` -- a literal that occurs exactly
     once in the whole tree, at that read, and that nothing has ever written. So
-    `tropo-release.py status` observed an empty bus for every release ever
+    the facade's `status` observed an empty bus for every release ever
     published, and since bus_published_event is a REQUIRED bound fact, status
     could never return anything but REFUSED. There is no flag to override it.
 
@@ -924,16 +924,16 @@ def main(argv=None) -> int:
     )
     args = parser.parse_args(argv)
 
-    if not args.run_dir and not args.release_plan_uid:
-        parser.error("one of --run-dir or --release-plan-uid is required")
-    if args.release_plan_uid and not args.run_dir:
-        facade = importlib.util.spec_from_file_location(
-            "tropo_release_for_resolution", TOOLS / "tropo-release.py"
-        )
-        module = importlib.util.module_from_spec(facade)
-        sys.modules[facade.name] = module
-        facade.loader.exec_module(module)
-        args.run_dir = str(module.resolve_run_dir(Path(args.vault), args.release_plan_uid))
+    if not args.run_dir:
+        # `--release-plan-uid` ALONE used to be resolved to its run folder by loading the
+        # release facade. The facade was deleted with the old release path (dev-spec
+        # f015578a82ba, commit 3: "both or neither"), so the flag can no longer stand in
+        # for the folder. Said plainly, rather than a traceback on a missing file.
+        if args.release_plan_uid:
+            parser.error("--release-plan-uid can no longer be resolved to a run folder: the "
+                         "facade that did it was retired with the old release path "
+                         "(dev-spec f015578a82ba). Pass --run-dir.")
+        parser.error("--run-dir is required")
 
     run_dir = Path(args.run_dir)
     if not run_dir.is_dir():

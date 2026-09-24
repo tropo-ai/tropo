@@ -90,6 +90,46 @@ from lib import pipeline_obligations as _obligations  # noqa: E402
 # F1 step 14b (ruling f015f679b22e §2): one home for which human criteria a
 # signoff answers — both writers resolve targets there, every reader asks it.
 from lib import signoff_targets as _signoff  # noqa: E402
+# The canonical dev-close receipt vocabulary, shared with tropo-close-dev.py and
+# tropo-lock-release-plan.py (f015d02b8a7e). The runtime's own close path names
+# close_receipt.CANONICAL_RECEIPT_KIND on the dev_closed receipt it writes, and this
+# module never imported it: the reference raised NameError at runtime. It never fired
+# because the provenance defect (f015aee4cdd5) stopped terminal-verify long before the
+# close, so one bug kept the other unreachable and untested. Found 2026-09-19 by
+# talos-t86 the moment the provenance cure let the sequence reach the close.
+from lib import close_receipt  # noqa: E402
+
+# f015aee4cdd5 item 2 (argus-a186 ruling, built by talos-t87 2026-09-19): the
+# `verification_class` default is declared ONCE and imported by the writer
+# (`bootstrap`) and by every defaulting reader. Before this, bootstrap stamped
+# False for a node that declared nothing while the readers defaulted True — one
+# fact with two answers at the two ends of one journal.
+from lib import verification_class as _vclass  # noqa: E402
+
+# §352 (AC11): the ONE graph-criterion grammar and its one pure evaluator. The
+# runtime parses nothing itself — it routes, and `work_graph` decides.
+from lib import work_graph as _wg  # noqa: E402
+
+# One home for "has this run ended?" — see derive_state's terminal branch.
+from lib import terminal_events as _terminal_events  # noqa: E402
+
+#: Terminal events whose RECOGNITION is owned by a dedicated, evidence-checking
+#: path rather than by the event's presence alone. `derive_state` must not
+#: complete a run for these in the replay loop: the release close is recognized
+#: AFTER the loop by `_release_close_evidence` + `apply_closed_evidence`, which
+#: require real publisher evidence and produce a diagnostic when it is absent.
+#:
+#: Learned by breaking it. Teaching the loop the whole terminal vocabulary made
+#: `test_replay_uses_the_same_close_and_causal_removal_turns_red` pass with its
+#: evidence REMOVED — an existing negative control that could no longer fail,
+#: because my branch was a second, evidence-free route to "complete". Two guards
+#: where one decides, and the suite can then no longer say which is load-bearing
+#: (t44-two-guards-where-one-decides). `is_terminal` stays the one vocabulary;
+#: this names the events whose recognition has a stricter owner.
+_RECOGNIZER_OWNED_TERMINALS = frozenset({
+    "tropo.release.closed",
+    "tropo.release.completion_verified",
+})
 
 # ---------------------- constants ----------------------
 
@@ -211,7 +251,8 @@ def _load_tool_module(mod_name: str, filename: str):
 
     Loads the REAL tool logic from vault/tools/ while its data targets are pointed
     (by the caller) at whatever vault this close operates on. vault/tools is made
-    import-visible so the loaded module's own `from lib import event_identity`
+    import-visible so the loaded module's own `from lib import close_receipt
+from lib import event_identity`
     resolves against vault/tools/lib (the `lib` namespace package spans
     .tropo/scripts/lib + vault/tools/lib)."""
     cached = _TOOL_MODULE_CACHE.get(mod_name)
@@ -540,6 +581,145 @@ class _NoAliasSafeDumper(yaml.SafeDumper):
         return True
 
 
+_STATUS_ENUM_CACHE: dict[str, frozenset] = {}
+
+
+def capsule_status_enum(entry_type: str) -> frozenset:
+    """The declared `status` vocabulary for a type, READ FROM ITS CAPSULE.
+
+    Not a second copy of the list. The capsule's `enforced_enums.status` is the
+    definition; restating it here would make this the site that goes stale the
+    next time the vocabulary moves — which is the Studio's dominant defect
+    family, and the exact shape of the thing this guard exists to catch.
+
+    An unreadable capsule yields an empty set, which disables the guard rather
+    than breaking a write. A guard that can refuse a close over its own failure
+    to read a file is worse than no guard.
+    """
+    if entry_type in _STATUS_ENUM_CACHE:
+        return _STATUS_ENUM_CACHE[entry_type]
+    values: frozenset = frozenset()
+    try:
+        path = VAULT_ROOT / "vault" / "capsules" / f"tropo-{entry_type}.capsule.md"
+        text = path.read_text(encoding="utf-8")
+        head = text[4:text.index("\n---", 3)]
+        declared = (yaml.safe_load(head) or {}).get("enforced_enums") or {}
+        found = declared.get("status")
+        if isinstance(found, list) and found:
+            values = frozenset(str(v) for v in found)
+    except Exception:  # noqa: BLE001 — see the docstring
+        values = frozenset()
+    _STATUS_ENUM_CACHE[entry_type] = values
+    return values
+
+
+def warn_on_out_of_vocabulary_status(uid: str, frontmatter: dict) -> list[str]:
+    """Catch a status no capsule declares, AT THE WRITE, whoever the writer is.
+
+    f015dfd68fa7 item 3, ruled by argus-a190: fix the vocabulary outlier AT THE
+    WRITER, never by editing records. Measured: 9 pipeline-runs read
+    `status: done` against a contract of active/paused/complete/cancelled.
+
+    A CENSUS FOR THE LITERAL WRITER CAME BACK EMPTY. Every tool and lib in this
+    Studio was searched for an assignment of `done` to a status; the only three
+    hits write a dev-spec, an activation ROOT PROJECT (correct for a project),
+    and `run.state.json` in the loop watchdog. Both writers that set a
+    pipeline-run's status write `complete`. So the offending writer is already
+    gone and the 9 are residue.
+
+    THAT IS EXACTLY WHY THE GUARD IS HERE AND NOT AT A CALL SITE. "I could not
+    find the writer" and "there is no writer" are the same grep output, and
+    curing the instance I can see is how this class returns. `write_vault_entry`
+    is the one chokepoint every runtime write passes through, so a writer I never
+    found — or one added next year — is named the first time it writes.
+
+    WARN, NEVER REFUSE. Warn-safe is the default (deb77758) and this path runs
+    inside closes; a guard that could block a close over a vocabulary slip would
+    do more damage than the slip. It names the value, the contract and the uid,
+    and it does not touch the caller's data — silently normalising a value is its
+    own defect, one an author would never see.
+    """
+    entry_type = str(frontmatter.get("type") or "")
+    status = frontmatter.get("status")
+    if not entry_type or status is None:
+        return []
+    allowed = capsule_status_enum(entry_type)
+    if not allowed or str(status) in allowed:
+        return []
+    return [f"{uid}: writing {entry_type} status {str(status)!r}, which its capsule "
+            f"does not declare — allowed: {', '.join(sorted(allowed))} "
+            f"(f015dfd68fa7 item 3). The value is written as given; nothing was "
+            f"normalised silently. Fix the writer, not the record."]
+
+
+PRESERVE_MARKER = (
+    "<!-- pipeline-runtime: generated block above. EVERYTHING BELOW THIS LINE IS "
+    "PRESERVED across bootstraps and re-authoring (f015f19b6aa0). -->")
+
+
+def body_preserving_rewrite(uid: str, generated: str) -> tuple[str, list[str]]:
+    """Re-author a record's generated body WITHOUT destroying what a human wrote.
+
+    THE MEASURED INCIDENT (f015f19b6aa0, p1, 2026-09-19T22:30Z). `action_bootstrap`
+    rewrote `vault/files/<run-uid>.md` from the v2.0 template. Frontmatter was
+    carried across; the BODY was replaced wholesale. It silently removed 67 lines
+    from `f015ad3650a6` — the AC12 projection answer, ~51 lines written forty
+    minutes earlier at argus-a187's explicit direction, carrying the route table,
+    the counts over 215 run journals and three instrument corrections. Nothing
+    warned. The gesture printed the uid and exited 0.
+
+    That is a destructive write on governed substrate, which Deletion Discipline
+    (`0aefe71d`, Mike-pinned) forbids outright. The gesture does not think it is
+    deleting anything, which is exactly why it does.
+
+    WHY THIS IS A SHARED HELPER AND NOT A PATCH AT THE BOOTSTRAP. The finding's
+    own item 3 says curing one site IS this defect recurring (`f015b0d1834b`).
+    The census: FOUR sites in this file write a pipeline-run record. Two pass
+    `pr["body"]` straight through and were never destructive (the terminal
+    projection and its repair sibling). Two build a body from a template —
+    `action_bootstrap` and `trigger-step`'s auto-bootstrap — and both now come
+    through here, as must any site added later.
+
+    NEVER DESTROYS, ALWAYS SAYS SO. Warn-safe is the default (`deb77758`): a
+    gesture that would discard governed bytes keeps them, names them, and says
+    where they went. On a record carrying the marker, only the part below it is
+    carried over. On a LEGACY record with no marker the whole existing body is
+    preserved verbatim, which can leave the previous generated header sitting in
+    the preserved block — the warning says so and says to delete it by hand.
+    Preserving something ugly beats deleting something irreplaceable, and a
+    heuristic that tried to strip "the bit that looks generated" is how this
+    class of bug is reintroduced wearing a tidier coat.
+
+    Returns `(body_to_write, warnings)`.
+    """
+    entry = read_vault_entry(uid)
+    existing = (entry or {}).get("body") or ""
+    marked = generated.rstrip() + "\n\n" + PRESERVE_MARKER + "\n"
+    if not existing.strip():
+        return marked, []
+
+    if PRESERVE_MARKER in existing:
+        kept = existing.split(PRESERVE_MARKER, 1)[1]
+        if not kept.strip():
+            return marked, []
+        return marked + kept, []
+
+    kept = existing
+    lines = len(kept.splitlines())
+    return marked + "\n" + kept, [
+        f"{uid}: this record already had a body ({lines} line(s), "
+        f"{len(kept.encode('utf-8'))} bytes) and re-authoring would have DESTROYED it "
+        f"(f015f19b6aa0). It is preserved verbatim below the generated block — "
+        f"nothing was moved and nothing was lost. THE RECORD BODY IS MACHINE-OWNED "
+        f"(ruled by argus-a190, 2026-09-20): it is a rendered projection of "
+        f"run.jsonl, so agent prose belongs in <run>/thread.md (the capsule's own "
+        f"append-only working-memory home) and rulings belong on the governing "
+        f"spec. It had no preservation marker, so the previous generated header is "
+        f"inside the preserved text — delete that duplicate by hand if you want it "
+        f"gone."
+    ]
+
+
 def write_vault_entry(uid: str, frontmatter: dict, body: str, *, atomic: bool = False) -> Path:
     """Write a vault entry, back to the file that already carries this uid.
 
@@ -555,7 +735,14 @@ def write_vault_entry(uid: str, frontmatter: dict, body: str, *, atomic: bool = 
     So an UPDATE goes back to the resolved file. Creation is unchanged: a uid
     with no file yet gets the bare `<uid>.md` name, which is what the minters
     and the native creation path already expect.
+
+    It also carries the vocabulary guard (f015dfd68fa7 item 3) because this is
+    the ONE chokepoint every runtime write passes through — see
+    `warn_on_out_of_vocabulary_status` for why the guard is here rather than at
+    the call site I could find.
     """
+    for _vocab_warn in warn_on_out_of_vocabulary_status(uid, frontmatter):
+        print(f"[WARN] {_vocab_warn}", file=sys.stderr)
     existing = None
     try:
         from lib.governed_path import resolve_governed_path  # noqa: PLC0415
@@ -756,6 +943,29 @@ def make_event(event_type: str, actor: str, *,
         "span_id": mint_span_id(),
         "parent_span_id": parent_span_id,
     }
+
+
+def stamp_tested_tree(data: dict, *, subject: str) -> dict:
+    """This runtime's binding of `lib.tested_tree.stamp_receipt` to VAULT_ROOT.
+
+    The logic lives in `lib/` because it has callers beyond this file — tropo-verify
+    (f015bfb3d2e5) is the next one (placement asked for by argus-a186, 2026-09-19).
+    Read `tested_tree.stamp_receipt` for what it does and why it exists; this is a
+    one-line adapter so the six emit sites below stay readable.
+
+    A new `verification_receipt` emit site that does not call this is the original
+    defect again. `test_every_verification_receipt_site_stamps_provenance` counts the
+    sites and fails when they diverge — it enumerates rather than sampling, because
+    the census that found the defect reported five sites when there were six.
+
+    f0153d5c0e74 V2 (argus-a187): every emit now reaches the one receipt
+    constructor, `lib/verification_receipt.stamp`, which checks the shape (the three
+    leading fields, in order; an unknown verdict warns) and then stamps through
+    `tested_tree`, exactly as before. The sites' own dicts are unchanged, so the
+    events they write are byte-identical; tropo-verify is the constructor's other caller.
+    """
+    from lib import verification_receipt as _vr
+    return _vr.stamp(data, root=VAULT_ROOT, subject=subject)
 
 
 # ---------------------- state derivation (§6) ----------------------
@@ -1018,6 +1228,24 @@ def derive_state(events: list[dict]) -> dict:
             new_status = (ev.get("data") or {}).get("status")
             if new_status:
                 state["run_status"] = new_status
+        elif _terminal_events.is_terminal(et) and et not in _RECOGNIZER_OWNED_TERMINALS:
+            # f015dfd68fa7 / §384, Mike-backed 2026-09-20: a run whose own journal
+            # carries its pipeline kind's TERMINAL event is complete, whatever
+            # route closed it.
+            #
+            # Before this, only `workflow_complete` (above) said so, and that is
+            # emitted by ONE route. A run closed natively carries `dev_closed` —
+            # the canonical close receipt — and derived to `active` forever, so
+            # the record and the derived state disagreed on 46 of 50 closed runs.
+            #
+            # The vocabulary is NOT spelled here. `lib/terminal_events` is the one
+            # home for "has this run ended?", derived by measurement over 213 real
+            # journals rather than by reading event names: every terminal event
+            # scores >=77.8% and every lookalike <=1.4%. A census that knew only
+            # `dev_closed` and applied it to every pipeline kind is precisely the
+            # error that registry was built to end (f015aee4cdd5 §Correction), and
+            # hardcoding a second list here would be that error's next generation.
+            state["run_status"] = "complete"
         # 38a0e0a5 era fold — AFTER the branches, so this event's own ts is
         # only ever evidence for the events that FOLLOW it in the stream.
         _era_ts = str(ev.get("ts") or "")
@@ -1960,6 +2188,40 @@ def evaluate_criterion(
                 "rationale": "no test_aggregate event found in run events",
                 "substrate_state_at_check": None}
 
+    # Dispatch 5: graph: work-chain/1 <phase> — §352 (AC11), one grammar, one evaluator.
+    #
+    # Placed BEFORE the DSL so a graph criterion can never be swallowed as prose.
+    # `parse_graph_criterion` returns None only when the criterion is not ours;
+    # anything else — including an unknown version or phase — is ours and is
+    # answered here with a specific diagnostic, which is §352's explicit
+    # requirement ("never passed as prose or swallowed by the ordinary DSL").
+    _graph = _wg.parse_graph_criterion(criterion)
+    if _graph is not None:
+        _subject_uid = context_uids.get("dev_spec")
+        _entry = snapshot.get(_subject_uid) if _subject_uid else None
+        _subject_fm = (_entry or {}).get("frontmatter")
+        # The close phase is a POSTCONDITION (§370): it reads the run's own journal
+        # for a canonical close receipt rather than asserting anything about it.
+        _close_present = None
+        if run_events is not None:
+            _close_present = any(
+                (e.get("data") or {}).get("receipt_kind") == close_receipt.CANONICAL_RECEIPT_KIND
+                or e.get("event") == close_receipt.CLOSE_EVENT
+                for e in run_events)
+        _res = _wg.evaluate_graph_criterion(
+            criterion, subject=_subject_fm, source_revision=_subject_uid,
+            close_receipt_present=_close_present)
+        # `substrate_state_at_check` stays a STRING here, as every other dispatch
+        # returns: the structured view goes in `facts`, which is the shape §352
+        # asks for and which no existing consumer reads positionally.
+        return {"criterion": criterion,
+                "verdict": _res["verdict"],
+                "rationale": _res["rationale"],
+                "substrate_state_at_check": _subject_uid,
+                "facts": _res.get("facts") or {},
+                "deficiencies": _res.get("deficiencies") or [],
+                "repair_choices": _res.get("repair_choices") or []}
+
     # Dispatch 1: DSL (original path)
     try:
         kind, args = parse_exit_criterion(criterion)
@@ -2514,7 +2776,7 @@ def action_bootstrap(activation_uid: str, contract_input_path: str | None, dry_r
             "step_id": step_uid,
             "step_owner_role": sfm.get("step_owner_role") or "unspecified",
             "step_verifier_role": sfm.get("step_verifier_role") or "same-as-executor",
-            "verification_class": bool(sfm.get("verification_class", False)),
+            "verification_class": _vclass.resolve(sfm),
             "depends_on_steps": sfm.get("depends_on_steps") or [],
             "exit_criteria": sfm.get("exit_criteria") or [],
             "trust_level": (sfm.get("trust_level")
@@ -2565,7 +2827,15 @@ def action_bootstrap(activation_uid: str, contract_input_path: str | None, dry_r
             f"Bootstrap refused — ship/close steps have empty exit_criteria (v1.62 B2): "
             f"{hollow_gate_steps}. Populate exit_criteria DSL on these steps before bootstrapping. "
             f"A pipeline with unspecified close criteria cannot be verified — it will fail at "
-            f"verify-step and cannot reach workflow_complete."
+            f"verify-step and cannot reach workflow_complete. "
+            # argus-a187's ruling on f015aee4cdd5 item 2: keep B2 WIDE, and name the cure,
+            # "because the next fixture author will hit exactly what you hit". A step that
+            # declares nothing is a gate by default now, so the commonest cause of this
+            # refusal is a step that was never meant to be verified at all.
+            f"NOTE: a step that declares no `verification_class` is verification-gated BY "
+            f"DEFAULT (f015aee4cdd5 item 2) — so if one of these was never meant to be "
+            f"verified, declare `verification_class: false` on it rather than inventing "
+            f"exit_criteria for it."
         )
 
     # Prompt user for the four contract questions
@@ -2764,6 +3034,10 @@ def action_bootstrap(activation_uid: str, contract_input_path: str | None, dry_r
 
 See `run.jsonl` in the run folder for the full event log; `run.state.json` for derived current state.
 """
+    # f015f19b6aa0: never re-author over a body somebody wrote. See the helper.
+    body, _preserve_warns = body_preserving_rewrite(pipeline_run_uid, body)
+    for _w in _preserve_warns:
+        print(f"[WARN] {_w}", file=sys.stderr)
     write_vault_entry(pipeline_run_uid, pr_frontmatter, body)
 
     # Seed run-folder files
@@ -3388,8 +3662,8 @@ def action_step_start(activation_uid: str, step_uid: str, actor: str, dry_run: b
             raise ContractError(
                 f"--deliberate refused: run {_run_uid_ds} carries an active "
                 f"package_frozen, and the freeze closed this release's evidence set. "
-                f"Supersede the package first (tropo-supersede-release-package.py), "
-                f"start the step, then re-freeze.")
+                f"The tools that superseded and re-froze a package were retired with the old release path (dev-spec f015578a82ba), "
+                f"so a frozen run's evidence set cannot be reopened.")
     if deliberate and not deliberate_start:
         raise ContractError(
             f"--deliberate applies only to a step that is NOT APPLICABLE under this "
@@ -3521,7 +3795,7 @@ def action_step_complete(activation_uid: str, step_uid: str, artifact_links: lis
     # those earn their AC7 receipt through verify-step. Refusing here leaves the
     # journal untouched ("nothing was completed" is then literally true).
     if (execution_mode in ("agent", "human") or str(evidence_ref or "").strip()) \
-            and decl.get("verification_class", True):
+            and _vclass.resolve(decl):
         from lib import release_verify as _rv_vct
         if _rv_vct.instrument_for_node(step_uid) is not None:
             raise ContractError(
@@ -3540,7 +3814,7 @@ def action_step_complete(activation_uid: str, step_uid: str, artifact_links: lis
     _ac7_ref = str(evidence_ref or "").strip()
     _ac7_verdict = None
     if (execution_mode in ("agent", "human") or _ac7_ref) \
-            and not decl.get("verification_class", True):
+            and not _vclass.resolve(decl):
         from lib import release_verify as _rv_sc
         if _rv_sc.instrument_for_node(step_uid) is not None:
             if execution_mode in ("agent", "human") and not _ac7_ref:
@@ -3744,24 +4018,45 @@ def action_step_complete(activation_uid: str, step_uid: str, artifact_links: lis
             and data.get("verification_command_exit_code") is not None):
         _cmd_verdict = str(data.get("natural_verdict") or "fail")
         _f = data.get("verification_receipt_forensics") or {}
+        # AC11 (§352): a passing command may not claim coverage of criteria it never
+        # read. This branch used to record ONE per_criterion entry — the command —
+        # and stamp exit_criteria_coverage 1.0 on pass, whatever the step declared.
+        # A step declaring `graph: work-chain/1 activation` therefore produced a
+        # receipt asserting full coverage having evaluated none of its criteria, and
+        # every downstream reader believed it. Absence would have been recoverable;
+        # the false claim of coverage is what lets a broken chain ship.
+        #
+        # The declared criteria are now evaluated through the SAME obligation path
+        # every other caller uses (`evaluate_criterion` -> `resolve_obligation`), and
+        # coverage is counted from what was actually evaluated.
+        _cmd_entry = {
+            "criterion": f"verification_command: {verification_command}",
+            "verdict": _cmd_verdict,
+            "rationale": f"exit={data.get('verification_command_exit_code')}; "
+                         f"stdout={data.get('verification_command_stdout_tail')}",
+        }
+        _declared = list(decl.get("exit_criteria") or [])
+        _per_criterion = [_cmd_entry]
+        if _declared:
+            _ctx_cmd = build_run_context_uids(pr, activation_uid)
+            _per_criterion += _evaluate_criteria_with_obligations(
+                _declared, _ctx_cmd, build_snapshot(_declared, _ctx_cmd), events, state,
+                decls, activation_uid, consumer_step=step_uid)
+        _total = len(_per_criterion)
+        _passes = sum(1 for p in _per_criterion if p.get("verdict") == "pass")
         ev_cmd_receipt = make_event(
             "verification_receipt", actor, step=step_uid,
             trace_id=activation_uid, parent_span_id=ev["span_id"],
-            data={
+            data=stamp_tested_tree({
                 "verifier_role_resolved": "verification_command",
                 "verdict": _cmd_verdict,
-                "per_criterion": [{
-                    "criterion": f"verification_command: {verification_command}",
-                    "verdict": _cmd_verdict,
-                    "rationale": f"exit={data.get('verification_command_exit_code')}; "
-                                 f"stdout={data.get('verification_command_stdout_tail')}",
-                }],
-                "rubric_scores": {"exit_criteria_coverage": 1.0 if _cmd_verdict == "pass" else 0.0},
+                "per_criterion": _per_criterion,
+                "rubric_scores": {"exit_criteria_coverage": (_passes / _total) if _total else 0.0},
                 "overall_rationale": f"verification_command (in-transaction, step-complete): {_cmd_verdict}",
                 "forensics": {k: _f[k] for k in (
                     "command", "cwd", "output_sha256", "started_at",
                     "finished_at", "runtime_version") if k in _f},
-            })
+            }, subject=f"step {step_uid!r} (verification_command)"))
         append_event(run_folder, ev_cmd_receipt)
         from lib import release_verify as _rv_cmd
         if _rv_cmd.instrument_for_node(step_uid) is not None:
@@ -3773,7 +4068,7 @@ def action_step_complete(activation_uid: str, step_uid: str, artifact_links: lis
     # E2 fix (v1.53): verification_class:false steps are terminal at completed.
     # Auto-emit verification_receipt verdict:pass — no separate verify-step required.
     # Option b per V52 lean: completed IS the verified state when no verification gate exists.
-    if not decl.get("verification_class", True):
+    if not _vclass.resolve(decl):
         # vc-conditional (v1.63 Argus A92 GO event 812): B1 (empty-criteria FAIL) gates
         # vc:true steps only. vc:false steps auto-receipt pass regardless of criteria —
         # they have no verification gate, so criteria are not a ship-condition for them.
@@ -3786,13 +4081,13 @@ def action_step_complete(activation_uid: str, step_uid: str, artifact_links: lis
         )
         ev_receipt = make_event("verification_receipt", actor, step=step_uid,
                                 trace_id=activation_uid, parent_span_id=ev["span_id"],
-                                data={
+                                data=stamp_tested_tree({
                                     "verifier_role_resolved": "same-as-executor",
                                     "verdict": auto_verdict,
                                     "per_criterion": [],
                                     "rubric_scores": {"exit_criteria_coverage": 1.0 if auto_criteria else 0.0},
                                     "overall_rationale": auto_rationale,
-                                })
+                                }, subject=f"step {step_uid!r} (verification_class:false auto-receipt)"))
         append_event(run_folder, ev_receipt)
         # Metis ruling, emission half: the derived verdict (computed before any
         # writes) becomes the AC7 receipt. emit_release_verification_receipt is
@@ -4110,8 +4405,22 @@ def action_verify_step(activation_uid: str, step_uid: str, actor: str,
                         "verdict": cmd_verdict,
                         "rationale": f"exit={_exec['exit_code']}; stdout={_exec['stdout_tail']}",
                     }]
-                    total = 1
-                    passes = 1 if cmd_verdict == "pass" else 0
+                    # AC11 (§352), SECOND SITE. verify-step's command branch carried the
+                    # identical defect to step-complete's: `total = 1` with only the
+                    # command in per_criterion, so a passing command stamped
+                    # exit_criteria_coverage 1.0 no matter what the step declared.
+                    # AC11's tests drive step-complete only, so curing that one alone
+                    # would have left this one green-and-wrong — one fact, two readers,
+                    # one updated (f015b0d1834b). Found by reading the sibling, not by a
+                    # failing test.
+                    _declared_vs = list(decl.get("exit_criteria") or [])
+                    if _declared_vs:
+                        _ctx_vs = build_run_context_uids(pr, activation_uid)
+                        per_criterion += _evaluate_criteria_with_obligations(
+                            _declared_vs, _ctx_vs, build_snapshot(_declared_vs, _ctx_vs),
+                            events, state, decls, activation_uid, consumer_step=step_uid)
+                    total = len(per_criterion)
+                    passes = sum(1 for p in per_criterion if p.get("verdict") == "pass")
                     data = {
                         "verifier_role_resolved": "verification_command",
                         "verdict": cmd_verdict,
@@ -4130,11 +4439,11 @@ def action_verify_step(activation_uid: str, step_uid: str, actor: str,
                         criteria, ctx, snapshot, events, state, decls,
                         activation_uid, consumer_step=step_uid,
                     )
-                    verdict = "pass"
-                    if any(p["verdict"] == "error" for p in per_criterion):
-                        verdict = "error"
-                    elif any(p["verdict"] == "fail" for p in per_criterion):
-                        verdict = "fail"
+                    # f0153d5c0e74 AC6: only pass is a pass. This roll-up began at
+                    # "pass" and demoted only on error/fail, so blind or vacuous read
+                    # green. The one roll-up lives in lib/verification_receipt.
+                    from lib import verification_receipt as _vr
+                    verdict = _vr.rollup(per_criterion)
                     total = len(per_criterion)
                     passes = sum(1 for p in per_criterion if p["verdict"] == "pass")
                     skip_carried = sum(
@@ -4177,24 +4486,11 @@ def action_verify_step(activation_uid: str, step_uid: str, actor: str,
             f"step {step_uid!r}: would emit verification_receipt "
             f"verdict={data.get('verdict', 'unknown')!r} ({data.get('overall_rationale', '')})"
         )
-    # Provenance (2026-08-21, Metis G109, supersession pilot): this receipt is a
-    # PROVENANCE_BEARING event the terminal requires a tested_commit_sha on, but the
-    # criteria/natural-verdict path never stamped one — only _run_verification_command
-    # forensics did. A vc:false step therefore ALWAYS poisoned its run at the terminal,
-    # and the terminal's own cure ("re-run on a clean tree") could not work. Bind the
-    # same tree identity here; WARN-never-invent when unbindable (deb77758).
-    from lib import tested_tree as _tt_vs
-    _identity_vs = _tt_vs.bind_execution(
-        _tt_vs.read_tree_identity(VAULT_ROOT), _tt_vs.read_tree_identity(VAULT_ROOT))
-    if _identity_vs.is_bindable:
-        data["tested_commit_sha"] = _identity_vs.commit_sha
-        data["tested_tree_state"] = _identity_vs.state
-    else:
-        data["tested_tree_state"] = _identity_vs.state
-        data["tested_tree_detail"] = _identity_vs.detail
-        print(f"[WARN] verification receipt for step {step_uid!r} carries NO "
-              f"tested_commit_sha ({_identity_vs.state}: {_identity_vs.detail}). "
-              "Cure: commit, then amend + re-verify on a clean tree.", file=sys.stderr)
+    # Provenance (2026-08-21, Metis G109, supersession pilot; factored into
+    # stamp_tested_tree 2026-09-19, talos-t86, f015aee4cdd5). This was the ONE site
+    # that stamped, and the block's own comment named the vc:false case it did not
+    # reach. It is now one helper called by all five emit sites.
+    data = stamp_tested_tree(data, subject=f"step {step_uid!r} (verify-step)")
     ev = make_event("verification_receipt", actor, step=step_uid,
                     trace_id=activation_uid, parent_span_id=parent, data=data)
     append_event(run_folder, ev)
@@ -4925,10 +5221,11 @@ def action_reopen_step(activation_uid: str, step_uid: str, actor: str,
       * ONLY from 'verified' or 'completed' -- there is a green to reopen. A
         'started' step is step-redeclare's case; 'declared' is already runnable.
       * ONLY when the run has NO active candidate: release_package.active_candidate
-        must be None, i.e. the sealed one was retired by
-        tropo-supersede-release-package.py --candidate-only --invalidate-candidate
-        <sha256> --reason "<the ruling>". A live candidate refuses, naming that
-        command. Invalidating is Mike's ruling on the record; this verb reads it.
+        must be None, i.e. the sealed one was retired on the record by a
+        tropo.release.candidate_invalidated row. The tool that wrote that row by
+        hand (`--candidate-only --invalidate-candidate`) was retired with the old
+        release path (dev-spec f015578a82ba); a live candidate refuses and says
+        so. Invalidating is Mike's ruling on the record; this verb reads it.
       * The invalidation row must be NEWER than the step's most recent
         completion: an old invalidation cannot reopen a later green.
     No green is erased: the completion and receipt rows stand; the reopen row
@@ -4961,9 +5258,9 @@ def action_reopen_step(activation_uid: str, step_uid: str, actor: str,
         raise ContractError(
             f"run {run_uid} still has an active candidate "
             f"{str(live.get('candidate_sha256') or '')[:12]}; reopen-step refuses while a "
-            f"candidate is live. Retire it on the record first: python3 "
-            f"vault/tools/tropo-supersede-release-package.py --run-dir <run> --candidate-only "
-            f"--invalidate-candidate <sha256> --reason \"<the ruling>\" --actor <who>")
+            f"candidate is live. The tool that retired a candidate on the record "
+            f"(--invalidate-candidate) was retired with the old release path "
+            f"(dev-spec f015578a82ba); this verb is kept for historical runs.")
     invalidation = _last_candidate_invalidation(events)
     if invalidation is None:
         raise ContractError(
@@ -5077,9 +5374,10 @@ def action_apply_skip(activation_uid: str, step_uid: str, actor: str, dry_run: b
                 f"run {_run_uid} already carries an active package_frozen "
                 f"({str(frozen.get('package_sha256') or '')[:12]}), and the freeze "
                 f"is what closed this release's evidence set. An excusal receipt "
-                f"appended now would disclose a row the freeze never saw. Supersede "
-                f"the package first (tropo-supersede-release-package.py), then "
-                f"apply the skip, then re-freeze.")
+                f"appended now would disclose a row the freeze never saw. The tools "
+                f"that superseded and re-froze a package were retired with the old "
+                f"release path (dev-spec f015578a82ba), so a frozen run's evidence "
+                f"set cannot be reopened.")
     if dry_run:
         return _dry_run_report("apply-skip", f"would emit step_skipped for {step_uid!r}")
     # Idempotent on the step event: a step already skipped under this chain is
@@ -5450,8 +5748,8 @@ def action_apply_policy_skip(activation_uid: str, instrument: str, actor: str,
     #: that can still move a release run's evidence asks
     #: `release_package.active_frozen_payload` first — tropo-build-release.py
     #: refuses a new `candidate_built` under a live freeze, and
-    #: tropo-supersede-release-package.py and lib/release_events.py read the
-    #: same answer. This writer was added under F1 §2 with the candidate,
+    #: the supersede tool (retired with the old release path, f015578a82ba) did and
+    #: lib/release_events.py does read the same answer. This writer was added under F1 §2 with the candidate,
     #: authority and qualification checks but without this one, so a claim-policy
     #: exclusion could be appended AFTER the freeze had already counted the
     #: receipts — disclosing a NOT APPLICABLE row the freeze never saw and the
@@ -5469,8 +5767,9 @@ def action_apply_policy_skip(activation_uid: str, instrument: str, actor: str,
             f"({str(frozen.get('package_sha256') or '')[:12]}), and the freeze "
             f"is what closed this release's evidence set. A claim-policy "
             f"exclusion appended now would disclose a row the freeze never saw. "
-            f"Supersede the package first (tropo-supersede-release-package.py), "
-            f"apply the exclusion, then re-freeze.")
+            f"The tools that superseded and re-froze a package were retired with "
+            f"the old release path (dev-spec f015578a82ba), so a frozen run's "
+            f"evidence set cannot be reopened.")
 
     from lib import release_capsule_contract as _rcc  # noqa: PLC0415
 
@@ -6604,7 +6903,7 @@ def action_terminal_verify(activation_uid: str, actor: str, dry_run: bool = Fals
                         receipt = make_event(
                             "verification_receipt", actor, step=step_id,
                             trace_id=activation_uid, parent_span_id=parent,
-                            data={
+                            data=stamp_tested_tree({
                                 "verifier_role_resolved": "terminal-revalidate",
                                 "verdict": "pass",
                                 "per_criterion": per_criterion,
@@ -6615,7 +6914,7 @@ def action_terminal_verify(activation_uid: str, actor: str, dry_run: bool = Fals
                                     "terminal-verify revalidation (d7db77d8); "
                                     f"{len(skip_bits)} criteria carried by authorized skip"
                                 ),
-                            },
+                            }, subject=f"step {step_id!r} (terminal-verify revalidation)"),
                         )
                         append_event(run_folder, receipt)
                         events.append(receipt)
@@ -6694,7 +6993,12 @@ def action_terminal_verify(activation_uid: str, actor: str, dry_run: bool = Fals
     close_ev = make_event(
         "dev_closed", actor, trace_id=activation_uid, parent_span_id=ev["span_id"],
         data={
-            "receipt_kind": "canonical-dev-close",
+            # f015d02b8a7e: the shared name. The uniqueness GUARD is
+            # deliberately not added here yet -- argus-a185's split ruling:
+            # it waits until the runtime harness proves a second close is
+            # reachable, because a guard on an unreachable path is dead code
+            # that looks like protection.
+            "receipt_kind": close_receipt.CANONICAL_RECEIPT_KIND,
             "tested_sha": tested_sha,
             "tested_commit_sha": tested_sha,
             # The identity chain, every link named on the receipt itself.
@@ -7063,6 +7367,12 @@ def _auto_bootstrap_triggered_pipeline(
 **Pipeline:** [{triggered_pipeline_uid}](../files/{triggered_pipeline_uid}.md) v{pr_fm['pipeline_version']}
 **Run folder:** `{run_folder_rel}/`
 """
+        # f015f19b6aa0 item 3: this path normally mints a fresh uid, so there is
+        # usually nothing to preserve — but "usually" is not a census answer, and
+        # a re-trigger over an existing uid would destroy exactly as bootstrap did.
+        body, _preserve_warns = body_preserving_rewrite(pr_uid, body)
+        for _w in _preserve_warns:
+            print(f"[WARN] {_w}", file=sys.stderr)
         write_vault_entry(pr_uid, pr_fm, body)
 
         (run_folder_abs / "definition.md").write_text(
@@ -7467,7 +7777,7 @@ def action_trigger_step(
     ev_receipt = make_event("verification_receipt", actor, step=step_uid,
                             trace_id=activation_uid,
                             parent_span_id=ev_completed["span_id"],
-                            data={
+                            data=stamp_tested_tree({
                                 "verifier_role_resolved": "same-as-executor",
                                 "verdict": "pass",
                                 "per_criterion": [],
@@ -7475,7 +7785,7 @@ def action_trigger_step(
                                 "overall_rationale": "trigger-step substrate writes verified: "
                                                      f"spec {triggered_spec_uid} created + "
                                                      f"activation {triggered_activation_uid} spawned",
-                            })
+                            }, subject=f"step {step_uid!r} (trigger-step)"))
     append_event(run_folder, ev_receipt)
     write_run_state_json(run_folder, pr["frontmatter"], derive_state(read_events(run_folder)), activation_uid)
 
@@ -8457,6 +8767,227 @@ def action_close_release(activation_uid: str, actor: str, receipt_sha256: str,
             "runner_close": runner_close}
 
 
+def _terminal_event_for_kind(events: list[dict]) -> dict | None:
+    """The run's own terminal event, from the ONE declared source, or None.
+
+    argus-a190's ruling on f015dfd68fa7's nine `done` RELEASE runs: derive
+    `complete` per pipeline kind through `lib/terminal_events`, and "you add no
+    list of event names anywhere, because a second list is the site that goes
+    stale". So the vocabulary is `is_terminal` and `ENDED_WITHOUT_COMPLETING`,
+    never a name written here.
+
+    `activation_superseded` ALONE NEVER YIELDS COMPLETE, and that exclusion is
+    the module's own distinction rather than a rule invented at this call site:
+    a superseded run is OVER, so "is this still running?" must count it, and it
+    FINISHED NOTHING, so "did this complete?" must not. The module also records a
+    real ordering from the corpus — `dev_closed` followed by
+    `activation_superseded` — so supersession cannot be read as abandonment
+    either. Taking the FIRST completing terminal event keeps both true.
+    """
+    for event in events:
+        if not isinstance(event, dict):
+            continue
+        name = event.get("event")
+        if (_terminal_events.is_terminal(name)
+                and name not in _terminal_events.ENDED_WITHOUT_COMPLETING):
+            return event
+    return None
+
+
+def repair_run_projection_from_receipt(activation_uid: str, actor: str,
+                                       dry_run: bool = False,
+                                       mode: str = "repair") -> dict:
+    """§384 repair AND §376 forward projection: terminal status from the receipt.
+
+    ONE FUNCTION, TWO CALLERS, WHICH IS THE CONTRACT ITSELF. §376 says every
+    closure writer shares one receipt-bound projection, and the measured defect
+    (f015dfd68fa7) was that they did not: `complete-workflow` flipped the
+    pipeline-run record 9 times out of 9, while the native close left 46 of 50 at
+    `active`. Not conditional — the native path never had this half at all.
+
+    `mode="close"` is the FORWARD fix, called by `tropo-close-dev.py` right after
+    it writes its own canonical receipt. `mode="repair"` is the backfill for runs
+    that closed weeks ago. The only difference is the provenance wording: calling
+    a live close a "repair" would put a false story in the record.
+
+    IT EMITS NO EVENT ON EITHER PATH, and that is deliberate rather than lazy.
+    `derive_state` learned the shared terminal vocabulary (lib/terminal_events),
+    so a run carrying `dev_closed` ALREADY replays to complete — only the record
+    was behind. Emitting `workflow_complete` from the native close would also
+    erase the route distinction other readers depend on ("a run closed natively
+    carries dev_closed"), and on the repair path it would be the fabricated
+    retrospective authority §384 forbids.
+
+    NOT a close. These runs closed weeks ago and their receipts are already in
+    their journals; this finishes the projection that never ran, from facts the
+    receipt already carries. It appends NO events, which is the whole point —
+    stamping a `workflow_complete` today onto a run that completed in August is
+    the "fabricated retrospective authority" §384 forbids.
+
+    That is why it is a sibling of `project_run_terminal` rather than a call to
+    it: the forward writer's transaction is indivisible BECAUSE a live close must
+    keep the record and the derived state in step. Here the derived state needs
+    nothing — `derive_state` learned the shared terminal vocabulary
+    (lib/terminal_events), so these runs already replay to complete from the
+    `dev_closed` they have carried all along. Only the record was behind.
+
+    Returns a result dict; writes nothing when `dry_run`.
+
+    A run with NO canonical close receipt is left EXACTLY as it is and reported
+    `partial` — §384's other half. That is the control: it must come out unchanged.
+    """
+    activation, pr, run_folder, events, state = load_run(activation_uid, inspection=True)
+    receipt = close_receipt.find_canonical_receipt(run_folder)
+    fm = pr["frontmatter"]
+    uid = fm.get("uid")
+
+    terminal_event = None
+    if receipt is None:
+        terminal_event = _terminal_event_for_kind(events)
+        if terminal_event is None:
+            return {"run_uid": uid, "repaired": False, "partial": True,
+                    "reason": "no canonical close receipt and no registered terminal "
+                              "event for this run's kind in its journal; nothing to "
+                              "derive a terminal projection from"}
+    if str(fm.get("status") or "") == "complete":
+        return {"run_uid": uid, "repaired": False, "partial": False,
+                "reason": "already complete; repair is idempotent"}
+
+    # Every fact below comes off the RECEIPT, never off the clock. These receipts
+    # carry no event id (measured: keys are actor/data/event/trace_id/ts), so the
+    # derivation is named by what actually exists rather than by a field the
+    # contract's wording assumed.
+    source = receipt if receipt is not None else terminal_event
+    data = source.get("data") or {}
+    closed_at = str(source.get("ts") or source.get("time") or "")
+    closed_by = str(source.get("actor") or data.get("closed_by") or "")
+    tested = str(data.get("tested_commit_sha") or data.get("tested_sha") or "")
+    was = fm.get("status")
+
+    if dry_run:
+        return {"run_uid": uid, "repaired": False, "would_repair": True,
+                "from_status": was, "closed_at": closed_at, "closed_by": closed_by}
+
+    fm["status"] = "complete"
+    if closed_at:
+        fm["completed_at"] = closed_at
+    if receipt is not None:
+        provenance = (
+            f"canonical close receipt ({close_receipt.CLOSE_EVENT}, "
+            f"receipt_kind: {close_receipt.CANONICAL_RECEIPT_KIND}) at "
+            f"{closed_at or 'unknown time'}"
+            + (f" by {closed_by}" if closed_by else "")
+            + (f", tested {tested[:12]}" if tested else "")
+        )
+    else:
+        # THE EVENT IS CITED BY WHAT IT ACTUALLY CARRIES. The ruling said "cites
+        # that event's id"; measured on the nine, these events have no `id` —
+        # their keys are actor / data / event / span_id / stage / step / ts. So
+        # the citation names the span_id, and says so, rather than printing an
+        # empty field for an id nobody writes. This is the same correction the
+        # receipt path already carries one branch above, for the same reason.
+        marker = str(terminal_event.get("span_id") or "")
+        provenance = (
+            f"registered terminal event {terminal_event.get('event')!r} "
+            f"(lib/terminal_events) at {closed_at or 'unknown time'}"
+            + (f", span_id {marker}" if marker else ", no span_id on the event")
+            + (f" by {closed_by}" if closed_by else "")
+        )
+    if mode == "close":
+        fm["projection_from"] = provenance
+        fm["projection_note"] = (
+            f"terminal status projected at the close itself, from the canonical "
+            f"receipt this close wrote; status was {was!r}. No event was appended "
+            f"— derive_state already replays this run to complete from its "
+            f"{close_receipt.CLOSE_EVENT} (f015dfd68fa7, §376)."
+        )
+    else:
+        # THE NOTE MUST NAME THE BRANCH IT CAME FROM. It said "canonical close
+        # receipt" unconditionally, and I ran it over nine RELEASE runs that have
+        # none — writing a false provenance sentence into nine governed records
+        # beside a `projection_repaired_from` that correctly named a terminal
+        # event. One fact, two fields, and I updated only one: the family this
+        # very task exists to cure, committed by me while curing it. Caught by
+        # reading the record after the run instead of trusting the summary.
+        source_phrase = ("the run's canonical close receipt" if receipt is not None
+                         else f"the run's registered terminal event "
+                              f"{terminal_event.get('event')!r}")
+        fm["projection_repaired_from"] = provenance
+        fm["projection_repaired_note"] = (
+            f"projection repaired from {source_phrase}; status was "
+            f"{was!r}. The close itself is unchanged and no event was appended "
+            f"(f015dfd68fa7, §384)."
+        )
+    fm["modified"] = TODAY
+    fm["modified_by"] = SCRIPT_NAME
+    write_vault_entry(uid, fm, pr["body"])
+    from lib import projection_refresh as _projection_refresh
+    warns = _projection_refresh.freshen([uid], studio_root=VAULT_ROOT)
+    return {"run_uid": uid, "repaired": True, "from_status": was,
+            "closed_at": closed_at, "closed_by": closed_by, "warns": warns}
+
+
+def project_run_terminal(pr: dict, run_folder, activation_uid: str, actor: str,
+                         events: list[dict], *, parent=None) -> tuple:
+    """§328/§376 — the ONE receipt-bound projection of a run's terminal state.
+
+    Returns `(workflow_complete_event, status_changed_event, run_frontmatter, warns)`.
+
+    WHY THIS IS ONE FUNCTION AND NOT THREE STEPS A CALLER SEQUENCES
+    ---------------------------------------------------------------
+    "Run status" is TWO surfaces, not one (argus-a188, 2026-09-19, checking this
+    extraction before it was written):
+
+      * the governed record's `fm["status"]` — a DIRECT WRITE
+      * `run.state.json`'s `run_status` — DERIVED, by replaying the event stream
+
+    They agreed only because all three gestures lived inside
+    `action_complete_workflow` and fired together. A close route that took half of
+    this — the frontmatter write without both events — would leave the record
+    reading `complete` while the derived state replays to `active`, and because
+    run.state.json is rebuilt FROM the stream it would disagree again on every
+    rebuild, not once. So the unit is the whole transaction, in this order, and no
+    caller can take part of it.
+
+    WHAT IT CURES
+    -------------
+    Measured over this Studio's 215 run journals (f015dfd68fa7): every run closed
+    through `complete-workflow` flipped its record to `complete` — 9 of 9 — while
+    the native `dev_closed` route left 46 of 50 at `active`. §376 requires every
+    closure writer to share one receipt-bound projection; there was exactly one
+    writer, on one route, and the other routes never reached it. This is that
+    writer, extracted so they can.
+
+    THE REFRESH IS PART OF THE TRANSACTION (§322, AC6)
+    --------------------------------------------------
+    The runtime carried no index refresh of any spelling, so a close wrote
+    governed source and left the projection stale with nothing downstream to fix
+    it. It now refreshes through the SAME shared helper the native closer uses
+    (`lib/projection_refresh`), rather than growing a second copy of that warn
+    text. Source success is never undone by a refresh failure: warns are returned
+    for the caller to print, never raised.
+    """
+    ev = make_event("workflow_complete", actor,
+                    trace_id=activation_uid, parent_span_id=parent,
+                    data={"terminal_state": "complete",
+                          "final_verifier_findings_ref": find_event_span(events, "verifier_findings")})
+    append_event(run_folder, ev)
+    status_ev = make_event("status_changed", actor,
+                           trace_id=activation_uid, parent_span_id=ev["span_id"],
+                           data={"status": "complete"})
+    append_event(run_folder, status_ev)
+    # Flip pipeline-run frontmatter status active -> complete
+    fm = pr["frontmatter"]
+    fm["status"] = "complete"
+    fm["completed_at"] = now_iso()
+    fm["modified"] = TODAY
+    fm["modified_by"] = SCRIPT_NAME
+    write_vault_entry(fm["uid"], fm, pr["body"])
+    from lib import projection_refresh as _projection_refresh
+    warns = _projection_refresh.freshen([fm.get("uid")], studio_root=VAULT_ROOT)
+    return ev, status_ev, fm, warns
+
+
 def action_complete_workflow(activation_uid: str, actor: str, dry_run: bool = False) -> str:
     activation, pr, run_folder, events, state = load_run(activation_uid, dry_run=dry_run)
 
@@ -8547,17 +9078,15 @@ def action_complete_workflow(activation_uid: str, actor: str, dry_run: bool = Fa
             criteria, ctx, snapshot, events, state, decls,
             activation_uid, consumer_step=step_uid,
         )
-        verdict = "pass"
-        if any(p["verdict"] == "error" for p in per_criterion):
-            verdict = "error"
-        elif any(p["verdict"] == "fail" for p in per_criterion):
-            verdict = "fail"
+        # f0153d5c0e74 AC6: the same one roll-up as verify-step, never a second copy.
+        from lib import verification_receipt as _vr
+        verdict = _vr.rollup(per_criterion)
         total = len(per_criterion)
         passes = sum(1 for p in per_criterion if p["verdict"] == "pass")
         receipt_ev = make_event(
             "verification_receipt", actor, step=step_uid,
             trace_id=activation_uid, parent_span_id=None,
-            data={
+            data=stamp_tested_tree({
                 "verifier_role_resolved": "engine-recomputed-at-close",
                 "verdict": verdict,
                 "per_criterion": per_criterion,
@@ -8566,7 +9095,7 @@ def action_complete_workflow(activation_uid: str, actor: str, dry_run: bool = Fa
                     f"B3-extension: engine-recomputed at workflow_complete (replaced agent-written "
                     f"natural_verdict; {passes}/{total} criteria pass) (Argus A91 2026-06-01)"
                 ),
-            }
+            }, subject=f"step {step_uid!r} (engine-recomputed at workflow_complete)")
         )
         if not dry_run:
             append_event(run_folder, receipt_ev)
@@ -8643,22 +9172,10 @@ def action_complete_workflow(activation_uid: str, actor: str, dry_run: bool = Fa
         )
 
     parent = find_event_span(events, "human_signoff") or (events[-1]["span_id"] if events else None)
-    ev = make_event("workflow_complete", actor,
-                    trace_id=activation_uid, parent_span_id=parent,
-                    data={"terminal_state": "complete",
-                          "final_verifier_findings_ref": find_event_span(events, "verifier_findings")})
-    append_event(run_folder, ev)
-    status_ev = make_event("status_changed", actor,
-                            trace_id=activation_uid, parent_span_id=ev["span_id"],
-                            data={"status": "complete"})
-    append_event(run_folder, status_ev)
-    # Flip pipeline-run frontmatter status active -> complete
-    fm = pr["frontmatter"]
-    fm["status"] = "complete"
-    fm["completed_at"] = now_iso()
-    fm["modified"] = TODAY
-    fm["modified_by"] = SCRIPT_NAME
-    write_vault_entry(fm["uid"], fm, pr["body"])
+    ev, status_ev, fm, _refresh_warn = project_run_terminal(
+        pr, run_folder, activation_uid, actor, events, parent=parent)
+    for _w in _refresh_warn:
+        print(f"[WARN] {_w}", file=sys.stderr)
     # v1.47.0.1 fix-on-see (argus-a76 2026-05-20 per inbox note c3b8a7e1):
     # Also close the v1.4-shape activation entry pipeline-activate.py wrote.
     # Pre-fix: pipeline-runtime activation entries accumulated as status:active
@@ -9502,6 +10019,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("resume-from-log")
 
+    sub.add_parser("repair-projection",
+                   help="§384: finish the terminal projection from an EXISTING canonical "
+                        "close receipt. Appends no events; a run without a receipt is "
+                        "left unchanged and reported partial.")
+
     ms = sub.add_parser("mark-superseded")
     ms.add_argument("--superseded-by", required=True)
     ms.add_argument("--supersession-reason", required=True,
@@ -9622,7 +10144,7 @@ def main() -> int:
                 "this message is checked by a test that reads every flag it "
                 "names against this tool's --help, and prose about a dead flag "
                 "is indistinguishable from an instruction to use one -- the same "
-                "reasoning tropo-release.py::cmd_fire gives for not naming its "
+                "reasoning the release facade's cmd_fire gave for not naming its "
                 "own retired refusal code.)",
                 file=sys.stderr,
             )
@@ -9643,6 +10165,10 @@ def main() -> int:
                 dry_run=args.dry_run,
             )
             print(json.dumps(result) if not args.json else json.dumps(result))
+        elif action == "repair-projection":
+            result = repair_run_projection_from_receipt(args.activation_uid, actor,
+                                                        dry_run=args.dry_run)
+            print(json.dumps(result) if args.json else result)
         elif action == "complete-workflow":
             result = action_complete_workflow(args.activation_uid, actor, dry_run=args.dry_run)
             print(result if not args.json else json.dumps({"result": result}))

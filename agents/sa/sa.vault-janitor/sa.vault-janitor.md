@@ -115,15 +115,21 @@ Check every ceiling-governed file against its hard limit. Archive proactively wh
 
 ---
 
-## Task 3 — Recycle Bin Report
+## Task 3 — Recycle Bin Report + Ruled Retention Purge
 
 Read `recycle/`. List all contents (files and subfolders, excluding `README.md`).
 
 - Empty (only README): note "Empty — nothing to report"
 - Files present: list each with size
-- More than 10 items: emit a `tropo.broadcast.crew` event (category: ops): `[vault-janitor] BULLETIN | Recycle bin has [N] items. Manual cleanup recommended.` — see §Event-Log Posting below
+- **The bulletin fires ONLY if the purge below FAILS** (nonzero exit / error output): `[vault-janitor] BULLETIN | Recycle-bin retention purge FAILED: <error>`. The old >10-item count bulletin is RETIRED by the ruling — a working policy makes the count warning noise.
 
-**Do not delete anything.** Report only.
+**Retention purge (Mike's ruling 2026-09-18, task f01537f20602 — supersedes the old blanket "do not delete anything" for the BIN ONLY):** at every run, execute the ruled policy —
+
+```bash
+python3 vault/tools/tropo-recycle-purge.py --apply
+```
+
+30-day window, **git-backed files only** (the tool refuses anything whose bytes exist nowhere in git history and names every keep and every purge in its output). Report the tool's summary counts (purged / kept-unbacked / kept-in-window) in your record. `vault/files/` soft-deletes remain exactly as before: tropo-recycle.py only, never rm — this purge touches the bin's own expiry, nothing else.
 
 ---
 

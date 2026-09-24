@@ -619,7 +619,6 @@ class TheScorecardHasExactlyOneProducer(unittest.TestCase):
     """
 
     PUBLISH = TOOLS / "tropo-publish-release.py"
-    ORCHESTRATOR = TOOLS / "tropo-release.py"
 
     def test_the_publisher_does_not_write_a_scorecard(self) -> None:
         source = self.PUBLISH.read_text(errors="replace")
@@ -634,16 +633,19 @@ class TheScorecardHasExactlyOneProducer(unittest.TestCase):
             "the orchestrator produced",
         )
 
-    def test_only_the_orchestrator_builds_a_scorecard(self) -> None:
-        """One producer, corpus-wide. A second builder anywhere re-opens this."""
+    def test_no_tool_builds_a_scorecard_now(self) -> None:
+        """It was `test_only_the_orchestrator_builds_a_scorecard`: ONE producer, corpus-wide.
+        That producer, the release facade, was deleted with the old release path
+        (2026-09-20, f015578a82ba), so the count is ZERO. A builder appearing anywhere
+        re-opens exactly what this pinned, and still turns it red."""
         builders = []
         for path in sorted(TOOLS.glob("*.py")):
             text = path.read_text(errors="replace")
             if "build_scorecard(" in text and "def build_scorecard" not in text:
                 builders.append(path.name)
         self.assertEqual(
-            builders, [self.ORCHESTRATOR.name],
-            f"exactly one tool may build a scorecard; found: {builders}",
+            builders, [],
+            f"no tool builds a scorecard since its one producer was deleted; found: {builders}",
         )
 
 if __name__ == "__main__":

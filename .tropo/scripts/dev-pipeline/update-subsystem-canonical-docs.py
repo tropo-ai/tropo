@@ -76,6 +76,8 @@ def _extract_stream_ids(streams_field: list) -> list[str]:
 
 # The 7 valid subsystem hub UIDs (children of aae9a37b tropo-subsystems root).
 # Source-of-truth: collections/subsystem-hubs.collection.md + capsule v1.4.
+#: FALLBACK ONLY since f01556f4e389 — seven hubs, hand-kept, three short of the
+#: live set. live_hub_uids() is the reader; this is the floor if it cannot run.
 HUB_UIDS: frozenset[str] = frozenset({
     "8dd772a0",  # tropo-governance
     "dbc1cbbf",  # tropo-rendering
@@ -85,6 +87,48 @@ HUB_UIDS: frozenset[str] = frozenset({
     "1aba710c",  # tropo-library
     "f87e33f0",  # tropo-documentation
 })
+
+
+def live_hub_uids(vault_root: Path) -> frozenset:
+    """The hub set DERIVED from the capsule field, not a hand-kept list.
+
+    f01556f4e389 (metis-g145): the constant below hard-codes seven hubs. A hub is
+    whatever declares subsystem_name, and ten are live today, so 3a207ed3
+    tropo-link, 952f3aa3 tropo-test-harness and 58722bdf import-primitive were
+    invisible to the release final step. A hand-kept copy of a fact the substrate
+    already declares is this Studio dominant defect, and the release own last
+    step was carrying one.
+
+    state: archived is the discriminator. Eleven entries declare a subsystem_name
+    and b8daa232 tropo-boot-system-archived is archived, which is exactly the
+    difference between eleven and the ten that are live.
+
+    Falls back to the constant ONLY if the derivation yields nothing, and says so.
+    An empty hub set would make every subsystem read as untouched, which is the
+    subsystems_touched empty-list failure of v1.93 and v1.94 that this step exists
+    to prevent.
+    """
+    found = set()
+    files_dir = vault_root / "vault" / "files"
+    if files_dir.is_dir():
+        for f in files_dir.glob("*.md"):
+            try:
+                fm, _, _ = parse_frontmatter(f)
+            except StepError:
+                continue
+            if not fm.get("subsystem_name"):
+                continue
+            if str(fm.get("state") or "").strip().lower() == "archived":
+                continue
+            uid = str(fm.get("uid") or "").strip()
+            if uid:
+                found.add(uid)
+    if not found:
+        print("[WARN] no subsystem_name entries resolved; falling back to the "
+              "hard-coded hub list. An empty hub set reads as no subsystem "
+              "touched, which is the defect this step exists to prevent.")
+        return HUB_UIDS
+    return frozenset(found)
 
 
 class StepError(Exception):
@@ -312,6 +356,23 @@ def find_vault_entry(uid: str, vault_root: Path) -> Path:
                 _UID_PATH_CACHE[uid] = candidate_file
                 return candidate_file
 
+    # GOVERNED TOOLS ARE .py AND THIS RESOLVER WAS .md-ONLY BY CONSTRUCTION
+    # (f01556f4e389). A tool declares its uid inside its module docstring, so
+    # parse_frontmatter cannot see it and the last-resort glob below only ever
+    # looks at .md. 16 of v1.100 22 capabilities are tools, so the release
+    # stopped at its own final step. This is the reader side of that fact.
+    for tool_dir in (vault_root / "vault" / "tools",
+                     vault_root / ".tropo" / "scripts"):
+        if not tool_dir.is_dir():
+            continue
+        for candidate_file in tool_dir.glob("**/*.py"):
+            if not candidate_file.is_file():
+                continue
+            fm = docstring_frontmatter(candidate_file)
+            if fm and fm.get("uid") == uid:
+                _UID_PATH_CACHE[uid] = candidate_file
+                return candidate_file
+
     # Last-resort: glob across the entire studio for any .md with matching
     # frontmatter UID. Slow but correct. Caps cost via the cache above.
     for candidate_file in vault_root.glob("**/*.md"):
@@ -332,6 +393,43 @@ def find_vault_entry(uid: str, vault_root: Path) -> Path:
     raise StepError(2, f"UID {uid} not found in vault/files/ or known kernel directories under {vault_root}")
 
 
+def docstring_frontmatter(file_path: Path):
+    """The YAML block inside a .py module docstring, or None.
+
+    A governed tool declares its identity in its module docstring, fenced by a
+    YAML block, rather than at the top of the file. parse_frontmatter requires
+    the FILE to begin with the fence, so that form is invisible to it and to
+    every scan built on it (f01556f4e389).
+
+    Read-only and failure-tolerant: a tool whose docstring is malformed is
+    skipped, never raised on, because one bad tool must not stop a release from
+    resolving the other twenty-one.
+    """
+    # NO BYTE CAP, AND THE CAP IS WHY THIS COMMENT EXISTS. The first cut read only
+    # the leading 4096 bytes. tropo-emit-event.py closes its fence at char 13040 and
+    # tropo-precompact-snapshot.py at 4121, so both returned "no frontmatter" while
+    # declaring a perfectly good uid, and the cured resolver still reported 20/22
+    # instead of 22/22. A truncating reader that reports absence is the exact defect
+    # that cost metis-g144 a measurement this morning, and I shipped one into the
+    # cure for it on the same day. Read the file; a governed tool is small enough.
+    try:
+        head = file_path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    fence = '---'
+    start = head.find(fence + "\n")
+    if start == -1:
+        return None
+    end = head.find("\n" + fence, start + 4)
+    if end == -1:
+        return None
+    try:
+        fm = yaml.safe_load(head[start + 4:end])
+    except yaml.YAMLError:
+        return None
+    return fm if isinstance(fm, dict) else None
+
+
 def parse_frontmatter(file_path: Path) -> tuple[dict, str, str]:
     """Returns (frontmatter_dict, frontmatter_raw_text, body)."""
     text = file_path.read_text(encoding="utf-8")
@@ -350,6 +448,42 @@ def parse_frontmatter(file_path: Path) -> tuple[dict, str, str]:
     except yaml.YAMLError as e:
         raise StepError(2, f"invalid YAML frontmatter in {file_path}: {e}")
     return fm, fm_raw, body
+
+
+def capability_frontmatter(cap_uid: str, cap_path: Path) -> dict:
+    """The frontmatter of a resolved capability, whatever KIND of file it lives in.
+
+    f01556f4e389 second half. `find_vault_entry` was cured to resolve tool uids
+    (argus-a192, b60ae2e16) and resolves all 23 of v1.100's capabilities. `run()`
+    then hands the same list to `build_member_of_map`, which read every one with
+    `parse_frontmatter` — and that requires the FILE to begin with `---`. A
+    governed tool declares its identity inside its module docstring, so the first
+    tool raised `no frontmatter in vault/tools/tropo-lock-dev-spec.py` and the
+    release pipeline stopped at its own last step.
+
+    NO SECOND DIALECT, which is the hazard metis-g145 named when she assigned
+    this. Both readers already exist in this file and neither is changed: `.md`
+    keeps `parse_frontmatter`, `.py` uses `docstring_frontmatter`, the same
+    function `find_vault_entry` uses to RESOLVE the tool a moment earlier. One
+    fact, one reader, and the resolver and the edge-reader can no longer disagree
+    about what a tool's identity is.
+
+    A `.py` that resolved but whose frontmatter will not parse RAISES rather than
+    returning empty. Resolution matched a uid inside that same block, so an
+    unreadable block here is a genuine inconsistency, and reporting it as "no
+    hub edges" would be the vacuity direction — a capability silently dropped
+    from the derivation looks exactly like one that declares no hub.
+    """
+    if cap_path.suffix == ".py":
+        fm = docstring_frontmatter(cap_path)
+        if fm is None:
+            raise StepError(
+                2, f"capability {cap_uid} resolved to {cap_path}, whose docstring "
+                   f"frontmatter did not parse; resolution matched a uid inside it, "
+                   f"so this is an inconsistency, not an absence")
+        return fm
+    fm, _, _ = parse_frontmatter(cap_path)
+    return fm
 
 
 def build_member_of_map(capabilities: list[str], vault_root: Path) -> dict[str, list[str]]:
@@ -376,7 +510,7 @@ def build_member_of_map(capabilities: list[str], vault_root: Path) -> dict[str, 
     result: dict[str, list[str]] = {}
     for cap_uid in capabilities:
         cap_path = find_vault_entry(cap_uid, vault_root)
-        fm, _, _ = parse_frontmatter(cap_path)
+        fm = capability_frontmatter(cap_uid, cap_path)
         edges: list[str] = []
         for field in ("member_of", "subsystem_hub"):
             value = fm.get(field) or []

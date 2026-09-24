@@ -39,7 +39,6 @@ from lib import release_package  # noqa: E402
 
 BUILD = TOOLS / "tropo-build-release.py"
 CBOX = TOOLS / "tropo-build-candidate-box.py"
-RUNNER = TOOLS / "tropo-release-run.py"
 LANE = STUDIO / ".github" / "workflows" / "candidate.yml"
 
 
@@ -507,12 +506,6 @@ class TheWiring(unittest.TestCase):
         leaks = sorted((name, read_after[name]) for name in only_inside if name in read_after)
         self.assertEqual(leaks, [], f"read after the guard but bound only inside it: {leaks}")
 
-    def test_the_walker_passes_the_directory_only_when_given(self):
-        src = RUNNER.read_text(encoding="utf-8")
-        self.assertIn('"--candidate-box", default=None,', src)
-        self.assertIn("candidate_box: Optional[Path] = None", src)
-        self.assertIn('sys.argv += ["--reuse-candidate-box", str(ctx.candidate_box)]', src)
-        self.assertIn("candidate_box=Path(args.candidate_box) if args.candidate_box else None", src)
 
     def test_the_lane_verifies_the_builders_seal_and_never_reseals(self):
         """Argus A180 (defect f01550956a98): the builder's seal is the only seal. The lane

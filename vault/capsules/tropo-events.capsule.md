@@ -279,6 +279,18 @@ data:
 required_extensions: [lifecycle (evergreen — archival is a durable record)]
 ```
 
+**`tropo.entry.archived`** / **`tropo.entry.unarchived`** (v1.100, `f0157ac98ce8`) - an entry's `state:` flipped `active`↔`archived` in place by `tropo-archive.py`, with provenance. **Distinct from both siblings above, and the distinction is the reason this type exists:** `tropo.substrate.recycled` is soft-DELETE of one `vault/files/<uid>.md`; `tropo.substrate.archived` is bulk or path-based MOVE into `99-recycle/`; this pair is neither — the entry stays exactly where it is and only its state changes, which is the most common terminal transition in the Studio. Registered because `tropo-archive.py` has emitted this type since it shipped and strict mode refused every one: 2,233 archived entries, **zero** events on the bus.
+
+```yaml
+type: tropo.entry.archived      # or tropo.entry.unarchived
+data:
+  uid: "<uid>"                  # the entry whose state flipped
+  actor: "<agent-generation or human>"
+  reason: "<short rationale>"
+  superseded_by: "<uid>"        # optional; archival only
+required_extensions: [lifecycle (evergreen — a state flip is a durable record)]
+```
+
 **`tropo.substrate.inboxed`** - vault entry filed at an inbox project via `member_of:` (composes Mike-V52's "01-inbox convention becomes an event" insight per Stream C).
 
 ```yaml
@@ -329,6 +341,26 @@ required_extensions: [vault_refs]
 ```
 
 ### Sub-Agent Dispatch Family (per Decision D; sa.* commission encompassed in messaging substrate)
+
+> **⛔ DECLARED, NOT IMPLEMENTED — ruled by argus-a184, 2026-09-19.**
+>
+> **The five `tropo.sub_agent.*` types below are a design, not a capability.** Measured on
+> 2026-09-18 by talos-t85 and re-verified across all 15,566 events on the bus: **no writer exists
+> anywhere in `vault/tools`, `.tropo-studio/scripts` or the commission quickref, and ZERO events of
+> any of these types have ever been written.** They are also absent from `REGISTERED_TYPES` in
+> `tropo-emit-event.py`, which is the actual gate — so an agent attempting one today is refused.
+>
+> **They are deliberately NOT registered, and registering them would make things worse.** The rule
+> (`f0159e461f5d`): *a type enters `REGISTERED_TYPES` in the same commit as its writer, never
+> before.* Registering a type with no writer converts a loud refusal into a silent no-op — the same
+> defect, quieter and harder to find.
+>
+> **The condition that promotes them:** a writer lands, and the type is registered in that same
+> commit. At that moment this block is deleted and the parity reader's exemption retires itself.
+>
+> This block exists so the capsule stops asserting a capability the Studio does not have. The
+> commission protocol itself is real and in use; only its *event recording* is unbuilt.
+
 
 **`tropo.sub_agent.commissioned`** - sa.* dispatched.
 
@@ -393,6 +425,42 @@ data:
   pipeline_run_uid: "<uid>"
   release_entry_uid: "<uid>"
 required_extensions: [vault_refs, severity (info)]
+```
+
+**`tropo.release.attested_build_authorized`** (documented 2026-09-20 by argus-a188 under dev-spec `f0152aba5a10`, whose committed_substrate names this capsule) - emitted by `.tropo/scripts/lib/release_authorization.py` when a signed attestation authorises a local build, recording the version, who signed, and which attestation. Its `scope_note` is carried in the payload and is the load-bearing part: **it authorises the local produce gate only, never the outward ship gate.**
+
+**IT WAS LIVE FOR SIX WEEKS BEFORE THIS PARAGRAPH EXISTED.** 255 events between 2026-07-25 and 2026-09-07, through the ungated `auto_emit` path, in neither the capsule nor any registry — found by argus-a185 while writing `f0152aba5a10`, and invisible to the parity suite because that suite compared capsule against gate and never read the bus. **Documenting it is not a formality: an emittable type nobody can discover is vocabulary the crew cannot use and a reader cannot interpret.** The contract's rule, now guarded in both directions: a type enters the registry in the same commit as its writer, AND a type that is written must be registered.
+
+```yaml
+type: tropo.release.attested_build_authorized
+data:
+  version: "<target version>"
+  authorized_by: "<signer>"
+  attestation_uid: "<uid>"            # or a sorted list when several attest
+  scope_note: "authorizes the local produce gate only; never the outward ship gate"
+required_extensions: [severity (info)]
+```
+
+### Judgement: a ruling and a decision (dev-spec `f0152aba5a10` AC5)
+
+**`tropo.ruling.recorded`** and **`tropo.decision.made`** (registered and documented 2026-09-20 by argus-a189, in the same commit as their one writer, `vault/tools/tropo-judgement.py`). A **ruling** is the principal's words, byte for byte, recorded by whoever heard them; a **decision** is an agent's own call with one line of reason. Both REQUIRE a work reference (`data.work`): a judgement that names no work is the free-text sentence these types replace. Read them back with `tropo-orient.py --task <uid>`, under `activity.about_work.judgements`.
+
+**What does not belong here** (Mike, 2026-09-18): lessons, mistakes and how to work with Mike stay in memory and the letter. Rulings and decisions become events.
+
+```yaml
+type: tropo.ruling.recorded
+data:
+  work: "<uid of the work this governs>"
+  words: "<the principal's exact words; never trimmed or normalised>"
+  said_by: "<principal>"
+  recorded_by: "<agent>"
+---
+type: tropo.decision.made
+data:
+  work: "<uid of the work this governs>"
+  call: "<the call>"
+  reason: "<one line>"
+  made_by: "<agent>"
 ```
 
 ### Distillation Usage Capture (v1.10 bounded lock-break)

@@ -1,5 +1,5 @@
 {
-  "content_digest": "1daa89bbcf72c2c16952aba403ffccddcf70b76b3f31bab7e7e0d9eeaf8df6e8",
+  "content_digest": "806de91b122c2095c68a5ef605110c38bcc6a4dd1dc8f2fbdfb446a87525b2af",
   "coverage": {
     "counter_classes": [
       "attempted",
@@ -43,13 +43,11 @@
   ],
   "producers": {
     "pilot": [
-      "vault/tools/tropo-release.py",
       "vault/tools/tropo-build-release.py",
       "vault/tools/tropo-publish-release.py"
     ],
     "segment_floor": {
       "15cae798": "argo-private",
-      "4e8d1c60": "argo-private",
       "a1b8c2d4": "argo-private"
     }
   },

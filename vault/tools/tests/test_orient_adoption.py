@@ -1072,5 +1072,84 @@ class WarmSession(RecallFixture):
             self.assertEqual(dispatch('cache-close')['status'],'invalidated')
             self.assertEqual(dispatch('cache-lookup')['status'],'empty')
 
+class TheUnindexedSourceDiagnosticNamesItsSubject(BootFixture):
+    """f015c532bd56 — a diagnostic that named a cure and never a subject.
+
+    `tropo-orient.py --boot` returned `current_inventory_status: unavailable`
+    with one line: "new owned source is not indexed; run tropo-rebuild-index.py
+    --apply". THE NAMED CURE DID NOT CLEAR IT. Two Talos generations reported
+    `open_work: 0` on the same Mac and were each told, in good faith, that the
+    index was stale; one rebuilt 6,562 records with zero parse failures and got
+    the identical message back.
+
+    A diagnostic that prescribes a remedy which does not work is worse than no
+    diagnostic, and "unavailable" is indistinguishable, to every reader of this
+    packet, from "this agent genuinely has no work".
+
+    NOTHING EXERCISED THIS RAISE. It had no test at all, which is why it could
+    say so little and nobody noticed: a gate that has never been made to fire is
+    a gate nobody has read the output of. Both directions run here.
+    """
+
+    UID = 'abcd0777'
+
+    def plant_unindexed_work(self):
+        """An owned work record ON DISK and deliberately NOT in the index.
+
+        This is the condition the raise exists for, and it is the one a manual
+        replication on the primary tree could not reconstruct: broadened past
+        the real check's visibility narrowing, it found ZERO candidates among 60
+        owned files. So the state is built here instead of hunted there.
+        """
+        path = self.root / 'vault/files' / f'{self.UID}.md'
+        path.write_text('---\n'
+                        f'uid: {self.UID}\n'
+                        'title: Planted unindexed work\n'
+                        'type: task\nstatus: active\nstate: active\nowner: sage\n'
+                        '---\nPlanted on disk, never indexed.\n')
+        return path
+
+    def test_the_diagnostic_NAMES_THE_FILE_that_tripped_it(self):
+        clean = self.boot()
+        self.assertEqual('complete', clean['evidence']['current_boot']['current_inventory_status'],
+                         'the fixture is not clean before the plant, so nothing '
+                         'below can be attributed to it')
+
+        path = self.plant_unindexed_work()
+        tripped = self.boot()
+        blob = json.dumps(tripped)
+        self.assertIn('not indexed', blob,
+                      'the planted unindexed owned source did not trip the check '
+                      'at all — this raise has never been exercised, so that is '
+                      'a live possibility, not a fixture error')
+        self.assertIn(f'{self.UID}.md', blob,
+                      'the diagnostic fired and did NOT name the file that '
+                      'tripped it — which is the whole finding: two agents lost '
+                      'an hour to a message with a cure and no subject')
+
+        path.unlink()
+        self.assertEqual('complete',
+                         self.boot()['evidence']['current_boot']['current_inventory_status'],
+                         'removing the plant did not clear it, so the diagnostic '
+                         'is not reporting on the thing it just named')
+
+    def test_the_named_cure_is_conditional_not_asserted(self):
+        """Step 3 of the finding: do not tell an agent to run a rebuild that
+        will not help.
+
+        The message keeps the rebuild — for a genuinely unindexed record it IS
+        the cure, which is exactly this fixture — but it now says what to do when
+        the rebuild does not clear it, instead of leaving the agent to conclude
+        the Studio is broken.
+        """
+        self.plant_unindexed_work()
+        blob = json.dumps(self.boot())
+        self.assertIn('f015c532bd56', blob,
+                      'the message does not carry the finding a stuck agent '
+                      'should read')
+        self.assertIn('not the cure', blob,
+                      'the message still asserts a remedy with no escape hatch')
+
+
 if __name__ == '__main__':
     unittest.main()

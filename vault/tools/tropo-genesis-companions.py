@@ -246,7 +246,7 @@ def _append_registry_rows(
                 f"    generation-prefix: {spec['generation_prefix']}",
                 f"    path: agents/{slug}/{slug}-activation.md",
                 f"    activation-file: agents/{slug}/{slug}-activation.md",
-                f"    commissioned: {dt.date.today().isoformat()}",
+                f"    commissioned: {dt.datetime.now(dt.timezone.utc).date().isoformat()}",
                 "    created_by: studio-genesis",
             ]
         )
@@ -822,7 +822,7 @@ def genesis(
         if found:
             peers[spec["slug"]] = found["party_uid"]
 
-    today = dt.date.today().isoformat()
+    today = dt.datetime.now(dt.timezone.utc).date().isoformat()
     agent_capsule_uid = _agent_capsule_uid(root, gp)
     created_paths: list[str] = []
     pointer_updates: list[str] = []

@@ -52,10 +52,9 @@ from f1_s3_cases import ClaimSelectionLockCases  # noqa: E402
 from f1_s4_cases import ReceiptParityWriterCases  # noqa: E402
 from f1_s5_cases import PolicyOverlayCases  # noqa: E402
 from f1_s5b_cases import LegsAndProduceKeyCases  # noqa: E402
-from f1_s6_cases import FrozenPolicyCases  # noqa: E402
 from f1_s7_cases import ReleaseCompositionCases  # noqa: E402
 from f1_s9_cases import PreflightContractCases  # noqa: E402
-from f1_s13_cases import AdoptionCases, WalkerAdoptionCases  # noqa: E402
+from f1_s13_cases import AdoptionCases  # noqa: E402
 
 ALL_FOUR = set(rv.INSTRUMENTS)
 
@@ -3286,8 +3285,8 @@ class PreflightContract(PreflightContractCases, unittest.TestCase):
     """
 
 
-class ReleaseComposition(ReleaseCompositionCases, LegsAndProduceKeyCases, FrozenPolicyCases,
-                         AdoptionCases, WalkerAdoptionCases, unittest.TestCase):
+class ReleaseComposition(ReleaseCompositionCases, LegsAndProduceKeyCases,
+                         AdoptionCases, unittest.TestCase):
     """AC7, the composed path (Argus A179 r4.1 correction 3): the real lock's
     answer, bound by the real bootstrap, materialized by the real writer,
     projected by the engine and walked by the real walker — and, at step 5b,
@@ -3295,8 +3294,14 @@ class ReleaseComposition(ReleaseCompositionCases, LegsAndProduceKeyCases, Frozen
     the leg and composed cases"), and, at step 6, the frozen-policy cases (the
     freeze carries the policy it froze under and says so).
 
+    [2026-09-20, f015578a82ba: the walker and the freeze door were deleted with the
+    old release path. `FrozenPolicyCases` (every case drove the freeze door) and
+    `WalkerAdoptionCases` (every case drove the walker) left this class with their
+    subjects; the walker's legs left the composed cases that stayed. "Walked by the
+    real walker" above is history.]
+
     The cases live in `f1_s7_cases.ReleaseCompositionCases`,
-    `f1_s5b_cases.LegsAndProduceKeyCases` and `f1_s6_cases.FrozenPolicyCases`;
+    `f1_s5b_cases.LegsAndProduceKeyCases` and `f1_s13_cases.AdoptionCases`;
     this class gives them the name AC7's verify command selects. Nothing is
     authored here, for PreflightContract's reason.
     """

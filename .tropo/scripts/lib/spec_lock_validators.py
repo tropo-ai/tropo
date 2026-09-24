@@ -124,33 +124,69 @@ def check_dev_spec_locked_required_fields_strict(vault: Path) -> tuple[list[str]
     total = 0
     for path, fm in _iter_locked_specs(vault, 'dev-spec'):
         total += 1
-        rel = path.relative_to(vault)
-        required = (
-            DEV_SPEC_REQUIRED_V18
-            if dev_spec_validators.is_v18_dev_spec(fm)
-            else DEV_SPEC_REQUIRED_LEGACY
-        )
-        missing = [k for k in required if k not in fm]
-        if missing:
-            findings.append(
-                f'[FAIL] {rel} — dev-spec LOCKED missing required fields: {", ".join(missing)} '
-                f'(E3 LOCK-signoff strict; refuses LOCK transition with missing required-field gap)'
-            )
-        # Also catch fields that are present but empty/null when they shouldn't be
-        if 'committed_substrate' in fm:
-            cs = fm.get('committed_substrate')
-            if not isinstance(cs, list) or not cs:
-                findings.append(
-                    f'[FAIL] {rel} — dev-spec LOCKED committed_substrate empty or non-list '
-                    f'(E3 LOCK-signoff strict; Rule 2 anti-fuzzy-framing enforced at LOCK)'
-                )
-        if 'acceptance_criteria' in fm:
-            for problem in dev_spec_validators.acceptance_criteria_problems(fm):
-                findings.append(
-                    f'[FAIL] {rel} — dev-spec LOCKED {problem} '
-                    f'(E3 LOCK-signoff strict; acceptance contract must be valid at LOCK)'
-                )
+        findings.extend(dev_spec_lock_findings(path.relative_to(vault), fm))
     return findings, total, len(findings)
+
+
+def dev_spec_lock_findings(rel, fm: dict) -> list[str]:
+    """E3.1 for ONE dev-spec, exactly as the validator will report it once locked.
+
+    The one source for this check (f0157d270400). The validator calls it for
+    every locked dev-spec; `tropo-lock-dev-spec.py` calls it on the spec it is
+    about to lock and prints the same lines as a WARN, so the lock and the
+    validator can no longer disagree. On 2026-09-19 two specs locked clean and
+    failed E3 within the minute, because the lock carried its own, softer rule.
+    """
+    findings: list[str] = []
+    required = (
+        DEV_SPEC_REQUIRED_V18
+        if dev_spec_validators.is_v18_dev_spec(fm)
+        else DEV_SPEC_REQUIRED_LEGACY
+    )
+    missing = [k for k in required if k not in fm]
+    if missing:
+        findings.append(
+            f'[FAIL] {rel} — dev-spec LOCKED missing required fields: {", ".join(missing)} '
+            f'(E3 LOCK-signoff strict; refuses LOCK transition with missing required-field gap)'
+        )
+    # Also catch fields that are present but empty/null when they shouldn't be
+    if 'committed_substrate' in fm:
+        cs = fm.get('committed_substrate')
+        if not isinstance(cs, list) or not cs:
+            findings.append(
+                f'[FAIL] {rel} — dev-spec LOCKED committed_substrate empty or non-list '
+                f'(E3 LOCK-signoff strict; Rule 2 anti-fuzzy-framing enforced at LOCK)'
+            )
+    if 'acceptance_criteria' in fm:
+        for problem in dev_spec_validators.acceptance_criteria_problems(fm):
+            findings.append(
+                f'[FAIL] {rel} — dev-spec LOCKED {problem} '
+                f'(E3 LOCK-signoff strict; acceptance contract must be valid at LOCK)'
+            )
+    return findings
+
+
+def dev_spec_contract_note(fm: dict) -> str | None:
+    """Which contract E3 will apply to this spec, when that is not the one its author meant.
+
+    E3 picks the v1.8+ contract only when `capsule_version` is a quoted version
+    string at or above 1.8. A spec minted without the stamp, or with it
+    unquoted (YAML reads `1.12` as a float), is judged by the pre-v1.8 contract
+    and must then carry `target_release` and `target_stream`. That is how both
+    2026-09-19 locks failed. Returns None when the stamp is a v1.8+ version.
+    """
+    if dev_spec_validators.is_v18_dev_spec(fm):
+        return None
+    raw = fm.get('capsule_version')
+    if raw is None:
+        why = 'carries no capsule_version'
+    elif not isinstance(raw, str):
+        why = (f'carries capsule_version {raw!r} as a {type(raw).__name__}, not a quoted '
+               f'string such as \'1.12\'')
+    else:
+        why = f'carries capsule_version {raw!r}, below 1.8 or not a version'
+    return (f'this dev-spec {why}, so E3 judges it by the pre-v1.8 contract and requires '
+            f'{", ".join(DEV_SPEC_REQUIRED_LEGACY)}')
 
 
 # =============================================================================

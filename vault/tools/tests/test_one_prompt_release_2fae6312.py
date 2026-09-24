@@ -434,10 +434,24 @@ class FreezeContractTests(unittest.TestCase):
         self.assertTrue(parts, "the command is empty after parsing")
         script = next((p for p in parts if p.endswith(".py")), None)
         self.assertIsNotNone(script, command)
-        self.assertTrue(
-            (STUDIO_ROOT / script).is_file(),
-            f"{script} is named as the verdict source but does not exist",
-        )
+        # 2026-09-20, f015578a82ba: the freeze door was deleted with the old release path,
+        # and this node is NOT archived with it (the spec archives a node only when every
+        # tool it names is deleted; this one also names the engine, which still reads it).
+        # So the node's verdict source is missing, and that is DECLARED in one home,
+        # `release_bindings.RETIRED_EXECUTORS`. The two facts must agree, both ways: a
+        # missing script with no declaration is the defect this test was written for, and a
+        # declaration whose script came back is a lie in the record.
+        sys.path.insert(0, str(STUDIO_ROOT / "vault" / "tools"))
+        from lib import release_bindings
+        exists = (STUDIO_ROOT / script).is_file()
+        if FREEZE in release_bindings.RETIRED_EXECUTORS:
+            self.assertFalse(
+                exists,
+                f"{script} exists again but {FREEZE} is still declared retired: "
+                f"remove it from RETIRED_EXECUTORS in the same change")
+        else:
+            self.assertTrue(
+                exists, f"{script} is named as the verdict source but does not exist")
 
     def test_the_capsule_stamp_matches_the_bound_capsule(self):
         capsule = (
@@ -449,8 +463,6 @@ class FreezeContractTests(unittest.TestCase):
             bound,
             "a new node meets current capsule law, whatever its older siblings carry",
         )
-
-
 
 
 # ===========================================================================
@@ -592,108 +604,6 @@ class GatePhaseTests(unittest.TestCase):
         outcome = registry.run_phase("lock-static", {"release_plan": "p"})[0]
         self.assertEqual(outcome.failure_kind, self.rg.FAILURE_OPERATIONAL)
         self.assertNotEqual(self.cli.EXIT_REFUSED, self.cli.EXIT_OPERATIONAL)
-
-
-class EvidenceBeforeFreezeTests(unittest.TestCase):
-    """AC2 — the freeze follows its evidence, and re-checks the bytes."""
-
-    @classmethod
-    def setUpClass(cls):
-        cls.freeze = _load_tool(
-            "tropo-freeze-release-candidate.py", "ac2_freeze")
-        cls.release_verify = _load_tool("lib/release_verify.py", "ac2_release_verify")
-
-    def build(self, *, receipts=None, invalidate=False, frozen=False,
-              mutate=False) -> Path:
-        import hashlib
-
-        tmp = Path(tempfile.mkdtemp(prefix="ac2-freeze-"))
-        self.addCleanup(shutil.rmtree, tmp, True)
-        candidate = tmp / "pkg.zip"
-        candidate.write_bytes(b"candidate bytes")
-        sha = hashlib.sha256(candidate.read_bytes()).hexdigest()
-        rows = [
-            {"event": "tropo.release.scope_locked",
-             "data": {"saga_id": "release:934436ca", "pipeline_run_uid": "934436ca"}},
-            {"event": "tropo.release.candidate_built",
-             "data": {"pipeline_run_uid": "934436ca", "candidate_sha256": sha,
-                      "candidate_path": str(candidate)}},
-        ]
-        # v1.91 S2 (3fb41c99): the REAL shape release-verification-receipt
-        # writes, per Argus A155's ruling -- not the generic dev-pipeline
-        # verification_receipt name it collided with.
-        for step in (receipts if receipts is not None else list(self.freeze.INSTRUMENTS)):
-            rows.append({"event": self.release_verify.RECEIPT_KIND,
-                         "data": {"receipt_kind": self.release_verify.RECEIPT_KIND,
-                                  "instrument": self.freeze.INSTRUMENTS[step],
-                                  "release_run_uid": "934436ca",
-                                  "candidate_sha256": sha, "verdict": "pass",
-                                  "executor_or_attester": "test",
-                                  "execution_mode": "machine",
-                                  "evidence_ref": step,
-                                  "started_at": "2026-08-23T00:00:00Z",
-                                  "completed_at": "2026-08-23T00:00:00Z"}})
-        if invalidate:
-            rows.append({"event": "tropo.release.candidate_invalidated",
-                         "data": {"candidate_sha256": sha, "reason": "prose fix"}})
-        if frozen:
-            rows.append({"event": "tropo.release.package_frozen",
-                         "data": {"package_sha256": frozen if isinstance(frozen, str) else sha}})
-        (tmp / "run.jsonl").write_text(
-            "".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
-        if mutate:
-            candidate.write_bytes(b"candidate bytes, edited after the walk")
-        return tmp
-
-    def test_four_receipts_on_unchanged_bytes_earn_the_freeze(self):
-        run = self.build()
-        payload, refusal = self.freeze.decide(run, run / "pkg.zip")
-        self.assertIsNone(refusal)
-        self.assertEqual(payload["verdict"], "pass")
-        self.assertEqual(len(payload["instrument_receipts"]), 4)
-
-    def test_a_byte_change_after_the_instruments_ran_refuses(self):
-        run = self.build(mutate=True)
-        _payload, refusal = self.freeze.decide(run, run / "pkg.zip")
-        self.assertIn("recorded", refusal)
-
-    def test_three_receipts_is_a_fail_not_a_rounding_error(self):
-        for absent in self.freeze.INSTRUMENTS:
-            with self.subTest(absent=absent):
-                run = self.build(
-                    receipts=[u for u in self.freeze.INSTRUMENTS if u != absent])
-                _p, refusal = self.freeze.decide(run, run / "pkg.zip")
-                # v1.91 S2 (3fb41c99): the shared resolver names the
-                # INSTRUMENT, not the step uid (Argus A155's ruling part 5).
-                self.assertIn(self.freeze.INSTRUMENTS[absent], refusal)
-
-    def test_a_live_invalidation_blocks_the_freeze(self):
-        run = self.build(invalidate=True)
-        _p, refusal = self.freeze.decide(run, run / "pkg.zip")
-        self.assertIn("invalidation", refusal)
-
-    def test_a_freeze_on_different_bytes_is_a_supersession(self):
-        other = hashlib.sha256(b"a different package").hexdigest()
-        run = self.build(frozen=other)
-        _p, refusal = self.freeze.decide(run, run / "pkg.zip")
-        self.assertIn("supersession", refusal)
-
-    def test_a_freeze_on_these_bytes_is_the_post_state_pass(self):
-        """The verification re-run after the act (talos-t63, v1.95 post-lock
-        inclusion): criterion 4 holds when the run's one active freeze binds
-        these same bytes. v1.90/v1.93/v1.94 hand-amended the step around the
-        old flat refusal."""
-        run = self.build(frozen=True)
-        payload, refusal = self.freeze.decide(run, run / "pkg.zip")
-        self.assertIsNone(refusal, refusal)
-        self.assertEqual(payload["verdict"], "pass")
-        self.assertEqual(payload["frozen_event_uid"], "existing")
-
-    def test_the_freeze_node_names_a_runnable_verdict_source(self):
-        command = scalar(FREEZE, "verification_command")
-        self.assertTrue(command)
-        script = next(p for p in command.split() if p.endswith(".py"))
-        self.assertTrue((STUDIO_ROOT / script).is_file())
 
 
 class SiteTargetSagaTests(unittest.TestCase):

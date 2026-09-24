@@ -188,7 +188,12 @@ def subsystem_stats(index: list[dict], subs: list[dict]) -> dict:
     stats = {u: {"tagged": 0, "types": {}, "open_work": 0} for u in uids}
     WORK = {"task", "design-brief", "dev-spec", "decision", "design-spec",
             "test-spec", "pipeline-run", "release-plan", "arch-spec"}
-    CLOSED = {"done", "closed", "cancelled", "complete", "archived", "shipped", "retired"}
+    # "Is this open?" is the shared reader's (f0154d5d9753, argus-a187 2026-09-19). The
+    # private CLOSED set here read `status` only, so an archived record still counted,
+    # and it missed `superseded`, `completed` and `recycled`.
+    if str(Path(__file__).resolve().parent) not in sys.path:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from lib.open_work import is_open
     for row in index:
         hub = row.get("subsystem_hub")
         hubs = [hub] if isinstance(hub, str) else (hub or [])
@@ -198,7 +203,7 @@ def subsystem_stats(index: list[dict], subs: list[dict]) -> dict:
             stats[h]["tagged"] += 1
             t = str(row.get("type") or "?")
             stats[h]["types"][t] = stats[h]["types"].get(t, 0) + 1
-            if t in WORK and str(row.get("status") or "").lower() not in CLOSED:
+            if t in WORK and is_open(row):
                 stats[h]["open_work"] += 1
     return stats
 

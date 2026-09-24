@@ -43,11 +43,6 @@ if str(TOOLS) not in sys.path:
 
 from lib import release_metrics as metrics  # noqa: E402
 
-_spec = importlib.util.spec_from_file_location(
-    "release_orchestrator_under_test", TOOLS / "tropo-release.py")
-release = importlib.util.module_from_spec(_spec)
-sys.modules["release_orchestrator_under_test"] = release
-_spec.loader.exec_module(release)
 
 
 def _copy_real_baseline(vault: Path) -> None:
@@ -369,123 +364,6 @@ class LoadRefusalBaselineTests(unittest.TestCase):
 # the real orchestrator module, in both directions, against real-shaped
 # journals and the real shipped baseline.
 # ===========================================================================
-
-class RealFireScorecardProduction(unittest.TestCase):
-    def test_with_both_required_stamps_a_schema_valid_card_is_written(self):
-        """The positive direction. scope_locked_at comes from the bus
-        (never the run journal — measured fact, see the module docstring
-        this reads); orchestrator_started_at from the run's own journal.
-        Verdict is allowed to be 'fail' here (only two of three gestures are
-        recorded) — AC5 asks for a VALID card, not a passing one."""
-        with tempfile.TemporaryDirectory() as tmp:
-            vault = Path(tmp)
-            _copy_real_baseline(vault)
-            run_uid = "aaaaaaaa"
-            _write_bus_scope_locked(vault, run_uid, "2026-08-26T15:18:01Z")
-            run_dir = vault / "run"
-            _write_run_journal(
-                run_dir,
-                {"event": "run_created", "data": {"saga_id": "release:aaaaaaaa",
-                                                     "pipeline_run_uid": run_uid}},
-                {"event": "tropo.release.orchestrator_invoked",
-                 "ts": "2026-08-26T20:05:00Z", "actor": "mike",
-                 "data": {"pipeline_run_uid": run_uid}},
-            )
-            identity = release._identity(run_dir)
-
-            release._write_real_fire_scorecard(identity, run_dir, vault, "9.9.9")
-
-            card_path = metrics.scorecard_path(run_dir, metrics.REAL_FIRE)
-            self.assertTrue(card_path.is_file())
-            card = json.loads(card_path.read_text(encoding="utf-8"))
-            self.assertIsNotNone(card["timestamps"]["orchestrator_started_at"])
-            self.assertIsNotNone(card["timestamps"]["scope_locked_at"])
-            findings = metrics.validate_scorecard(card, SCHEMA_PATH)
-            self.assertEqual(findings, [], "card is not schema-valid: %s" % findings)
-
-    def test_without_the_orchestrator_moment_no_card_is_written_and_the_absence_is_named(self):
-        """The negative direction, against the run that ACTUALLY published:
-        cd68bea8's own journal carries no tropo.release.orchestrator_invoked
-        row (this is the live D-12 finding — v1.92 shipped without ever
-        stamping this moment). No fixture invention needed."""
-        with tempfile.TemporaryDirectory() as tmp:
-            vault = Path(tmp)
-            _copy_real_baseline(vault)
-            run_dir = vault / "vault" / "pipeline-runs" / "release-pipeline-cd68bea8-2026-08-26"
-            shutil.copytree(
-                STUDIO_ROOT / "vault" / "pipeline-runs" / "release-pipeline-cd68bea8-2026-08-26",
-                run_dir)
-            identity = release._identity(run_dir)
-
-            buf = io.StringIO()
-            with redirect_stderr(buf):
-                release._write_real_fire_scorecard(identity, run_dir, vault, "1.92.0")
-
-            card_path = metrics.scorecard_path(run_dir, metrics.REAL_FIRE)
-            self.assertFalse(card_path.is_file())
-            self.assertIn("orchestrator_started_at", buf.getvalue())
-            self.assertIn("NOT written", buf.getvalue())
-
-    def test_without_scope_locked_no_card_is_written_either(self):
-        """The OTHER required stamp: a run whose journal has the
-        orchestrator moment but no bus-side scope_locked event still
-        produces no card — both stamps are required, not just one."""
-        with tempfile.TemporaryDirectory() as tmp:
-            vault = Path(tmp)
-            _copy_real_baseline(vault)
-            run_uid = "aaaaaaaa"
-            run_dir = vault / "run"
-            _write_run_journal(
-                run_dir,
-                {"event": "run_created", "data": {"saga_id": "release:aaaaaaaa",
-                                                     "pipeline_run_uid": run_uid}},
-                {"event": "tropo.release.orchestrator_invoked",
-                 "ts": "2026-08-26T20:05:00Z", "actor": "mike",
-                 "data": {"pipeline_run_uid": run_uid}},
-            )
-            identity = release._identity(run_dir)
-            buf = io.StringIO()
-            with redirect_stderr(buf):
-                release._write_real_fire_scorecard(identity, run_dir, vault, "9.9.9")
-            self.assertFalse(metrics.scorecard_path(run_dir, metrics.REAL_FIRE).is_file())
-            self.assertIn("scope_locked_at", buf.getvalue())
-
-    def test_a_missing_refusal_baseline_never_raises_out_of_the_writer(self):
-        """'Never raises: the release already happened.' A missing baseline
-        is a real, plausible misconfiguration — it must not take the fire
-        down with it, even though it also means no card gets written."""
-        with tempfile.TemporaryDirectory() as tmp:
-            vault = Path(tmp)  # deliberately no .tropo/release-refusal-baseline.json
-            run_uid = "aaaaaaaa"
-            _write_bus_scope_locked(vault, run_uid, "2026-08-26T15:18:01Z")
-            run_dir = vault / "run"
-            _write_run_journal(
-                run_dir,
-                {"event": "run_created", "data": {"saga_id": "release:aaaaaaaa",
-                                                     "pipeline_run_uid": run_uid}},
-                {"event": "tropo.release.orchestrator_invoked",
-                 "ts": "2026-08-26T20:05:00Z", "actor": "mike",
-                 "data": {"pipeline_run_uid": run_uid}},
-            )
-            identity = release._identity(run_dir)
-            try:
-                release._write_real_fire_scorecard(identity, run_dir, vault, "9.9.9")
-            except Exception as exc:  # pragma: no cover - the assertion IS "this must not happen"
-                self.fail("the writer raised instead of swallowing: %r" % (exc,))
-            self.assertFalse(metrics.scorecard_path(run_dir, metrics.REAL_FIRE).is_file())
-
-    def test_a_corrupt_run_journal_never_raises_out_of_the_writer(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            vault = Path(tmp)
-            _copy_real_baseline(vault)
-            run_dir = vault / "run"
-            run_dir.mkdir(parents=True)
-            (run_dir / "run.jsonl").write_text("{not json\n", encoding="utf-8")
-            identity = {"saga_id": "release:aaaaaaaa", "pipeline_run_uid": "aaaaaaaa"}
-            try:
-                release._write_real_fire_scorecard(identity, run_dir, vault, "9.9.9")
-            except Exception as exc:
-                self.fail("the writer raised instead of swallowing: %r" % (exc,))
 
 
 if __name__ == "__main__":

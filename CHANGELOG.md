@@ -7,6 +7,58 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.100.0] - 2026-09-23
+
+*Tropo remembers: a Studio any agent can walk into.* An agent that arrives cold, or comes back
+from a compaction, can rebuild who it is, what it was doing and what is open from the Studio's
+own records.
+
+### Added
+- **The list.** A governed `list` type: a wrapper record plus ordered rows in `vault/lists/`,
+  where each row either points at a record or stands in its own words. `tropo-list.py` creates
+  and works a list, and the index builds a `list_rows` table from every list's rows
+  (`f0152f241971`).
+- **`tropo-verify.py`.** Runs a locked dev-spec's acceptance criterion, and its declared control,
+  as the non-author in a throwaway git worktree, reads the verdict from the bytes, and appends a
+  receipt to the spec's own run journal. A close reads those receipts rather than sentences
+  (`f0153d5c0e74`).
+- **Events name the work they are about.** One event-type registry (`vault/tools/lib/event_types.py`)
+  is read by both emit paths; `tropo-emit-event.py --work <uid>` records the work an event
+  concerns; two judgement types, `ruling` and `decision`, are registered (`f0152aba5a10`).
+- **The work tools write the links they know.** The native lock records a spec's implementation
+  links, and the graph readers and gestures share one relation vocabulary (`f015053eb8c7`).
+- **`tropo-commit.py`.** Commits in a shared working tree take only their own paths
+  (`vault/tools/lib/scoped_commit.py`).
+
+### Changed
+- **Retirement is one call.** `tropo-lineage.py retire` writes the lineage row, places the letter
+  and captures the baseline; the agent's words are kept verbatim, and the retire driver reads the
+  same lineage row the tool writes (`f015aaec5748`).
+- **Recovery after a compaction needs no snapshot.** `tropo-compact-continue.py` rebuilds the
+  agent's working position from its work records, the event bus and its activation run, and
+  says which sources it used. `tropo-precompact-snapshot.py` reports a capture that did not
+  happen instead of staying silent (`f015cdfd8a8a`).
+
+### Removed
+- **The old release path, the no-surgery part** (`f015578a82ba`): `tropo-release.py`,
+  `tropo-release-run.py`, `tropo-freeze-release-candidate.py`, `tropo-release-validation-gate.py`,
+  `tropo-supersede-release-package.py` and `tropo-ship.py`, with the three test files that
+  exercised them. 11,732 lines removed and 702 added across 77 files. The three checks that
+  existed only on the old path moved into `tropo-release-folder.py`, and v1.99.0 rebuilt from its
+  commit still gives its published content digest.
+
+### Fixed
+- The release pipeline's last step reads a tool's identity where the tool declares it, in its
+  docstring, so a release that lists the tools it changed no longer stops at ship.
+- The retirement close commits only the paths it wrote, and commits them even when one of the
+  directories it names has nothing to commit.
+- A control whose anchor no longer matches is refused (exit 9, `CONTROL DID NOT APPLY`) instead of
+  being counted as a control that fired.
+- The validator no longer reports a finished spec as broken for naming a file that a later
+  locked spec deliberately deleted; a spec's own deleted entries read as intended.
+- The guard for amending a locked acceptance criterion writes its note as YAML that round-trips.
+- `tropo-verify.py` has a governed identity and appears in the tool catalog.
+
 ## [1.99.0] - 2026-09-18
 
 ### Changed
@@ -785,7 +837,8 @@ live dashboard: boards/v1.91-release-dashboard.html).
 
 Versions prior to 1.69.0 shipped before Tropo's public release; their detailed history is preserved in the project's internal records.
 
-[Unreleased]: https://github.com/tropo-ai/tropo/compare/v1.99.0...HEAD
+[Unreleased]: https://github.com/tropo-ai/tropo/compare/v1.100.0...HEAD
+[1.100.0]: https://github.com/tropo-ai/tropo/compare/v1.99.0...v1.100.0
 [1.99.0]: https://github.com/tropo-ai/tropo/compare/v1.98.0...v1.99.0
 [1.98.0]: https://github.com/tropo-ai/tropo/compare/v1.97.0...v1.98.0
 [1.97.0]: https://github.com/tropo-ai/tropo/compare/v1.96.0...v1.97.0

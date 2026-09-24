@@ -94,12 +94,12 @@ class RedeclareAfterReverify(_SealedRun):
         self.assertEqual(self._status(VALIDATOR), "started")
         dry = self.engine.action_step_redeclare(ACTIVATION, VALIDATOR, "test-driver",
                                                 reason="compare refused on a studio-side finding, cured",
-                                                failed_invocation="tropo-release-run.py 4262d5fa compare_current fail",
+                                                failed_invocation="the release runner, 4262d5fa compare_current fail",
                                                 dry_run=True)
         self.assertIn("would emit step_redeclared", dry)
         result = self.engine.action_step_redeclare(ACTIVATION, VALIDATOR, "test-driver",
                                                    reason="compare refused on a studio-side finding, cured",
-                                                   failed_invocation="tropo-release-run.py 4262d5fa compare_current fail")
+                                                   failed_invocation="the release runner, 4262d5fa compare_current fail")
         self.assertEqual(result, f"redeclared:{VALIDATOR}")
         self.assertEqual(self._status(VALIDATOR), "declared")
 

@@ -35,6 +35,11 @@ if str(TOOLS) not in sys.path:
 #: this list is what both must agree with. Add a machine-local writer here.
 MACHINE_LOCAL = (
     ".tropo-studio/dirty-counter.json",
+    # tropo-run-suites records when it last MEASURED each SLOW_SUITES entry here,
+    # so a deferred suite can distinguish "ran green last night" from "has never
+    # run on this machine". Per-machine by construction: it describes runs, not
+    # substrate. (talos-t87 2026-09-20)
+    ".tropo-studio/slow-suite-runs.json",
     "vault/events/.cursor-cdf9b3ad.json",       # one representative per pattern
     "vault/events/receipts/cdf9b3ad.jsonl",
 )

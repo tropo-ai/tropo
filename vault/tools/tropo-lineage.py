@@ -241,16 +241,40 @@ def announce(root, agent, record):
                        entry.read_text(encoding="utf-8"), re.MULTILINE)
         if pm:
             subject_args = ["--subject", pm.group(1)]
-    try:
-        r = subprocess.run(
-            [sys.executable, str(tool), "--type", "tropo.broadcast.crew",
-             "--source", f"/agents/{agent}", "--as", agent,
-             "--lifecycle", "evergreen"] + subject_args +
-            ["--data", json.dumps(payload)],
-            capture_output=True, text=True, timeout=30, cwd=str(root))
-        return None if r.returncode == 0 else "crew broadcast failed; lineage is unaffected"
-    except Exception:
-        return "crew broadcast could not run; lineage is unaffected"
+    # BOUNDED RETRY — f0155913b62c defect 3. argus-a189's close reported
+    # "broadcast: failed" once and stopped; the emit door had refused with
+    # "cutover evidence working-tree hashing returned 0 id(s) for 3 path(s)",
+    # and THE SAME EMIT SUCCEEDED BY HAND TWO MINUTES LATER. It was git
+    # contention in a shared tree — four agents committing all morning — not a
+    # real evidence failure. A crew that loses a retirement notice to a
+    # half-second of contention loses it permanently, because nothing re-sends.
+    #
+    # Three attempts with a short backoff, and the whole thing still swallowed:
+    # this runs AFTER the lineage line is on disk and may never turn a completed
+    # close into a failure. The last refusal is CARRIED OUT, not summarised —
+    # "broadcast: failed" with no reason is what sent A189 looking in the wrong
+    # place at the moment he had least attention to spare.
+    import time  # deliberately local, like subprocess above
+
+    last = ""
+    for attempt in range(3):
+        if attempt:
+            time.sleep(0.75 * attempt)
+        try:
+            r = subprocess.run(
+                [sys.executable, str(tool), "--type", "tropo.broadcast.crew",
+                 "--source", f"/agents/{agent}", "--as", agent,
+                 "--lifecycle", "evergreen"] + subject_args +
+                ["--data", json.dumps(payload)],
+                capture_output=True, text=True, timeout=30, cwd=str(root))
+            if r.returncode == 0:
+                return None
+            last = _last_meaningful_line(r.stderr) or _last_meaningful_line(r.stdout) \
+                or f"exit {r.returncode}"
+        except Exception as error:  # noqa: BLE001 — never turns a close into a failure
+            last = f"{type(error).__name__}: {error}"[:200]
+    return (f"crew broadcast failed after 3 attempts; lineage is unaffected — "
+            f"last refusal: {last}")
 
 
 def unmerged_note(root):
@@ -449,6 +473,412 @@ def cmd_born(args):
     return 0
 
 
+# --------------------------------------------------------------------------- #
+# One-call retirement (f015aaec5748)                                           #
+#                                                                              #
+# THE PRINCIPLE EVERY FUNCTION BELOW IS BUILT AROUND, and the one a reviewer   #
+# should fail this build on: THE TOOL OWNS THE MECHANICS, THE AGENT OWNS THE   #
+# WORDS. Every text here is passed in verbatim by the retiring agent and is    #
+# never generated, summarised or rephrased. A tool that writes an agent's      #
+# status note in its own words makes the lineage a fiction, and any string     #
+# this tool composes on the agent's behalf is a defect, not a convenience.     #
+#                                                                              #
+# T80 measured a complete close at 18 invocations, 6 writes, 3 commits and 2   #
+# pushes — one of which died on an apostrophe under zsh. That is the wrapper   #
+# this section removes.                                                        #
+#                                                                              #
+# NOTHING HERE MAY REFUSE A CLOSE (AC6). Every helper returns a report and     #
+# swallows its own failure; the close is ungated and stays ungated. A dead     #
+# session cannot come back to finish a ceremony that refused it.               #
+# --------------------------------------------------------------------------- #
+
+#: The envelope the tool stamps on a --memo line. Named HERE rather than left
+#: to each caller because one agent's memory file already carries four
+#: different hand-written shapes from months of appends (metis-g137). The tool
+#: owns ts/generation/kind; the agent's text goes verbatim into `note`.
+MEMO_KIND = "retirement"
+CAPTAINS_LOG_REL = Path("library") / "captains-log.md"
+
+
+def _report(step, status, detail=""):
+    return {"step": step, "status": status, "detail": detail}
+
+
+def drain_preflight(root, agent):
+    """Step 5. WARN, never refuse — and the count becomes debt on the row.
+
+    Mike's rule (f015cb737702): a machine refuses only the structurally
+    impossible. An open thread at retirement is a thing to say loudly, not a
+    reason to trap an agent mid-close.
+    """
+    import subprocess  # deliberately local: unreachable until after the append
+    tool = root / "vault" / "tools" / "tropo-check-events.py"
+    if not tool.is_file():
+        return _report("preflight", "absent", "tropo-check-events.py not found"), 0
+    try:
+        done = subprocess.run([sys.executable, str(tool), "--as", agent, "--json"],
+                              cwd=str(root), capture_output=True, text=True, timeout=180)
+        raw = json.loads(done.stdout or "{}")
+    except Exception as error:  # noqa: BLE001 — never block a close
+        return _report("preflight", "unavailable", str(error)[:200]), 0
+    open_threads = raw.get("unanswered_reply_required") or []
+    if not open_threads:
+        return _report("preflight", "clear", "no unanswered reply_required"), 0
+    listed = "; ".join(
+        f"{e.get('id','')} {str((e.get('data') or {}).get('headline') or '')[:60]}"
+        for e in open_threads[:5])
+    return _report("preflight", "warn",
+                   f"{len(open_threads)} unanswered reply_required: {listed}"), len(open_threads)
+
+
+def append_memo(root, agent, gen, text):
+    """Step 1. A raw append. No curation, ever — not a dispatch, not a score."""
+    path = root / "agents" / agent / ".tropo-capsule" / "memory" / "agent-memories.jsonl"
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(
+                {"ts": now(), "generation": gen, "kind": MEMO_KIND, "note": text},
+                ensure_ascii=False) + "\n")
+        return _report("memo", "appended", str(path.relative_to(root)))
+    except OSError as error:
+        return _report("memo", "failed", str(error)[:200])
+
+
+def append_captains_log(root, text, agent, gen):
+    """Step 4. Verbatim append; creates the file's first line if absent."""
+    path = root / CAPTAINS_LOG_REL
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        new = not path.exists()
+        with path.open("a", encoding="utf-8") as handle:
+            if new:
+                handle.write("# Captain's Log\n")
+            handle.write(f"\n## {agent} {gen} — {now()[:10]}\n\n{text}\n")
+        return _report("captains-log", "created" if new else "appended",
+                       str(path.relative_to(root)))
+    except OSError as error:
+        return _report("captains-log", "failed", str(error)[:200])
+
+
+def append_status_note(root, agent, text, gen, entry_gen, latest):
+    """Step 6. APPEND ONLY, and byte-identical when a successor owns the entry.
+
+    TWO RULES, both from metis-g137's amendments and both load-bearing:
+
+    AMENDMENT 2 (AC9) — when the unified entry's `generation:` is not the
+    retiring generation, a successor already owns it. Leave it BYTE-IDENTICAL
+    and carry the note on the lineage row instead. Late closes are real: she
+    wrote that amendment while her own predecessor was still answering
+    questions after she was born.
+
+    AMENDMENT 3 — NEVER REMOVE ANY EXISTING NOTE. The playbook says historical
+    notes age out "through the existing archive practice", and she searched and
+    found that no such practice exists — only the phrase. A tool that deletes
+    authored text with no named home for it destroys substrate, and it is
+    another agent's voice.
+    """
+    if entry_gen and entry_gen != gen:
+        return _report("status-note", "successor-owns-entry",
+                       f"entry belongs to {entry_gen}; left byte-identical, "
+                       f"note carried on the lineage row instead")
+    entry = resolve_entry(root, agent)
+    if entry is None:
+        return _report("status-note", "absent",
+                       "no unified entry; note carried on the lineage row instead")
+    try:
+        body = entry.read_text(encoding="utf-8")
+        marker = "## §Status-Notes"
+        if marker not in body:
+            return _report("status-note", "no-section",
+                           "entry has no §Status-Notes; note carried on the lineage row")
+        head, _, tail = body.partition(marker)
+        # Newest first, immediately under the heading; nothing below is touched.
+        entry.write_text(f"{head}{marker}\n\n{text}\n{tail}", encoding="utf-8")
+        return _report("status-note", "appended", str(entry.relative_to(root)))
+    except OSError as error:
+        return _report("status-note", "failed", str(error)[:200])
+
+
+def _owned_locked_specs(root, agent):
+    """[(uid, title)] of LOCKED dev-specs this agent owns or is assigned, read from SOURCE.
+
+    From each record's own frontmatter, never from a derived table: that is the Studio's
+    rule for a state assertion, it works on a fresh box, and this file is forbidden from
+    reaching the derived tables at all (see the module docstring, defence 3). Measured
+    2026-09-20: 5,874 files in about one second.
+    """
+    found = []
+    files = root / "vault" / "files"
+    if not files.is_dir():
+        return found
+    for path in sorted(files.glob("*.md")):
+        try:
+            with path.open("r", encoding="utf-8", errors="replace") as handle:
+                text = handle.read(16000)
+                if text.startswith("---") and "\n---" not in text[3:]:
+                    text += handle.read()      # a frontmatter longer than the first read
+        except OSError:
+            continue
+        if not text.startswith("---"):
+            continue
+        scalars = {}
+        for line in text[3:text.find("\n---", 3)].splitlines():
+            if line[:1] in (" ", "\t", "-", "#") or ":" not in line:
+                continue
+            key, _, value = line.partition(":")
+            scalars[key.strip()] = value.split(" #", 1)[0].strip().strip("'\"")
+        if scalars.get("type") != "dev-spec" or scalars.get("status") != "locked":
+            continue
+        if agent.lower() in (scalars.get("owner", "").lower(), scalars.get("assigned_to", "").lower()):
+            found.append((scalars.get("uid") or path.stem, scalars.get("title") or path.stem))
+    return found
+
+
+#: A traceback's final "SomeError: message" line — qualified names included
+#: (yaml.scanner.ScannerError), and Refusal/Warning/Exception shapes this Studio raises.
+_EXCEPTION_LINE = re.compile(r"^[A-Za-z_][\w.]*(Error|Exception|Refusal|Warning|Interrupt)\b[^:]*:\s*\S")
+
+
+def _last_meaningful_line(stderr) -> str:
+    """The line of a failed view's stderr that actually names the cause.
+
+    f0155913b62c defect 2. Python puts the useful sentence LAST in a traceback,
+    under the frame noise, so the last non-empty line is the one to carry. Lines
+    that are pure traceback scaffolding are skipped: "Traceback (most recent call
+    last):" and the indented `File "..."` / source-echo frames say where, never
+    what, and a table that quoted them would be as unhelpful as the count it
+    replaces.
+
+    Returns "" when there is nothing worth quoting, so the caller can fall back
+    to the exception it caught rather than print an empty reason.
+    """
+    text = stderr if isinstance(stderr, str) else ""
+    lines = text.splitlines()
+
+    # PREFER THE EXCEPTION LINE, not merely the last one — found by running this
+    # on a real ScannerError. YAML errors are MULTI-LINE: the final line is
+    # `in "<unicode string>", line 4, column 44`, a location with no cause, and
+    # "the last non-empty line" happily returned it. The reason the table exists
+    # is to name the cause, so a rule that picks the address instead is the same
+    # defect in a new field.
+    for index in range(len(lines) - 1, -1, -1):
+        stripped = lines[index].strip()
+        if lines[index].startswith((" ", "\t")) or not stripped:
+            continue
+        if _EXCEPTION_LINE.match(stripped):
+            tail = [stripped]
+            # Carry an immediately-following location line, which is what makes
+            # a YAML error actionable: the cause AND where it is.
+            for follow in lines[index + 1:index + 2]:
+                if follow.strip().startswith("in \""):
+                    tail.append(follow.strip())
+            return " ".join(tail)[:300]
+
+    for line in reversed(lines):
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if stripped.startswith(("Traceback (most recent call", "File \"")):
+            continue
+        if line.startswith("    "):  # an echoed source line under a File frame
+            continue
+        return stripped[:300]
+    return ""
+
+
+def receipts_at_close(root, agent, gen):
+    """The close's receipt table, in the TOOL's words, beside the letter. Never refuses.
+
+    f015671d8547 (Mike, 2026-09-20: "Proceed"). Three Argus generations closed with the
+    same sentence — every defect I shipped was caught by running it or by a colleague —
+    and on 2026-09-20 four surfaces, a retirement letter among them, said a criterion was
+    "built" while `tropo-verify.py --show` said `prose only` for it. The instrument knew
+    and nothing on the path where claims are made asked it. This asks it, at the one
+    moment a claim is about to become a successor's plan.
+
+    WHY A SIBLING FILE AND NOT THE LETTER. One-call retirement's AC2 (f015aaec5748) makes
+    the letter byte-identical to what the agent passed: "the tool never generates,
+    summarises or rephrases", and a reviewer is told to treat any string this tool composes
+    on the agent's behalf as a defect. So the table is `transfers/<GEN>.receipts.md`, the
+    tool's words under the tool's name, and the letter is not touched.
+
+    WHY A SUBPROCESS. This file may not load another tool by path and may not reach the
+    derived tables (test_the_birth_path_reaches_nothing). The receipt view runs as its own
+    process, AFTER the lineage row is on disk, with a timeout, and every failure is a
+    reported step, never a refusal. The specs are found from their source files.
+
+    Four answers that must never look alike: a table; "owns no locked dev-spec";
+    "the receipt view is not in this Studio"; and a spec whose view could not be read.
+    """
+    dest = root / "agents" / agent / "transfers" / f"{gen}.receipts.md"
+    if dest.exists():
+        return _report("receipts", "already-written", str(dest.relative_to(root))), dest
+    tool = Path(__file__).resolve().parent / "tropo-verify.py"
+    if not tool.is_file():
+        return _report("receipts", "unavailable",
+                       "no tropo-verify.py in this Studio — NO RECEIPT TABLE WAS WRITTEN; "
+                       "nothing here says which criteria were verified"), None
+    try:
+        specs = _owned_locked_specs(root, agent)
+    except Exception as error:  # noqa: BLE001 — the close must land
+        return _report("receipts", "failed", f"could not read the dev-specs: {error}"[:200]), None
+    import subprocess  # deliberately local
+    out = [f"# Receipts at retirement — {agent} {gen}", "",
+           f"*Written by `tropo-lineage.py retire` at {now()}, not by the agent. The letter beside "
+           f"this file, `{gen}.md`, is the agent's own words and was not touched. Every verdict "
+           f"below was read from a run journal by `tropo-verify.py --show`. **\"prose only\" means "
+           f"no receipt exists, whatever a letter, a commit message or a board says.** Only "
+           f"`pass` is a pass. (task f015671d8547)*", ""]
+    totals = {}
+    view_errors: list = []
+    banner_at = len(out)  # where a one-line "every spec failed, and here is why" goes
+    if not specs:
+        out.append(f"**{agent} owns no locked dev-spec in this Studio**, so there is no "
+                   f"criterion whose state a successor could be misled about.")
+    for uid, title in specs:
+        out += [f"## {title}", "", f"`{uid}`", ""]
+        done = None
+        try:
+            done = subprocess.run([sys.executable, "-B", str(tool), uid, "--show", "--json",
+                                   "--root", str(root)],
+                                  capture_output=True, text=True, timeout=120)
+            shown = json.loads(done.stdout)
+        except Exception as error:  # noqa: BLE001
+            # f0155913b62c defect 2: SAY WHY. argus-a189's close printed
+            # "11 view-unreadable" eleven times and the reason it gave was the
+            # JSON decoder's "Expecting value: line 1 column 1" — which is simply
+            # what EMPTY STDOUT looks like, and says nothing about the cause. The
+            # cause was on the view's STDERR, naming the record, and this function
+            # already captured it and threw it away.
+            detail = _last_meaningful_line(getattr(done, "stderr", "")) or str(error)[:160]
+            view_errors.append(detail)
+            totals["view-unreadable"] = totals.get("view-unreadable", 0) + 1
+            out += [f"**The receipt view could not be read for this spec** — {detail}. "
+                    f"That is not the same as no receipts.", ""]
+            continue
+        if shown.get("no_run"):
+            out += [f"*No run resolves for this spec: {shown['no_run']}*", ""]
+        out += ["| Criterion | Receipt | Verifier | Commit |", "|---|---|---|---|"]
+        for cid, row in (shown.get("by_criterion") or {}).items():
+            verdict = "prose only" if row is None else str(row.get("verdict"))
+            totals[verdict] = totals.get(verdict, 0) + 1
+            if row is None:
+                out.append(f"| {cid} | **prose only** | — | — |")
+            else:
+                who = str(row.get("verifier") or "?") + (
+                    " (the author's line)" if row.get("verifier_is_author_line") else "")
+                out.append(f"| {cid} | {verdict} | {who} | `{str(row.get('commit') or '')[:12]}` |")
+        for where in shown.get("unreadable") or []:
+            out.append(f"| — | UNREADABLE journal line {where} | — | — |")
+        out.append("")
+    # EVERY SPEC FAILED FOR THE SAME REASON: say it ONCE, at the top, where the
+    # first thing read is the cause and not the eleventh repetition of a symptom.
+    # A table that repeats "view-unreadable" per spec makes one broken record look
+    # like eleven broken specs — which is exactly how argus-a189's close read.
+    shared = ""
+    if specs and len(view_errors) == len(specs) and len(set(view_errors)) == 1:
+        shared = view_errors[0]
+        out[banner_at:banner_at] = [
+            f"> **EVERY spec below is `view-unreadable`, and it is ONE cause, not "
+            f"{len(specs)}:** {shared}",
+            ">",
+            "> Nothing here says these criteria are unverified — it says the "
+            "instrument could not answer. Fix the cause and re-run "
+            "`tropo-verify.py --show` before reading anything below as a verdict.",
+            "",
+        ]
+    try:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text("\n".join(out).rstrip("\n") + "\n", encoding="utf-8")
+    except OSError as error:
+        return _report("receipts", "failed", f"could not write {dest.name}: {error}"[:200]), None
+    summary = ", ".join(f"{count} {verdict}" for verdict, count in sorted(totals.items())) \
+        or "no locked dev-spec owned"
+    # The close's own one-line report carries the cause too: that line is what the
+    # retiring agent actually reads, and a bare count sent A189 looking in the
+    # wrong place at the one moment he had least attention to spare.
+    if shared:
+        summary += f" — ONE cause for all of them: {shared}"
+    elif view_errors:
+        summary += f" — first unreadable: {view_errors[0]}"
+    return _report("receipts", "written",
+                   f"{dest.relative_to(root)} — {len(specs)} locked spec(s): {summary}"), dest
+
+
+def rerender_crew_brief(root):
+    """Step 6b. ABSENT IS NOT A FAILURE — a shipped Studio carries no brief.
+
+    AC7's whole reason: a required step that could not pass in the shipped
+    product made every customer's first retirement read OPEN forever.
+    """
+    import subprocess  # deliberately local: unreachable until after the append
+    brief = root / "00-crew-brief.md"
+    if not brief.is_file():
+        return _report("crew-brief", "absent", "no 00-crew-brief.md in this Studio")
+    renderer = root / "vault" / "tools" / "6510afc7.py"
+    if not renderer.is_file():
+        return _report("crew-brief", "absent", "renderer not present")
+    try:
+        done = subprocess.run([sys.executable, str(renderer)], cwd=str(root),
+                              capture_output=True, text=True, timeout=120)
+        if done.returncode != 0:
+            return _report("crew-brief", "failed", (done.stderr or "")[-160:].strip())
+        return _report("crew-brief", "rendered", (done.stdout or "").strip()[:120])
+    except Exception as error:  # noqa: BLE001
+        return _report("crew-brief", "failed", str(error)[:200])
+
+
+def commit_and_push(root, paths, message):
+    """Step 8. Q1: PATHSPEC ONLY, never -a, never force, push only fast-forward.
+
+    A live co-resident's work sits in this same tree — four agents shared it
+    the night this was built — so `-a` would take a collaborator's uncommitted
+    work into a retirement commit. On a non-fast-forward the tool STOPS and
+    says so: it does not rebase, does not merge, does not retry. An emitted
+    event is not delivered until pushed (`bca49394`), so the push is part of
+    the close, but a forced one is never the answer.
+
+    The COMMIT is scoped too, not only the add (argus-a193, 2026-09-23). This
+    step used to run `git add -- <paths>` and then a bare `git commit`, which
+    takes the whole shared index: whatever a co-resident had staged at that
+    moment rode into the retirement commit under the retiring agent's name.
+    The same shape put argus-a193's boot files into metis-g145's commit
+    6a84f219c. lib/scoped_commit.py commits exactly these paths and leaves a
+    neighbour's staged work staged.
+    """
+    import subprocess  # deliberately local: unreachable until after the append
+    def git(*args, **kw):
+        return subprocess.run(["git", *args], cwd=str(root), capture_output=True,
+                              text=True, timeout=120, **kw)
+    try:
+        if git("rev-parse", "--is-inside-work-tree").stdout.strip() != "true":
+            return _report("commit", "absent", "not a git work tree — a plain Studio is a real shape")
+        existing = [p for p in paths if (root / p).exists()]
+        if not existing:
+            return _report("commit", "nothing", "no paths to commit")
+        from lib import scoped_commit
+        done = scoped_commit.commit_paths(root, existing, message)
+        if done.status == scoped_commit.NOTHING:
+            return _report("commit", "nothing", "paths already committed")
+        if done.status != scoped_commit.COMMITTED:
+            return _report("commit", "failed", f"{done.status}: {done.detail}"[-200:])
+        head = done.sha[:9]
+        git("fetch", "origin", "--quiet")
+        behind = git("rev-list", "--count", "HEAD..origin/main").stdout.strip()
+        if behind and behind != "0":
+            return _report("commit", "committed-not-pushed",
+                           f"{head} committed; origin/main is {behind} ahead — NOT a fast-forward. "
+                           f"Nothing rebased, merged or forced. Integrate and push by hand.")
+        pushed = git("push", "origin", "HEAD:main")
+        if pushed.returncode != 0:
+            return _report("commit", "committed-not-pushed",
+                           f"{head} committed; push failed: {(pushed.stderr or '')[-140:].strip()}")
+        return _report("commit", "pushed", f"{head} committed by pathspec and pushed")
+    except Exception as error:  # noqa: BLE001 — a close is never blocked by git
+        return _report("commit", "failed", str(error)[:200])
+
+
 @serialized
 def cmd_retire(args):
     root = Path(args.root).resolve()
@@ -458,6 +888,15 @@ def cmd_retire(args):
                    use_binding=not bool(getattr(args, 'generation', None)))
     gen = live['gen']
     original = live['retirement']
+
+    # --body materialises the letter to the same create-only slot --letter
+    # places into, so both paths share one placement and one set of guarantees.
+    body_tmp = None
+    if getattr(args, "body", None) and not args.letter:
+        body_tmp = root / "agents" / args.agent / "transfers" / f".{gen}.body.tmp"
+        body_tmp.parent.mkdir(parents=True, exist_ok=True)
+        body_tmp.write_text(args.body, encoding="utf-8")
+        args.letter = str(body_tmp)
 
     letter_ref = None
     if args.letter:
@@ -531,12 +970,57 @@ def cmd_retire(args):
                 tmp.unlink(missing_ok=True)
         letter_ref = str(dest.relative_to(root))
 
+    if body_tmp is not None:
+        body_tmp.unlink(missing_ok=True)
+
+    # Resolved BEFORE the row is written, because AC9's decision (does a
+    # successor own the entry?) determines whether the status note goes to the
+    # entry or onto the row — and a row already on disk cannot be amended.
+    # Found by AC2: the fallback was computed after append() and never landed.
+    entry = resolve_entry(root, args.agent)
+    entry_gen = None
+    if entry:
+        match = re.search(r'^generation:\s*[\"\']?([A-Za-z]+[0-9]+)', entry.read_text(), re.M)
+        entry_gen = match.group(1) if match else None
+
+    # DECIDED before the append, WRITTEN after it. The decision is a pure read
+    # of the entry's own `generation:` — no outward call — and it has to happen
+    # first because AC9 determines whether the note goes to the entry or onto
+    # the row, and a row already on disk cannot be amended. The WRITE waits,
+    # because nothing outward may run before the line lands.
+    note_goes_on_row = bool(getattr(args, "status_note", None)) and (
+        entry is None or (entry_gen and entry_gen != gen))
+
     record = original or {"t": "retired", "gen": gen, "at": now()}
     if not original:
+        if note_goes_on_row:
+            # The note must land somewhere it will be read. The lineage row is
+            # the one surface always present and always this generation's own.
+            record["status_note"] = args.status_note
         if letter_ref:
             record['letter'] = letter_ref
         if args.note:
             record['note'] = args.note
+        # Q3, AC3 — THE MOST IMPORTANT OF THE FOUR RULINGS. An omitted flag is
+        # recorded, never silently dropped. Without this we ship a tool that
+        # converts a RECORDED skip into a SILENT one, building the defect
+        # family this spec exists to close inside the tool meant to close it.
+        # The playbook's own sentence, inherited as a requirement: "if you skip
+        # one under time pressure, the close still lands and the gap is
+        # recorded honestly, not hidden."
+        debt = {}
+        for flag, value in (("status-note", getattr(args, "status_note", None)),
+                            ("memo", getattr(args, "memo", None)),
+                            ("log", getattr(args, "log", None))):
+            if not value:
+                debt[flag] = "omitted"
+        # NOTE THE DELTA, deliberately: Q3's prose also wanted the open-thread
+        # COUNT on the row. It cannot be, without running the drain before the
+        # append and breaking this file's invariant. The count is reported
+        # loudly in the steps instead, and the tension is written up for the
+        # locker rather than resolved by quietly weakening a tested guard.
+        if debt:
+            record["close_debt"] = debt
         # Operational evidence only: never prevent the authoritative close.
         try:
             from lib.orient_boot_current import capture_retirement_baseline
@@ -550,11 +1034,6 @@ def cmd_retire(args):
         if not any(r.get('letter') == letter_ref for r in read_lines(practice)):
             append(practice, dict(t='letter_recovered', gen=gen, at=now(), letter=letter_ref,
                                   retired_at=original['at']))
-    entry = resolve_entry(root, args.agent)
-    entry_gen = None
-    if entry:
-        match = re.search(r'^generation:\s*[\"\']?([A-Za-z]+[0-9]+)', entry.read_text(), re.M)
-        entry_gen = match.group(1) if match else None
     projection = 'drift: entry missing, malformed or does not represent latest lineage; preserved'
     if live['latest_generation'] != gen and entry_gen == live['latest_generation']:
         projection = 'successor-preserved'
@@ -563,22 +1042,88 @@ def cmd_retire(args):
                    {"status": "retired", "last_session": f"'{record['at'][:10]}'",
                     "last_updated": f"'{record['at'][:10]}'", "retired_at": f"'{record['at']}'"})
         projection = "synced" if synced else "drift: lifecycle projection failed; retry this target"
+    # The absorbed close. Order follows the playbook; every step reports and
+    # none of them can refuse. The status note runs after entry_gen is known,
+    # because AC9 turns on exactly that comparison.
+    steps = []
+    # Step 5 runs HERE, not first, and the spec's shape table says "first".
+    # THE TOOL'S INVARIANT WINS AND THE DELTA IS ON THE RECORD: this file is
+    # tested to reach nothing outward before the lineage line is on disk, so a
+    # close can never be lost to an external hang (talos-t46's guard). A drain
+    # that preceded the append would put a 180-second subprocess in front of
+    # the one write that actually matters. It still warns, still lists the
+    # threads, and still cannot refuse; only its position moved.
+    preflight, open_threads = drain_preflight(root, args.agent)
+    steps.append(preflight)
+    if getattr(args, "status_note", None):
+        steps.append(append_status_note(root, args.agent, args.status_note, gen,
+                                        entry_gen, live['latest_generation']))
+    if getattr(args, "memo", None):
+        steps.append(append_memo(root, args.agent, gen, args.memo))
+    if getattr(args, "log", None):
+        steps.append(append_captains_log(root, args.log, args.agent, gen))
+    receipts_step, receipts_path = receipts_at_close(root, args.agent, gen)
+    steps.append(receipts_step)
+    steps.append(rerender_crew_brief(root))
+
     notes = []
     if projection.startswith("drift:"):
         notes.append(projection)
     told = None if original else announce(root, args.agent, record)
     if told:
         notes.append(told)
+        # AC4's second half: the swallow stays, and it is LOUD. tropo-archive
+        # passed the first half and failed this one for 2,233 archives, landing
+        # zero events while printing [DONE] every time.
+        steps.append(_report("broadcast", "failed", str(told)[:200]))
+    elif not original:
+        # THREE STATES, NOT TWO, and this cost me a false report before I read
+        # my own output: announce() returns None both when it emitted AND when
+        # the emitter FILE IS ABSENT (`if not tool.is_file(): return None`). So
+        # "no note" is not evidence of an event. Reporting `emitted` off that
+        # silence is exactly the archive defect this criterion exists to catch,
+        # reproduced inside the build meant to close it. The presence of the
+        # emitter is checked here rather than inferred.
+        if (root / "vault" / "tools" / "tropo-emit-event.py").is_file():
+            steps.append(_report("broadcast", "emitted",
+                                 "one tropo.broadcast.crew, category retirement"))
+        else:
+            steps.append(_report("broadcast", "absent",
+                                 "no tropo-emit-event.py in this Studio — NO EVENT WAS SENT; "
+                                 "the close is complete and the crew was not told"))
     stranded = unmerged_note(root)
     if stranded:
         notes.append(stranded)
+    # Step 8, last: one commit by pathspec, push only on fast-forward. After
+    # every write, so the close is one commit and not three.
+    if not getattr(args, "no_commit", False):
+        steps.append(commit_and_push(
+            root,
+            [f"agents/{args.agent}/lineage.jsonl",
+             f"agents/{args.agent}/transfers/{gen}.md",
+             *([str(receipts_path.relative_to(root))] if receipts_path else []),
+             f"agents/{args.agent}/.tropo-capsule/memory/agent-memories.jsonl",
+             str(CAPTAINS_LOG_REL), "00-crew-brief.md", "vault/events",
+             str(resolve_entry(root, args.agent).relative_to(root))
+             if resolve_entry(root, args.agent) else "vault/agents"],
+            f"{args.agent} {gen} retired {record['at']} — one-call close"
+            + (f": {args.note}" if args.note else "")))
+
     for n in notes:
         print(f"note: {n}", file=sys.stderr)
+    # Every step says what it did, on stderr, so a close is readable without
+    # parsing JSON. A step that degraded says so rather than staying quiet.
+    for s in steps:
+        if s["status"] in ("failed", "warn", "committed-not-pushed", "successor-owns-entry"):
+            print(f"WARN {s['step']}: {s['status']} — {s['detail']}", file=sys.stderr)
+        else:
+            print(f"  {s['step']}: {s['status']} {s['detail']}".rstrip(), file=sys.stderr)
 
     print(json.dumps({"generation": gen, "agent": args.agent,
                       "letter": letter_ref or record.get("letter"), "notes": notes,
                       "retired_at": record["at"], "already_retired": bool(original), "projection": projection,
-                      "identity_basis": live["identity_basis"], "latest_generation": live["latest_generation"]}))
+                      "identity_basis": live["identity_basis"], "latest_generation": live["latest_generation"],
+                      "steps": steps, "close_debt": record.get("close_debt") or {}}))
     return 0
 
 
@@ -617,7 +1162,28 @@ def main(argv=None):
     r.add_argument("--agent", required=True)
     r.add_argument("--generation", default=None)
     r.add_argument("--letter", default=None, help="path to the letter for the successor")
-    r.add_argument("--note", default=None)
+    r.add_argument("--note", default=None,
+                   help="one-line summary for the lineage row and the broadcast")
+    # f015aaec5748 — the close, absorbed. Every one of these takes the agent's
+    # OWN words and writes them verbatim; the tool never composes any of them.
+    # `--status-note`, not `--notes`: `--note` above already exists and lands
+    # somewhere else entirely. One letter apart, two destinations — T80's close
+    # died on shell quoting and metis-g137 caught that the next one would die
+    # on this.
+    r.add_argument("--body", default=None,
+                   help="the letter's text INLINE (alternative to --letter; kills the "
+                        "staged-source duplicate a real close wrote twice)")
+    r.add_argument("--status-note", default=None,
+                   help="1-2 sentences appended VERBATIM to the unified entry's "
+                        "§Status-Notes. Append-only: nothing existing is ever removed")
+    r.add_argument("--memo", default=None,
+                   help="one raw memory line, appended with a tool-stamped envelope. "
+                        "No curation, ever")
+    r.add_argument("--log", default=None,
+                   help="2-3 lines appended verbatim to the Captain's Log")
+    r.add_argument("--no-commit", action="store_true",
+                   help="do everything except the git commit and push (for a shared "
+                        "tree where the agent wants to stage the close itself)")
     r.set_defaults(fn=cmd_retire)
 
     w = sub.add_parser("who", help="the live generation")

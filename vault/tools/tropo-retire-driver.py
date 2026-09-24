@@ -250,6 +250,76 @@ def _memory_surfaces():
 
 # --- Step 1: session memories -----------------------------------------------
 
+# --- AC10 (f015aaec5748): the SECOND READER of the close's debt ---------------
+
+#: Which driver step each debt key on the lineage row corresponds to. Declared
+#: here, once, so the two readers cannot drift apart by a rename — which is the
+#: entire failure this criterion exists to prevent.
+CLOSE_DEBT_STEPS = {
+    "status-note": "Crew surfaces",
+    "memo": "Append session memories",
+    "log": "Captain's Log",
+}
+
+
+def read_close_debt(root: Path, agent: str, gen: str) -> dict:
+    """The debt the TOOL recorded on the lineage row for this generation.
+
+    WHY THIS EXISTS (metis-g137's amendment 4). Once `tropo-lineage.py retire`
+    records omitted flags as debt on the row, this driver becomes a SECOND
+    READER of the same fact — and it reaches its answer a completely different
+    way, by observing the world. Two readers of one fact with nobody comparing
+    them is this Studio's most expensive defect family, and it does not stop
+    being that because both readers are careful.
+
+    So they are compared, and A DISAGREEMENT IS REPORTED RATHER THAN RESOLVED.
+    If the row says the status note was omitted and the driver finds one on
+    disk, that is real information — a late repair, or a note written by hand
+    somewhere the tool did not put it — and silently preferring either answer
+    would throw it away.
+    """
+    path = root / "agents" / agent / "lineage.jsonl"
+    if not path.is_file():
+        return {}
+    try:
+        for raw in reversed(path.read_text(encoding="utf-8", errors="replace").splitlines()):
+            if not raw.strip():
+                continue
+            try:
+                row = json.loads(raw)
+            except ValueError:
+                continue
+            if row.get("t") == "retired" and str(row.get("gen")) == str(gen):
+                return row.get("close_debt") or {}
+    except OSError:
+        return {}
+    return {}
+
+
+def compare_close_debt(root: Path, agent: str, gen: str, steps: dict) -> dict:
+    """Does the tool's row agree with what this driver observed? AC10."""
+    debt = read_close_debt(root, agent, gen)
+    if not debt:
+        return {"status": "no-debt-recorded",
+                "evidence": "the lineage row records no close debt for this generation"}
+    disagreements = []
+    for key, step_name in CLOSE_DEBT_STEPS.items():
+        if key not in debt:
+            continue
+        observed = (steps.get(step_name) or {}).get("status")
+        # The row says this was omitted. The driver looked at the world.
+        if observed == "complete":
+            disagreements.append(
+                f"row says {key!r} omitted, driver observed {step_name!r} complete")
+    named = ", ".join(sorted(debt))
+    if disagreements:
+        return {"status": "DISAGREE",
+                "evidence": f"row debt: {named}. " + "; ".join(disagreements)
+                            + " — a later repair, or one of the two readers is wrong. "
+                              "Reported, not resolved."}
+    return {"status": "agree", "evidence": f"row debt: {named}; the driver observed the same gaps"}
+
+
 def observe_session_memories(root: Path, agent: str, gen: str) -> tuple[bool, str]:
     p = _memory_surfaces().agent_log(root, agent)
     if not p.is_file():
@@ -352,7 +422,7 @@ def observe_captains_log(root: Path, agent: str, gen: str) -> tuple[Optional[boo
     # bare mention of the generation inside someone else's narrative
     # ("...T49 corrected...") is neither shape and correctly does not match.
     marker_re = re.compile(
-        rf"^(?:##\s+\S+\s+{re.escape(gen)}\b|\*\*\S+\s+{re.escape(gen)},)",
+        rf"^(?:##\s+\S+\s+{re.escape(gen)}\b|\*\*\S+\s+{re.escape(gen)}\b)",
         re.MULTILINE,
     )
     m = marker_re.search(text)
@@ -713,6 +783,10 @@ def run_driver(
 
     ok, ev = observe_one_commit(root, agent, gen, unified_entry_uid)
     steps["One commit"] = {"status": _step_status(ok), "evidence": ev}
+
+    # AC10: last, because it reads what every step above observed and compares
+    # it with what the tool wrote on the row.
+    steps["Close debt (row vs driver)"] = compare_close_debt(root, agent, gen, steps)
 
     # A not-applicable step does not block completion — there was nothing to do
     # — and it is NOT counted as complete either. It is listed on its own key so

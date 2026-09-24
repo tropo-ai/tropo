@@ -641,34 +641,6 @@ class PreflightContractCases:
         self.assertIn("source tree it is judging", message,
                       "the refusal must name WHICH boundary was crossed")
 
-    def test_the_summary_states_both_readings_of_the_same_rows(self):
-        """S9-12 — two accept-sets over one set of rows, and only one was shown.
-
-        This mode is STRICT: a skipped-inputs-absent row is a named untested row
-        and not green. The release runner's require_clean_lock_static accepts
-        pass OR skipped at lock-static, honestly, because the box does not exist
-        at that phase. Both are correct and they answer different questions — so
-        a NOT GREEN preflight can still satisfy the gate the runner applies, and
-        an operator reading "NOT GREEN" had no way to tell.
-
-        Neither accept-set moved; making them agree would be the duplicate gate
-        the contract forbids. The runner's own predicate is asked and its answer
-        recorded, so the summary states both.
-        """
-        studio, dev_home = self._fixture_studio(planted=False, with_run=True)
-        self._preflight(studio, dev_home, "--target", "9.9.9",
-                        "--activation-uid", _ACTIVATION_UID)
-        summary = self._summary(dev_home)
-
-        self.assertIn("runner_would_accept_lock_static", summary,
-                      "the runner's reading of the same rows must be recorded")
-        self.assertIn("runner_lock_static_message", summary)
-        self.assertIn(summary["runner_would_accept_lock_static"],
-                      (True, False, None))
-        if summary["runner_would_accept_lock_static"] is False:
-            self.assertTrue(summary["runner_lock_static_message"],
-                            "a refusal must carry the runner's own reason")
-
     def test_the_box_delta_is_declared_once_and_disclosed(self):
         """S9-7 — the seam's docstring asserted an equality no code establishes.
 

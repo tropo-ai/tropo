@@ -49,6 +49,7 @@ import argparse
 import ast
 import importlib.util
 import re
+import shlex
 import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -326,14 +327,53 @@ def _lock_members_terminal(context: Dict[str, Any]) -> GateOutcome:
     return _governance_outcome("lock-members-terminal", failures, "fan-in members")
 
 
+def _index_cannot_answer(gate_id: str, members, index) -> "GateOutcome | None":
+    """The refusal a gate owes when the index cannot answer for its members.
+
+    f015bda876ac item 2. Three gates in this file read `index.get(uid) or {}`
+    and then judge the result. On an absent or partial index every one of them
+    finds nothing to object to and PASSES with an empty detail — measured by
+    argus-a189 in a worktree with no derived index, where the same command that
+    REFUSES on main (a member targets a shipped release, exit 2) passed, and the
+    exit moved 2 -> 3. `test_release_gate_inputs_v192` caught the exit code;
+    nothing caught the vacuous PASS.
+
+    ONE HELPER, THREE CALLERS, because three copies of this refusal is how two
+    of them drift back. Returns a GateOutcome to return immediately, or None
+    when the index can genuinely answer.
+
+    The `or {}` idiom is what made it invisible: an absent index becomes a dict,
+    satisfying every isinstance guard, and each later lookup returns nothing to
+    compare. Empty-state class (f01537fce4f1) — "there was nothing to check" and
+    "I could not look" printing the same thing.
+    """
+    if not isinstance(index, dict):
+        return GateOutcome(gate_id=gate_id, verdict=VERDICT_ERROR,
+                           detail="governed_index is not a mapping")
+    if not members:
+        return None          # nothing to look up; genuinely nothing to judge
+    if not index:
+        return GateOutcome(
+            gate_id=gate_id, verdict=VERDICT_ERROR,
+            detail=("the governed index is empty, so no member could be read; "
+                    "this is 'could not look', never a pass (f015bda876ac). "
+                    "Build the index and re-run."))
+    unseen = [uid for uid in members if not isinstance(index.get(uid), dict)]
+    if unseen:
+        return GateOutcome(
+            gate_id=gate_id, verdict=VERDICT_ERROR,
+            detail=("no governed index row for %s, so they could not be read; "
+                    "this is 'could not look', never a pass (f015bda876ac)"
+                    % ", ".join(sorted(unseen)[:8])))
+    return None
+
+
 def _lock_criteria_readable(context: Dict[str, Any]) -> GateOutcome:
     members = context.get("fan_in_manifest") or []
     index = context.get("governed_index") or {}
-    if not isinstance(index, dict):
-        return GateOutcome(
-            gate_id="lock-criteria-readable", verdict=VERDICT_ERROR,
-            detail="governed_index is not a mapping",
-        )
+    blocked = _index_cannot_answer("lock-criteria-readable", members, index)
+    if blocked is not None:
+        return blocked
     failures = []
     for uid in members:
         row = index.get(uid) or {}
@@ -407,14 +447,158 @@ def _unresolvable_id(root: Path, dotted: str):
     return None
 
 
+def _command_segments(root: Path, command: str):
+    """(kind, text, cwd) for each `&&` / `;` segment of a verify command, tracking `cd`.
+
+    f015d78d8cea (metis-g142, 2026-09-20; cured by argus-a189). This gate resolved every
+    unittest id and every path against the STUDIO ROOT, and never read the `cd` in front of
+    the command. So `cd vault/tools && python3 -m unittest tests.X` was checked for
+    `<root>/tests/X.py` while the module sat at `<root>/vault/tools/tests/X.py`: she ran the
+    v1.100 lock check and ELEVEN of its twenty reported failures were false — modules on
+    disk, running green — sitting indistinguishably among nine true ones. The fourth reader
+    of one convention change (see tropo-lock-release-plan.py on filenames); this one is about
+    working directories.
+
+    THE PATH RULE, CORRECTED THE SAME DAY IT WAS WRITTEN. This paragraph said the path rule
+    was "not too loose: a path that exists in neither place still refuses (the v1.100 list's
+    `vault/lists/example.jsonl`)", and metis-g142 agreed. Neither of us had RUN that
+    criterion. She did: `git check-attr merge -- vault/lists/example.jsonl` takes a PATTERN,
+    prints exactly what its evidence says, exits 0, and the file never has to exist. The
+    example offered as proof the rule was safe was the rule's own false red. The rule is now
+    in `_programs_and_path_arguments`: an id and a PROGRAM resolve strictly, because those
+    are decidable; an ARGUMENT is found here or at the root, or is SAID and not refused.
+
+    `cwd` is None once it stops being decidable: a parameterised (`<scratch>`, `$VAR`),
+    absolute or home-relative `cd`. The caller EMITS that as a skip; it never reads an
+    undecidable directory as a pass, and never guesses one.
+
+    Splitting on `;` also ends a vacuous pass this gate had: `... Real.test_present; then on
+    the v1.95 run` left the `;` glued to the id, the id pattern did not match, ZERO ids were
+    found, and the criterion passed with nothing resolved.
+    """
+    cwd = root
+    for text in re.split(r"&&|;", command):
+        moved = re.match(r"^\s*cd\s+(\S+)\s*$", text)
+        if not moved:
+            yield "run", text, cwd
+            continue
+        target = moved.group(1).strip("'\"")
+        if cwd is None or "<" in target or "$" in target or target.startswith(("/", "~")):
+            cwd = None
+        else:
+            cwd = cwd / target
+        yield "cd", target, cwd
+
+
+#: Interpreters whose FIRST non-flag word is the program they run. `-m` (a module, which the
+#: test-id check resolves) and `-c` (inline code) name no program file.
+_PYTHON_WORD = re.compile(r"^python[0-9.]*$")
+_SHELL_WORDS = frozenset({"bash", "sh", "zsh"})
+#: python flags that consume the NEXT word, so it is never mistaken for the program.
+_PYTHON_FLAGS_WITH_VALUE = frozenset({"-X", "-W"})
+#: `python3 -m <these>` RUN the `.py` paths they are handed; see the note where it is used.
+_TEST_RUNNER_MODULES = frozenset({"pytest", "unittest"})
+
+
+def _programs_and_path_arguments(text: str):
+    """What one command segment RUNS, and the path-like words it is merely HANDED.
+
+    `(programs, arguments)`. A program is judged strictly by the caller; an argument is not.
+
+      * `python3 [flags] X ...`, `bash [flags] X ...`  -> X is the program
+      * `some/dir/tool ...`, `N/A — prose`             -> the command word itself, because
+        a word with a slash in command position is executed as a path (and that is what
+        keeps `N/A` refusing on an automated criterion)
+      * `python3 -m ...`, `python3 -c ...`, `bash -c ...`, `git ...`, `grep ...`, prose
+        (`then on the v1.95 run ...`)                  -> no program file to check
+      * `env [-u NAME] [NAME=value] <command>`         -> the wrapper is looked through
+      * `a | b`                                        -> each side is its own command
+
+    Every other word is an argument. Those that look like paths come back decomposed on
+    wrapper punctuation, NOT by pairing quotes: `"rows=open('p')"` nests them, and a
+    paired regex once captured `rows=open(` and `)` while never seeing the path.
+    """
+    try:
+        lexer = shlex.shlex(text, posix=True, punctuation_chars="|")
+        lexer.whitespace_split = True
+        words = list(lexer)
+    except ValueError:            # an unbalanced quote: prose, or a line we cannot parse
+        words = text.split()
+    commands, current = [], []
+    for word in words:
+        if word and set(word) <= {"|"}:
+            commands.append(current)
+            current = []
+        else:
+            current.append(word)
+    commands.append(current)
+
+    programs, arguments = [], []
+    for command in commands:
+        rest = list(command)
+        while rest and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", rest[0]):
+            rest.pop(0)                                  # NAME=value prefixes
+        if rest and rest[0] == "env":
+            rest.pop(0)
+            while rest and (rest[0].startswith("-") or re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", rest[0])):
+                flag = rest.pop(0)
+                if flag == "-u" and rest:
+                    rest.pop(0)
+        if not rest:
+            continue
+        head, tail = rest[0], rest[1:]
+        program = None
+        if _PYTHON_WORD.match(head) or head in _SHELL_WORDS:
+            is_python = bool(_PYTHON_WORD.match(head))
+            while tail:
+                word = tail[0]
+                if word in ("-m", "-c"):
+                    break                                # a module or inline code: no file
+                if is_python and word in _PYTHON_FLAGS_WITH_VALUE:
+                    tail = tail[2:]
+                    continue
+                if word.startswith("-"):
+                    tail = tail[1:]
+                    continue
+                program, tail = word, tail[1:]
+                break
+        elif "/" in head:
+            program = head
+        if program is not None:
+            programs.append(program)
+        # A TEST RUNNER RUNS THE FILES IT IS HANDED. `python3 -m pytest -q tests/test_x.py` and
+        # `python3 -m unittest tests/test_x.py` name no program file after `python3`, yet the
+        # path IS what runs: handed a file that is not there, pytest reports "no tests ran"
+        # and a criterion passes on nothing. Found the same night this rule was written, by a
+        # kept test (`test_corpus_root_makes_real_targets_resolve`) on a branch that had really
+        # deleted a suite a done spec names. So for these two modules a `.py` path word is a
+        # PROGRAM. Dotted ids stay with the test-id check; every other `-m` module's words
+        # stay arguments.
+        runs_its_paths = (bool(_PYTHON_WORD.match(head)) and len(tail) >= 2 and tail[0] == "-m"
+                          and tail[1] in _TEST_RUNNER_MODULES)
+        for raw in tail:
+            if runs_its_paths and raw.endswith(".py") and not raw.startswith("-"):
+                programs.append(raw)
+                continue
+            # A quoted argument arrives as ONE word with its spaces (`bash -c "ls a/b"`).
+            for token in re.split(r"""['"()`,;\[\]{}\s]+""", raw):
+                if "/" in token and not token.startswith("-"):
+                    arguments.append(token)
+    return programs, arguments
+
+
 def _lock_verify_commands_runnable(context: Dict[str, Any]) -> GateOutcome:
     members = context.get("fan_in_manifest") or []
     index = context.get("governed_index") or {}
     root = Path(str(context.get("shipped_tool_corpus") or "."))
+    blocked = _index_cannot_answer("lock-verify-commands-runnable", members, index)
+    if blocked is not None:
+        return blocked
     failures = []
     skipped_manual = []
     skipped_peer_review = []
     skipped_placeholders = []
+    unresolved_arguments = []
     for uid in members:
         row = index.get(uid) or {}
         for crit in (row.get("acceptance_criteria") or []):
@@ -446,51 +630,66 @@ def _lock_verify_commands_runnable(context: Dict[str, Any]) -> GateOutcome:
             # is created. Mike 2026-09-01: a gate asserts only what is
             # mechanically decidable; everything else warns.
             # (argus-a172 + metis-g121, 2026-09-05.)
-            for dotted in _unittest_ids(command):
-                why = _unresolvable_id(root, dotted)
-                if why:
-                    failures.append(
-                        "%s %s names test id %s, which does not resolve (%s)"
-                        % (uid, crit.get("id") or "?", dotted, why))
-            for raw in command.split():
-                # A path inside a call expression is not at the token's ends,
-                # so trimming leaves `open('vault/00-index.jsonl`. Decompose the
-                # token on wrapper punctuation instead and judge each piece.
+            for kind, text, cwd in _command_segments(root, command):
+                if kind == "cd":
+                    if cwd is None:
+                        skipped_placeholders.append(
+                            "%s %s cd %s (working directory not decidable; what follows "
+                            "it is NOT resolved)" % (uid, crit.get("id") or "?", text))
+                    elif not cwd.is_dir():
+                        failures.append(
+                            "%s %s changes directory to %s, which does not exist"
+                            % (uid, crit.get("id") or "?", text))
+                    continue
+                if cwd is None:
+                    continue   # said once, on the cd that made it undecidable
+                for dotted in _unittest_ids(text):
+                    why = _unresolvable_id(cwd, dotted)
+                    if why:
+                        failures.append(
+                            "%s %s names test id %s, which does not resolve (%s)"
+                            % (uid, crit.get("id") or "?", dotted, why))
+                # THE RULE, re-decided on evidence (argus-a189, 2026-09-20, f015d78d8cea):
+                # THIS GATE CHECKS WHAT A COMMAND RUNS, NEVER WHAT IT IS HANDED.
                 #
-                # NOT by pairing quotes: `"rows=open('p')"` nests them, and a
-                # paired regex captured `rows=open(` and `)` while never seeing
-                # the path — so the positive arm passed VACUOUSLY, with the path
-                # unchecked. The absent-path known-negative is what exposed that;
-                # a cure with only the happy arm would have shipped it.
-                for token in re.split(r"""['"()`,;\[\]{}]""", raw):
-                    token = token.strip()
+                # It used to require every slash-bearing token to exist. That rule has now
+                # refused four TRUE criteria at four release gates and caught no bad one that
+                # the two checks below do not also catch: v1.94 (manual prose), v1.95 (a path
+                # inside `open(...)`, and a `<placeholder>`), v1.98 (a grep pattern), and
+                # v1.100 (`git check-attr merge -- vault/lists/example.jsonl`, which takes a
+                # PATTERN and whose file need not exist; metis-g142 ran it). Each was patched
+                # with its own exception. An ARGUMENT may be a pattern, an output, or a file
+                # the command itself creates; whether it must exist is not decidable from the
+                # line. A PROGRAM is decidable: `python3 X` cannot run if X is not there.
+                #
+                # So: the program a segment runs is judged STRICTLY (this, with the test-id
+                # check above, is what catches a criterion whose suite was never written),
+                # and a path-like argument that is not there is SAID, never refused, because
+                # a gate that quietly evaluated nothing must not read as a gate that passed.
+                # If the argument really was needed, the criterion fails loudly when it is
+                # RUN, and that is a test failing, not a command that cannot run.
+                programs, arguments = _programs_and_path_arguments(text)
+                for token in programs:
                     if "<" in token and ">" in token:
-                        # A parameter, by every spec convention. EMIT the skip:
-                        # a gate that quietly evaluated nothing must not read as
-                        # a gate that passed — the rule the manual-criteria skip
-                        # above already follows.
                         skipped_placeholders.append(
                             "%s %s %s" % (uid, crit.get("id") or "?", token))
                         continue
-                    if "/" not in token or token.startswith("-"):
-                        continue
-                    if token.startswith("^"):
-                        # An anchored PATTERN (a grep/regex argument), never a
-                        # studio-relative path: no path in a Studio begins with ^.
-                        # The v1.98 plan lock was refused on f015be3da939 AC8's
-                        # `grep -v '^./vault/00-'` read as a missing file. Same
-                        # class as the placeholder skip above, and EMITTED the same
-                        # way, so a gate that evaluated nothing never reads as a
-                        # gate that passed. Only a LEADING ^ earns the skip: a path
-                        # with ^ elsewhere is still judged. (argus-a181, 2026-09-14.)
+                    if not ((cwd / token).exists() or (root / token).exists()):
+                        failures.append(
+                            "%s %s runs %s, which does not exist"
+                            % (uid, crit.get("id") or "?", token))
+                for token in arguments:
+                    if "<" in token and ">" in token:
+                        # A parameter, by every spec convention. EMITTED, as before.
+                        skipped_placeholders.append(
+                            "%s %s %s" % (uid, crit.get("id") or "?", token))
+                    elif token.startswith("^"):
+                        # An anchored PATTERN (the v1.98 refusal, argus-a181). EMITTED, as before.
                         skipped_placeholders.append(
                             "%s %s %s (anchored pattern)" % (uid, crit.get("id") or "?", token))
-                        continue
-                    if not (root / token).exists():
-                        failures.append(
-                            "%s %s names %s, which does not exist"
-                            % (uid, crit.get("id") or "?", token)
-                        )
+                    elif not ((cwd / token).exists() or (root / token).exists()):
+                        unresolved_arguments.append(
+                            "%s %s %s" % (uid, crit.get("id") or "?", token))
     outcome = _governance_outcome(
         "lock-verify-commands-runnable", failures, "verify commands")
     notes = []
@@ -504,18 +703,27 @@ def _lock_verify_commands_runnable(context: Dict[str, Any]) -> GateOutcome:
         notes.append("%d placeholder or pattern token(s) not resolved "
                      "(parameters or anchored patterns, by declaration): %s"
                      % (len(skipped_placeholders), ", ".join(skipped_placeholders)))
+    if unresolved_arguments:
+        notes.append("%d path-like argument(s) that do not exist, SAID and not refused "
+                     "(an argument may be a pattern, an output, or a file the command "
+                     "creates; the program each command RUNS was checked): %s"
+                     % (len(unresolved_arguments), ", ".join(unresolved_arguments)))
     if notes and not failures:
         outcome = GateOutcome(
             gate_id="lock-verify-commands-runnable", verdict=VERDICT_PASS,
             detail="; ".join(notes),
             evidence={"skipped_manual": list(skipped_manual),
                       "skipped_placeholders": list(skipped_placeholders),
+                      **({"unresolved_arguments": list(unresolved_arguments)}
+                         if unresolved_arguments else {}),
                       **({"skipped_peer_review": list(skipped_peer_review)}
                          if skipped_peer_review else {})},
         )
     elif notes:
         outcome.evidence["skipped_manual"] = list(skipped_manual)
         outcome.evidence["skipped_placeholders"] = list(skipped_placeholders)
+        if unresolved_arguments:
+            outcome.evidence["unresolved_arguments"] = list(unresolved_arguments)
         if skipped_peer_review:
             outcome.evidence["skipped_peer_review"] = list(skipped_peer_review)
     return outcome
@@ -530,6 +738,20 @@ def _lock_target_release_current(context: Dict[str, Any]) -> GateOutcome:
             gate_id="lock-target-release-current", verdict=VERDICT_ERROR,
             detail="need a governed index and the version being cut to compare",
         )
+    # AN EMPTY INDEX IS "I COULD NOT LOOK", NOT "NOTHING IS WRONG" — f015bda876ac
+    # item 2, measured by argus-a189 in a worktree with no derived index. On main
+    # this same command REFUSES (a member targets a shipped release, exit 2);
+    # there it found no rows, passed with an empty detail, and the command's exit
+    # moved from 2 to 3. `test_release_gate_inputs_v192` caught the exit code and
+    # NOTHING caught the vacuous PASS.
+    #
+    # The `or {}` above is what made it invisible: an absent index becomes a
+    # dict, so the isinstance guard is satisfied and every later lookup returns
+    # nothing to compare. Same empty-state class as item 1 (f01537fce4f1), from
+    # the other end of the release.
+    blocked = _index_cannot_answer("lock-target-release-current", members, index)
+    if blocked is not None:
+        return blocked
     # Shipped versions are DERIVED from the index this gate already declares,
     # not read from a second context key. A gate that declares one input and
     # reads another is the defect this whole stream exists to remove, and I
@@ -540,6 +762,24 @@ def _lock_target_release_current(context: Dict[str, Any]) -> GateOutcome:
         if isinstance(row, dict) and row.get("type") == "release"
         and str(row.get("status") or "") == "shipped"
     } - {""}
+    # THE SHIPPED SET IS THE OTHER HALF OF "COULD NOT LOOK", and it is the layer
+    # under the row guard (f015bda876ac item 2). `shipped` is derived from
+    # release records IN THIS INDEX. With no index file the builder synthesises
+    # a row per MEMBER and nothing else, so there are no release rows at all,
+    # `shipped` is empty, and no member can ever match — the gate passes having
+    # compared every member against nothing.
+    #
+    # A member that declares a target release it cannot check is not a pass.
+    targeted = [uid for uid in members
+                if str((index.get(uid) or {}).get("target_release") or "")]
+    if targeted and not shipped:
+        return GateOutcome(
+            gate_id="lock-target-release-current", verdict=VERDICT_ERROR,
+            detail=("%d member(s) declare a target release but this index carries "
+                    "no shipped release records to compare them against, so "
+                    "nothing could be judged; this is 'could not look', never a "
+                    "pass (f015bda876ac). Build the index and re-run."
+                    % len(targeted)))
     failures = [
         "%s targets %s, already shipped" % (uid, (index.get(uid) or {}).get("target_release"))
         for uid in members

@@ -43,7 +43,12 @@ _SIZE_WORDS = {"small": "S", "medium": "M", "large": "L"}
 
 #: Terminal work. A closed placed record stays visible with its truthful
 #: outcome (capsule rule 7); it is not drift and not built work.
-CLOSED_STATUSES = frozenset({"closed", "done", "cancelled", "complete", "completed"})
+#: Re-exported from lib/open_work.py -- the one declared source (task
+#: f0154d5d9753, argus-a184 2026-09-18). Being open is not a roadmap concept, so
+#: the definition moved out; this name stays so roadmap's own callers are
+#: untouched. Do not redefine it here: a second literal is the defect the move
+#: was made to remove.
+from lib.open_work import CLOSED_STATUSES, is_closed  # noqa: F401
 
 #: A dev-spec at either of these keeps its bytes through every placement
 #: gesture (capsule rule 7).
@@ -428,13 +433,6 @@ def _frontmatter_of(path: Path) -> dict:
         return _split_frontmatter(path.read_text(encoding="utf-8", errors="replace"))
     except (UnreadableRoadmap, OSError):
         return {}
-
-
-def is_closed(frontmatter: dict) -> bool:
-    """Terminal work. A closed placed record stays visible and truthful."""
-    if str(frontmatter.get("state", "")).strip() == "archived":
-        return True
-    return str(frontmatter.get("status", "")).strip().casefold() in CLOSED_STATUSES
 
 
 def release_plan_protected_uids(studio_root: Path) -> set[str]:

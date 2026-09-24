@@ -288,7 +288,7 @@ def render_row(agent: dict) -> str:
 
 def render_tables(crew: list[dict]) -> str:
     """Render the two crew tables (Operating + Dormant) as one markdown block."""
-    today = datetime.date.today().isoformat()
+    today = datetime.datetime.now(datetime.timezone.utc).date().isoformat()  # UTC clock (f015895a04b7 row 2)
     # Sort: ACTIVE by last_session desc; RETIRED/INACTIVE by last_session desc
     active = sorted(
         [a for a in crew if classify(a['status']) in ('ACTIVE', 'RETIRING')],
@@ -334,7 +334,7 @@ def replace_between_sentinels(text: str, start: str, end: str, replacement: str)
 
 def update_last_updated(text: str) -> str:
     """Update the last_updated: frontmatter field to today's date."""
-    today = datetime.date.today().isoformat()
+    today = datetime.datetime.now(datetime.timezone.utc).date().isoformat()  # UTC clock (f015895a04b7 row 2)
     new_value = f'"{today} (auto-rendered by vault/tools/6510afc7.py)"'
     pattern = re.compile(r'^last_updated:\s*.*$', re.MULTILINE)
     if pattern.search(text):

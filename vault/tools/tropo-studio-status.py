@@ -32,7 +32,52 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 OPS = os.path.join(ROOT, 'vault', 'studio-ops')
 ROSTER = os.path.join(OPS, 'roster.json')
-LOG = os.path.join(OPS, 'log.jsonl')
+LOG = os.path.join(OPS, 'log.jsonl')   # legacy single file; still a READ source forever
+
+
+def _ops_rows(root=None):
+    """Every studio-ops row this clone can see, across shards (f015935d0982).
+
+    The log is sharded one file per writer instance, so a machine can no longer
+    silently drop another machine's run records at a rebase tail conflict. This
+    is the ONE reader; the three direct `log.jsonl` opens in this file now route
+    through it, because three readers of one fact is how they drift apart.
+
+    Returns (rows, bad_line_count) exactly like `read_jsonl`, so the callers'
+    error handling is unchanged.
+    """
+    import sys as _sys
+    _tools = os.path.join(ROOT, 'vault', 'tools')
+    if _tools not in _sys.path:
+        _sys.path.insert(0, _tools)
+    from lib import ops_log as _ops_log
+    return _ops_log.read_rows(root or ROOT)
+
+
+def _ops_log_module():
+    """The shard writer/reader module, loaded the way this file loads it elsewhere.
+
+    A named accessor because there is now a WRITE site as well as the reads
+    (f015935d0982), and a second copy of the sys.path dance is a second thing to
+    get wrong.
+    """
+    import sys as _sys
+    _tools = os.path.join(ROOT, 'vault', 'tools')
+    if _tools not in _sys.path:
+        _sys.path.insert(0, _tools)
+    from lib import ops_log as _mod
+    return _mod
+
+
+def _ops_log_present(root=None):
+    """True when ANY shard is readable. Replaces `os.path.isfile(log.jsonl)`,
+    which after the migration answers False on a healthy Studio."""
+    import sys as _sys
+    _tools = os.path.join(ROOT, 'vault', 'tools')
+    if _tools not in _sys.path:
+        _sys.path.insert(0, _tools)
+    from lib import ops_log as _ops_log
+    return any(True for _ in _ops_log.iter_shard_paths(root or ROOT))
 TOOL_UID = 'c1a4f2e0'
 
 NOW = dt.datetime.now(dt.timezone.utc)
@@ -88,6 +133,17 @@ def last_event_per_runner(rows):
         rank = (t, -EVENT_PRIORITY.get(ev.get('event'), 9))
         if r not in last or rank > last[r][0]:
             last[r] = (rank, t, ev, prec)
+    # Alias credit (vela-v84 2026-09-23, standing authority): the night runner's
+    # design IS disk census + disk-rule sweep + commit backstop — it stamps one
+    # row under its own name and the two covered loop rows read stale beside a
+    # green night row (found by argus-a193, 66h false alarms). Its run_complete
+    # credits the covered runners too, newest-wins.
+    ALIASES = {'fleet-ops-night': ('disk-census', 'git-commit-backstop')}
+    for source, covered in ALIASES.items():
+        if source in last and last[source][2].get('event') == 'run_complete':
+            for target in covered:
+                if target not in last or last[source][0] > last[target][0]:
+                    last[target] = last[source]
     return last
 
 
@@ -136,13 +192,44 @@ def bucket_for(item, last, now):
     return 'fresh', since(t, now)
 
 
+def memory_surface_staleness():
+    """The sa.memory-curator row's truth source (defect cure, filed 2026-09-13 by vela-v82;
+    built 2026-09-19 by vela-v83): the row used to bucket on the runner's last run_complete
+    age, so a single-target fold of ONE surface reset it to green while the other surfaces
+    rotted — measured: 'ok, 5d ago' while argus/talos/metis sat 12-16 generations behind.
+    Now the row derives from tropo-check-memory-freshness.py's per-surface verdicts; surface
+    staleness OVERRIDES the cadence bucket. Returns None when the instrument is unavailable
+    (then the old age-based bucket stands, and the row says so — never silent)."""
+    import subprocess as _sp
+    try:
+        r = _sp.run([_sys.executable, _os.path.join(ROOT, 'vault', 'tools',
+                                                     'tropo-check-memory-freshness.py'), '--json'],
+                    capture_output=True, text=True, timeout=60)
+        out = json.loads(r.stdout)
+        rows = out.get('rows') if isinstance(out, dict) else out
+        stale = [(row.get('agent'), row.get('generations_since_fold'))
+                 for row in rows if str(row.get('verdict', row.get('status', ''))).upper() == 'STALE']
+        return stale or None
+    except Exception:
+        return 'unavailable'
+
+
 def section_ops(roster, rows, bad_lines):
     last = last_event_per_runner(rows)
     lines, attention = [], []
     marks = {'fresh': 'ok     ', 'overdue': 'STALE  ', 'held': 'HELD   ',
              'failing': 'FAILING', 'never-run': 'NEW    ', 'in-flight': 'FLIGHT '}
+    mem_stale = memory_surface_staleness()
     for item in roster['items']:
         bucket, detail = bucket_for(item, last, NOW)
+        if item['runner'] == 'sa.memory-curator':
+            if isinstance(mem_stale, str):
+                detail += ' | surface check UNAVAILABLE — bucket is runner-age only, NOT an all-clear'
+            elif mem_stale:
+                bucket = 'overdue'
+                detail = ('%d memory surface(s) fold-overdue: %s — row derives from SURFACE '
+                          'freshness, not runner age (defect cure 2026-09-19)'
+                          % (len(mem_stale), ', '.join('%s %sg' % (a, g) for a, g in mem_stale[:5])))
         lines.append('  [%s] %-24s %-14s %s' % (marks[bucket], item['runner'], item.get('cadence', ''), detail))
         if bucket in ('overdue', 'failing', 'held', 'never-run'):
             attention.append((item['runner'], bucket))
@@ -312,24 +399,76 @@ def section_disk(root=None):
 # entries, not live work; 89 of them read as "89 active pipelines" when the
 # live-instance type is 'pipeline-run') and 'loop' (schedule infrastructure,
 # reported separately in the studio-ops schedule-state section above).
-WORK_TYPES = ('task', 'design-brief', 'dev-spec', 'decision', 'design-spec',
-              'test-spec', 'pipeline-run', 'release-plan', 'arch-spec')
+# WHAT COUNTS AS BOARD WORK now comes from the declared set (f0158e31abd9,
+# ruled by argus-a191 2026-09-20), not a tuple written here. This one and the
+# boot packet's overlapped on three types and disagreed on nine; an agent read
+# its packet and then this report and was told two different things about its
+# own board, with neither surface saying it answered a different question.
+# pipeline-run is NOT folded in: it is contested (f0154c2ecc30 — 84 quiet runs
+# that read as live work) and is counted on its own named line below.
 
-# Terminal statuses, observed across every WORK_TYPES vocabulary in the live
-# index (2026-09-02 survey). An item in one of these is closed/archived/done
-# by definition, regardless of which type-specific word it uses.
-CLOSED_STATUSES = {'done', 'closed', 'archived', 'cancelled', 'complete'}
+# Terminal work is answered by the ONE declared source, not by a private set
+# here (task f0154d5d9753, argus-a184 2026-09-18). The set that stood here was
+# one of at least 13 hand-written copies that disagreed with each other, and it
+# had a second defect the shared reader does not: it was consulted via
+# `status or state`, so an archived record carrying a live status (the archive
+# gesture sets `state` and leaves `status` alone) was counted as OPEN.
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__))))
+from lib.open_work import CLOSED_STATUSES, is_closed  # noqa: E402
+# WHOSE work it is now comes from the SAME module as whether it is open
+# (f01577646714, ruled by argus-a191 2026-09-20). Before this, both readers
+# imported `is_closed` from here and each hand-wrote its own ownership test —
+# which is exactly why they agreed about status and disagreed about ownership.
+from lib import open_work as _open_work  # noqa: E402
+from lib import work_item_types as _wit  # noqa: E402
+
+WORK_TYPES = tuple(sorted(_wit.BOARD_TYPES))
+SEPARATE_TYPES = tuple(sorted(_wit.COUNTED_SEPARATELY))
 
 
 def _owner_slug(raw):
     """Normalize an owner/assigned_to value to a bare agent slug for matching.
     'argus-a123' -> 'argus', 'mike-maziarz' -> 'mike', 'vela' -> 'vela'.
-    A bare UID (no letters before the first '-', or no '-' at all and not a
-    known word) simply won't match any agent and that's correct — it's
-    genuinely unattributed, not a false negative to paper over."""
+
+    STILL USED for the studio-wide fallback and the per-agent grouping below,
+    where the question is "roughly whose is this" across every agent at once and
+    no lineage is loaded. It is NOT used to decide an agent's own board any more:
+    that is `lib.open_work.in_scope` against `lib.open_work.identities`, the same
+    resolver the boot packet calls, so the two instruments cannot disagree about
+    whose work a record is (f01577646714).
+
+    The difference between the two, measured 2026-09-20 before the resolver
+    landed: this splits on the first '-' and so matches `talos-anything`,
+    including generations that never existed; the resolver enumerates real
+    births and can therefore say NO. On the live index they agreed exactly,
+    38 and 38 — a latent divergence removed, not a live one cured."""
     if not raw:
         return None
     return str(raw).strip().lower().split('-')[0]
+
+
+def _agent_identities(who):
+    """The shared identity set for one agent slug, births included when readable.
+
+    Lineage is read here and PASSED IN because `lib/open_work` holds no I/O: it
+    is a set with a docstring, and keeping it that way is why it cannot drift.
+    An unreadable lineage degrades to slug-only matching rather than refusing —
+    a status report must not fail to print because a lineage file is missing."""
+    generations = []
+    path = _os.path.join(ROOT, 'agents', who, 'lineage.jsonl')
+    try:
+        with open(path) as fh:
+            for line in fh:
+                try:
+                    row = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if row.get('t') == 'born' and row.get('gen'):
+                    generations.append(row['gen'])
+    except OSError:
+        pass
+    return _open_work.identities(who, generations=generations)
 
 
 def section_work(as_agent=None, board='counts'):
@@ -339,7 +478,9 @@ def section_work(as_agent=None, board='counts'):
 
     if as_agent:
         who = as_agent.strip().lower()
+        _who_identities = _agent_identities(who)
         counts = {}
+        separate_counts = {}
         open_items = []
         with open(idx) as fh:
             idx_lines = fh.readlines()
@@ -349,14 +490,26 @@ def section_work(as_agent=None, board='counts'):
             except json.JSONDecodeError:
                 continue
             t = e.get('type')
+            if t in SEPARATE_TYPES:
+                # CONTESTED, so shown rather than folded or dropped
+                # (f0158e31abd9). Dropping it silently would decide
+                # f0154c2ecc30 by omission; folding it in is the harm that
+                # record already describes.
+                if not is_closed(e) and _open_work.in_scope(e, _who_identities, _open_work.EITHER):
+                    separate_counts[t] = separate_counts.get(t, 0) + 1
+                continue
             if t not in WORK_TYPES:
                 continue
-            mine = _owner_slug(e.get('owner')) == who or _owner_slug(e.get('assigned_to')) == who
+            # EITHER scope, stated explicitly: this board deliberately answers
+            # 'owned by or assigned to', which the packet now splits into two
+            # blocks. Same resolver, different declared scope — that is the
+            # point of the scope argument being required rather than implied.
+            mine = _open_work.in_scope(e, _who_identities, _open_work.EITHER)
             if not mine:
                 continue
-            st = e.get('status') or e.get('state') or '?'
-            if st in CLOSED_STATUSES:
+            if is_closed(e):
                 continue
+            st = e.get('status') or '?'
             k = '%s/%s' % (t, st)
             counts[k] = counts.get(k, 0) + 1
             open_items.append((t, st, e.get('uid'), (e.get('title') or '')[:60]))
@@ -365,6 +518,13 @@ def section_work(as_agent=None, board='counts'):
         lines = ['  %d open work item(s) — the boot number (work types: %s; documents, notes and pipeline definitions are not work items and are not counted)'
                  % (len(open_items), ', '.join(WORK_TYPES))]
         lines += ['  %s: %d' % (k, v) for k, v in sorted(counts.items())]
+        # NAMED, always, including when it is zero: a line that appears only
+        # when non-empty is invisible exactly when it is clean, and the
+        # reader cannot tell 'none' from 'not counted' (f015fd3a22e7).
+        for _t in SEPARATE_TYPES:
+            lines.append('  %s: %d — counted SEPARATELY, not in the number above; '
+                         'work-shaped but contested (f0154c2ecc30: quiet runs read as live work)'
+                         % (_t, separate_counts.get(_t, 0)))
         if not open_items:
             lines.append('  (nothing open owned by or assigned to %s)' % who)
         elif board == 'full':
@@ -375,6 +535,7 @@ def section_work(as_agent=None, board='counts'):
             lines.append('  (item list withheld at boot; --board full prints it; the rendered board lives at boards/%s/)' % who)
         lines.append('  (owner/assigned_to == %s, open statuses only, excludes %s; derived per-machine index — state assertions read source)'
                       % (who, '/'.join(sorted(CLOSED_STATUSES))))
+        lines += pipeline_run_freshness_lines()  # f0154c2ecc30: quiet runs read as live work
         return 'your work board (%s)' % who, lines
 
     # No --as given: studio-wide fallback, unchanged legacy shape (kept for
@@ -396,7 +557,135 @@ def section_work(as_agent=None, board='counts'):
     return 'work management (counts by type/status, studio-wide)', lines
 
 
+def pipeline_run_freshness_lines():
+    """f0154c2ecc30 (talos-t86, Mike-directed 2026-09-19): open-and-quiet pipeline runs
+    read as live work on every board. One loud line separating them, from the promoted
+    read-only census (tool tropo-pipeline-run-freshness.py, T86's logic verbatim).
+    Runs are never written — visibility only, per the task and f015053eb8c7 §384."""
+    import subprocess as _sp
+    try:
+        r = _sp.run([_sys.executable, _os.path.join(ROOT, 'vault', 'tools',
+                                                    'tropo-pipeline-run-freshness.py'), '--json'],
+                    capture_output=True, text=True, timeout=120)
+        rows = json.loads(r.stdout)
+        buckets = {}
+        for row in rows:
+            buckets[row.get('bucket')] = buckets.get(row.get('bucket'), 0) + 1
+        stale, recent = buckets.get('OPEN-STALE', 0), buckets.get('OPEN-RECENT', 0)
+        if stale:
+            return ['  pipeline runs: %d open-LIVE (active <30d) | %d open-QUIET 30d+ — the quiet ones READ AS LIVE WORK on boards; census-only, nothing closed (f0154c2ecc30)'
+                    % (recent, stale)]
+        return ['  pipeline runs: %d open, all active within 30d — no quiet-30d+ runs' % recent]
+    except Exception as exc:  # noqa: BLE001 — status never goes down on this
+        return ['  pipeline runs: freshness UNAVAILABLE (%s) — NOT an all-clear' % type(exc).__name__]
+
+
 GENESIS_CURE = 'python3 vault/tools/tropo-rebuild-index.py --apply --vault-path .'
+
+
+
+def section_pinned_evidence(root=None):
+    """Has any emit written over drifted pinned evidence?
+
+    The other half of f015007cf0c6 item 2, required by metis-g141 as the
+    condition of her yes, and she is right about why. Turning the emit's
+    refusal into a warning removed the thing that actually caught drift within
+    fourteen minutes: the bus stopping. The stderr banner alone does not
+    replace it, because real callers (`tropo-close-dev.py`, `tropo-archive.py`)
+    run the emitter with capture_output and print stderr ONLY on a nonzero
+    return code — which the change makes zero.
+
+    So drift is RECORDED, and this is where it is read: the surface every agent
+    already runs at boot. Warn-safe and unmissable, rather than warn-safe and
+    inaudible — a smoke alarm nobody can hear is not one (f015eb797361).
+    """
+    root = root or ROOT
+    lines = []
+    if not _ops_log_present(root):
+        return ('pinned evidence', lines)
+    try:
+        all_rows, _bad = _ops_rows(root)
+    except OSError as exc:
+        lines.append('  [WARN] pinned evidence: could not read the ops log (%s)' % exc)
+        return ('pinned evidence', lines)
+    rows = [r for r in all_rows if r.get('event') == 'drift_detected']
+    if not rows:
+        return ('pinned evidence', lines)
+    # Only the current state matters: if the evidence is intact NOW, past drift
+    # is history and saying otherwise would train readers to ignore this line.
+    try:
+        import importlib.util as _ilu
+        _spec = _ilu.spec_from_file_location(
+            '_ei_for_status', os.path.join(root, 'vault', 'tools', 'lib', 'event_identity.py'))
+        _ei = _ilu.module_from_spec(_spec)
+        _spec.loader.exec_module(_ei)
+        _ei.load_cutover_marker(__import__('pathlib').Path(root))
+        lines.append('  [ok     ] pinned evidence: intact now (%d historical drift event(s) in the ops log)'
+                     % len(rows))
+    except Exception as exc:  # noqa: BLE001 — any failure here is the WARN case
+        last = rows[-1]
+        lines.append('  [WARN] PINNED EVIDENCE IS DRIFTED RIGHT NOW — emits are still being written')
+        lines.append('         last drift recorded %s: %s' % (last.get('at'), str(last.get('result'))[:150]))
+        lines.append('         current: %s' % str(exc)[:150])
+        lines.append('         cure: restore the drifted file to its marker-pinned bytes '
+                     '(git log --format="%h %s" -- <path>, then git checkout <prior> -- <path>)')
+    return ('pinned evidence', lines)
+
+
+#: How far back a refused or failed auto_emit stays on the boot report. There is
+#: no "intact now" to re-check, as there is for pinned evidence — an event that
+#: was not written stays unwritten — so the line ages out instead.
+AUTO_EMIT_WINDOW_DAYS = 7
+
+
+def section_auto_emit(root=None, now=None):
+    """Did any substrate gesture finish WITHOUT its event landing?
+
+    f0152aba5a10 AC2. `auto_emit` never raises, and real callers discard its
+    stderr, so a refused or failed emit is recorded in the studio-ops log by
+    `.tropo/scripts/lib/event_emitter.py` and READ HERE — the recorder without
+    this reader would be a declared primitive with no caller.
+
+    Three answers that must never look alike: none in the window (said out
+    loud), some (WARN, with the latest), and could-not-read (WARN, different
+    words). Silence is not one of them.
+    """
+    root = root or ROOT
+    now = now or NOW
+    title = 'auto-emit'
+    if not _ops_log_present(root):
+        return (title, ['  [WARN] auto-emit: no studio-ops log to read, so refused or failed '
+                        'emits CANNOT be reported (not the same as none)'])
+    cutoff = now - dt.timedelta(days=AUTO_EMIT_WINDOW_DAYS)
+    rows = []
+    try:
+        for row in _ops_rows(root)[0]:
+            if not str(row.get('event', '')).startswith('auto_emit_'):
+                continue
+            try:
+                at = dt.datetime.strptime(row.get('at', ''), '%Y-%m-%dT%H:%M:%SZ').replace(
+                    tzinfo=dt.timezone.utc)
+            except Exception:  # noqa: BLE001
+                continue
+            if at >= cutoff:
+                rows.append(row)
+    except OSError as exc:
+        return (title, ['  [WARN] auto-emit: could not read the ops log (%s), so refused or '
+                        'failed emits CANNOT be reported' % exc])
+    if not rows:
+        return (title, ['  [ok     ] auto-emit: no refused or failed emits in the last %d days'
+                        % AUTO_EMIT_WINDOW_DAYS])
+    kinds = {}
+    for r in rows:
+        kind = str(r.get('event'))[len('auto_emit_'):]
+        kinds[kind] = kinds.get(kind, 0) + 1
+    last = rows[-1]
+    return (title, [
+        '  [WARN] %d substrate gesture(s) in the last %d days finished WITHOUT a gated event: %s'
+        % (len(rows), AUTO_EMIT_WINDOW_DAYS,
+           ', '.join('%s %d' % (k, kinds[k]) for k in sorted(kinds))),
+        '         latest %s: %s' % (last.get('at'), str(last.get('result'))[:170]),
+    ])
 
 
 def section_identity(root=None):
@@ -876,7 +1165,7 @@ def main():
     # floor fired first and the identity WARN never printed, so the arrival
     # walk's AC2b row failed on every honest box. The identity section runs
     # before the floor; the floor still returns 1.
-    if not os.path.exists(ROSTER) or not os.path.exists(LOG):
+    if not os.path.exists(ROSTER) or not _ops_log_present():
         title, lines = section_identity()
         if lines:
             print(title)
@@ -908,7 +1197,7 @@ def main():
     try:
         with open(ROSTER) as roster_file:
             roster = json.load(roster_file)
-        rows, bad_lines = read_jsonl(LOG)
+        rows, bad_lines = _ops_rows()
     except (OSError, ValueError) as exc:
         return identity_before_ops_error('FATAL: studio-ops substrate unreadable (%s: %s)' %
                                          (type(exc).__name__, exc))
@@ -929,7 +1218,7 @@ def main():
         sections = [
             ('studio-ops schedule state', ops_lines),
             section_crew(), section_git(), (_disk_title, _disk_lines), section_work(args.as_agent, args.board), section_meta(),
-            section_nightly(), section_identity(), section_bus(),
+            section_nightly(), section_identity(), section_pinned_evidence(), section_auto_emit(), section_bus(),
         ]
 
         # F9: signature over SUBSTANCE with all growing quantities (ages, ago-text)
@@ -1000,18 +1289,28 @@ def main():
     if not args.no_emit:
         # F4: the attention key advances ONLY when the emit reached the bus;
         # a failed emit retries next boot instead of suppressing forever
-        with open(LOG, 'a') as f:
-            f.write(json.dumps({'at': NOW.strftime('%Y-%m-%dT%H:%M:%SZ'), 'runner': 'tropo-studio-status',
-                                'event': 'status_check', 'signature': sig,
-                                'attention_key': key if emit_ok in (True, None) or not attention else prev_key,
-                                # v0.3: identities persist so the next run can tell a
-                                # new entrant from a leaver; a failed emit keeps the
-                                # previous list so the entrant is retried next boot
-                                'attention_ids': ids if emit_ok in (True, None) or not attention else (prev_ids or []),
-                                'emit_ok': emit_ok,
-                                'attention_count': len(attention),
-                                'unparseable_skipped': bad_lines,
-                                'by': {'actor': 'tool', 'id': 'tropo-studio-status'}}) + '\n')
+        # THROUGH THE SHARD WRITER, NOT THE LEGACY FILE — f015935d0982, the one
+        # writer my own cut-over missed, found by argus-a190's non-author run.
+        # I moved the three READS in this file onto `_ops_rows` and wrote, in its
+        # docstring, "three readers of one fact is how they drift apart" — and
+        # left the single WRITE appending to `log.jsonl`, which line 35 marks as
+        # a read source forever. A row written to the legacy file is still found
+        # by the union reader TODAY, which is exactly why it looked fine: the
+        # sharding exists so a rebase tail conflict cannot drop a machine's run
+        # records, and a writer still on the shared file is the one that can be
+        # dropped. One fact, two writers, one updated.
+        _ops_log_module().append_row(pathlib.Path(ROOT), {
+            'at': NOW.strftime('%Y-%m-%dT%H:%M:%SZ'), 'runner': 'tropo-studio-status',
+            'event': 'status_check', 'signature': sig,
+            'attention_key': key if emit_ok in (True, None) or not attention else prev_key,
+            # v0.3: identities persist so the next run can tell a
+            # new entrant from a leaver; a failed emit keeps the
+            # previous list so the entrant is retried next boot
+            'attention_ids': ids if emit_ok in (True, None) or not attention else (prev_ids or []),
+            'emit_ok': emit_ok,
+            'attention_count': len(attention),
+            'unparseable_skipped': bad_lines,
+            'by': {'actor': 'tool', 'id': 'tropo-studio-status'}})
     return 0
 
 

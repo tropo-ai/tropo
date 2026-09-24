@@ -83,7 +83,10 @@ class StoppageOneThePhantomTarget(unittest.TestCase):
                     "evidence": "every fact SEEN, exit 0",
                 },
             }])
-            reports = sv.run(root)
+            # A phantom target is a close-time question (this file's own phase
+            # doc). Named explicitly since f0150fa5a708 made the default follow
+            # the spec's status, which for this locked fixture is the lock phase.
+            reports = sv.run(root, at=sv.AT_CLOSE)
         kinds = [f.kind for r in reports for f in r.findings]
         self.assertIn(
             "PHANTOM-TARGET-SILENT", kinds,
@@ -101,7 +104,7 @@ class StoppageOneThePhantomTarget(unittest.TestCase):
                 "verify": {"method": "automated",
                            "command": "python3 -m pytest -q vault/tools/tests/nope.py"},
             }])
-            detail = [f.detail for r in sv.run(root) for f in r.findings][0]
+            detail = [f.detail for r in sv.run(root, at=sv.AT_CLOSE) for f in r.findings][0]
         self.assertIn("vacuously", detail)
 
     def test_a_target_that_exists_is_not_flagged(self) -> None:
@@ -128,7 +131,7 @@ class StoppageOneThePhantomTarget(unittest.TestCase):
                 "verify": {"method": "automated",
                            "command": "python3 vault/tools/tests/nope.py"},
             }])
-            kinds = [f.kind for r in sv.run(root) for f in r.findings]
+            kinds = [f.kind for r in sv.run(root, at=sv.AT_CLOSE) for f in r.findings]
         self.assertIn("PHANTOM-TARGET", kinds)
         self.assertNotIn("PHANTOM-TARGET-SILENT", kinds)
 
@@ -337,11 +340,69 @@ class TheRealCorpusIsCleanOverWhatWasInspected(unittest.TestCase):
     #:             four criteria on a DONE spec cannot be re-run as written.
     #:   8affeac0  a done dev-spec whose acceptance_criteria is None.
     #:   d996b941  the same.
+    #:
+    #: Re-based 2026-09-19 by argus-a186, each checked by hand, after this test
+    #: had been red since at least that morning with 33 findings outside the
+    #: baseline. f0150fa5a708 took 23 of those to their right phase (a locked
+    #: spec's own deliverables) and cured three false shapes (a `cd` before a
+    #: dotted selector, a git pathspec, a redirect target). Two real ones remain:
+    #:   d1194f22      (v1.90, done) eight commands load classes from
+    #:                 tests/test_refusal_scoping_v190.py, a file that has NEVER
+    #:                 existed in any commit (`git log --all` on the path is empty):
+    #:                 eight criteria on a done spec that could never have run.
+    #:   f015ee0c7ea5  (done) AC1's test file existed (7637b0813) and was deleted
+    #:                 later (08d171853): a done spec's command now names a file
+    #:                 the history removed.
+    #:
+    #: Extended 2026-09-20 by argus-a189, each read by hand, for the same reason as
+    #: f015ee0c7ea5 above and on purpose: dev-spec f015578a82ba DELETED the old release
+    #: path, and three DONE specs that built it name suites that went with their subject.
+    #: A done spec's text is history and is not rewritten; what is true is recorded here.
+    #:   05de711d  (v1.93, done) AC1-4 name classes of test_release_runner_executes.py,
+    #:             deleted whole with the release runner it tested.
+    #:   3d8d4351  (v1.94, done) AC1, AC2, AC4 name test_release_engine_sequence.py,
+    #:             deleted with the release facade and the declaration it consumed.
+    #:   5b608d28  (v1.92, done) AC6 names test_release_runner_cold_v192.py, deleted
+    #:             whole with the release runner.
     BASELINE = {
+        ("05de711d", "PHANTOM-TARGET"),
+        ("3d8d4351", "PHANTOM-TARGET"),
+        ("5b608d28", "PHANTOM-TARGET"),
         ("29506520", "PHANTOM-TARGET"),
         ("8affeac0", "NO-CRITERIA"),
         ("d996b941", "NO-CRITERIA"),
+        ("d1194f22", "PHANTOM-TARGET"),
+        ("f015ee0c7ea5", "PHANTOM-TARGET"),
     }
+
+    #: The same discipline for PHANTOM-NAME (f0150fa5a708): a command that asks
+    #: unittest to load a class its file does not define. Every entry is a DONE
+    #: spec checked by hand on 2026-09-19 (argus-a186); a new one fails the test
+    #: below instead of hiding in a count.
+    #:   e52826c5      AC1-3, AC6, AC7 name *Tests classes; the file defines
+    #:                 differently named ones (TemplateCorpusShipsTests, …)
+    #:   3d430852      AC5 LegacyCorpusStability, defined nowhere
+    #:   cb194126      AC5 JournalWeldTests, named in the file only in text
+    #:   f01534a55e2b  AC8 ComposedPath, named in the file only in text
+    #: Extended 2026-09-20 by argus-a189 (f015578a82ba, as above; both DONE, both read):
+    #:   2fae6312      AC2 EvidenceBeforeFreezeTests, removed with the freeze door every
+    #:                 one of its cases drove
+    #:   f015997f8d8e  AC3 Runner, removed with the release runner whose refusal it pinned
+    BASELINE_NAMES = {
+        ("2fae6312", "AC2"), ("f015997f8d8e", "AC3"),
+        ("e52826c5", "AC1"), ("e52826c5", "AC2"), ("e52826c5", "AC3"),
+        ("e52826c5", "AC6"), ("e52826c5", "AC7"),
+        ("3d430852", "AC5"), ("cb194126", "AC5"), ("f01534a55e2b", "AC8"),
+    }
+
+    def test_no_new_phantom_name_outside_the_baseline(self) -> None:
+        found = {(f.uid, f.criterion) for r in sv.run(STUDIO_ROOT) for f in r.findings
+                 if f.kind == "PHANTOM-NAME"}
+        self.assertEqual(sorted(found - self.BASELINE_NAMES), [],
+                         "new phantom name(s) outside the recorded baseline")
+        self.assertEqual(sorted(self.BASELINE_NAMES - found), [],
+                         "baseline entries no longer reproduce; remove them rather "
+                         "than carry them as permanent tolerance")
 
     def test_no_new_phantom_target_outside_the_baseline(self) -> None:
         findings = [

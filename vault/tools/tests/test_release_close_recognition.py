@@ -1,4 +1,4 @@
-"""Publisher closure projects into runner state; every fixture has a scratch root."""
+"""Publisher closure projects into the run's state; every fixture has a scratch root."""
 from __future__ import annotations
 
 import contextlib
@@ -29,7 +29,6 @@ def load(name, filename):
 
 
 engine = load('close_recognition_runtime', '9e7003b1.py')
-runner = load('close_recognition_runner', 'tropo-release-run.py')
 RUN, ACTIVATION, PLAN, ENTRY, ROOT_UID = ('abc00001', 'abc00002', 'abc00003', 'abc00004', 'abc00005')
 STEP = 'abc00006'  # Deliberately differs from the product's current publish UID.
 PIPELINE = engine.RELEASE_PIPELINE_ROOT_UID
@@ -85,7 +84,6 @@ class CloseRecognition(unittest.TestCase):
                           eligible_steps=[STEP], pause_resumed_pending=[])
         self.entry = {'frontmatter': {'uid': RUN, 'status': 'done', 'pipeline': PIPELINE}}
         self.stack.enter_context(patch.object(engine, 'read_vault_entry', return_value=self.entry))
-        self.stack.enter_context(patch.object(runner, '_load_tool', return_value=engine))
         self.write()
 
     def write(self):
@@ -105,10 +103,12 @@ class CloseRecognition(unittest.TestCase):
         self.assertEqual(state['step_status']['other'], 'verified')
         self.assertEqual(state['eligible_steps'], [])
 
-    def test_recovery_command_and_retry_preserve_journal_and_state_bytes(self):
+    def test_the_close_and_its_retry_preserve_journal_and_state_bytes(self):
+        # 2026-09-20, f015578a82ba: the first close used to arrive through the release
+        # runner's `--recognize-close` door, which only delegated to the engine function
+        # called here. The runner was deleted; the engine's close and its retry are kept.
         journal = (self.run / 'run.jsonl').read_bytes()
-        with contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(runner.main(['--recognize-close', str(self.run)]), 0)
+        self.assertTrue(engine.recognize_release_close(self.run)['recognized'])
         self.assert_closed()
         path = self.run / 'run.state.json'
         first, mtime = path.read_bytes(), path.stat().st_mtime_ns
@@ -249,17 +249,6 @@ class CloseRecognition(unittest.TestCase):
             namespace.update(load_run=engine.load_run, _reads_terminal=engine._reads_terminal)
             exec(compile(source, '<close-call-removed>', 'exec'), namespace)
             namespace['action_close_release'](ACTIVATION, 'tropo-publish-release.py', self.sha, 'fixture-close')
-        with self.assertRaises(AssertionError):
-            self.assert_closed()
-
-    def test_runner_integration_removed_does_not_repair_state(self):
-        namespace = dict(runner.__dict__)
-        source = inspect.getsource(runner.main).replace(
-            'result = recognize_release_close(args.recognize_close, dry_run=args.dry_run)',
-            "result = {'recognized': True}")
-        exec(compile(source, '<runner-call-removed>', 'exec'), namespace)
-        with contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(namespace['main'](['--recognize-close', str(self.run)]), 0)
         with self.assertRaises(AssertionError):
             self.assert_closed()
 

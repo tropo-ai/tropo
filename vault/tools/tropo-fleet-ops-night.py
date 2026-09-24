@@ -67,39 +67,98 @@ def sh(cmd, cwd=STUDIO, timeout=LEG_TIMEOUT):
         return 1, '%s: %s' % (type(exc).__name__, exc)
 
 
+#: f015935d0982: the log is sharded; land the shard directory, and keep the legacy
+#: path so a machine that has not yet fetched the migration still publishes what it
+#: wrote there.
+LANDING_PATHS = ('vault/studio-ops/logs', 'vault/studio-ops/log.jsonl')
+
+
+def land_bookkeeping(studio, live):
+    """Leg 3's commit: this run's bookkeeping and nothing else. Returns the
+    lib.scoped_commit result, or None when neither landing path exists.
+
+    It was `git add <the two paths>` followed by a bare `git commit`, and a bare
+    commit takes the whole shared index: anything an agent left staged overnight
+    would have landed on main as "fleet-ops-night". Scoped since 2026-09-23
+    (argus-a193, lib/scoped_commit.py, after the same shape carried his boot files
+    into a co-resident's commit)."""
+    from lib import scoped_commit
+    paths = [p for p in LANDING_PATHS if os.path.lexists(os.path.join(studio, p))]
+    if not paths:
+        return None
+    done = scoped_commit.commit_paths(
+        studio, paths, 'fleet-ops-night: quiet-hours sweep (census%s) — standing order 2026-09-16'
+        % ('' if live else ' + backstop'))
+    if not done.ok:
+        print('commit: %s — %s' % (done.status, done.detail[:160]))
+    return done
+
+
 def stamp(result):
-    line = json.dumps({'at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
-                       'runner': 'fleet-ops-night', 'event': 'run_complete',
-                       'result': result[:400], 'by': {'actor': 'tool', 'id': 'fleet-ops-night'}})
-    with open(OPS_LOG, 'a') as f:
-        f.write(line + '\n')
+    # f015935d0982: appends to THIS CLONE'S shard, never the shared file. This
+    # runner is the unattended 04:00 one, so it is exactly the writer most likely
+    # to collide with a human machine's push and least likely to be watched when
+    # it does.
+    row = {'at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
+           'runner': 'fleet-ops-night', 'event': 'run_complete',
+           'result': result[:400], 'by': {'actor': 'tool', 'id': 'fleet-ops-night'}}
+    import sys as _sys
+    _tools = os.path.join(STUDIO, 'vault', 'tools')
+    if _tools not in _sys.path:
+        _sys.path.insert(0, _tools)
+    from lib import ops_log as _ops_log
+    _ops_log.append_row(STUDIO, row)
+
+
+def _lineage_events(text):
+    """(gen, event) pairs from one lineage source."""
+    out = []
+    for line in text.splitlines():
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            continue
+        if rec.get('t') in ('born', 'retired') and rec.get('gen'):
+            out.append((rec['gen'], rec['t']))
+    return out
 
 
 def sessions_live():
-    """Any lineage with a born-and-not-retired latest line. Same shape the census uses."""
+    """Any lineage with a born-and-not-retired latest line — read from BOTH the
+    local tree AND origin/main, unioned. Measured defect this cures (vela-v83,
+    2026-09-19): retirements happen in clones and reach the primary only via
+    fetch, so a local-only read saw metis-G136 as live for two nights after she
+    retired and the backstop skipped forever. Births are the mirror case (born
+    locally on the primary minutes before push) — hence the UNION, which errs
+    toward seeing live: the cost is a skipped night, never an unsafe sweep."""
     agents_dir = os.path.join(STUDIO, 'agents')
-    live = []
     if not os.path.isdir(agents_dir):
         return ['agents-dir-missing']
+    sh(['git', 'fetch', 'origin'], timeout=120)
+    live = []
     for slug in os.listdir(agents_dir):
         lj = os.path.join(agents_dir, slug, 'lineage.jsonl')
-        if not os.path.isfile(lj):
+        events = []
+        if os.path.isfile(lj):
+            try:
+                events.extend(_lineage_events(open(lj).read()))
+            except OSError:
+                pass
+        rc, out = sh(['git', 'show', 'origin/main:agents/%s/lineage.jsonl' % slug], timeout=30)
+        if rc == 0:
+            events.extend(_lineage_events(out))
+        if not events:
             continue
-        last_gen, last_ev = None, None
-        try:
-            for line in open(lj):
-                try:
-                    rec = json.loads(line)
-                except ValueError:
-                    continue
-                if rec.get('t') == 'born' and rec.get('gen'):
-                    last_gen, last_ev = rec['gen'], 'born'
-                elif rec.get('t') == 'retired' and rec.get('gen') == last_gen:
-                    last_ev = 'retired'
-        except OSError:
-            continue
-        if last_gen and last_ev == 'born':
-            live.append('%s-%s' % (slug, last_gen))
+        # numeric gen order, never string order ('V9' vs 'V83' — vela's own
+        # history contains both, and string max picks V9)
+        def _gen_key(g):
+            digits = ''.join(ch for ch in g if ch.isdigit())
+            return int(digits) if digits else 0
+        highest = max(events, key=lambda e: _gen_key(e[0]))[0]
+        retired = any(g == highest and t == 'retired' for g, t in events)
+        born = any(g == highest and t == 'born' for g, t in events)
+        if born and not retired:
+            live.append('%s-%s' % (slug, highest))
     return live
 
 
@@ -126,39 +185,53 @@ def main():
         else:
             notes.append('census: FAILED (%s)' % out.strip()[:80])
 
-        # Leg 2 — backstop (only in a quiet studio; its own contract re-checks too)
-        live = sessions_live()
-        if live:
-            notes.append('backstop: SKIPPED, live session(s) %s' % ', '.join(live[:5]))
+        # Leg 1b — the ratified disk rule: remove clean+merged retired/idle copies.
+        # Rule ratified 2026-09-16 (Mike via metis-g135); census classifies, this
+        # re-verifies per copy at removal time. Removes nothing dirty/unmerged/unknown.
+        rc, out = sh([sys.executable, os.path.join(STUDIO, 'vault', 'tools', 'tropo-disk-census.py'),
+                      '--studio', STUDIO, '--remove-candidates', '--json'])
+        if rc == 0:
+            try:
+                d = json.loads(out[out.index('{'):])
+                notes.append('disk-rule sweep: removed %d (%.1fGB), reclassified-kept %d'
+                             % (len(d.get('removed', [])), d.get('candidate_gb', 0),
+                                len(d.get('kept_reclassified', []))))
+            except ValueError:
+                notes.append('disk-rule sweep: ran, output unparseable (rc 0)')
         else:
-            rc, out = sh([sys.executable, os.path.join(STUDIO, 'vault', 'tools',
-                                                       'tropo-vault-git-commit.py')])
-            notes.append('backstop: %s' % ('clean' if rc == 0 else 'refused/failed — ' + out.strip()[:80]))
+            notes.append('disk-rule sweep: FAILED (%s) — named, not silent' % out.strip()[:80])
+
+        # Leg 2 — backstop (only in a quiet studio; its own contract re-checks too)
+        # Mike-ruled 2026-09-19: the gate is FILE QUIESCENCE inside the tool, not
+        # session absence — a never-idle studio made the old gate skip forever
+        # (120h measured). Run it unconditionally; it sweeps only files untouched
+        # >= 6h and keeps everything younger, named.
+        live = sessions_live()
+        rc, out = sh([sys.executable, os.path.join(STUDIO, 'vault', 'tools',
+                                                   'tropo-vault-git-commit.py')])
+        notes.append('backstop: %s%s' % ('clean' if rc == 0 else 'FAILED — ' + out.strip()[:80],
+                                         ('; context: live sessions %s' % ', '.join(live[:5])) if live else ''))
 
         # Stamp BEFORE the landing leg, so this run's own record line is inside
         # the commit it makes — a night sweeper that leaves its own line dirty
         # would be the exact drift it exists to catch.
         stamp('; '.join(notes + ['landing bookkeeping']))
 
-        # Leg 3 — land this run's bookkeeping on main (pathspec only, never force)
-        rc, out = sh(['git', 'add', 'vault/studio-ops/log.jsonl'])
-        rc, out = sh(['git', 'commit', '-m',
-                      'fleet-ops-night: quiet-hours sweep (census%s) — standing order 2026-09-16'
-                      % ('' if live else ' + backstop')])
-        if rc == 0:
-            for _ in range(3):
-                sh(['git', 'fetch', 'origin'])
-                rcr, _ = sh(['git', 'rebase', 'origin/main'])
-                if rcr != 0:
-                    print('push: REFUSED on rebase conflict — left local, named in log')
-                    break
-                rcp, outp = sh(['git', 'push', 'origin', 'main'])
-                if rcp == 0:
-                    print('pushed')
-                    break
-                time.sleep(5)
+        # Leg 3 — land this run's bookkeeping on main (these paths only, never force)
+        done = land_bookkeeping(STUDIO, live)
+        if done is not None and done.status == 'committed':
+            # Direct push only — NO rebase, NO autostash. Measured defect this cures
+            # (2026-09-17/18): rebase on the shared primary refused both nights
+            # because live sessions leave it dirty, so the stamps reached main only
+            # by riding other sessions' pushes. A 4AM push lands almost always
+            # (quiet window); when origin raced us anyway, the local commit stays
+            # for the morning session to carry — named here, never forced.
+            rcp, outp = sh(['git', 'push', 'origin', 'HEAD:main'])
+            if rcp == 0:
+                print('pushed')
             else:
-                print('push: raced 3x, left local')
+                print('push: origin raced (left local for the morning session, named here): %s'
+                      % outp.strip()[:100])
         else:
             print('commit: nothing to land (clean or refused)')
 

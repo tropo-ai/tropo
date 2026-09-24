@@ -311,10 +311,11 @@ class ShipFloorCoverageTests(unittest.TestCase):
     def test_the_three_same_line_tools_are_in_the_corpus(self):
         """Named because they were invisible, not because they were failing."""
         corpus = {p.name for p in _parser().shipped_tool_paths(TOOLS)}
+        # There were three. The third, the release validation gate, was deleted with the
+        # old release path (2026-09-20, f015578a82ba); the two that remain still prove it.
         for name in (
             "tropo-distiller-model-edge.py",
             "tropo-distiller-metered-canary.py",
-            "tropo-release-validation-gate.py",
         ):
             self.assertIn(
                 name,
@@ -579,9 +580,8 @@ class RetiredCheckerTests(unittest.TestCase):
             {
                 "tropo-distiller-model-edge.py",
                 "tropo-distiller-metered-canary.py",
-                "tropo-release-validation-gate.py",
             }.issubset(lost),
-            "the retired regex did not lose the three same-line headers it is "
+            "the retired regex did not lose the same-line headers it is "
             f"known to miss; it lost {sorted(lost)}",
         )
         for name in lost:

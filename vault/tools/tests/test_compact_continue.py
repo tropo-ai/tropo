@@ -709,6 +709,16 @@ class PacketContractTests(ContinueCase):
         "not_to_read",
         "reads_outstanding",
         "snapshot",
+        # Added by dev-spec f015cdfd8a8a (same-generation recovery), 2026-09-19:
+        # the capture state read from the attempt record (AC3), the working
+        # position read from the Studio's own records (AC1), and what a
+        # read-shaped run wrote (the locker's addition). This set is an exact
+        # match on purpose, so the packet's consumers cannot be surprised —
+        # which is why the amendment is recorded here rather than the
+        # assertion loosened to a subset.
+        "snapshot_state",
+        "working_position",
+        "wrote",
         "pointers",
     }
 

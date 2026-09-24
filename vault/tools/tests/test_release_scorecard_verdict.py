@@ -149,8 +149,9 @@ class PairingTableDerivedTests(unittest.TestCase):
 
     def test_every_written_class_is_in_the_closed_vocabulary(self) -> None:
         import re
-        writers = [TOOLS / "tropo-release.py",
-                   TOOLS / "tropo-publish-release.py"]
+        # Two writers until 2026-09-20; the release facade was deleted with the old release
+        # path (f015578a82ba), so the publisher is the one that is left.
+        writers = [TOOLS / "tropo-publish-release.py"]
         written = set()
         for w in writers:
             text = w.read_text()

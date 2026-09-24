@@ -86,7 +86,7 @@ DECLARED_UNWIRED = {
     # candidate_built_payload, candidate_invalidated_payload and
     # active_candidate stood here and were REMOVED by F1 S2 (talos-t69,
     # 2026-09-11): all three now have real production callers —
-    # tropo-build-release.py:3726 and :3706, tropo-supersede-release-package.py
+    # tropo-build-release.py:3726 and :3706, the supersede tool (since deleted)
     # :236, and 9e7003b1.py:1636/3236/3334/3626/3917 — so
     # `test_the_declared_exceptions_are_still_actually_unwired` was red on them.
     # A declaration that outlives its reason is a lie in the record.
@@ -94,7 +94,7 @@ DECLARED_UNWIRED = {
     # package_frozen_payload and reconcile_existing_freeze stood here next and
     # were REMOVED by F1 S6 (talos-t76, 2026-09-13), exactly as the entries
     # said they would be: the freeze step's executor
-    # (tropo-freeze-release-candidate.py) now builds its event body through the
+    # (the freeze door, since deleted: see the last block) built its event body through the
     # one builder (`_frozen_event_body`) and decides criterion 4 through the one
     # reconciler, because §1 binds the evaluated claim policy INTO that payload
     # and a bound fact must not have two writers' shapes.
@@ -128,6 +128,39 @@ DECLARED_UNWIRED = {
     # on retry" half of its own entry. The fire (S7) is its second caller and
     # is not built yet; that half is named in the S7 seam test, not here, since
     # this file can only say whether a function has a caller at all.
+
+    # -- orphaned by the deletion of the old release path, f015578a82ba ------
+    #
+    # 2026-09-20, argus-a189. THIS GATE FOUND THESE FOUR, not the deletion's own
+    # inventory: the freeze door (the old release path's freeze tool) was deleted
+    # whole as a tool "with no live reader", and it was the ONLY production
+    # caller of all four (measured on the untouched baseline 50eb8d546: :580,
+    # :504, :537/:544, :396). Their libraries, release_package.py and
+    # release_verify.py, are UNSURE in the G136 inventory, and Mike ruled the
+    # UNSURE lines out of that spec's scope, so they are declared here rather
+    # than deleted there. Each goes when its library is walked (Tier C).
+    "package_frozen_payload": (
+        "The one builder of the package_frozen event body. Its only production "
+        "caller was the freeze door, deleted with f015578a82ba. The new release "
+        "program (tropo-release-folder.py) freezes nothing in a run journal. "
+        "Delete with release_package.py's Tier C walk."
+    ),
+    "reconcile_existing_freeze": (
+        "Criterion 4's one reconciler (same bytes on retry). Only the freeze "
+        "door called it; deleted with f015578a82ba. Delete with "
+        "release_package.py's Tier C walk."
+    ),
+    "verdict_summary": (
+        "Formats the per-instrument verdicts inside the freeze door's two "
+        "refusal sentences. Only the freeze door called it; deleted with "
+        "f015578a82ba. Delete with release_verify.py's Tier C walk."
+    ),
+    "assert_policy_unchanged": (
+        "The between-lock-and-freeze control. Its one caller was the freeze "
+        "door's retry pass; the fire door (its planned second caller) was never "
+        "built and the old fire path left with f01509d2252a AC9. Delete with "
+        "release_verify.py's Tier C walk."
+    ),
 }
 
 #: Not gates: pure formatting and construction helpers whose only job is to

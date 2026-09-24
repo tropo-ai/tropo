@@ -171,7 +171,7 @@
   <!-- ============ the runner ============ -->
   <rect x="40" y="584" width="1200" height="132" rx="4" fill="#ffffff" stroke="#c5d0da"/>
   <rect x="40" y="584" width="6" height="132" fill="#4a8a6b"/>
-  <text x="64" y="610" class="band-title">THE RUNNER — vault/tools/tropo-release-run.py, 1,196 lines. It executes now.</text>
+  <text x="64" y="610" class="band-title">THE RUNNER — tropo-release-run.py (1,196 lines) executed; DELETED in v1.100 under f015578a82ba.</text>
   <text x="1216" y="610" class="band-title" text-anchor="end" fill="#4a8a6b">PROVEN — it drove the v1.95.0 release run</text>
   <text x="64" y="632" class="band-body">When this diagram was first drawn the runner was a 137-line stub (d0459b74a, 2026-08-24) that only reported what it would do. Today it walks the tropo-release</text>
   <text x="64" y="650" class="band-body">profile (6bf18510) — the 12 declared leaves of release-pipeline, 7 kind: tool and 5 kind: playbook — reads each step's state from the run's own run.state.json rather</text>

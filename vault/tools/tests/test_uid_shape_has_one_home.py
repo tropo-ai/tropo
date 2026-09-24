@@ -139,8 +139,6 @@ GRANDFATHERED = {
     'tropo-mint-id.py': [146, 151, 152, 881],
     'tropo-rebuild-vault.py': [162, 262],
     'tropo-recycle.py': [69, 292, 309],
-    'tropo-release-validation-gate.py': [26, 147, 226],
-    'tropo-release.py': [98],
     'tropo-smoke.py': [365],
     'tropo-validate-package-links.py': [76],
     'tropo-validate.py': [284, 1493, 2335, 4806, 4807, 5730, 8067, 9433, 9434, 12146, 12575, 12735, 12857, 13003, 13004, 13005, 14217],

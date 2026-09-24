@@ -3,7 +3,7 @@
 v1.95 close (talos-t64, 2026-09-07, metis-g123's blocker _00000223). The
 scorecard schema hard-coded `^release:[0-9a-f]{8}$` and `^[0-9a-f]{8}$`, so it
 could not validate a release opened after the composite mint flip of
-2026-08-31. Run f015af4a6a0a is 12 hex: `tropo-release.py rehearse` exited 3
+2026-08-31. Run f015af4a6a0a is 12 hex: the release facade's `rehearse` exited 3
 with exactly those two mismatches and nothing else, and the fire preflight
 refuses on an invalid scorecard because the saga cannot close after the fire.
 

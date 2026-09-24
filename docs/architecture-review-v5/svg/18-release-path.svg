@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 980" font-family="Helvetica, Arial, sans-serif" role="img">
-<title>The release path as it runs: eight authorization stages from LOCK to FIRE, the guard registry above, the pipeline activation key below, the external candidate lane feeding in, the unbuilt promotion lane, and the four live defects at the exact points they sit.</title>
+<title>SUPERSEDED (pre-v1.100 model, removed 2026-09-20 under f015578a82ba). The release path as it ran: eight authorization stages from LOCK to FIRE, the guard registry above, the pipeline activation key below, the external candidate lane feeding in, the unbuilt promotion lane, and the four live defects at the exact points they sit.</title>
 <defs>
   <style>
     .title    { font-size: 20px; font-weight: bold; fill: #1a2332; }
@@ -42,10 +42,10 @@
 <rect x="0" y="0" width="1280" height="980" fill="#ffffff"/>
 
 <!-- ── HEADER ───────────────────────────────────────────────────────────── -->
-<text class="title" x="47" y="32">The release path as it runs</text>
-<text class="subtitle" x="47" y="54">Eight stages declared as data in vault/tools/lib/release_bindings.py:93 (MACRO_SEQUENCE): each names the evidence store that answers “did this happen” and the module that owns its reader.</text>
-<text class="subtitle" x="47" y="70">MACRO_SEQUENCE declares no step order of its own; the runner (tropo-release-run.py, 1,196 lines, execute=False by default) stays the authority on micro-order.</text>
-<text class="subtitle" x="47" y="86">FIRE is the one stage whose gate is authorization plus completion rather than mere occurrence. Every path, line number and count below re-verified at HEAD b7555b5b5 on 2026-09-08.</text>
+<text class="title" x="47" y="32">The release path as it ran — the pre-v1.100 model, removed 2026-09-20</text>
+<text class="subtitle" x="47" y="54">SUPERSEDED. Eight stages were declared as data in vault/tools/lib/release_bindings.py (MACRO_SEQUENCE): each named the evidence store that answered “did this happen” and the module that owned its reader.</text>
+<text class="subtitle" x="47" y="70">MACRO_SEQUENCE and the runner (tropo-release-run.py) were DELETED under dev-spec f015578a82ba, commit 9cc7669f8. The symbol occurs nowhere in the tree today. Publishing is now one gesture on the promotion lane; the procedure is RELEASING.md.</text>
+<text class="subtitle" x="47" y="86">Nothing in this diagram describes what runs today. It is kept as the record of the shape that was deleted; paths, line numbers and counts were re-verified at HEAD b7555b5b5 on 2026-09-08, before the deletion.</text>
 
 <!-- ── BAND 1: candidate lane + guard registry ──────────────────────────── -->
 

@@ -1,11 +1,16 @@
-"""AC5 (5b608d28, v1.92 Stream 1): the release machine reads its
+"""[2026-09-20, f015578a82ba: the release runner was deleted with
+the old release path. Assertion 1's runner half and all of assertion 2 (both profiles DRIVE
+THE RUNNER to a verdict) went with it; every assertion in that class was on the runner's
+outcome. What stays is about the kept library. The account below is left as written.]
+
+AC5 (5b608d28, v1.92 Stream 1): the release machine reads its
 product-specific step set from a TYPED release profile, never from a
 literal baked into the machine.
 
 Three assertions, matching the locked criterion's evidence exactly:
   1. No product literal ('tropo', a version string, a product path)
-     appears in the machine modules (`lib/release_profile.py`,
-     `tropo-release-run.py`).
+     appears in the machine modules (`lib/release_profile.py`, and the
+     release runner until it was deleted).
   2. The shipped profile (`vault/files/6bf18510.md`) and a fixture profile
      declaring a DIFFERENT step set both load through `release_profile.py`
      and drive the runner to a terminal verdict.
@@ -50,24 +55,10 @@ from lib import release_bindings as _rb  # noqa: E402
 REAL_LEAVES = _rb.declared_leaves(REPO)
 
 RELEASE_PROFILE_MODULE = TOOLS / "lib" / "release_profile.py"
-RELEASE_RUN_SCRIPT = TOOLS / "tropo-release-run.py"
 
 #: A version string shaped like a real shipped release ("1.92.0"), never a
 #: two-part cycle label ("v1.92", which is documentation, not a release).
 _VERSION_LITERAL_RE = re.compile(r"\b\d+\.\d+\.\d+\b")
-
-
-def _load_release_run_module():
-    name = "release_run_ac5_seam_test"
-    spec = importlib.util.spec_from_file_location(name, RELEASE_RUN_SCRIPT)
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    # Argus A156's own warning: registering in sys.modules before
-    # exec_module avoids an AttributeError from dataclasses on Python 3.9
-    # when the module is loaded by path rather than by normal import.
-    sys.modules[name] = module
-    spec.loader.exec_module(module)
-    return module
 
 
 class NoProductLiteralInMachineModules(unittest.TestCase):
@@ -94,102 +85,6 @@ class NoProductLiteralInMachineModules(unittest.TestCase):
 
     def test_release_profile_module_carries_no_product_literal(self) -> None:
         self._assert_no_product_literal(RELEASE_PROFILE_MODULE)
-
-    def test_release_run_module_carries_no_product_literal(self) -> None:
-        self._assert_no_product_literal(RELEASE_RUN_SCRIPT)
-
-
-class SameLoaderDrivesToTerminalVerdict(unittest.TestCase):
-    """The shipped profile and a fixture profile with a different step set
-    both load through the same loader and reach a terminal verdict."""
-
-    def setUp(self) -> None:
-        self.release_run = _load_release_run_module()
-
-    def _fixture_frontmatter(self):
-        # Deliberately a DIFFERENT step set from the shipped profile: two
-        # steps total, one slot populated, both deterministic — so this
-        # fixture's walk reaches "complete", proving the runner is driven
-        # by the profile's own data rather than a built-in list.
-        return {
-            "uid": "aaaa0001",
-            "type": "release-profile",
-            "product": "fixture-product",
-            "pipeline_uid": "bbbb0002",
-            "slots": [
-                {
-                    "slot": "build-the-artifact",
-                    "gate_contract": "candidate",
-                    "steps": [
-                        {
-                            "step_uid": "cccc0003",
-                            "kind": "tool",
-                            "entry": "fixture-build.py",
-                            "description": "build the fixture artifact",
-                        },
-                    ],
-                },
-                {
-                    "slot": "verify-the-artifact",
-                    "gate_contract": "pre-freeze",
-                    "steps": [
-                        {
-                            "step_uid": "dddd0004",
-                            "kind": "tool",
-                            "entry": "fixture-verify.py",
-                            "description": "verify the fixture artifact",
-                        },
-                    ],
-                },
-                {
-                    "slot": "publish-the-artifact",
-                    "gate_contract": "pre-outward-fire",
-                    "steps": [
-                        {
-                            "step_uid": "eeee0005",
-                            "kind": "tool",
-                            "entry": "fixture-publish.py",
-                            "description": "publish the fixture artifact",
-                        },
-                    ],
-                },
-            ],
-        }
-
-    def test_shipped_profile_loads_and_drives_to_a_terminal_verdict(self) -> None:
-        profile = load_profile(REPO, "6bf18510", declared_leaves=REAL_LEAVES)
-        outcome = self.release_run.walk(profile)
-        self.assertIn(outcome.status, ("complete", "halted"))
-        self.assertEqual(len(outcome.actions), 2, "the shipped profile halts at its "
-                          "second declared step (the doc-leg judgment leaf) — step order "
-                          "amended 2026-08-27, Mike-authorized: legs before build, because "
-                          "the build refuses until the legs settle (found on run d445af8b, "
-                          "the first runner-driven walk); the pin moves with the fact")
-        self.assertEqual(outcome.status, "halted")
-
-    def test_fixture_profile_with_a_different_step_set_loads_and_drives_to_a_terminal_verdict(
-        self,
-    ) -> None:
-        profile = load_profile_from_frontmatter(
-            self._fixture_frontmatter(),
-            declared_leaves=("cccc0003", "dddd0004", "eeee0005"),
-        )
-        outcome = self.release_run.walk(profile)
-        self.assertEqual(outcome.status, "complete")
-        self.assertEqual(len(outcome.actions), 3)
-
-    def test_shipped_and_fixture_verdicts_differ_proving_the_profile_is_read(self) -> None:
-        """Control: if the runner ignored the profile and always produced
-        the same verdict, this would fail. Two different profiles must be
-        able to produce two different terminal verdicts."""
-        shipped = load_profile(REPO, "6bf18510", declared_leaves=REAL_LEAVES)
-        fixture = load_profile_from_frontmatter(
-            self._fixture_frontmatter(),
-            declared_leaves=("cccc0003", "dddd0004", "eeee0005"),
-        )
-        shipped_outcome = self.release_run.walk(shipped)
-        fixture_outcome = self.release_run.walk(fixture)
-        self.assertNotEqual(shipped_outcome.status, fixture_outcome.status)
 
 
 class JudgmentSlotWithNoExecutorIsRefused(unittest.TestCase):
@@ -332,8 +227,13 @@ class TheTwoSurfacesAgree(unittest.TestCase):
         a2, a5 = self._surfaces()
         self.assertTrue(a2, "no tool-declared bindings resolved")
         self.assertTrue(a5, "no profile steps resolved")
+        from lib import release_bindings as rb
+        retired = set(rb.RETIRED_EXECUTORS)
+        self.assertTrue(retired <= set(a5),
+                        "a leaf is declared retired but the profile no longer lists it: "
+                        "remove it from RETIRED_EXECUTORS in the same change")
         self.assertEqual(
-            set(a2), set(a5),
+            set(a2), set(a5) - retired,
             "the tool declarations and the shipped profile must cover the same "
             "leaves; a leaf in one and not the other is the divergence starting",
         )

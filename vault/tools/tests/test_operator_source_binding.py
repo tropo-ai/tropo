@@ -1,8 +1,13 @@
 """Independent source/live-metadata binding controls; synthetic temp Studios only.
 
 Native release identity, fan-in digest, key mint and key reader run unchanged.
-No live release is touched. Runner/build-call spies are explicitly isolated causal
-controls, never evidence that an actual release package was built or authorized.
+No live release is touched.
+
+[2026-09-20, f015578a82ba: the release runner was deleted with the old release path.
+Its evidence reader (`require_clean_lock_static`) and its build adapter were the second
+half of five cases here: two were about the runner alone and went with it; three keep
+their claim about KEPT code (the binding's metadata digest moves, or does not, exactly
+when it should) and lost only the runner's verdict on it.]
 """
 import copy
 import hashlib
@@ -111,7 +116,6 @@ class NativeOperatorSourceBinding(unittest.TestCase):
             git(root, 'commit', '-qm', 'Synthetic fixture')
         self.source_head = git(self.source, 'rev-parse', 'HEAD')
         self.metadata_head = git(self.metadata, 'rev-parse', 'HEAD')
-        self.runner = load('independent_source_binding_runner', TOOLS / 'tropo-release-run.py')
         self.preflight = load('independent_source_binding_preflight', TOOLS / 'tropo-release-preflight.py')
 
     def context(self, **extra):
@@ -186,11 +190,8 @@ class NativeOperatorSourceBinding(unittest.TestCase):
         new = self.context()['source_binding']
         self.assertEqual(git(self.metadata, 'rev-parse', 'HEAD'), self.metadata_head)
         self.assertNotEqual(old['metadata_sha256'], new['metadata_sha256'])
-        with self.assertRaises(ValueError):
-            self.runner.require_clean_lock_static(self.run_dir, self.source_head, source_binding=new)
         write_fm(self.member_path, self.member_fm)
         self.assertEqual(self.context()['source_binding'], old)
-        self.runner.require_clean_lock_static(self.run_dir, self.source_head, source_binding=old)
 
     def test_same_head_removing_criteria_cannot_reuse_stale_index_declaration(self):
         old = self.context()['source_binding']; self.evidence(old)
@@ -198,8 +199,6 @@ class NativeOperatorSourceBinding(unittest.TestCase):
         write_fm(self.member_path, changed)
         new = self.context()['source_binding']
         self.assertNotEqual(new['metadata_sha256'], old['metadata_sha256'])
-        with self.assertRaises(ValueError):
-            self.runner.require_clean_lock_static(self.run_dir, self.source_head, source_binding=new)
 
     def test_legitimate_journal_append_and_preflight_write_do_not_stale_binding(self):
         old = self.context()['source_binding']; self.evidence(old)
@@ -207,7 +206,6 @@ class NativeOperatorSourceBinding(unittest.TestCase):
             handle.write(json.dumps({'event': 'status_changed', 'trace_id': ACT, 'data': {'status': 'active'}}) + '\n')
         new = self.context()['source_binding']
         self.assertEqual(new, old)
-        self.runner.require_clean_lock_static(self.run_dir, self.source_head, source_binding=new)
 
     def test_native_mint_prefix_tamper_still_refuses(self):
         rows = [json.loads(line) for line in self.journal.read_text().splitlines()]
@@ -222,16 +220,6 @@ class NativeOperatorSourceBinding(unittest.TestCase):
         with self.assertRaises(inputs.GateInputError): self.context()
         self.assertEqual(snapshot(self.metadata), before, 'read-only context repaired damaged run state')
 
-    def test_evidence_reader_rejects_wrong_run_mixed_snapshot_and_latest_refusal(self):
-        binding = self.context()['source_binding']; self.evidence(binding)
-        changed = copy.deepcopy(binding); changed['native_authority']['release_pipeline_run_uid'] = 'ab999999'
-        self.evidence(changed, gate_id='another-gate')
-        with self.assertRaises(ValueError):
-            self.runner.require_clean_lock_static(self.run_dir, self.source_head, source_binding=binding)
-        self.evidence(binding, gate_id='another-gate')
-        self.evidence(binding, verdict='refused')
-        with self.assertRaises(ValueError):
-            self.runner.require_clean_lock_static(self.run_dir, self.source_head, source_binding=binding)
 
     def test_shared_evidence_writer_preserves_exact_binding_and_legacy_absence(self):
         registry = self.preflight.build_registry()
@@ -243,20 +231,6 @@ class NativeOperatorSourceBinding(unittest.TestCase):
         row = json.loads((self.run_dir / release_gates.PREFLIGHT_EVIDENCE_FILENAME).read_text().splitlines()[-1])
         self.assertEqual(row['source_binding'], binding)
         self.assertNotIn('source_binding', release_gates.evidence_row(gate, outcome, tree_commit=self.source_head))
-
-    def test_runner_forwards_split_only_after_real_binding_check(self):
-        binding = self.context()['source_binding']; self.evidence(binding)
-        context = self.runner.RunContext(self.metadata, PLAN, self.run_dir, ACT,
-                                         version='9.9.9', candidate_box=self.tmp / 'sealed-candidate',
-                                         candidate_source_root=self.source)
-        calls = []
-        # This spy proves argv/admission sequencing only; no builder runs.
-        def builder_spy(): calls.append(list(sys.argv)); return 0
-        self.assertIsNone(self.runner._adapt_build_release(builder_spy, context))
-        self.assertIn('--candidate-source-root', calls[0]); self.assertIn(str(self.source), calls[0])
-        changed = copy.deepcopy(self.member_fm); changed['status'] = 'locked'; write_fm(self.member_path, changed)
-        with self.assertRaises(ValueError): self.runner._adapt_build_release(builder_spy, context)
-        self.assertEqual(len(calls), 1)
 
 
 if __name__ == '__main__': unittest.main()

@@ -102,6 +102,11 @@ def load_index(root: Path) -> dict:
     return out
 
 
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from lib.open_work import is_closed as _is_closed  # noqa: E402
+
+
 def live_status(uid: str, index: dict) -> dict:
     e = index.get(uid)
     if e is None:
@@ -109,7 +114,10 @@ def live_status(uid: str, index: dict) -> dict:
     status = str(e.get("status", "") or "").lower()
     state = str(e.get("state", "") or "").lower()
     title = str(e.get("title", "") or "")[:90]
-    closed = status in {"done", "closed", "complete", "retired", "superseded"}
+    # One declared source (task f0154d5d9753). The private set that stood here
+    # never consulted `state`, so an ARCHIVED record rendered "still open" on a
+    # board the founder reads. It also missed cancelled/shipped/recycled.
+    closed = _is_closed({"status": status, "state": state})
     return {
         "uid": uid,
         "live": ("CLOSED since the pass" if closed else "still open"),

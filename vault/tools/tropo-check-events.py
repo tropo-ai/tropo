@@ -502,7 +502,8 @@ def scan_unanswered_rr(
 
 
 def read_context_activity(studio_root: Path, *, viewer, projection,
-                          scope_uids=(), party_uid=None, agent_root_uids=()):
+                          scope_uids=(), party_uid=None, agent_root_uids=(),
+                          anchor_uid=None, anchor_record=None):
     """Read-only context view of canonical event evidence and existing reply state.
 
     Segment visibility precedes matching/counts. Only explicit record references,
@@ -517,20 +518,13 @@ def read_context_activity(studio_root: Path, *, viewer, projection,
                                  viewer=viewer, projection=projection)
     scope = set(scope_uids)
     addressed = {uid for uid in (party_uid, *agent_root_uids) if uid}
-    reference_keys = ("task_uid", "record_uid", "subject_uid", "target_uid",
-                      "dev_spec_uid", "refs", "task_uids", "record_uids")
+    # f0152aba5a10 AC3: the join rule has ONE home, lib/event_types.references.
+    # A private key list lived here and could not see data["work"], the key the
+    # registry declares — so an event written to the contract joined nothing.
+    from lib import event_types
 
     def references(event):
-        found = {event.get("subject")} if event.get("subject") else set()
-        data = event.get("data")
-        if isinstance(data, dict):
-            for key in reference_keys:
-                value = data.get(key)
-                if isinstance(value, str):
-                    found.add(value)
-                elif isinstance(value, list):
-                    found.update(item for item in value if isinstance(item, str))
-        return found
+        return set(event_types.references(event))
 
     def correlation(event):
         data = event.get("data") or {}
@@ -563,15 +557,26 @@ def read_context_activity(studio_root: Path, *, viewer, projection,
                      "time": event.get("time"), "sender": event.get("source_uid"),
                      "subject": event.get("subject"), "correlation": correlation(event),
                      "record_refs": sorted(references(event) & scope),
+                     # HOW each ref joined: about the work, or merely addressed
+                     # to a uid that is the work. Never collapse the two.
+                     "joined_by": {uid: how for uid, how in
+                                   sorted(event_types.references(event).items()) if uid in scope},
                      "reply_required": bool(data.get("reply_required")), "request_state": state,
                      "final": data.get("final"),
                      "content": {key: data[key] for key in
                          ("headline", "title", "subject_text", "body", "text", "summary", "body_file")
                          if isinstance(data.get(key), str)},
                      "evidence_kind": "event-statement; not source-status"})
-    return {"status": "complete", "events": rows, "count": len(rows),
-            "scope": "explicit-record-references-and-addressed-actor-roots-plus-correlated-replies",
-            "cursor_mutated": False}
+    result = {"status": "complete", "events": rows, "count": len(rows),
+              "scope": "explicit-record-references-and-addressed-actor-roots-plus-correlated-replies",
+              "cursor_mutated": False}
+    if anchor_uid:
+        # f0152aba5a10 AC4: what happened to THE work asked about — not to its
+        # neighbourhood — and which kind of nothing when nothing did.
+        from lib import work_activity
+        result["about_work"] = work_activity.classify(
+            root, work_uid=anchor_uid, record=anchor_record, events=events)
+    return result
 
 
 # ---------------------------------------------------------------------------

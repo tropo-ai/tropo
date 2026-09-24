@@ -244,6 +244,32 @@ def load_snapshot(path: "Path | str") -> dict:
     }
 
 
+def _pruning_contract():
+    """The shared front-matter parser, however this module was loaded.
+
+    `lib.ignition` imports its sibling as a package member; `tropo-close-dev.py`
+    loads this file by path, where a relative import has no package to resolve
+    against. That is the same fallback `pruning_contract` uses for its own
+    siblings.
+    """
+    try:
+        from . import pruning_contract
+        return pruning_contract
+    except ImportError:
+        import importlib.util
+        import sys as _sys
+
+        name = "_ignition_pruning_contract"
+        if name in _sys.modules:
+            return _sys.modules[name]
+        spec = importlib.util.spec_from_file_location(
+            name, Path(__file__).resolve().with_name("pruning_contract.py"))
+        module = importlib.util.module_from_spec(spec)
+        _sys.modules[name] = module
+        spec.loader.exec_module(module)
+        return module
+
+
 def spec_component_digests(spec_text: str) -> dict:
     """Separate hashes for the acceptance criteria and the committed substrate.
 
@@ -257,23 +283,28 @@ def spec_component_digests(spec_text: str) -> dict:
     Parsed from the frontmatter blocks by name, and each digest is over the
     canonical re-serialisation so that reordering or reformatting the YAML does
     not read as a content change.
+
+    The front matter is read by the Studio's one fence parser
+    (`pruning_contract.parse_markdown_bytes`), never by a second split of our
+    own. This helper used to split on the literal `---`, so a front-matter
+    string containing three hyphens cut the front matter short, and a spec
+    carrying both blocks returned `{}`. Callers read that as "no such block",
+    and the lock's no-criteria refusal (`is False`) silently did not fire
+    (f0156ff72bc9). Front matter that cannot be read now refuses by name:
+    "absent" and "could not read" must never print alike.
     """
     import json as _json
 
     try:
-        import yaml as _yaml
-    except ImportError:  # pragma: no cover
-        return {}
-
-    parts = spec_text.split("---", 2)
-    if len(parts) < 3:
-        return {}
-    try:
-        frontmatter = _yaml.safe_load(parts[1]) or {}
-    except Exception:
-        return {}
-    if not isinstance(frontmatter, dict):
-        return {}
+        snapshot = _pruning_contract().parse_markdown_bytes(
+            spec_text.encode("utf-8"), "dev-spec")
+    except Exception as exc:
+        raise IgnitionRefusal(
+            f"the dev-spec's front matter could not be read ({exc}); its acceptance "
+            "criteria and committed substrate cannot be hashed, and reporting them "
+            "as absent would be a wrong answer rather than an unknown one"
+        ) from exc
+    frontmatter = snapshot.frontmatter
 
     digests: dict = {}
     for field, label in (("acceptance_criteria", "acceptance_criteria"),

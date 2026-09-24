@@ -40,12 +40,26 @@ def _engine():
     return _ENGINE
 
 
+def _vc_resolve(decl) -> bool:
+    """Production's one `verification_class` default (f015aee4cdd5 item 2).
+
+    Resolved through the engine rather than re-declared here: loading the engine
+    is what puts `vault/tools` on `sys.path`, so this scaffold and the runtime it
+    wires to cannot answer the question differently.
+    """
+    _engine()
+    from lib import verification_class as _vc
+    return _vc.resolve(decl)
+
+
 def make_synthetic_run(run_folder: Path, steps: list[dict]) -> list[dict]:
     """Create a minimal in-memory run.jsonl in run_folder for the given step list.
 
     Each step dict must have 'uid' and may have:
       exit_criteria: list[str]   (empty → B1 should FAIL)
-      verification_class: bool   (False → auto-receipt; True → explicit verify needed)
+      verification_class: bool   (False → auto-receipt; True → explicit verify needed;
+                                 omitted → the one default in lib/verification_class.py,
+                                 which is True — a step that says nothing gets verified)
     """
     run_folder.mkdir(parents=True, exist_ok=True)
     eng = _engine()
@@ -64,7 +78,12 @@ def make_synthetic_run(run_folder: Path, steps: list[dict]) -> list[dict]:
             "step_id": s["uid"],
             "step_owner_role": s.get("step_owner_role", "talos"),
             "step_verifier_role": "same-as-executor",
-            "verification_class": s.get("verification_class", False),
+            # f015aee4cdd5 item 2: this scaffold hand-builds the locked contract
+            # that `bootstrap` builds in production, so it carried production's
+            # default disagreement verbatim (False here, True at the reader
+            # below). Both ends now import the one constant, or this scaffold
+            # would keep reproducing the bug it is used to test against.
+            "verification_class": _vc_resolve(s),
             "depends_on_steps": [],
             "exit_criteria": s.get("exit_criteria", []),
             "trust_level": "auto-with-verification",
@@ -156,7 +175,7 @@ def synthetic_step_complete(
 
     # Auto-receipt for vc:false steps — always pass (vc-conditional, v1.63).
     # B1 (empty-criteria FAIL) gates vc:true steps only; vc:false have no verification gate.
-    if not decl.get("verification_class", True):
+    if not _vc_resolve(decl):
         auto_criteria = decl.get("exit_criteria") or []
         auto_verdict = "pass"
         auto_rationale = (

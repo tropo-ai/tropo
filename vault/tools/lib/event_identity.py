@@ -80,6 +80,119 @@ CUTOVER_EVIDENCE_FIELDS = (
 )
 CUTOVER_EVIDENCE_HOME = "vault/files"
 
+class PinnedEvidenceDrift(RuntimeError):
+    """The pinned cutover evidence no longer matches the marker.
+
+    A SEPARATE TYPE from every other failure in this module, and that is the
+    whole point of it (task f015007cf0c6 item 2). Until this existed, "the
+    marker is malformed" and "a pinned record's bytes changed" were both a bare
+    RuntimeError, so no caller could treat them differently and every caller
+    had to treat both as fatal. The bus went down Studio-wide twice on the
+    second kind — July, and 2026-09-19 20:58-21:12Z — for fourteen minutes the
+    second time, because one governed record was edited.
+
+    The two are not the same thing. A malformed marker is structurally
+    impossible to proceed from: nothing can be verified against it. Evidence
+    drift is a DETECTION signal — the pinned bytes changed, which is worth
+    shouting about, but emitting a new event does not make it worse and
+    refusing to emit does not make it better. Under the Studio's warn-safe
+    default (deb77758) and Mike's ruling that a machine refuses only the
+    structurally impossible (f015cb737702), drift earns a loud warning and not
+    a denial.
+    """
+
+
+#: Where drift is RECORDED, as opposed to merely printed. See _report_drift.
+STUDIO_OPS_LOG_REL = Path("vault") / "studio-ops" / "log.jsonl"
+
+
+def _report_drift(error: BaseException | None, vault_root: Path | None = None) -> None:
+    """Shout on stderr AND record it durably. Both, because stderr is thrown away.
+
+    THE STDERR HALF IS NOT ENOUGH, and this was measured rather than argued
+    (metis-g141 as non-author, 2026-09-19). Real callers run the emitter with
+    `capture_output=True` and print stderr ONLY when the return code is
+    nonzero — `tropo-close-dev.py:289` and `tropo-archive.py:159` both do. This
+    change makes the return code ZERO, so for those callers the banner below
+    goes precisely nowhere: a close or an archive during drift would be
+    completely silent.
+
+    That is this Studio's own crew pin `f015a7546c60` landing inside the cure
+    for it — one reader that cannot tell two states apart, where the two states
+    are "clean emit" and "emit over drifted evidence". And it matters most
+    here, because what actually caught the drift within fourteen minutes
+    tonight WAS the refusal: nobody was watching for it, and the bus stopping
+    is what made it undeniable. Replacing a refusal with a signal is only safe
+    if the signal lands somewhere a human will pass.
+
+    So drift also writes to the studio-ops log, which `tropo-studio-status.py`
+    reads and every agent reads at boot. Warn-safe AND unmissable — a smoke
+    alarm nobody can hear is not one (`f015eb797361`).
+
+    Never raises. Recording a problem may not become a second problem.
+    """
+    try:
+        print(
+            "\n" + "!" * 72
+            + f"\nPINNED EVIDENCE DRIFT — the event is still being written.\n{error}\n"
+            + "!" * 72 + "\n",
+            file=sys.stderr,
+        )
+    except Exception:  # noqa: BLE001 — reporting must never break an emit
+        pass
+    record_ops_attention(vault_root, runner="pinned-evidence", event="drift_detected",
+                         result=str(error), tool="tropo-emit-event.py")
+
+
+def record_ops_attention(vault_root: Path | None, *, runner: str, event: str,
+                         result: str, tool: str) -> bool:
+    """Append one attention row to the studio-ops log. THE ONE WRITER of that shape.
+
+    Pinned-evidence drift and `auto_emit`'s refusals (f0152aba5a10 AC2) are the
+    same problem — a non-blocking path whose stderr real callers throw away —
+    so they share one recorder instead of each keeping a copy of the row shape.
+    `tropo-studio-status.py` reads these rows at every boot.
+
+    Returns whether a row was written, so a caller can say "and it was NOT
+    recorded" instead of implying it was. Never raises: recording a problem
+    may not become a second problem.
+    """
+    try:
+        if vault_root is None:
+            return False
+        # f015935d0982: this writer appends to THIS CLONE'S shard, never the
+        # shared file. Two machines appending to one tail is what silently lost
+        # five run_complete rows to a rebase on 2026-09-19.
+        if not (Path(vault_root) / STUDIO_OPS_LOG_REL).parent.is_dir():
+            return False
+        row = {
+            "at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "precision": "datetime",
+            "runner": runner,
+            "event": event,
+            "result": str(result)[:400],
+            "by": {"actor": "tool", "id": tool},
+        }
+        from lib import ops_log as _ops_log
+        _ops_log.append_row(Path(vault_root), row)
+        return True
+    except Exception:  # noqa: BLE001 — see docstring
+        return False
+
+
+#: Appended to every evidence-drift message, so it says what happened and the cure,
+#: not only where. The bus went down twice on one of these records (July, and
+#: 2026-09-19 20:58-21:12Z) and both times the agent who hit it had to reconstruct why.
+#: Task f015007cf0c6 (argus-a187) moves the wall to the edit; this is the cheap half.
+PINNED_EVIDENCE_GUIDANCE = (
+    " — this record's bytes are pinned by the event cutover marker "
+    "(.tropo/event-streams-v2.enabled) and every emit verifies them. RESTORE THEM: "
+    "`git log --format='%h %s' -- <path>`, then `git checkout <the commit before the "
+    "edit> -- <path>` and commit it. Never edit a record the marker names; record facts "
+    "about it somewhere else (task f015007cf0c6). The emit WARNS and keeps writing; the "
+    "validator ERRORS, so this will fail your next validate run until it is restored."
+)
+
 
 def terminal_reply_has_renderable_content(
     vault_root: Path,
@@ -174,57 +287,178 @@ def studio_is_git_work_tree(vault_root: Path) -> bool:
     return verified
 
 
+def _parse_cat_file_batch(payload: bytes, count: int) -> list[tuple[str, bytes] | None]:
+    """Split ``git cat-file --batch`` output into (oid, contents) per request.
+
+    Format per record: ``<oid> SP <type> SP <size> LF <contents> LF``; a request
+    git cannot resolve answers ``<request> SP missing LF`` and is returned as
+    None so the caller raises the same not-committed-at-HEAD error it always
+    did. Parsed by declared size, never by scanning for newlines -- governed
+    Markdown contains plenty of those.
+    """
+    out: list[tuple[str, bytes] | None] = []
+    pos = 0
+    for _ in range(count):
+        nl = payload.find(b"\n", pos)
+        if nl == -1:
+            out.append(None)
+            continue
+        header = payload[pos:nl].decode("utf-8", "replace").split()
+        if len(header) >= 2 and header[-1] == "missing":
+            out.append(None)
+            pos = nl + 1
+            continue
+        if len(header) != 3:
+            out.append(None)
+            pos = nl + 1
+            continue
+        oid, _type, size_s = header
+        try:
+            size = int(size_s)
+        except ValueError:
+            out.append(None)
+            pos = nl + 1
+            continue
+        body = payload[nl + 1: nl + 1 + size]
+        out.append((oid, body))
+        pos = nl + 1 + size + 1  # trailing LF after contents
+    return out
+
+
+def git_bound_file_sha256_many(vault_root: Path, paths: list[Path]) -> dict[Path, str]:
+    """Hash canonical committed bytes for several files in THREE git forks.
+
+    Same proof as the per-file version it replaces, fewer processes
+    (f01537039742 Amendment 1, Argus A184 ruling 2026-09-18). Was 4 forks per
+    file -- ``rev-parse HEAD:<p>``, ``hash-object --path``, ``show HEAD:<p>``,
+    plus ``studio_is_git_work_tree`` re-asked every time -- so the three cutover
+    evidence records cost 12. Now:
+
+      1. ``studio_is_git_work_tree`` once, hoisted out of the per-record loop
+         (its answer cannot differ between records inside one call).
+      2. ``git cat-file --batch`` once: returns the committed blob's OID *and*
+         its bytes for every record, which is why ``rev-parse`` disappears --
+         not because it was proven redundant with ``show``, but because
+         ``cat-file`` supplies what both produced. Argus's item 3 is moot
+         rather than answered; the redundancy question is not proven here.
+      3. ``git hash-object --stdin-paths`` once: hashes every working file,
+         applying each path's own clean filter exactly as ``--path=`` did.
+
+    **Nothing verified is verified less.** Same two blob ids compared per
+    record, same drift error, same not-committed error, same sha256 over the
+    same committed bytes. A corrupt marker still blocks emission.
+    """
+    if not paths:
+        return {}
+
+    relatives: list[str] = []
+    for path in paths:
+        try:
+            relatives.append(path.resolve().relative_to(vault_root.resolve()).as_posix())
+        except ValueError as exc:
+            raise RuntimeError(f"cutover evidence escapes the Studio root: {path}") from exc
+
+    # Fork 1 of 3 -- hoisted, once for every record rather than once per record.
+    if not studio_is_git_work_tree(vault_root):
+        return {path: file_sha256(path) for path in paths}
+
+    git_env = _git_env()
+
+    # Fork 2 of 3 -- committed OID + committed bytes for every record at once.
+    batch = subprocess.run(
+        ["git", "cat-file", "--batch"],
+        cwd=vault_root,
+        input="\n".join(f"HEAD:{rel}" for rel in relatives).encode("utf-8") + b"\n",
+        capture_output=True,
+        env=git_env,
+        timeout=10,
+    )
+    if batch.returncode != 0:
+        raise RuntimeError(
+            "cutover evidence cannot be read from HEAD: "
+            f"{batch.stderr.decode('utf-8', 'replace').strip()}"
+        )
+    committed = _parse_cat_file_batch(batch.stdout, len(relatives))
+
+    # Fork 3 of 3 -- working-tree blob id for every record at once. --stdin-paths
+    # selects each file's own gitattributes, so the clean filter still runs.
+    working = subprocess.run(
+        ["git", "hash-object", "--stdin-paths"],
+        cwd=vault_root,
+        input="\n".join(relatives).encode("utf-8") + b"\n",
+        capture_output=True,
+        text=False,
+        env=git_env,
+        timeout=10,
+    )
+    working_ids = working.stdout.decode("utf-8", "replace").split()
+
+    # Batching pairs by POSITION, so a short or skipped result would silently
+    # compare record N's committed blob against record M's working blob -- a
+    # gate that still refuses, but for the wrong reason, and could equally pass
+    # the wrong thing. Refuse an answer that is not one id per requested path
+    # rather than trusting the ordering. (Proven by the alignment control:
+    # corrupt each evidence hash in turn, the error must name THAT file.)
+    if working.returncode != 0 or len(working_ids) != len(relatives):
+        # A TRANSIENT "GIT ANSWERED NOTHING" IS NOT "THE EVIDENCE DOES NOT
+        # MATCH", and saying so is f0155913b62c defect 3. argus-a189's
+        # retirement broadcast was refused here with the bare count, and the
+        # SAME EMIT SUCCEEDED BY HAND TWO MINUTES LATER: four agents were
+        # committing into one shared tree and git returned a short answer. The
+        # message read like an integrity failure, so it sent him looking at the
+        # evidence — which was fine — instead of at contention.
+        #
+        # The integrity failure is the NEXT check (head_oid != working_ids[i]),
+        # and it names the file. This one has not compared anything yet.
+        stderr = working.stderr.decode("utf-8", "replace").strip() if working.stderr else ""
+        detail = stderr.splitlines()[-1][:200] if stderr else ""
+        transient = working.returncode != 0
+        raise RuntimeError(
+            "cutover evidence working-tree hashing returned "
+            f"{len(working_ids)} id(s) for {len(relatives)} path(s); refusing to "
+            "pair by position on an incomplete answer. "
+            + (f"GIT ITSELF FAILED (exit {working.returncode}"
+               + (f": {detail}" if detail else "")
+               + "), so this is an operational answer, NOT an evidence mismatch "
+                 "— nothing has been compared yet. In a shared checkout this is "
+                 "usually contention; retry before investigating the evidence."
+               if transient else
+               "git exited 0 but returned the wrong NUMBER of ids, which is not "
+               "contention and not an evidence mismatch either — the pairing "
+               "input and output disagree, and that is worth investigating.")
+        )
+
+    results: dict[Path, str] = {}
+    for index, (path, relative) in enumerate(zip(paths, relatives)):
+        record = committed[index] if index < len(committed) else None
+        if record is None:
+            raise RuntimeError(f"cutover evidence is not committed at HEAD: {relative}")
+        head_oid, blob = record
+        if head_oid != working_ids[index]:
+            raise PinnedEvidenceDrift(
+                f"cutover evidence has canonical working-tree drift: {relative}"
+                + PINNED_EVIDENCE_GUIDANCE
+            )
+        results[path] = hashlib.sha256(blob).hexdigest()
+    return results
+
+
 def git_bound_file_sha256(vault_root: Path, path: Path) -> str:
     """Hash canonical committed bytes when the Studio is a Git checkout.
 
     Governed Markdown can be hydrated in the working tree by a clean/smudge
     filter while the cutover marker intentionally binds the stripped Git blob.
     Comparing raw working bytes therefore produces a false mismatch.  Git's
-    ``hash-object --path`` applies the configured clean filter; matching that
-    blob to ``HEAD:<path>`` proves the working source is canonically unchanged.
+    ``hash-object`` applies the configured clean filter; matching that blob to
+    ``HEAD:<path>`` proves the working source is canonically unchanged.
     Plain-files Studios (no work tree, or no Git executable) keep the strict
     raw-file behavior.
+
+    Delegates to the batched implementation so there is ONE implementation of
+    this proof rather than two that can drift apart -- the defect family this
+    whole task keeps running into.
     """
-    try:
-        relative = path.resolve().relative_to(vault_root.resolve()).as_posix()
-    except ValueError as exc:
-        raise RuntimeError(f"cutover evidence escapes the Studio root: {path}") from exc
-
-    git_env = _git_env()
-    if not studio_is_git_work_tree(vault_root):
-        return file_sha256(path)
-
-    head_blob = subprocess.run(
-        ["git", "rev-parse", f"HEAD:{relative}"],
-        cwd=vault_root,
-        capture_output=True,
-        text=True,
-        env=git_env,
-        timeout=10,
-    )
-    working_blob = subprocess.run(
-        ["git", "hash-object", f"--path={relative}", str(path)],
-        cwd=vault_root,
-        capture_output=True,
-        text=True,
-        env=git_env,
-        timeout=10,
-    )
-    if head_blob.returncode != 0 or working_blob.returncode != 0:
-        raise RuntimeError(f"cutover evidence is not committed at HEAD: {relative}")
-    if head_blob.stdout.strip() != working_blob.stdout.strip():
-        raise RuntimeError(f"cutover evidence has canonical working-tree drift: {relative}")
-
-    committed = subprocess.run(
-        ["git", "show", f"HEAD:{relative}"],
-        cwd=vault_root,
-        capture_output=True,
-        env=git_env,
-        timeout=10,
-    )
-    if committed.returncode != 0:
-        raise RuntimeError(f"cutover evidence blob cannot be read: {relative}")
-    return hashlib.sha256(committed.stdout).hexdigest()
+    return git_bound_file_sha256_many(vault_root, [path])[path]
 
 
 def _main_ref_contains_cutover_marker(vault_root: Path) -> bool:
@@ -253,12 +487,36 @@ def _main_ref_contains_cutover_marker(vault_root: Path) -> bool:
     return False
 
 
-def load_cutover_marker(vault_root: Path) -> dict | None:
+def load_cutover_marker(vault_root: Path, *, on_drift: str = "raise") -> dict | None:
     """Load and verify the production cutover marker.
 
     Absence means legacy mode. Presence is an authenticated local contract:
-    malformed, stale, symlinked, or hash-mismatched markers raise and therefore
-    block emission instead of falling back to the legacy writer.
+    malformed, stale, or symlinked markers raise and therefore block emission
+    instead of falling back to the legacy writer.
+
+    `on_drift` governs ONLY `PinnedEvidenceDrift` — a pinned record's bytes
+    having changed — and nothing else in this function:
+
+      "raise" (default)  drift is fatal, as it has always been. Every existing
+                         caller keeps its current behaviour by not passing the
+                         argument, which is why this is a keyword with a
+                         default rather than a change of contract.
+      "warn"             drift is reported through `drift_reporter` and the
+                         marker is returned, so the caller proceeds.
+
+    THE DEFAULT IS DELIBERATELY STILL "raise" (task f015007cf0c6 item 2). The
+    validator WANTS drift to be fatal — that is its job, and it is the surface
+    where a fourteen-minute outage becomes a one-line finding instead. Only the
+    emit path opts into warning, because taking the whole Studio's bus down is
+    not a proportionate response to a detection signal (deb77758; Mike's
+    ruling f015cb737702 that a machine refuses only the structurally
+    impossible).
+
+    A consequence worth naming rather than discovering: the validator and the
+    emit are no longer the same gate. They were, verbatim, and two comments in
+    tropo-validate.py said so. Those are corrected in the same change — a fact
+    with two readers where only one was updated is the defect family this
+    Studio pays for most.
     """
 
     path = vault_root / CUTOVER_MARKER_REL
@@ -320,14 +578,37 @@ def load_cutover_marker(vault_root: Path) -> dict | None:
     # The evidence is whatever THIS Studio's marker names (f0150510495f step 1),
     # no longer three Argo literals; each must still resolve to one regular
     # governed record in vault/files and hash to the pinned value.
+    # Resolve every evidence record first, then hash them in ONE batched call
+    # (f01537039742 Amendment 1). Shape validation stays per record and stays
+    # ahead of any git work, so a malformed marker still raises before we fork.
+    evidence_paths: list[tuple[Path, str]] = []
     for uid_key, hash_key in CUTOVER_EVIDENCE_FIELDS:
         uid = marker[uid_key]
         expected_hash = str(marker[hash_key])
         if not isinstance(uid, str) or not SHA256_RE.fullmatch(expected_hash):
             raise RuntimeError(f"cutover marker {uid_key}/{hash_key} is invalid")
-        evidence_path = resolve_cutover_evidence(vault_root, uid, uid_key=uid_key)
-        if git_bound_file_sha256(vault_root, evidence_path) != expected_hash:
-            raise RuntimeError(f"cutover evidence hash mismatch: {evidence_path}")
+        evidence_paths.append(
+            (resolve_cutover_evidence(vault_root, uid, uid_key=uid_key), expected_hash)
+        )
+
+    # Both drift checks live inside this one guard: the working-tree-vs-HEAD
+    # comparison raises from inside git_bound_file_sha256_many, and the
+    # HEAD-vs-marker comparison raises from the loop below. Under on_drift
+    # "warn" the marker is still returned and the caller proceeds; under the
+    # default it is fatal exactly as before. Only PinnedEvidenceDrift is
+    # caught — a malformed marker, a missing legacy epoch or an unverifiable
+    # Git binding all still raise straight through, because none of those can
+    # be proceeded from.
+    try:
+        actual = git_bound_file_sha256_many(vault_root, [p for p, _ in evidence_paths])
+        for evidence_path, expected_hash in evidence_paths:
+            if actual[evidence_path] != expected_hash:
+                raise PinnedEvidenceDrift(f"cutover evidence hash mismatch: {evidence_path}"
+                                          + PINNED_EVIDENCE_GUIDANCE)
+    except PinnedEvidenceDrift:
+        if on_drift != "warn":
+            raise
+        _report_drift(sys.exc_info()[1], vault_root)
 
     if marker["legacy_epoch_path"] != LEGACY_EVENTS_REL.as_posix():
         raise RuntimeError("cutover marker legacy_epoch_path is invalid")
@@ -358,8 +639,13 @@ def load_cutover_marker(vault_root: Path) -> dict | None:
     return marker
 
 
-def streams_enabled(vault_root: Path) -> bool:
-    return load_cutover_marker(vault_root) is not None
+def streams_enabled(vault_root: Path, *, on_drift: str = "raise") -> bool:
+    """Whether v2 streams are on. `on_drift` passes straight through.
+
+    The default stays "raise" so every existing caller is untouched; the emit
+    path is the one that opts into "warn" (task f015007cf0c6 item 2).
+    """
+    return load_cutover_marker(vault_root, on_drift=on_drift) is not None
 
 
 def _write_json_exclusive(path: Path, data: dict) -> bool:
@@ -665,6 +951,8 @@ def immutable_event_uid(event: dict) -> str:
 def sqlite_projection_complete(
     sqlite_path: Path,
     canonical_events: list[dict],
+    *,
+    canonical_uids: set[str] | None = None,
 ) -> bool:
     """Return whether SQLite exactly covers the canonical immutable identities.
 
@@ -674,10 +962,15 @@ def sqlite_projection_complete(
     Missing, unreadable, partially initialized, and divergent databases all
     fail closed so callers can fall back to canonical JSONL.
     """
-    canonical_uids = {
-        immutable_event_uid(event)
-        for event in canonical_events
-    }
+    # `canonical_uids` lets a caller that already has the identity set skip
+    # rebuilding it from parsed events. This function only ever compared
+    # identities, so the events were never the input it needed — only the input
+    # it was handed (f01537039742 item 2). Positional callers are unaffected.
+    if canonical_uids is None:
+        canonical_uids = {
+            immutable_event_uid(event)
+            for event in canonical_events
+        }
     try:
         conn = sqlite3.connect(f"file:{sqlite_path}?mode=ro", uri=True)
     except sqlite3.Error:
@@ -890,6 +1183,7 @@ def ensure_sqlite_projection(
     sqlite_path: Path | None = None,
     context: str = "",
     log: Callable[[str], None] | None = None,
+    canonical_uids: set[str] | None = None,
 ) -> bool:
     """Detect projection divergence, repair it once, and report the outcome.
 
@@ -907,7 +1201,7 @@ def ensure_sqlite_projection(
     path = sqlite_path if sqlite_path is not None else vault_root / SQLITE_PROJECTION_REL
     if not path.exists():
         return False
-    if sqlite_projection_complete(path, canonical_events):
+    if sqlite_projection_complete(path, canonical_events, canonical_uids=canonical_uids):
         return True
 
     where = f" ({context})" if context else ""
@@ -1016,6 +1310,88 @@ def _dedupe_event_lines(lines) -> list[dict]:
 def load_event_union(vault_root: Path) -> list[dict]:
     """Load legacy + streams as event objects for query/validation consumers."""
     return [record["event"] for record in load_event_union_records(vault_root)]
+
+
+def canonical_identity_set(vault_root: Path) -> set[str]:
+    """The union's immutable identities, with every refusal, without the cost.
+
+    The projection-completeness check compares SETS OF IDENTITIES. It never
+    touches an event body. It was being fed ``load_event_union(...)`` — a list
+    of 15,556 parsed dicts built by canonicalising every event with
+    ``json.dumps(sort_keys=True)`` purely so repeats could be compared. ~495 ms
+    on every emit to produce something the caller immediately throws away
+    (f01537039742 item 2).
+
+    **Nothing is verified less, and this is the reason it can be cheaper.** Both
+    of ``_dedupe_event_lines``' refusals — identity conflict, and duplicate
+    release-receipt pointer — are reachable ONLY when a uid repeats. So repeats
+    are what we pay for: a set catches them for free, and canonicalisation
+    happens for the two events involved, at the moment one is found. A bus with
+    no duplicate identities costs zero ``json.dumps``; a bus with one costs two.
+    The raises, their messages and their trigger conditions are unchanged.
+    """
+    identities: set[str] = set()
+    first_seen: dict[str, tuple[str, str]] = {}
+    for source_path, raw in iter_raw_event_lines(vault_root):
+        event = strict_event_json(raw, source_path=source_path)
+        uid = immutable_event_uid(event)
+        if uid not in identities:
+            identities.add(uid)
+            first_seen[uid] = (source_path, raw)
+            continue
+        # A repeat: now, and only now, do the exact work _dedupe_event_lines
+        # does for every event, for these two alone.
+        prior_path, prior_raw = first_seen[uid]
+        prior = strict_event_json(prior_raw, source_path=prior_path)
+        if json.dumps(prior, sort_keys=True, separators=(",", ":")) != json.dumps(
+            event, sort_keys=True, separators=(",", ":")
+        ):
+            raise ValueError(
+                f"event identity conflict {uid}: same identity, different content "
+                f"({source_path})"
+            )
+        data = event.get("data")
+        if isinstance(data, dict) and "receipt_sha256" in data:
+            raise ValueError(
+                f"duplicate release receipt pointer event {uid} ({source_path})"
+            )
+    return identities
+
+
+def find_event_by_identity(vault_root: Path, wanted: str) -> dict | None:
+    """Find ONE event by id / zero-padded id / immutable uid, and stop there.
+
+    Bounded input for a bounded question (f01537039742 item 2). The terminality
+    guard asks "is this one correlation target a reply_required request?" and
+    was answering it by materialising and de-duplicating all 15,556 events
+    first — ~495 ms, every reply, to read one record. Its `return` inside the
+    loop saved nothing, because the whole union was built before the loop began.
+
+    Same source as ``load_event_union`` (legacy epoch, then writer streams, in
+    the same order) and the same identity rules, so it cannot answer differently
+    about any event that exists.
+
+    **One deliberate difference, named because it is a behaviour change.**
+    ``load_event_union`` also *validates* the whole bus on its way past: a
+    repeated identity with different content raises. Streaming to the first
+    match cannot see a conflict elsewhere, so this call no longer discovers
+    bus-wide corruption as a side effect of asking about one event. That
+    coupling is not missed on purpose — it meant an identity conflict anywhere
+    silently disabled the terminality guard, which is the guard's own
+    fail-open-in-silence class one layer out. Whole-bus integrity belongs to
+    the validator and to the projection check, both of which still do it.
+    """
+    zfilled = wanted.zfill(8)
+    for source_path, raw in iter_raw_event_lines(vault_root):
+        event = strict_event_json(raw, source_path=source_path)
+        identities = {
+            str(event.get("id", "")),
+            str(event.get("id", "")).zfill(8),
+            immutable_event_uid(event),
+        }
+        if wanted in identities or zfilled in identities:
+            return event
+    return None
 
 
 def derive_display_order(events: list[dict]) -> list[tuple[int, dict]]:

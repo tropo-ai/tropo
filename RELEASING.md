@@ -92,7 +92,7 @@ Nothing upstream of that asks a person anything. Building a release folder, veri
 python3 vault/tools/tropo-publish-release.py promote --version X.Y.Z
 ```
 
-`promote` resolves the release FOLDER for that version, runs the fire preflight once and `tropo-ship.py` once, prints **both** verdicts in full, and then asks once. On disagreement it records the comparison and proceeds — the machinery wins and the disagreement is the finding.
+`promote` resolves the release FOLDER for that version, refuses if that version is already published, runs the fire preflight once, and then fires: it reads the folder's `release-proof.json` as the one judgment, prints what it is about to publish (the folder, the zip's hash, the release commit, and how many checks the proof carries), and asks once. A red preflight refuses before anything is asked, and nothing is published.
 
 **`promote` and `stage` take no `--activation-uid`.** The publisher's input contract is version → release folder → proof: it resolves no pipeline run and takes no activation. If you are working from an older note that passes one, the tool refuses and prints the current form.
 

@@ -281,6 +281,37 @@ class TheSpecComponentsAreHashedSeparately(unittest.TestCase):
         self.assertFalse(digests["acceptance_criteria_present"])
         self.assertFalse(digests["committed_substrate_present"])
 
+    def test_a_triple_hyphen_inside_a_front_matter_string_does_not_hide_the_blocks(self) -> None:
+        """f0156ff72bc9. The front matter ends at the fence, not at the first three hyphens.
+
+        A description quoting a flag spelled with `---` once made a spec that
+        carries both governed blocks read as carrying neither, and the answer
+        came back as a missing key rather than an error, so the lock's
+        no-criteria refusal (`is False`) silently did not fire. This fixture
+        stays in the suite so the next `split("---")` is caught here.
+        """
+        hyphenated = self.SPEC.replace(
+            "status: draft\n",
+            "status: draft\ndescription: \"the --release-plan-uid-without---run-dir branch\"\n")
+        self.assertIn("---run-dir", hyphenated)
+        digests = ignition.spec_component_digests(hyphenated)
+        self.assertIs(digests.get("acceptance_criteria_present"), True)
+        self.assertIs(digests.get("committed_substrate_present"), True)
+        plain = ignition.spec_component_digests(self.SPEC)
+        self.assertEqual(digests, plain,
+                         "a front-matter string changed a component digest")
+
+    def test_front_matter_that_cannot_be_read_refuses_instead_of_reading_as_absent(self) -> None:
+        """The colliding state (f015a7546c60): "absent" and "could not read" must not print alike.
+
+        Before f0156ff72bc9 an unreadable front matter returned an empty dict,
+        which every caller's `.get(...)` then read as "no such block".
+        """
+        unclosed = "---\nuid: 5ec00003\ntype: dev-spec\nacceptance_criteria:\n  - id: AC1\n"
+        with self.assertRaises(ignition.IgnitionRefusal) as caught:
+            ignition.spec_component_digests(unclosed)
+        self.assertIn("front matter", str(caught.exception))
+
 
 class InputsAreHashedFromDisk(unittest.TestCase):
 

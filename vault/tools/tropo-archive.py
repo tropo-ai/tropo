@@ -129,44 +129,61 @@ def _write_entry(fp: Path, fm: dict, body: str):
 # ── Event emission ─────────────────────────────────────────────────────────────
 
 def _emit(event_type: str, uid: str, actor: str, reason: str, superseded_by=None):
+    """Emit the archive state-flip event via the canonical emitter.
+
+    Best-effort means THE ARCHIVE STILL SUCCEEDS. It has never meant "you will
+    never learn that the event did not" -- but that is what it did for 2,233
+    archived entries and zero events (f0157ac98ce8). Three stacked mechanisms
+    guaranteed the silence, and all three are gone:
+
+      1. A fallback branch appending to `vault/events.jsonl`, a path that does
+         not exist (canonical is `vault/events/00-events.jsonl`), guarded by
+         `if events_path.exists():` and therefore structurally dead since the
+         day it was written. DELETED rather than repointed: a second writer to
+         a second file is the one-fact-two-writers shape, and the canonical
+         emitter is the writer.
+      2. `subprocess.run(...)` with the returncode never inspected, so the
+         emitter's `ERROR: unregistered event type` went to a captured pipe and
+         onto the floor. Now checked and surfaced.
+      3. `except Exception: pass` over the whole body. Still caught -- an emit
+         failure must never fail an archive -- but never silent.
+    """
+    import subprocess
+
+    data = {"actor": actor, "uid": uid, "reason": reason}
+    if superseded_by:
+        data["superseded_by"] = superseded_by
+
     try:
-        _spec = _ilu.spec_from_file_location(
-            "_emit_tool", VAULT_ROOT / "vault" / "tools" / "tropo-emit-event.py"
-        )
-        # Fall back to direct event log append if emitter unavailable
-        events_path = VAULT_ROOT / "vault" / "events.jsonl"
-        import secrets, time
-        event = {
-            "id": f"archive-{_chokepoint_hex()}",
-            "type": event_type,
-            "source": "/tools/archive",
-            "source_uid": "6cc9dcdb",
-            "time": __import__("datetime").datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "lifecycle": "evergreen",
-            "subject": uid,
-            "data": {"actor": actor, "uid": uid, "reason": reason},
-        }
-        if superseded_by:
-            event["data"]["superseded_by"] = superseded_by
-        if events_path.exists():
-            with events_path.open("a", encoding="utf-8") as f:
-                f.write(json.dumps(event) + "\n")
-        # Also try the canonical emitter tool
-        import subprocess
-        data_json = json.dumps(event["data"])
-        subprocess.run(
+        result = subprocess.run(
             [sys.executable, str(VAULT_ROOT / "vault" / "tools" / "tropo-emit-event.py"),
              "--type", event_type,
              "--source", "/tools/archive",
              "--source-uid", "6cc9dcdb",
              "--lifecycle", "evergreen",
              "--subject", uid,
-             "--data", data_json],
-            capture_output=True, timeout=10,
+             "--data", json.dumps(data)],
+            capture_output=True, text=True, timeout=10,
             cwd=str(VAULT_ROOT),
         )
-    except Exception:
-        pass  # event emission is best-effort; archival still succeeds
+    except Exception as exc:
+        print(
+            f"WARN: {uid}: event emission failed to run for '{event_type}' "
+            f"({type(exc).__name__}: {exc}). The archive itself succeeded; the "
+            f"bus has no record of it.",
+            file=sys.stderr,
+        )
+        return
+
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout or "").strip().splitlines()
+        first = detail[0] if detail else f"exit {result.returncode}"
+        print(
+            f"WARN: {uid}: the canonical emitter REFUSED event type "
+            f"'{event_type}' (exit {result.returncode}): {first} "
+            f"The archive itself succeeded; the bus has no record of it.",
+            file=sys.stderr,
+        )
 
 
 # ── Index freshen (Governed Autonomy S2, bba40cd7) ─────────────────────────────
@@ -180,6 +197,22 @@ def _freshen_index(uid: str):
     ERROR with a worse trail."""
     rebuild_script = VAULT_ROOT / "vault" / "tools" / "tropo-rebuild-index.py"
     if not rebuild_script.is_file():
+        # This was a bare `return`, and it contradicted the docstring four lines
+        # up: "loud on failure -- a silent failure here would just resurface
+        # later as a check_mint_provenance ERROR with a worse trail." A missing
+        # rebuild script is exactly that failure, and it was the one path that
+        # took it silently -- the caller then printed [DONE] with no indication
+        # the row was never written. Found by talos-t85, ruled in scope by
+        # argus-a185, inside the producer that is the worked example for the
+        # other four.
+        print(
+            f"ERROR: {uid}'s index row was NOT refreshed — "
+            f"{rebuild_script.relative_to(VAULT_ROOT)} is missing from this Studio. "
+            f"The archive itself succeeded and the source is committed; the index "
+            f"is stale. Restore that tool, then run "
+            f"'python3 vault/tools/tropo-rebuild-index.py --only {uid}'.",
+            file=sys.stderr,
+        )
         return
     try:
         import subprocess
@@ -268,6 +301,58 @@ def main() -> int:
         print(f"ERROR: --superseded-by {superseded_by!r} is not a valid governed UID", file=sys.stderr)
         return 1
 
+    # ── AC5 §334: explicit supersession — BOTH directional links or NEITHER ───
+    #
+    # Until now this tool wrote exactly one of the two links (old.superseded_by)
+    # and nothing wrote new.supersedes, so a successor never knew it superseded
+    # anything. Four further clauses of §334 were unimplemented with it: resolve
+    # both records, no self edge, no new cycle, and no silent overwrite of a
+    # different existing successor.
+    #
+    # EVERY CHECK RUNS BEFORE ANY WRITE. "Both links or neither" is not only
+    # about the pair — a refusal must leave the record byte-identical, which it
+    # cannot do if the archive write has already landed. `--superseded-by` only
+    # checked the UID SHAPE before this, so a supersession could point at a
+    # well-formed UID that resolves to nothing.
+    successor = None
+    if superseded_by:
+        if superseded_by == uid:
+            print(f"ERROR: {uid} cannot supersede itself — a self edge is not a "
+                  f"supersession (§334). Nothing written.", file=sys.stderr)
+            return 1
+        s_fm, s_body, s_fp = _read_entry(superseded_by)
+        if s_fm is None or s_fp is None:
+            print(f"ERROR: --superseded-by {superseded_by!r} does not resolve to a "
+                  f"vault entry — a well-shaped UID is not a resolved record (§334). "
+                  f"Nothing written.", file=sys.stderr)
+            return 1
+        existing = str(fm.get("superseded_by") or "").strip()
+        if existing and existing != superseded_by:
+            print(f"ERROR: {uid} already declares superseded_by {existing!r}; this is a "
+                  f"CONFLICTING existing successor choice and requires explicit caller "
+                  f"correction before writes (§334). Re-run naming {existing!r}, or "
+                  f"clear it deliberately first. Nothing written.", file=sys.stderr)
+            return 1
+        # No NEW supersession cycle: walk the successor's own chain and refuse if
+        # it comes back to this record. Bounded by `seen` so a pre-existing cycle
+        # in the substrate makes this refuse rather than spin forever.
+        seen, cursor = {superseded_by}, str(s_fm.get("superseded_by") or "").strip()
+        while cursor:
+            if cursor == uid:
+                print(f"ERROR: superseding {uid} by {superseded_by} closes a supersession "
+                      f"CYCLE ({uid} -> {superseded_by} -> ... -> {uid}) (§334). "
+                      f"Nothing written.", file=sys.stderr)
+                return 1
+            if cursor in seen:
+                print(f"ERROR: the existing supersession chain from {superseded_by} is "
+                      f"already circular at {cursor}; refusing to extend it (§334). "
+                      f"Nothing written.", file=sys.stderr)
+                return 1
+            seen.add(cursor)
+            nxt_fm, _nb, _nf = _read_entry(cursor)
+            cursor = str((nxt_fm or {}).get("superseded_by") or "").strip()
+        successor = (s_fm, s_body, s_fp)
+
     fm["state"] = "archived"
     fm["archived_at"] = TODAY
     fm["archived_by"] = args.actor
@@ -276,6 +361,28 @@ def main() -> int:
     fm["modified"] = TODAY
     fm["modified_by"] = args.actor
     _write_entry(fp, fm, body or "")
+    # The REVERSE link, which nothing wrote before. Both homes are stored
+    # predicates in the relation registry (SCALAR_RELATION_HOMES), so "both
+    # directional links" means two writes into two named fields — there is no
+    # read-side inversion to lean on.
+    if successor is not None:
+        s_fm, s_body, s_fp = successor
+        prior = s_fm.get("supersedes")
+        if isinstance(prior, list):
+            # Preserve existing predecessor entries (§334) — a successor may
+            # supersede more than one record, and dropping the others to write
+            # ours would lose relations this gesture never looked at.
+            if uid not in prior:
+                prior.append(uid)
+            s_fm["supersedes"] = prior
+        elif isinstance(prior, str) and prior.strip() and prior.strip() != uid:
+            s_fm["supersedes"] = [prior.strip(), uid]
+        else:
+            s_fm["supersedes"] = uid
+        s_fm["modified"] = TODAY
+        s_fm["modified_by"] = args.actor
+        _write_entry(s_fp, s_fm, s_body or "")
+        _freshen_index(superseded_by)
     _emit("tropo.entry.archived", uid, args.actor, args.reason, superseded_by)
     _freshen_index(uid)
 

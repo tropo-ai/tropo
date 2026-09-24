@@ -20,6 +20,7 @@ import importlib.util
 import json
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -787,6 +788,217 @@ class ShapeAuthorityTests(unittest.TestCase):
         else:
             with self.assertRaises(ValueError):
                 gp.composite_uid(v["prefix_invalid"][0], token_hex=sentinel)
+
+
+class GovernedListingTests(unittest.TestCase):
+    """A listing replaces the per-UID glob and nothing else (task f015f142e521).
+
+    The boot packet resolves about 14,500 UIDs in one run, and listing a home
+    of 5,800 files once per UID was 56% of a 148-second boot. These tests hold
+    the two halves of the promise: the same answers, and one listing.
+    """
+
+    @staticmethod
+    def _record(uid: str) -> str:
+        return f"---\nuid: {uid}\ntitle: a record\n---\nbody\n"
+
+    def _studio(self, files: dict) -> _Studio:
+        studio = _Studio(files)
+        self.addCleanup(studio.close)
+        return studio
+
+    @staticmethod
+    def _rest(studio: _Studio) -> None:
+        """Put every home's last change ten seconds in the past, as a Studio at rest is.
+
+        Without this, a fixture that creates a home microseconds before listing it
+        is inside the slack, and every 'after the listing' test would pass on the
+        slack clause alone, never on the mtime clause that production relies on
+        (sa.skeptic 176, finding 1).
+        """
+        rested = time.time_ns() - 10_000_000_000 + 123_456_789
+        for rel in gp.GOVERNED_HOMES:
+            directory = studio.root / rel
+            if directory.is_dir():
+                gp.os.utime(directory, ns=(rested, rested))
+
+    def test_every_shared_resolve_vector_answers_the_same_through_a_listing(self) -> None:
+        for case in _vectors()["resolve"]:
+            with self.subTest(case=case["name"]):
+                studio = self._studio(case["files"])
+                kwargs = {"listing": gp.GovernedListing(studio.root)}
+                if case.get("home"):
+                    kwargs["home"] = case["home"]
+                if case.get("literal"):
+                    kwargs["literal"] = studio.root / case["literal"]
+                if case.get("literal_absolute_outside"):
+                    kwargs["literal"] = studio.root / case["literal_absolute_outside"]
+                if case["expect"] == "AMBIGUOUS":
+                    with self.assertRaises(gp.AmbiguousGovernedPath):
+                        gp.resolve_governed_path(case["uid"], studio.root, **kwargs)
+                    continue
+                got = gp.resolve_governed_path(case["uid"], studio.root, **kwargs)
+                if case["expect"] is None:
+                    self.assertIsNone(got)
+                else:
+                    self.assertIsNotNone(got, f"expected {case['expect']}, resolved nothing")
+                    self.assertEqual(Path(got).resolve(), (studio.root / case["expect"]).resolve())
+
+    def test_an_undeclared_home_is_still_refused_through_a_listing(self) -> None:
+        studio = self._studio({"vault/files/a-aaaa1111.md": self._record("aaaa1111")})
+        with self.assertRaises(gp.UnsafeGovernedPath):
+            gp.resolve_governed_path("aaaa1111", studio.root, home="etc",
+                                     listing=gp.GovernedListing(studio.root))
+
+    def test_many_uids_list_each_home_once(self) -> None:
+        uids = [f"{n:08x}" for n in range(1, 41)]
+        studio = self._studio({f"vault/files/rec-{uid}.md": self._record(uid) for uid in uids})
+        self._rest(studio)
+        listed: list[str] = []
+        real_scandir = gp.os.scandir
+
+        def counting(directory):
+            listed.append(str(directory))
+            return real_scandir(directory)
+
+        gp.os.scandir = counting
+        self.addCleanup(setattr, gp.os, "scandir", real_scandir)
+        listing = gp.GovernedListing(studio.root)
+        for uid in uids:
+            self.assertIsNotNone(gp.resolve_governed_path(uid, studio.root, listing=listing))
+        self.assertEqual(
+            listed, [str(studio.root / "vault/files")],
+            "forty UIDs through one listing must list the home once; listing it per "
+            "UID is the 56% this class exists to remove")
+
+    def test_a_rename_after_the_listing_is_still_found(self) -> None:
+        studio = self._studio({"vault/files/old-title-bbbb2222.md": self._record("bbbb2222")})
+        self._rest(studio)
+        listing = gp.GovernedListing(studio.root)
+        first = gp.resolve_governed_path("bbbb2222", studio.root, listing=listing)
+        self.assertEqual(first.name, "old-title-bbbb2222.md")
+        first.rename(first.with_name("new-title-bbbb2222.md"))
+        again = gp.resolve_governed_path("bbbb2222", studio.root, listing=listing)
+        self.assertIsNotNone(again, "a retitle after the listing was taken hid the record")
+        self.assertEqual(again.name, "new-title-bbbb2222.md")
+
+    def test_a_record_created_after_the_listing_is_still_found(self) -> None:
+        studio = self._studio({"vault/files/first-cccc3333.md": self._record("cccc3333")})
+        self._rest(studio)
+        listing = gp.GovernedListing(studio.root)
+        self.assertIsNotNone(gp.resolve_governed_path("cccc3333", studio.root, listing=listing))
+        (studio.root / "vault/files/later-dddd4444.md").write_text(self._record("dddd4444"), encoding="utf-8")
+        self.assertIsNotNone(
+            gp.resolve_governed_path("dddd4444", studio.root, listing=listing),
+            "only a current listing may answer not-found")
+
+    def test_a_change_inside_one_tick_of_a_coarse_clock_is_still_seen(self) -> None:
+        """A filesystem whose mtime is whole seconds and does not move on the second write."""
+        studio = self._studio({"vault/files/first-eeee5555.md": self._record("eeee5555")})
+        listing = gp.GovernedListing(studio.root)
+        real_stat = gp.os.stat
+        frozen = (time.time_ns() // 1_000_000_000) * 1_000_000_000  # a whole second, as HFS+ or ext3 stamps
+
+        class _Coarse:
+            def __init__(self, status):
+                self.st_ino, self.st_mtime_ns = status.st_ino, frozen
+
+        listing._stat = lambda path: _Coarse(real_stat(path))  # the clock never ticks again
+        listing._seen = None
+        listing.current()
+        self.assertIsNotNone(gp.resolve_governed_path("eeee5555", studio.root, listing=listing))
+        (studio.root / "vault/files/later-ffff6666.md").write_text(self._record("ffff6666"), encoding="utf-8")
+        self.assertIsNotNone(
+            gp.resolve_governed_path("ffff6666", studio.root, listing=listing),
+            "a table listed within the slack of a whole-second mtime must be listed again before it is believed")
+
+    def test_a_governed_home_made_after_the_listing_is_searched(self) -> None:
+        """sa.skeptic 175, finding 1: `homes` was frozen at construction; a genesis Studio grows them."""
+        studio = self._studio({"vault/files/a-aaaa1111.md": self._record("aaaa1111")})
+        listing = gp.GovernedListing(studio.root)
+        self.assertIsNotNone(gp.resolve_governed_path("aaaa1111", studio.root, listing=listing))
+        later = studio.root / "vault/skills/s-cccc3333.md"
+        later.parent.mkdir(parents=True)
+        later.write_text(self._record("cccc3333"), encoding="utf-8")
+        got = gp.resolve_governed_path("cccc3333", studio.root, listing=listing)
+        self.assertIsNotNone(got, "a home created after the listing was never searched")
+        self.assertEqual(got.name, "s-cccc3333.md")
+
+    def test_a_second_claimant_after_the_listing_still_raises(self) -> None:
+        """sa.skeptic 175, finding 2: handing back one of two files silently is the harm Ambiguous exists for."""
+        studio = self._studio({"vault/files/a-dddd4444.md": self._record("dddd4444"),
+                               "vault/agents/keep.md": "not a record\n"})
+        self._rest(studio)  # at rest, so only the moved mtime can make the second claimant visible
+        listing = gp.GovernedListing(studio.root)
+        self.assertEqual(gp.resolve_governed_path("dddd4444", studio.root, listing=listing).name, "a-dddd4444.md")
+        (studio.root / "vault/agents/b-dddd4444.md").write_text(self._record("dddd4444"), encoding="utf-8")
+        with self.assertRaises(gp.AmbiguousGovernedPath):
+            gp.resolve_governed_path("dddd4444", studio.root, listing=listing)
+
+    def test_an_empty_slug_is_refused_through_a_listing_as_by_the_glob(self) -> None:
+        """sa.skeptic 175, finding 3: `-<uid>.md` is a hyphen with no slug in front of it."""
+        studio = self._studio({"vault/files/-eeee7777.md": self._record("eeee7777")})
+        self.assertIsNone(gp.resolve_governed_path("eeee7777", studio.root), "the glob path's length guard refuses it")
+        self.assertIsNone(
+            gp.resolve_governed_path("eeee7777", studio.root, listing=gp.GovernedListing(studio.root)),
+            "the listing must refuse exactly what the glob refuses")
+
+    def test_a_home_replaced_by_a_link_is_put_through_the_home_checks_again(self) -> None:
+        """A governed home is a location, not a pointer: a swap after the listing must not be remembered as safe."""
+        studio = self._studio({"vault/files/a-abab1212.md": self._record("abab1212"),
+                               "vault/agents/z-cdcd3434.md": self._record("cdcd3434")})
+        listing = gp.GovernedListing(studio.root)
+        self.assertIsNotNone(gp.resolve_governed_path("abab1212", studio.root, listing=listing))
+        files = studio.root / "vault/files"
+        files.rename(studio.root / "vault/files-moved")
+        files.symlink_to(studio.root / "vault/agents")
+        self.assertIsNone(
+            gp.resolve_governed_path("cdcd3434", studio.root, home="vault/files", listing=listing),
+            "a home that became a link is refused through a listing, as the glob path refuses it")
+        self.assertIsNone(gp.resolve_governed_path("cdcd3434", studio.root, home="vault/files"))
+
+    def test_on_a_fine_clock_a_table_listed_within_the_slack_is_listed_again_and_a_rested_one_is_not(self) -> None:
+        """The branch a real APFS or ext4 Studio takes: the 20 ms slack, not the 2 s one."""
+        studio = self._studio({"vault/files/a-1a1a2b2b.md": self._record("1a1a2b2b")})
+        real_stat, real_scandir = gp.os.stat, gp.os.scandir
+        listed: list[str] = []
+
+        def counting(directory):
+            listed.append(str(directory))
+            return real_scandir(directory)
+
+        class _Fine:
+            def __init__(self, status, mtime_ns):
+                self.st_ino, self.st_mtime_ns = status.st_ino, mtime_ns
+
+        gp.os.scandir = counting
+        self.addCleanup(setattr, gp.os, "scandir", real_scandir)
+        for age_ns, expected_listings, why in ((5_000_000, 2, "changed 5 ms ago: inside the 20 ms slack, listed again"),
+                                               (30_000_000, 1, "changed 30 ms ago: at rest, listed once")):
+            with self.subTest(why=why):
+                listed.clear()
+                listing = gp.GovernedListing(studio.root)
+                changed_at = time.time_ns() - age_ns  # one fixed last change, not a clock that keeps moving
+                listing._stat = lambda path, changed_at=changed_at: _Fine(real_stat(path), changed_at)
+                listing._seen = None
+                for _ in range(2):
+                    self.assertIsNotNone(gp.resolve_governed_path("1a1a2b2b", studio.root, listing=listing))
+                self.assertEqual(expected_listings, listed.count(str(studio.root / "vault/files")), why)
+
+    def test_a_listed_name_whose_frontmatter_changed_identity_is_refused(self) -> None:
+        studio = self._studio({"vault/files/rec-abab7777.md": self._record("abab7777")})
+        listing = gp.GovernedListing(studio.root)
+        path = gp.resolve_governed_path("abab7777", studio.root, listing=listing)
+        path.write_text(self._record("cdcd8888"), encoding="utf-8")
+        self.assertIsNone(
+            gp.resolve_governed_path("abab7777", studio.root, listing=listing),
+            "the name proposes, the frontmatter decides: a listing changes neither")
+
+    def test_a_listing_of_another_studio_proposes_nothing_here(self) -> None:
+        here = self._studio({"vault/files/rec-1212aaaa.md": self._record("1212aaaa")})
+        elsewhere = self._studio({"vault/files/rec-3434bbbb.md": self._record("3434bbbb")})
+        got = gp.resolve_governed_path("1212aaaa", here.root, listing=gp.GovernedListing(elsewhere.root))
+        self.assertEqual(got.name, "rec-1212aaaa.md")
 
 
 if __name__ == "__main__":

@@ -448,6 +448,10 @@ class StudioBodyReader:
         self.files_root = Path(files_root)
         self.records = records
         self._sources: dict[str, StageCBodySource] = {}
+        # One reader resolves thousands of UIDs; it lists each governed home
+        # once, not once per UID (task f015f142e521). The listing re-lists
+        # itself when a home changes, so holding it cannot hide a rename.
+        self._listing: "governed_path.GovernedListing | None" = None
 
     def source_path(self, uid: str) -> Path:
         """Resolve the canonical UID home, or an indexed pruning-home source.
@@ -459,8 +463,10 @@ class StudioBodyReader:
         from lib.pruning_contract import PruningContractError, resolve_declared_source_path
         record = self.records.get(uid) or {}
         try:
+            if self._listing is None:
+                self._listing = governed_path.GovernedListing(self.studio_root)
             path = governed_path.resolve_governed_path(
-                uid, self.studio_root, literal=record.get("path"))
+                uid, self.studio_root, literal=record.get("path"), listing=self._listing)
             if path is not None:
                 return path
             path, _ = resolve_declared_source_path(record.get("path"), self.studio_root, uid, indexed=True)

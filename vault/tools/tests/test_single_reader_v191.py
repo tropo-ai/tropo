@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """v1.91 S2 AC3 (3fb41c99) — ONE reader per question, the keystone.
 
+[2026-09-20, f015578a82ba: reader 1 below, the freeze tool, was deleted whole with the old
+release path, and its two cases went with it. Reader 2 and the publisher are kept code and
+their cases still run. The account below is left as it was written.]
+
 Two questions, answered from one journal: "is this run frozen" and "which
 candidate is live." `lib/release_package.active_frozen_payload()` /
 `active_candidate()` are the shared resolver. AC3 requires every OTHER reader
@@ -10,7 +14,7 @@ answer with its own loop.
 Argus A154's ruling (2026-08-23, correcting his own earlier framing): the
 scope is TWO readers, not three.
 
-  1. `tropo-freeze-release-candidate.py:decide()` — instance #4 in the spec's
+  1. the freeze tool's `decide()` — instance #4 in the spec's
      measured table. Its own comment (lines ~113-122) already admits the
      disagreement: "lib/release_package.active_frozen_payload() returned NONE
      for this same run while this loop said 'already frozen'."
@@ -61,12 +65,6 @@ def _code_only(source: str) -> str:
 from lib import release_package as pkg  # noqa: E402
 from lib import release_verify as rv  # noqa: E402
 
-_freeze_spec = importlib.util.spec_from_file_location(
-    "tropo_freeze_release_candidate_ac3", TOOLS / "tropo-freeze-release-candidate.py")
-freeze = importlib.util.module_from_spec(_freeze_spec)
-sys.modules[_freeze_spec.name] = freeze
-_freeze_spec.loader.exec_module(freeze)
-
 _events_spec = importlib.util.spec_from_file_location(
     "release_events_for_ac3", TOOLS / "lib" / "release_events.py")
 release_events = importlib.util.module_from_spec(_events_spec)
@@ -97,59 +95,6 @@ class SharedResolverAgreementTests(unittest.TestCase):
         agreement between two readers that are both wrong the same way."""
         self.assertIsNone(pkg.active_frozen_payload(self._superseded_journal(), RUN))
 
-    def test_the_freeze_tool_agrees_the_run_is_not_frozen(self):
-        """decide() must not refuse with 'already frozen' once superseded.
-
-        Isolated from the freeze tool's OTHER three criteria (byte match,
-        four receipts, no invalidation) by using its own `decide()` on a
-        journal built to pass all of them -- so a failure here can only be
-        the frozen-question disagreement, not some other refusal.
-        """
-        import hashlib
-        import json
-        import shutil
-        import tempfile
-
-        tmp = Path(tempfile.mkdtemp(prefix="ac3-freeze-"))
-        self.addCleanup(shutil.rmtree, tmp, True)
-        candidate = tmp / "tropo-1.91.0.zip"
-        candidate.write_bytes(b"ac3 proof bytes")
-        sha = hashlib.sha256(candidate.read_bytes()).hexdigest()
-
-        rows = [
-            {"event": "tropo.release.candidate_built",
-             "data": {"pipeline_run_uid": RUN, "candidate_sha256": sha}},
-            {"event": "tropo.release.package_frozen",
-             "data": {"pipeline_run_uid": RUN, "package_sha256": sha}},
-            {"event": "tropo.release.package_superseded",
-             "data": {"release_run_uid": RUN, "old_package_sha256": sha,
-                      "reason": "changelog promoted after freeze"}},
-        ]
-        # v1.91 S2 (3fb41c99): the real release-verification-receipt shape,
-        # not the generic dev-pipeline verification_receipt name it collided
-        # with (Argus A155's ruling).
-        for step in freeze.INSTRUMENTS:
-            rows.append({
-                "event": rv.RECEIPT_KIND,
-                "data": {"receipt_kind": rv.RECEIPT_KIND,
-                         "instrument": freeze.INSTRUMENTS[step],
-                         "release_run_uid": RUN, "candidate_sha256": sha,
-                         "verdict": "pass", "executor_or_attester": "test",
-                         "execution_mode": "machine", "evidence_ref": step,
-                         "started_at": "2026-08-23T00:00:00Z",
-                         "completed_at": "2026-08-23T00:00:00Z"},
-            })
-        (tmp / "run.jsonl").write_text(
-            "".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
-
-        payload, refusal = freeze.decide(tmp, candidate)
-        self.assertIsNone(
-            refusal,
-            f"the freeze tool refused a superseded (not active-frozen) run: {refusal!r} "
-            "-- it disagrees with lib/release_package.active_frozen_payload, the exact "
-            "v1.90 defect ('already frozen' vs NONE)",
-        )
-        self.assertEqual(payload["verdict"], "pass")
 
     def test_authorization_context_agrees_the_run_is_not_frozen(self):
         """observe().frozen_package_sha256 must be None once superseded.
@@ -189,20 +134,6 @@ class DelegatesToTheSharedResolverTests(unittest.TestCase):
     scenario cannot silently diverge again the way #3/#4/#5/#6 already did.
     """
 
-    def test_the_freeze_tool_calls_the_shared_resolver(self):
-        source = _code_only((TOOLS / "tropo-freeze-release-candidate.py").read_text(encoding="utf-8"))
-        self.assertIn(
-            "release_package", source,
-            "tropo-freeze-release-candidate.py does not import lib.release_package "
-            "in actual code -- decide() is answering 'is this run frozen' with its "
-            "own loop (a COMMENT naming the function does not count)",
-        )
-        self.assertTrue(
-            re.search(r'active_frozen_payload\s*\(', source),
-            "decide() does not CALL release_package.active_frozen_payload() -- it "
-            "still re-derives 'already frozen' from its own loop over raw events, "
-            "which is the AC3 defect even where the two happen to agree today",
-        )
 
     def test_authorization_context_calls_the_shared_resolver(self):
         source = _code_only((TOOLS / "lib" / "release_events.py").read_text(encoding="utf-8"))
@@ -252,7 +183,6 @@ class PublisherStaysCompliantTests(unittest.TestCase):
     """The publisher was already routing through the shared resolver at both
     call sites before this AC; prove it stays that way rather than silently
     regressing while AC3's fix lands elsewhere."""
-
 
 
 if __name__ == "__main__":

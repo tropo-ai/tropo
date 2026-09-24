@@ -166,3 +166,57 @@ def mutation_evidence_fields(
             and baseline.commit_sha == green_receipt_sha
         ),
     }
+
+
+def stamp_receipt(data: dict, *, root=None, subject: str, warn=None,
+                  identity: Optional[TreeIdentity] = None) -> dict:
+    """Bind a PROVENANCE_BEARING receipt to one tested tree, or say so honestly.
+
+    `verification_receipt` is in the runtime's PROVENANCE_BEARING_EVENTS, and
+    terminal-verify refuses any required receipt carrying no `tested_commit_sha`.
+    So every site that emits one passes its data through here — there is no receipt
+    that is exempt, only one that has not been stamped yet.
+
+    WARN-never-invent (`deb77758`): an unbindable tree records its state and an
+    honest detail. A sha is never fabricated to get a run past the terminal.
+
+    Why this lives in lib/ rather than in the runtime: it has six callers inside
+    `9e7003b1.py` and `tropo-verify` (f015bfb3d2e5) becomes the seventh, which will
+    later lift the rest of the receipt constructor around it. Placement asked for by
+    argus-a186, 2026-09-19.
+
+    History, because it is the reason this is one function and not six copies: the
+    2026-08-21 supersession pilot wrote this logic inline in `action_verify_step`,
+    and that block's own comment named the case it did not cure — "a vc:false step
+    therefore ALWAYS poisoned its run at the terminal". Five of the six emit sites
+    stayed unstamped, so the documented public sequence (`f015053eb8c7` §374) could
+    not reach a close, and only 8 of 537 real receipts in this Studio carry
+    provenance. Task `f015aee4cdd5`. The acceptance drives the real sequence:
+    `LifecycleObligations` in `vault/tools/tests/test_work_graph_gestures.py`.
+
+    `warn` takes the caller's warning sink (default: stderr) so this stays free of
+    any assumption about how its host reports.
+
+    `identity` is for a caller that captured the tree's identity itself and whose
+    tree no longer exists when it writes: tropo-verify binds its throwaway
+    worktree before and after the run, then removes it. Passing it here keeps the
+    one stamping rule in one place instead of a second copy in that tool
+    (argus-a187, 2026-09-19, f0153d5c0e74 V2). Exactly one of `root` and
+    `identity` is given.
+    """
+    import sys as _sys
+    if (root is None) == (identity is None):
+        raise ValueError(f"stamp_receipt for {subject}: pass exactly one of root= or identity=")
+    if identity is None:
+        identity = bind_execution(read_tree_identity(root), read_tree_identity(root))
+    if identity.is_bindable:
+        data["tested_commit_sha"] = identity.commit_sha
+        data["tested_tree_state"] = identity.state
+        return data
+    data["tested_tree_state"] = identity.state
+    data["tested_tree_detail"] = identity.detail
+    message = (f"[WARN] verification receipt for {subject} carries NO "
+               f"tested_commit_sha ({identity.state}: {identity.detail}). "
+               "Cure: commit, then amend + re-verify on a clean tree.")
+    (warn or (lambda m: print(m, file=_sys.stderr)))(message)
+    return data

@@ -142,29 +142,6 @@ class PolicyOverlayCases:
             code, out, err = self.cli(studio, *argv)
             self.assertEqual(code, 0, f"{argv[0]}: {out}{err}")
 
-    def walk(self, studio: PolicySkipStudio):
-        """The REAL walker over this run: `tropo-release-run.walk()` with the real
-        profile's four instrument bindings, reading the engine's real
-        `run.state.json` from the fixture's run folder, under `--execute` with a
-        driver that records and acts on nothing. The AC7 composed case's
-        pattern (f1_s7_cases), in-process: what a release operator's walk sees
-        after each engine action, without the lock-and-bootstrap subprocesses."""
-        from f1_s7_cases import instrument_profile, runner  # noqa: PLC0415
-
-        walker = runner()
-        calls = []
-
-        def drive(ctx, sub, uid, extra=None):
-            calls.append((sub, uid))
-            return None
-
-        context = walker.RunContext(
-            vault_root=studio.root, release_plan_uid=s4.PLAN_UID,
-            run_dir=studio.run_dir, activation_uid=ACTIVATION_UID)
-        outcome = walker.walk(instrument_profile(),
-                              base_dir=studio.root / "vault" / "tools",
-                              execute=True, context=context, drive=drive)
-        return outcome, calls
 
     def policy_report(self, studio: PolicySkipStudio) -> str:
         """The completion report over the policy-overlaid state, as complete-workflow renders it.
@@ -483,11 +460,18 @@ class PolicyOverlayCases:
         self.assertNotEqual(code, 0, f"a policy row over a person's excusal: {out}")
         self.assertIn("already excused it", f"{out}{err}")
 
-    # -- case 8b: the walk carries an excused node past a rebuild (B1) ------
+    # -- case 8b: an excused node is carried past a rebuild (B1) -------------
 
-    def test_the_walk_carries_an_excused_node_past_a_rebuild_to_the_freeze_gate(self):
-        """Case 8b, critic B's B1 (2026-09-12): the real walker over the engine's
-        real projection, carried to the freeze tool's own gate call.
+    def test_an_excused_node_is_carried_past_a_rebuild_to_the_freeze_gate(self):
+        """Case 8b, critic B's B1 (2026-09-12): the engine's real projection,
+        carried to the freeze gate.
+
+        [2026-09-20, f015578a82ba: this case also drove the real walker three
+        times and asserted where it halted. The walker was deleted with the old
+        release path and those three legs went with it. Every claim below about
+        the PROJECTION, the re-record, the policy report and the gate is about
+        kept code and still runs; the prose that follows is left as written, so
+        "walk 1/2/3" now reads as history.]
 
         The selected pair pass on candidate A; a person excuses external-test
         through the ordered skip chain; the candidate is rebuilt to B; the
@@ -562,23 +546,10 @@ class PolicyOverlayCases:
                 unvouched = self.projection(studio)["policy_nodes"][EXTERNAL]
                 self.assertEqual(unvouched["state"], rv.NODE_BLOCKED)
                 self.assertIn(f"reverify-step {EXTERNAL}", unvouched["next_action"])
-                outcome, calls = self.walk(studio)
-                self.assertEqual(outcome.status, "halted")
-                self.assertEqual(outcome.halted_at.step_uid, EXTERNAL)
-                self.assertIn(f"reverify-step {EXTERNAL}", outcome.halted_at.command)
-                self.assertNotIn("apply-skip", outcome.halted_at.command.replace("apply-policy-skip", ""))
+                self.assertNotIn("apply-skip", unvouched["next_action"].replace("apply-policy-skip", ""))
         finally:
             engine._authorized_skips = real
         self.projection(studio)
-
-        with self.subTest("walk 1: halts at the excused node naming the re-record"):
-            outcome, calls = self.walk(studio)
-            self.assertEqual(calls, [], "a step was driven before the policy halt")
-            self.assertEqual(outcome.status, "halted")
-            self.assertEqual(outcome.halted_at.step_uid, EXTERNAL)
-            self.assertIn(stale["next_action"], outcome.halted_at.command)
-            self.assertEqual([(a.step_uid, a.already_done) for a in outcome.actions[:-1]],
-                             [(FULL, True), (HARNESS, True)])
 
         with self.subTest("the re-record: the same excusal, the same span, the new bytes"):
             code, out, err = self.cli(studio, "apply-skip", EXTERNAL)
@@ -600,21 +571,11 @@ class PolicyOverlayCases:
             self.assertIn(f"{EXTERNAL} — excused / skipped (authorized)", report)
             self.assertNotIn("not yet recorded for these bytes", report)
 
-        with self.subTest("walk 2 halts at cold-walk; materialized, walk 3 completes, the gate resolves"):
-            outcome, calls = self.walk(studio)
-            #: F1 step 6 (Argus's C3): an executing walk asks the engine writer for
-            #: the pending exclusion once before it halts; this recorder driver
-            #: writes nothing, so the projection is unchanged and the halt stands.
-            self.assertEqual(calls, [("apply-policy-skip", "cold-walk")])
-            self.assertEqual(outcome.status, "halted")
-            self.assertEqual(outcome.halted_at.step_uid, COLD)
+        with self.subTest("cold-walk materialized: the freeze is eligible and the gate resolves"):
             self.materialize(studio, "cold-walk")
             state = self.projection(studio)
             self.assertEqual(state["step_status"][COLD], "not_applicable")
             self.assertIn(FREEZE, state["eligible_steps"])
-            outcome, calls = self.walk(studio)
-            self.assertEqual(calls, [])
-            self.assertEqual(outcome.status, "complete")
             resolved, refusal = self.freeze_gate(studio)
             self.assertIsNone(refusal, refusal)
             self.assertEqual(sorted(resolved), sorted(rv.INSTRUMENTS))
@@ -706,12 +667,6 @@ class PolicyOverlayCases:
                 self.assertIn(f"reverify-step {EXTERNAL}", blocked["next_action"])
                 self.assertIn("ordered, named authorization", blocked["reason"])
                 self.assertEqual(state["step_status"][EXTERNAL], "skipped")
-                outcome, calls = self.walk(studio)
-                self.assertEqual(calls, [])
-                self.assertEqual(outcome.status, "halted")
-                self.assertEqual(outcome.halted_at.step_uid, EXTERNAL,
-                                 "a BLOCKED node with a repair must halt the walk on itself")
-                self.assertIn(f"reverify-step {EXTERNAL}", outcome.halted_at.command)
                 report = self.policy_report(studio)
                 self.assertNotIn(f"{EXTERNAL} — excused", report,
                                  "the report vouched for a skip the projection refused")
@@ -784,17 +739,15 @@ class PolicyOverlayCases:
                 self.assertIsNone(completed["next_action"],
                                   "a command was offered for a completed node; the writer refuses it")
                 self.assertIn("open ruling", completed["reason"])
-                outcome, calls = self.walk(studio)
-                self.assertEqual(calls, [])
-                self.assertEqual(outcome.status, "halted")
-                self.assertEqual(outcome.halted_at.step_uid, EXTERNAL)
-                self.assertIn("do not guess one", outcome.halted_at.command)
-                self.assertNotIn("Run this", outcome.halted_at.command)
 
-    # -- case 8f: a FAIL on the shipping bytes halts the walk on its own node --
+    # -- case 8f: a FAIL on the shipping bytes blocks its own node ------------
 
-    def test_a_fail_on_the_active_bytes_halts_the_walk_on_its_own_node(self):
-        """Case 8f (the v2 blast-radius verifier). release-harness passed on the
+    def test_a_fail_on_the_active_bytes_blocks_its_own_node_with_no_command(self):
+        """[2026-09-20, f015578a82ba: renamed from `..._halts_the_walk_on_its_own_node`.
+        The walker's halt was the second half of this case and went with the
+        walker; the projection it halted ON is kept code and is what stays.]
+
+        Case 8f (the v2 blast-radius verifier). release-harness passed on the
         active bytes, then a FAIL row landed on the SAME bytes: the node is
         BLOCKED with no command (a failure's way on is a cure and a re-run, or
         the ordered excusal; not one command) and its raw status is still the
@@ -814,13 +767,6 @@ class PolicyOverlayCases:
         self.assertIsNone(blocked["next_action"])
         self.assertIn("FAIL", blocked["reason"])
         self.assertEqual(state["step_status"][HARNESS], "verified")
-        outcome, calls = self.walk(studio)
-        self.assertEqual(calls, [])
-        self.assertEqual(outcome.status, "halted")
-        self.assertEqual(outcome.halted_at.step_uid, HARNESS,
-                         "the walk drove past a FAIL on the bytes about to ship")
-        self.assertIn("reported a FAIL", outcome.halted_at.command)
-        self.assertIn("do not guess one", outcome.halted_at.command)
 
     # -- case 8g: an excusal row no reader can validate is not "already recorded" --
 
@@ -857,11 +803,6 @@ class PolicyOverlayCases:
         self.assertEqual(blocked["state"], rv.NODE_BLOCKED)
         self.assertIsNone(blocked["next_action"])
         self.assertIn("no reader can validate", blocked["reason"])
-        outcome, calls = self.walk(studio)
-        self.assertEqual(calls, [])
-        self.assertEqual(outcome.status, "halted")
-        self.assertEqual(outcome.halted_at.step_uid, EXTERNAL)
-        self.assertNotIn("apply-skip", outcome.halted_at.command)
 
     # -- case 8h: the re-record honours the freeze and refuses to guess bytes --
 
@@ -888,7 +829,9 @@ class PolicyOverlayCases:
             code, out, err = self.cli(studio, "apply-skip", EXTERNAL)
             self.assertNotEqual(code, 0, f"an excusal receipt landed under a live freeze: {out}")
             self.assertIn("package_frozen", f"{out}{err}")
-            self.assertIn("tropo-supersede-release-package.py", f"{out}{err}")
+            #: It named the supersede tool until that tool was deleted with the old
+            #: release path; the refusal now says so instead of naming a missing tool.
+            self.assertIn("retired with the old release path", f"{out}{err}")
             self.assertEqual(studio.journal_bytes(), before, "a refusal writes nothing")
         with self.subTest("two live candidates: a governed line, no receipt, no traceback"):
             studio = self.chain("[patch]")
@@ -1165,7 +1108,8 @@ class PolicyOverlayCases:
             studio.freeze()
             code, out, err = self.cli(studio, "step-start", "--deliberate", EXTERNAL)
             self.assertNotEqual(code, 0, f"a deliberate start after the freeze: {out}")
-            self.assertIn("Supersede the package first", f"{out}{err}")
+            self.assertIn("package_frozen", f"{out}{err}")
+            self.assertIn("retired with the old release path", f"{out}{err}")
 
     # -- case 9: the criterion kind, through the real verifier -------------
 

@@ -48,7 +48,7 @@ Charter dated 2026-09-05 by metis-g121; the subsystem list was ruled by Mike on 
 ## What it owns today
 
 - `vault/tools/tests/` — the test corpus, 402 Python files (`find vault/tools/tests -name '*.py' | wc -l`, 2026-09-14) — and its runner `vault/tools/tropo-run-suites.py`.
-- The four release instruments, named once as data at `vault/tools/lib/release_verify.py:47` (`full-validator`, `release-harness`, `external-test`, `cold-walk`) and read from there by the freeze, `vault/tools/tropo-freeze-release-candidate.py`. BUILT, fail-closed.
+- The four release instruments, named once as data at `vault/tools/lib/release_verify.py:47` (`full-validator`, `release-harness`, `external-test`, `cold-walk`). Historically read from there by the freeze, `vault/tools/tropo-freeze-release-candidate.py` — that door was deleted in v1.100 by f015578a82ba; nothing reads the instruments list as its single consumer now, and the release machinery that replaced the old path owns its own read. *[Reworded 2026-09-20 by vela-v84 at argus-a190's AC4b pre-measure: the sentence went false at the deletion landing.]*
 - The cold-boot walk: playbook `vault/playbooks/6f3d2a18.md` ("Release Cold-Boot Walk") and the three personas under `.tropo/personas/cold-boot/` (capsule `a7c9d4e2`; engineer, enterprise, operator).
 - `vault/tools/tropo-check-spec-verifiability.py` — the check that resolves a spec's `-k` selector against the suite's own test names. BUILT; it has no automated caller.
 - The negative control — a test must change verdict when its mechanism is removed. RULED, not wired: no validator check names one.

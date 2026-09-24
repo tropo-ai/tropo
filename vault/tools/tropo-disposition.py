@@ -94,7 +94,14 @@ NONWORK = frozenset({
     'subsystem-hub', 'tool', 'capsule-definition',
 })
 
-TERMINAL = frozenset({
+# SETTLED, not "terminal": "do not auto-disposition this", read on BOTH status and
+# state. It holds values that are plainly live work (`locked`, `evergreen`,
+# `published`), so it is NOT the answer to "is this open work?". That answer is
+# lib/open_work.is_open (task f0154d5d9753). This set was named TERMINAL until
+# 2026-09-19 (argus-a187), a name that invited merging the two, which would read a
+# locked dev-spec and an evergreen project as finished and drop them from every
+# board. test_open_work.py holds the two apart.
+SETTLED = frozenset({
     'closed', 'done', 'shipped', 'retired', 'superseded', 'complete',
     'immutable', 'locked', 'published', 'archived', 'cancelled',
     'deprecated', 'evergreen', 'tested',
@@ -218,7 +225,7 @@ def run_reconcile_status(uid, actor, dry_run):
             return
         fm['status'] = 'archived'
         fm['modified_by'] = actor
-        fm['modified'] = datetime.date.today().isoformat()
+        fm['modified'] = __import__("datetime").datetime.now(__import__("datetime").timezone.utc).date().isoformat()
         new_fm = yaml.dump(fm, sort_keys=False, indent=2, width=1000).strip()
         open(fpath, 'w').write(f'---\n{new_fm}\n---\n{parts[1]}')
         print(f'  [RECONCILED] {uid} — status → archived')
@@ -269,7 +276,7 @@ def reparent_out_of_inbox(uid, rows, actor, dry_run):
             fm['member_of'] = [p for p in current_mob if p not in inbox_parents]
             fm['modified_by'] = actor
             import datetime
-            fm['modified'] = datetime.date.today().isoformat()
+            fm['modified'] = __import__("datetime").datetime.now(__import__("datetime").timezone.utc).date().isoformat()
             new_fm = yaml.dump(fm, sort_keys=False, indent=2, width=1000).strip()
             new_text = f'---\n{new_fm}\n---\n{parts[1]}'
             open(fpath, 'w').write(new_text)
@@ -317,19 +324,19 @@ def main():
 
         if t in NONWORK or not uid:
             continue
-        if st in TERMINAL and state in TERMINAL:
+        if st in SETTLED and state in SETTLED:
             continue
 
         title = (e.get('title', '') or '')[:50]
 
         # Rule 1: state:archived but non-terminal status — ADR-047 disease
-        if state == 'archived' and st not in TERMINAL:
+        if state == 'archived' and st not in SETTLED:
             auto.append((uid, t, 'reconcile',
                          f'state:archived but status:{st or "blank"} → set {RECONCILE_STATUS}'))
             continue
 
-        if st in TERMINAL or state in TERMINAL:
-            continue  # one side terminal — leave for review
+        if st in SETTLED or state in SETTLED:
+            continue  # one side settled — leave for review
 
         # Rule 2: release-plan whose version has shipped
         if t == 'release-plan':

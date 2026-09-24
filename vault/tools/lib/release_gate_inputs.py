@@ -192,8 +192,35 @@ def governed_index(studio_root: Path, members: List[str]) -> Dict[str, Dict[str,
         entry = _frontmatter(_entry_path(studio_root, uid))
         if entry.get("acceptance_criteria"):
             row["acceptance_criteria"] = entry["acceptance_criteria"]
-        row.setdefault("type", entry.get("type"))
-        row.setdefault("status", entry.get("status"))
+        # THE ENTRY WINS WHEN IT SPEAKS — f01596130235 (metis-g143, 2026-09-20).
+        # `setdefault` let a per-machine index row beat the record: she corrected
+        # target_release 1.97.0 -> 1.100.0 on the record and the gate STILL
+        # refused, naming 1.97.0 off the stale index, until the index was
+        # rebuilt. A release lock gate that reads a .gitignored projection gives
+        # different verdicts on different machines. So every field a gate
+        # judges is taken from the entry when the entry carries it, and from
+        # the index only when the entry is silent.
+        for field in ("type", "status"):
+            if entry.get(field) is not None:
+                row[field] = entry.get(field)
+            else:
+                row.setdefault(field, None)
+        # TARGET_RELEASE IS FOLDED FOR THE SAME REASON AS THE OTHERS, and its
+        # absence was a live hole — f015bda876ac item 2, found by argus-a190's
+        # non-author run on the REAL command. `lock-target-release-current`
+        # reads `target_release` off this row; the fold carried three fields and
+        # not that one. So in a worktree with no index file every member still
+        # got a dict row (built right here), nothing looked missing to any
+        # guard, and the gate compared a field that had never been folded in —
+        # turning a TRUE refusal on main (f015053eb8c7 targets 1.97.0, already
+        # shipped) into a PASS with an empty detail.
+        #
+        # This docstring's own rule is what was not applied: "the entry wins
+        # because the entry is the world and the index is a projection of it."
+        # A fold that carries some of the fields the gates read is a projection
+        # that lies about exactly the ones it drops.
+        if entry.get("target_release") is not None:
+            row["target_release"] = entry.get("target_release")   # entry wins (f01596130235)
         index[uid] = row
     return index
 

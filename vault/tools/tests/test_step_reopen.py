@@ -20,10 +20,11 @@ VAULT_ROOT resolves to a temp studio, never the live one.
 
 THE CONTRACT, each clause a test:
   1. REFUSES WHILE A CANDIDATE IS ACTIVE (negative control) — on the frozen
-     run as it stands, naming the supersede command.
-  2. REOPENS AFTER INVALIDATION — the invalidation is written by the REAL
-     tool (tropo-supersede-release-package.py --candidate-only
-     --invalidate-candidate), then reopen-step: status verified -> declared,
+     run as it stands, saying the invalidation tool is retired.
+  2. REOPENS AFTER INVALIDATION — the invalidation row is written through the
+     library's own payload builder and the engine's append (until 2026-09-20 by
+     the real supersede tool, deleted with the old release path, f015578a82ba;
+     see `_invalidate`), then reopen-step: status verified -> declared,
      run.state.json agrees, no completion/receipt row removed, the
      step_reopened row carries previous status, reason, digest, actor.
   3. RED WITHOUT THE VERB — the same journal with the invalidation row but
@@ -94,13 +95,26 @@ class _SealedRun(unittest.TestCase):
         return json.loads(self.state.read_text())["step_status"].get(step)
 
     def _invalidate(self) -> None:
-        """The ruled path: the real supersede tool retires the sealed candidate."""
-        tool = self.tmp / "vault" / "tools" / "tropo-supersede-release-package.py"
-        proc = subprocess.run(
-            [sys.executable, str(tool), "--run-dir", str(self.run_dir), "--candidate-only",
-             "--invalidate-candidate", SEALED_SHA, "--reason", REASON, "--actor", "test-driver"],
-            capture_output=True, text=True, cwd=str(self.tmp))
-        self.assertEqual(proc.returncode, 0, proc.stderr[-800:] + proc.stdout[-400:])
+        """Retire the sealed candidate on the record.
+
+        Until 2026-09-20 this ran the real supersede tool (`--candidate-only
+        --invalidate-candidate`). That tool was deleted with the old release path
+        (f015578a82ba). What it wrote is reproduced through the same two production
+        pieces it used, both kept and both still used by the build tool's stage 6:
+        the library's `candidate_invalidated_payload` and the engine's own append and
+        projection. The row's shape is the writer's, not this test's.
+        """
+        tools = str(STUDIO_ROOT / "vault" / "tools")
+        if tools not in sys.path:
+            sys.path.insert(0, tools)
+        from lib import release_package as pkg
+        self.engine.append_event(self.run_dir, self.engine.make_event(
+            pkg.CANDIDATE_INVALIDATED_EVENT, "test-driver", trace_id=RUN_UID,
+            data=pkg.candidate_invalidated_payload(RUN_UID, SEALED_SHA, REASON)))
+        entry = self.engine.read_vault_entry(RUN_UID)
+        self.engine.write_run_state_json(
+            self.run_dir, entry["frontmatter"],
+            self.engine.derive_state(self.engine.read_events(self.run_dir)), ACTIVATION)
         self.assertTrue(any(r.get("event") == "tropo.release.candidate_invalidated" for r in _rows(self.journal)))
 
 
@@ -110,13 +124,14 @@ class RefusesWhileACandidateIsActive(_SealedRun):
         pkg = self.engine.derive_state(_rows(self.journal))
         self.assertEqual(pkg["step_status"][PRODUCE], "verified")
 
-    def test_reopen_refuses_and_names_the_invalidation_command(self):
+    def test_reopen_refuses_and_says_the_invalidation_tool_is_retired(self):
         before = (_md5(self.journal), _md5(self.state))
         with self.assertRaises(self.engine.ContractError) as ctx:
             self.engine.action_reopen_step(ACTIVATION, PRODUCE, "test-driver", REASON)
         self.assertIn("still has an active candidate", str(ctx.exception))
         self.assertIn(SEALED_SHA[:12], str(ctx.exception))
         self.assertIn("--invalidate-candidate", str(ctx.exception))
+        self.assertIn("retired with the old release path", str(ctx.exception))
         self.assertEqual(before, (_md5(self.journal), _md5(self.state)))
 
     def test_dry_run_refuses_the_same_way_and_writes_nothing(self):

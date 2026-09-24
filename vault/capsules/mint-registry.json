@@ -153,8 +153,8 @@
     },
     {
       "capsule_path": "vault/capsules/tropo-dev-spec.capsule.md",
-      "capsule_sha256": "378a22af6cab68fe2ede36380011dd14c46fb6b12c76dd7f5058f9fccbfd83b7",
-      "capsule_version": "1.10",
+      "capsule_sha256": "33603f97f333b4e268b396e31be8953c1b0c1c4a41b03be53cc53bb75593c769",
+      "capsule_version": "1.13",
       "mint_mode": "human",
       "mint_output_home": "vault/files",
       "mint_template": "vault/capsules/templates/dev-spec.template.md",
@@ -196,7 +196,7 @@
     },
     {
       "capsule_path": "vault/capsules/tropo-events.capsule.md",
-      "capsule_sha256": "a742b7c6e5c27b1d0d2e164602539383d9c789bc98c670925b6408ac7829b893",
+      "capsule_sha256": "df0fa9d3e47311df5379acf94e105314aa762a9a61109f276da5373d043f0157",
       "capsule_version": "1.14",
       "mint_mode": "disabled",
       "type": "events"
@@ -242,6 +242,17 @@
       "capsule_version": "2.0",
       "mint_mode": "disabled",
       "type": "kernel"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-list.capsule.md",
+      "capsule_sha256": "bc6a38ba92a3b915cd9673f4ebb9e866ba2855675188df2cea5d86bf16109f52",
+      "capsule_version": "1.0",
+      "mint_mode": "human",
+      "mint_output_home": "vault/files",
+      "mint_template": "vault/capsules/templates/list.template.md",
+      "mint_template_sha256": "9fe20a91f7eb6682a367b96d83f37736802b8f4e46bd009a3d0b0b54f7b87ff6",
+      "mint_template_version": "1.0",
+      "type": "list"
     },
     {
       "capsule_path": "vault/capsules/tropo-loop.capsule.md",
@@ -305,7 +316,7 @@
     },
     {
       "capsule_path": "vault/capsules/tropo-pipeline-run.capsule.md",
-      "capsule_sha256": "72f1a808e5d32b2996fd7592e43568185e1bb5251f6efe7da6393f39eb5c2494",
+      "capsule_sha256": "3d914789fa8ba07f0cd1da487ff12d04d75dee86a7fb6cf45e540e65afd2d0e6",
       "capsule_version": "2.2",
       "mint_mode": "disabled",
       "type": "pipeline-run"
@@ -479,8 +490,8 @@
     },
     {
       "capsule_path": "vault/capsules/tropo-test-spec.capsule.md",
-      "capsule_sha256": "672d679dbab2c51c6d70c5ea47a816796c6b92fb99f113648a2d331a0fecf48a",
-      "capsule_version": "1.4",
+      "capsule_sha256": "93c843fb27b32102b8f83cc26a10a4bba875b42a13477a8c9c7e6a4ca4d95c48",
+      "capsule_version": "1.7",
       "mint_mode": "disabled",
       "type": "test-spec"
     },

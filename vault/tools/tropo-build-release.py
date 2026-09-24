@@ -3941,32 +3941,16 @@ def _load_pipeline_runtime():
     return module
 
 
-def _load_release_runner():
-    """The release runner, imported by path, for ITS lock-static rule.
-
-    S9-12: the scratch preflight and the runner read the same preflight.jsonl
-    rows under different accept-sets, on purpose. Rather than restate the
-    runner's rule here — a second implementation of one gate — its own
-    predicate is called and its answer recorded. This loader exists so there is
-    exactly one definition of what the runner accepts.
-    """
-    path = os.path.join(tropo_roots.VAULT_DIR, 'tools', 'tropo-release-run.py')
-    spec = importlib.util.spec_from_file_location('_release_runner', path)
-    module = importlib.util.module_from_spec(spec)
-    sys.modules['_release_runner'] = module
-    spec.loader.exec_module(module)
-    return module
-
-
 def _refresh_run_state(runtime, run_folder_abs, run_frontmatter, activation_uid):
     """Rewrite run.state.json from the journal, exactly as an engine action does.
 
     F1 step 5a piece F — design step5 §6 "The external writers refresh the
     projection", closing critic B's M2. This tool appends candidate rows to a
     release run's journal from OUTSIDE the engine, and nothing rewrote the
-    projection afterwards. The walker (tropo-release-run.py) re-reads
-    run.state.json before every binding, so between a rebuild here and the next
-    engine action it read a retired candidate's passes as still done:
+    projection afterwards. The walker (the release runner, deleted with the old
+    release path, f015578a82ba) re-read run.state.json before every binding, so
+    between a rebuild here and the next engine action it read a retired
+    candidate's passes as still done:
     full-validator and release-harness came back verified instead of STALE with
     their `reverify-step` commands, the walk ran on, and it failed at the freeze
     with a refusal that writes nothing — leaving the stale file in place.
@@ -4030,9 +4014,9 @@ def stage6_freeze_package(identity, zip_file, new_version, actor='tropo-build-re
         # refusal: priced/false-success — a second candidate is appended to a run that already carries a frozen package, so receipts bound to the old digest are read as attesting bytes they never touched
         raise release_package.PackageRefusal(
             f'cannot record a new candidate for run {identity.run_uid} while an '
-            f'active package_frozen exists -- supersede first with '
-            f'tropo-supersede-release-package.py (the v1.90 recovery, now '
-            f'structural: bytes change, evidence does not transfer)')
+            f'active package_frozen exists. The tool that superseded a frozen '
+            f'package was retired with the old release path (dev-spec '
+            f'f015578a82ba): bytes change, evidence does not transfer')
 
     # INVALIDATE THE SUPERSEDED CANDIDATE BEFORE APPENDING THE NEW ONE.
     #
@@ -5237,39 +5221,12 @@ def run_scratch_preflight(target_version, activation_uid):
         'run_journal_events_appended_before_summary': journal_added,
     }
 
-    #: S9-12: the two SKIPPED rules read the same rows and disagree. This mode
-    #: is STRICT — a skipped-inputs-absent row is a named untested row and not
-    #: green — while the release runner's `require_clean_lock_static` accepts
-    #: pass OR skipped at lock-static, honestly, because the box does not exist
-    #: yet at that phase. So a NOT GREEN preflight can still satisfy the gate
-    #: the runner applies, and an operator reading "NOT GREEN" had no way to
-    #: know whether the build would nonetheless proceed.
-    #:
-    #: Neither accept-set changes: they answer different questions and making
-    #: them agree would be the duplicate gate the contract forbids. Instead the
-    #: runner's OWN predicate is asked and its answer recorded, so the summary
-    #: states both readings rather than leaving the operator to infer one from
-    #: the other. Not a second implementation of the rule — the runner's
-    #: function is the one caller and the one definition.
-    runner_accepts, runner_message = None, None
-    if run_folder is not None and tree_commit:
-        try:
-            _runner = _load_release_runner()
-            _runner.require_clean_lock_static(Path(run_folder), tree_commit)
-            runner_accepts, runner_message = True, None
-        except ValueError as exc:
-            runner_accepts, runner_message = False, str(exc)
-        except Exception as exc:  # noqa: BLE001 — an observation, never a verdict
-            runner_accepts, runner_message = None, (
-                f'the runner gate could not be evaluated: '
-                f'{type(exc).__name__}: {exc}')
-    summary['runner_would_accept_lock_static'] = runner_accepts
-    summary['runner_lock_static_message'] = runner_message
-    if runner_accepts is True and not green:
-        print('  · note: this preflight is NOT GREEN under its own strict rule, '
-              'but the release runner\'s lock-static gate WOULD accept this run '
-              '(it takes skipped-inputs-absent at lock-static as honest). The '
-              'two answer different questions; both are recorded in the summary.')
+    #: S9-12, RETIRED with the release runner (dev-spec f015578a82ba commit 2, argus-a189,
+    #: 2026-09-20). This block asked the runner's `require_clean_lock_static` for ITS
+    #: reading of the same rows and recorded it as `runner_would_accept_lock_static`, so an
+    #: operator could see both accept-sets. The runner is deleted; there is one reading now,
+    #: this mode's strict one, and the two summary keys went with the second reader rather
+    #: than staying behind as a constant `None` that reads like an answer.
 
     #: The event goes out BEFORE the summary file and before the printed
     #: verdict, and it carries the COMPLETE summary. Nothing after this point
@@ -5450,13 +5407,80 @@ def stamp_briefing_only(version):
     return 0
 
 
+STAMP_VERSION_COMMAND = 'python3 vault/tools/tropo-build-release.py --stamp-version {version}'
+
+
+def stamp_version_only(version, studio_root=None):
+    """Stamp `.tropo/version.md` for `version` in the WORKING TREE and exit — no build.
+
+    MOVED HERE under dev-spec f015578a82ba AC3 (argus-a189, 2026-09-20), beside
+    `stamp_briefing_only` and for the same reason. The only code that ever wrote
+    `.tropo/version.md` was `step_8_write_version`, reachable solely through the
+    old `--bump` main this spec deletes — and it wrote into the BUILD directory.
+    The new release program builds from a named commit and, by argus-a182's
+    ruling, "writes a version nowhere": the commit must already carry its stamp.
+    So v1.98 and v1.99 were stamped by hand, and the refusal that demands the
+    stamp (`tropo-release-folder.check_version_is_stamped`) named no command.
+    Deleting the old main would have removed the last code that knew the
+    file's one-line contract. This is that contract, reachable on its own.
+
+    What it writes: ONE file, `v<X.Y.Z>` and a newline. Nothing else. The other
+    version sites (VERSION_STAMP_SITES) are stamped into the BOX by the assembly
+    and are deliberately stale in the source tree; CHANGELOG.md is prose a human
+    authors, so this reports whether its `## [X.Y.Z]` section exists and never
+    writes it. It refuses a string that is not X.Y.Z, because a malformed stamp
+    is refused three steps later with a worse message.
+    """
+    bare = str(version).strip().lstrip('v')
+    if not re.fullmatch(r'\d+\.\d+\.\d+', bare):
+        print(f'REFUSED: {version!r} is not a version of the form X.Y.Z; nothing was written.',
+              file=sys.stderr)
+        return 2
+    root = Path(studio_root or tropo_roots.STUDIO_ROOT)
+    target = root / '.tropo' / 'version.md'
+    before = target.read_text(encoding='utf-8').strip() if target.is_file() else '(absent)'
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(f'v{bare}\n', encoding='utf-8')
+    print(f'  ✓ .tropo/version.md: {before} -> v{bare}')
+    changelog = root / 'CHANGELOG.md'
+    named = changelog.is_file() and f'## [{bare}]' in changelog.read_text(
+        encoding='utf-8', errors='replace')
+    print(f"  {'✓' if named else '⚠'} CHANGELOG.md "
+          f"{'carries' if named else 'has NO'} '## [{bare}]' section"
+          f"{'' if named else ' — write it before naming the release commit; this gesture never writes prose'}")
+    return 0
+
+
+def stamp_only_dispatch(argv):
+    """The exit code of a stamp-only gesture when `argv` asks for one, else None.
+
+    THE TWO STAMP GESTURES ARE REACHED FROM HERE, NOT FROM `main()`, ON PURPOSE
+    (metis-g142's condition on dev-spec f015578a82ba, 2026-09-20). That spec
+    deletes the old `main()` as part of this file's Tier A share; the inventory
+    carved out one branch of it, `--stamp-briefing`, and noted "when main goes,
+    this needs a small CLI of its own". `--stamp-version` was added later, INSIDE
+    main and OUTSIDE the carve-out — so deleting main as planned would have left
+    `stamp_version_only` defined and uncallable, while two refusals in
+    tropo-release-folder.py and `lib/briefing_notes.STAMP_COMMAND` tell a refused
+    operator to run exactly these commands. A declared thing with no wiring, in
+    the release about that. This IS the small CLI: it survives main, and the
+    test for it deletes main from a scratch copy and requires both to still work.
+
+    Each gesture writes one file in the working tree and needs no activation
+    key, which is why it is decided before anything else looks at argv.
+    """
+    for index, arg in enumerate(argv):
+        if index + 1 >= len(argv):
+            break
+        if arg == '--stamp-briefing':
+            return stamp_briefing_only(argv[index + 1])
+        if arg == '--stamp-version':
+            return stamp_version_only(argv[index + 1])
+    return None
+
+
 def main():
     # Parse args
-    # The stamp-only entry point, before anything that needs an activation key:
-    # it writes one file and exits (f015be3da939 item 4).
-    for _i, _arg in enumerate(sys.argv):
-        if _arg == '--stamp-briefing' and _i + 1 < len(sys.argv):
-            raise SystemExit(stamp_briefing_only(sys.argv[_i + 1]))
     bump_type = None
     target_version = None
     activation_uid = None
@@ -6446,4 +6470,8 @@ def main():
 
 
 if __name__ == '__main__':
+    # Stamp-only gestures first, and NOT via main(): see stamp_only_dispatch.
+    _stamp_rc = stamp_only_dispatch(sys.argv)
+    if _stamp_rc is not None:
+        raise SystemExit(_stamp_rc)
     main()

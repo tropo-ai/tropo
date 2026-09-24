@@ -34,6 +34,7 @@ TOOLS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import git_env  # noqa: E402
 import temp_studio  # noqa: E402
 
 SPEC_UID = "10c53001"
@@ -64,10 +65,12 @@ class TheCloseReadsTheSnapshot(unittest.TestCase):
             "committed_substrate:",
             "  - path: vault/tools/tropo-close-dev.py",
             "    change_class: AMENDED"])
-        # a repo, so the close's git() reads a real HEAD and a clean tree
-        subprocess.run(["git", "init", "-q"], cwd=self.studio.root, check=True)
-        subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", "add", "-A"], cwd=self.studio.root, check=True)
-        subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "seed"], cwd=self.studio.root, check=True)
+        # a repo, so the close's git() reads a real HEAD and a clean tree.
+        # Contained through git_env (the 2026-09-02 GIT_DIR incident): init_repo
+        # also writes the fixture identity, so the per-call -c flags are gone.
+        git_env.init_repo(self.studio.root)
+        git_env.git_run("add", "-A", cwd=self.studio.root)
+        git_env.git_run("commit", "-q", "-m", "seed", cwd=self.studio.root)
 
     def tearDown(self) -> None:
         after = temp_studio.production_fingerprint()
@@ -97,8 +100,8 @@ class TheCloseReadsTheSnapshot(unittest.TestCase):
             f"code, message = lockdev.lock_dev_spec({SPEC_UID!r}, 'talos-t63')\n"
             "print(f'EXIT={code}'); print(message)\n")
         self.assertIn("EXIT=0", r.stdout, r.stderr[-2000:])
-        subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", "add", "-A"], cwd=self.studio.root, check=True)
-        subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "lock"], cwd=self.studio.root, check=True)
+        git_env.git_run("add", "-A", cwd=self.studio.root)
+        git_env.git_run("commit", "-q", "-m", "lock", cwd=self.studio.root)
 
     def _close(self) -> subprocess.CompletedProcess:
         return subprocess.run([sys.executable, str(self.studio.tools / "tropo-close-dev.py"),
@@ -175,6 +178,28 @@ class TheCloseReadsTheSnapshot(unittest.TestCase):
         r = self._close()
         self.assertEqual(r.returncode, 0, r.stderr[-2000:])
         self.assertNotIn("spec amended after lock", r.stderr)
+
+    # ------------------------------------------- f0156ff72bc9: three hyphens in a string
+
+    def test_three_hyphens_in_a_title_edited_after_lock_is_not_an_amendment(self) -> None:
+        """Before f0156ff72bc9 the digest helper split on the literal `---`, read this
+        front matter as empty, and the close reported BOTH components amended."""
+        self._lock()
+        self.spec.write_text(self.spec.read_text().replace(
+            "title: the spec", "title: \"the spec (the ---run-dir branch)\""))
+        r = self._close()
+        self.assertEqual(r.returncode, 0, r.stderr[-2000:])
+        self.assertNotIn("spec amended after lock", r.stderr)
+        self.assertNotIn("spec_amended_after_lock", self._receipt())
+
+    def test_a_spec_locked_with_three_hyphens_in_a_string_pins_both_digests(self) -> None:
+        """The lock reads the same helper: a truncated read pinned no digests at all."""
+        self.spec.write_text(self.spec.read_text().replace(
+            "title: the spec", "title: \"the spec (the ---run-dir branch)\""))
+        self._lock()
+        snap = self._snapshot()
+        self.assertRegex(snap.get("acceptance_criteria_sha256", ""), r"^[0-9a-f]{64}$")
+        self.assertRegex(snap.get("committed_substrate_sha256", ""), r"^[0-9a-f]{64}$")
 
 
 if __name__ == "__main__":

@@ -86,12 +86,20 @@ release_history:
     derived_from: capabilities_touched
 member_of:
   - aae9a37b
+# target: added 2026-09-19 by argus-a185. Each relation named its target only inside the
+# description's prose, so the relation reader refused all three (malformed_relation) and this
+# record's dependencies were withheld from every inventory. The targets below are the UIDs the
+# descriptions already named; each was resolved against the index before being written. No
+# relation's meaning is changed and no description is edited.
 relationships:
   - kind: derives-from
+    target: fd2d9e77
     description: 'v1.8 brief fd2d9e77 D4 PUNT was elevated mid-cycle to in-cycle resolution per Mike-A46 pair-design 2026-05-05 (''I don''t care about the locked 6 subsystems. it is more honest to my intent of having documentation become a first class subsystem''). Documentation as 7th subsystem honors Mike''s 2026-05-05 doctrine pin: ''documentation is a release deliverable, not an artifact.'''
   - kind: addresses-finding
+    target: 8945d2e2
     description: 'Stream E1 audit (8945d2e2) found 66 documentation-class capabilities at member_of: [1aba710c] placeholder = 36.7% of all governed primitives. Library hub becoming the dumping ground was structurally incoherent. Documentation hub absorbs canonical OS documentation; per-doc judgment re-homes subject-specific docs to their describing subsystem; Library narrows to packs + storage.'
   - kind: complements
+    target: 1aba710c
     description: Tropo Library hub (1aba710c) — Library narrows to content-storage substrate + starter packs (library/packs/) + crew-narrative files (captains-log, crew-status-reports). Documentation handles canonical OS documentation primitives. The two hubs cover distinct scopes; both stay active.
 ---
 

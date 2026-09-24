@@ -2,8 +2,9 @@
 """The runner substitutes {run_folder} and {candidate_path} in a verification_command.
 
 The freeze step 7de2c49f has declared
-    python3 vault/tools/tropo-freeze-release-candidate.py --run-dir {run_folder} --candidate {candidate_path}
-since v1.89, and build_run_context_uids never carried either handle, so the
+    python3 vault/tools/<the freeze tool> --run-dir {run_folder} --candidate {candidate_path}
+since v1.89 (that tool was deleted with the old release path on 2026-09-20; the two
+HANDLES are the engine's and are what this suite is about), and build_run_context_uids never carried either handle, so the
 braces reached subprocess intact and every receipt read exit=4. v1.90, v1.93
 and v1.94 each amended the step to a hand-written shell script. This suite is
 RED without the two handles (talos-t63, 2026-09-06; driver-ruled post-lock
@@ -77,11 +78,12 @@ class PathHandles(unittest.TestCase):
         self.assertEqual(ctx.get("candidate_path"), zip_path)
 
     def test_the_declared_freeze_command_substitutes_completely(self) -> None:
-        """The exact template locked on the v1.95 run, through the runner's own loop."""
+        """The template's SHAPE as locked on the v1.95 run, through the engine's own loop.
+        The tool name is a stand-in (the real one is deleted); substitution never reads it."""
         zip_path = "/releases/v9.9.9/dist/tropo-os-v9.9.9.zip"
         self._journal([self._built(hashlib.sha256(b"x").hexdigest(), zip_path)])
         ctx = eng.build_run_context_uids(self._run_entry(), ACT_UID)
-        cmd = ("python3 vault/tools/tropo-freeze-release-candidate.py "
+        cmd = ("python3 vault/tools/the-freeze-step-tool.py "
                "--run-dir {run_folder} --candidate {candidate_path}")
         for h, v in ctx.items():
             if v:

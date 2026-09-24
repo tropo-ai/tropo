@@ -21,14 +21,9 @@ _spec = importlib.util.spec_from_file_location('_named_publisher', TOOLS / 'trop
 pub = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(pub)
 SAGA = pub._saga()
-ORCHESTRATOR = pub._load_vault_lib_by_path(
-    "tropo_publish_release_orchestrator", TOOLS / "tropo-release.py")
-# The publisher no longer loads the pipeline engine (f01509d2252a AC9); the scorecard
-# chain suite still needs its event reader, so it comes from the orchestrator.
-RUNTIME = ORCHESTRATOR._load_vault_lib_by_path(
-    "tropo_publish_pipeline_runtime", TOOLS / "9e7003b1.py") if hasattr(
-        ORCHESTRATOR, "_load_vault_lib_by_path") else pub._load_vault_lib_by_path(
-    "tropo_publish_pipeline_runtime", TOOLS / "9e7003b1.py")
+# ORCHESTRATOR (the release facade) and RUNTIME were loaded here only for the scorecard
+# writer-chain suite. The facade was deleted with the old release path (f015578a82ba,
+# commit 3) and that suite, whose every case measured through it, went with it.
 
 
 def selection_violations(source):

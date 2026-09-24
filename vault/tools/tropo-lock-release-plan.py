@@ -67,6 +67,12 @@ PIPELINE_RUNS = VAULT_ROOT / "vault" / "pipeline-runs"
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from lib import fan_in, ignition, lock_transaction as lt  # noqa: E402
+# AC13 §382: the lock's graph-traceability probe asks the SAME question the
+# runtime's `graph: work-chain/1 activation` criterion asks, through the same
+# evaluator. Two spellings of "can this member's primary intent be resolved?"
+# would drift, and the whole point of §382 is that the answer at lock and the
+# answer at freeze agree.
+from lib import work_graph as _work_graph  # noqa: E402
 from lib import release_saga
 
 # The seed renderer lives in the dev-spec lock tool and is now pipeline-neutral.
@@ -221,7 +227,9 @@ DEV_CLOSE_EVENT = "dev_closed"
 
 #: A receipt must declare itself as one, so a bare `{"event": "dev_closed"}`
 #: line — the shape the first version accepted — is no longer sufficient.
-CANONICAL_RECEIPT_KIND = "canonical-dev-close"
+#: Imported, not redefined (f015d02b8a7e): the consumer owning the constant
+#: while both producers hardcoded the literal is how they drifted apart.
+from lib.close_receipt import CANONICAL_RECEIPT_KIND  # noqa: E402
 
 #: The links a canonical receipt binds. A consumer that checks one of these is
 #: checking nothing: the point is that they must all agree with each other AND
@@ -952,6 +960,23 @@ def check_release_lock(
             problems.append(f"member dev-spec {uid} does not resolve")
             continue
         sfm = spec["frontmatter"]
+        # AC13 §382: "The first work-chain/1 release lock NAMES any older member
+        # whose primary intent cannot be resolved, so the author can supply an
+        # explicit governed amendment BEFORE lock, rather than discovering that
+        # gap at freeze."
+        #
+        # Reported, never raised — this is --check's whole purpose: every unmet
+        # precondition at once, so the operator is not handed five refusals in
+        # sequence. The evaluator is the runtime's own, so a member that would
+        # fail its activation criterion is named here first.
+        _graph = _work_graph.evaluate_graph_criterion(
+            f"graph: {_work_graph.GRAPH_CRITERION_VERSION} activation",
+            subject=sfm, source_revision=uid)
+        if _graph.get("verdict") != "pass":
+            _cure = "; ".join(_graph.get("repair_choices") or []) or "declare the missing links"
+            problems.append(
+                f"member dev-spec {uid}: work-chain/1 graph traceability unresolved — "
+                f"{_graph.get('rationale')} (cure before lock: {_cure})")
         evidence = sfm.get("acceptance_evidence") or []
         if not evidence:
             problems.append(f"dev-spec {uid} has empty acceptance_evidence")

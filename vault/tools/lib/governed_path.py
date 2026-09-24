@@ -40,8 +40,10 @@ vault/tools/tests/fixtures/governed-path-vectors.json.
 from __future__ import annotations
 
 import json
+import os
 import re
 import secrets
+import time
 from pathlib import Path
 
 #: Every governed home with an active writer. Existing files never move; these
@@ -454,12 +456,114 @@ def _homes(studio_root: Path, home: str | None) -> list[tuple[str, Path]]:
     return homes
 
 
+class GovernedListing:
+    """One listing per governed home, for a caller that resolves many UIDs in one run.
+
+    `resolve_governed_path` lists every home once per UID. A boot packet resolves
+    about 14,500 UIDs against a home of 5,800 files, and that listing was 56% of a
+    148-second boot (task f015f142e521, profiled 2026-09-19). A listing replaces
+    the glob and nothing else: every name it proposes is still checked for
+    existence, closed-frontmatter identity and containment, and more than one
+    survivor still raises.
+
+    It is never older than the directories it describes. Before every use the
+    resolver calls `current()`, which costs one `stat` per declared home: a
+    create, a rename or a delete moves a home's mtime and its table is listed
+    again; a home that appears, vanishes or is replaced (a new inode) sends every
+    home back through `_homes`, so the is-a-real-directory-inside-the-Studio
+    checks are made again and not remembered. So a file created after the first
+    listing is found, a second file that comes to claim a UID still raises, and
+    a home made later is searched (sa.skeptic 175 showed the first draft of this
+    class failing the last two; both are tests now).
+
+    A table listed too soon after its directory last changed is not trusted,
+    because a clock tick can hide a second change inside it: two seconds when
+    the mtime is a whole second (HFS+, FAT, ext3), twenty milliseconds when it
+    is not (the kernel's coarse clock on Linux stamps in ticks of a few ms).
+    """
+
+    COARSE_SLACK_NS = 2_000_000_000
+    FINE_SLACK_NS = 20_000_000
+
+    def __init__(self, studio_root: Path | str) -> None:
+        self.root = _canonical(Path(studio_root))
+        self.homes: list[tuple[str, Path]] = []
+        #: (rel, inode, mtime_ns) for every declared home, as of the last look
+        self._seen: tuple | None = None
+        #: directory -> (directory mtime, when it was listed, anchored-uid -> names)
+        self._tables: dict[Path, tuple[int, int, dict[str, list[str]]]] = {}
+        self.current()
+
+    @staticmethod
+    def _stat(path: Path):
+        return os.stat(path)
+
+    def _look(self) -> tuple:
+        seen = []
+        for rel in GOVERNED_HOMES:
+            try:
+                status = self._stat(self.root / rel)
+                seen.append((rel, status.st_ino, status.st_mtime_ns))
+            except OSError:
+                seen.append((rel, None, None))
+        return tuple(seen)
+
+    def current(self) -> None:
+        """Make the listing true of the disk as it is now: one stat per declared home."""
+        if self.root is None:
+            return
+        seen = self._look()
+        if self._seen is None or [row[:2] for row in seen] != [row[:2] for row in self._seen]:
+            self.homes = _homes(self.root, None)
+            self._tables.clear()
+        else:
+            mtimes = {self.root / rel: mtime for rel, _, mtime in seen}
+            for directory, (stamp, listed_at, _) in list(self._tables.items()):
+                slack = self.COARSE_SLACK_NS if stamp % 1_000_000_000 == 0 else self.FINE_SLACK_NS
+                if mtimes.get(directory) != stamp or listed_at - stamp < slack:
+                    del self._tables[directory]
+        self._seen = seen
+
+    def _table(self, directory: Path) -> dict[str, list[str]]:
+        held = self._tables.get(directory)
+        if held is None:
+            # The mtime is read BEFORE the names, so a change that lands between
+            # the two reads leaves a stamp older than the directory, and the
+            # next `current()` lists it again.
+            table: dict[str, list[str]] = {}
+            try:
+                stamp = self._stat(directory).st_mtime_ns
+                names = [entry.name for entry in os.scandir(directory)]
+            except OSError:
+                return table  # unreadable now: propose nothing, hold nothing
+            for name in names:
+                if not name.endswith(".md"):
+                    continue
+                stem = name[:-3]
+                # `<slug>-<uid>.md` with a non-empty slug, for every UID the
+                # name could be anchoring: UIDs may carry hyphens themselves,
+                # so each hyphen is a possible anchor. Same names the glob
+                # `*-<uid>.md` with its length guard would return: a hyphen at
+                # position 0 is an empty slug, which that guard refuses.
+                for index, char in enumerate(stem):
+                    if char == "-" and index > 0:
+                        table.setdefault(stem[index + 1:], []).append(name)
+            held = self._tables[directory] = (stamp, time.time_ns(), table)
+        return held[2]
+
+    def candidates(self, directory: Path, uid: str) -> list[Path]:
+        """Exact `<uid>.md`, then every listed name anchored on `-<uid>.md`."""
+        return [directory / f"{uid}.md"] + [
+            directory / name for name in self._table(directory).get(uid, ())]
+
+
 def resolve_governed_path(
     uid: str,
     studio_root: Path,
     *,
     home: str | None = None,
     literal: str | Path | None = None,
+    listing: GovernedListing | None = None,
 ) -> Path | None:
     """Find the file that carries `uid`, whatever it is called today.
 
@@ -472,13 +576,26 @@ def resolve_governed_path(
     The literal is verified rather than trusted because a caller's remembered
     path is a claim about the past: after a rename it names either nothing or,
     worse, some other record's file.
+
+    A `listing` (see `GovernedListing`) proposes the scan's candidates from one
+    held directory listing, for a reader resolving thousands of UIDs in a run.
+    It is brought current before it is used (one `stat` per home), and every
+    check above still runs on what it proposes.
     """
     _validate_uid(uid)
 
     root = _canonical(Path(studio_root))
     if root is None:
         return None
-    homes = _homes(root, home)
+    if listing is not None and listing.root == root:
+        if home is not None and home not in GOVERNED_HOMES:
+            _homes(root, home)  # raises UnsafeGovernedPath, with its one message
+        listing.current()
+        homes = [(rel, directory) for rel, directory in listing.homes
+                 if home is None or rel == home]
+    else:
+        listing = None  # a listing of some other Studio proposes nothing here
+        homes = _homes(root, home)
 
     suffix = f"-{uid}.md"
     found: list[Path] = []
@@ -497,24 +614,32 @@ def resolve_governed_path(
             real = _canonical(candidate)
             if real is not None:
                 found.append(real)
-    for _, directory in homes:
-        candidates = [directory / f"{uid}.md"]
-        # Anchored on the hyphen. Unanchored, `xxxx<uid>.md` — a different
-        # record's file — would bind to this UID.
-        candidates += [
-            p for p in directory.glob(f"*{suffix}")
-            if p.name.endswith(suffix) and len(p.name) > len(suffix)
-        ]
-        for candidate in candidates:
-            if not candidate.is_file():
-                continue
-            if _frontmatter_uid(candidate) != uid:
-                continue
-            if not _contained(candidate, directory):
-                continue
-            real = _canonical(candidate)
-            if real is not None and real not in found:
-                found.append(real)
+    def scan() -> list[Path]:
+        survivors: list[Path] = []
+        for _, directory in homes:
+            if listing is not None:
+                candidates = listing.candidates(directory, uid)
+            else:
+                candidates = [directory / f"{uid}.md"]
+                # Anchored on the hyphen. Unanchored, `xxxx<uid>.md` — a different
+                # record's file — would bind to this UID.
+                candidates += [
+                    p for p in directory.glob(f"*{suffix}")
+                    if p.name.endswith(suffix) and len(p.name) > len(suffix)
+                ]
+            for candidate in candidates:
+                if not candidate.is_file():
+                    continue
+                if _frontmatter_uid(candidate) != uid:
+                    continue
+                if not _contained(candidate, directory):
+                    continue
+                real = _canonical(candidate)
+                if real is not None and real not in survivors:
+                    survivors.append(real)
+        return survivors
+
+    found += [real for real in scan() if real not in found]
 
     if not found:
         return None

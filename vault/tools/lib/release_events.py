@@ -152,9 +152,15 @@ RELEASE_EVENTS: Dict[str, EventContract] = {
             terminal=True,
         ),
         _c(
+            # HISTORICAL since the old release path was deleted (dev-spec f015578a82ba, commit
+            # 3, 2026-09-20): the release facade was this event's one writer. Same reason the
+            # contract stays as `package_frozen` below and `fire_authorized` above, same floor:
+            # zero emit sites, and a re-introduced writer turns it red. Found by
+            # `test_one_writer_per_event_v191`. [argus-a189]
             "tropo.release.orchestrator_invoked",
             ("saga_id", "pipeline_run_uid", "invocation_uid", "invoked_via"),
             dedup=("invocation_uid",),
+            writers="historical",
         ),
         _c(
             # 3d8d4351 §6: the verify-only path journals its invocation — no
@@ -183,7 +189,7 @@ RELEASE_EVENTS: Dict[str, EventContract] = {
             # The contract stays because run journals written before that merge carry these
             # rows, and `authorize` refuses any event outside this table: deleting the row
             # would make every historical journal unreadable to the tally that reads it
-            # (release_metrics, tropo-release.py). Declared `historical` so the writer floor
+            # (release_metrics, and the release facade until it was deleted). Declared `historical` so the writer floor
             # asserts zero emit sites rather than skipping the event — a re-introduced writer
             # turns it red. [talos-t84, 2026-09-18, on metis-g136's 1.99.0 build stop 2]
             "tropo.release.fire_authorized",
@@ -234,16 +240,30 @@ RELEASE_EVENTS: Dict[str, EventContract] = {
             stepped=True,
         ),
         _c(
+            # HISTORICAL since the old release path was deleted (dev-spec f015578a82ba,
+            # 2026-09-20): the freeze door was this event's one writer and it was deleted
+            # whole. The new release program freezes nothing in a run journal; its proof is
+            # the release folder's. The contract stays for talos-t84's reason on
+            # `fire_authorized` above: journals written before the deletion carry these rows
+            # and `authorize` refuses any event outside this table. Declared `historical` so
+            # the writer floor asserts zero emit sites and a re-introduced writer turns it
+            # red. Found by `test_one_writer_per_event_v191`, not by the deletion's own
+            # inventory, which called the freeze door a tool "with no live reader".
+            # [argus-a189]
             "tropo.release.package_frozen",
             ("saga_id", "pipeline_run_uid", "package_sha256", "receipt_set_sha256"),
             dedup=("pipeline_run_uid",),
             terminal=True,
+            writers="historical",
         ),
         _c(
+            # HISTORICAL since the same deletion: the supersede tool was this event's one
+            # writer. Same reason the contract stays, same floor. [argus-a189, 2026-09-20]
             "tropo.release.package_superseded",
             ("saga_id", "pipeline_run_uid", "old_package_sha256",
              "replacement_candidate_sha256", "reason"),
             dedup=("old_package_sha256",),
+            writers="historical",
         ),
         _c(
             "tropo.release.saga_intent",

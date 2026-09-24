@@ -72,6 +72,7 @@ if str(_TOOLS_DIR) not in sys.path:
 
 # The typed Result convention + the walk's typed errors + the connectivity
 # authority — all REUSED, never re-invented (dev-spec: compose, do not fork).
+from lib import relation_registry  # noqa: E402  (§340 alias normalization)
 from lib.group_registry import Result  # noqa: E402
 from lib.viewer_projection import (  # noqa: E402
     GraphError,
@@ -264,7 +265,40 @@ def relation_score(relation: Optional[str]) -> float:
 
     if not relation:
         return RELATION_SCORE_DEFAULT
-    return RELATION_SCORES.get(str(relation).strip(), RELATION_SCORE_DEFAULT)
+    key = str(relation).strip()
+    # §340 of the graph contract f015053eb8c7: "Normalize known aliases BEFORE
+    # ranking; equivalent inputs must produce the same source set, inclusion
+    # classification and relation feature."
+    #
+    # This was a bare dict lookup, so a relation written in its REGISTERED ALIAS
+    # form scored differently from the identical relation written canonically:
+    # refs = 1.000 (deliberate) but references = 0.500 (structural default) —
+    # half the relevance, purely by spelling. work_graph.source_relations has
+    # always normalized; this reader never did. One fact, two readers, one
+    # updated.
+    #
+    # Measured across the whole registry before curing: 7 alias pairs, 1 live
+    # defect, 6 agreeing only because NEITHER spelling was tiered, and ZERO
+    # genuinely normalized. So adding "references" to the table would have
+    # turned the symptom green and left six latent.
+    #
+    # The insight -- that the agreeing pairs agree by COINCIDENCE rather than by
+    # normalization -- is talos-t85's; argus-a185 then walked the whole registry
+    # to measure how far it reached, and wrote the control that proves the cure:
+    # give a previously-untiered canonical form a real tier and require its alias
+    # to follow. A lookup table cannot pass that; this does. (2026-09-19.)
+    #
+    # canonical_predicate passes non-aliases through unchanged, which is what
+    # keeps this safe for the ranker's OWN circle labels — ref-of-task,
+    # member_of-parent, query-seed and the rest are not graph predicates and must
+    # not be rewritten. Verified for every key in RELATION_SCORES.
+    try:
+        key = relation_registry.canonical_predicate(key)
+    except Exception:
+        # A shape the registry refuses is still rankable; it simply has no
+        # canonical form, so it keeps its own spelling and falls to the default.
+        pass
+    return RELATION_SCORES.get(key, RELATION_SCORE_DEFAULT)
 
 
 # --------------------------------------------------------------------------- #

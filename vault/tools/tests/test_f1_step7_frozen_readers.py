@@ -17,9 +17,11 @@ FOUR KINDS OF CLAIM, one module:
     four; `run_all_release_checks` is the caller the capsule's "Enforced by" sentence was
     missing, driven on a scratch vault with a run and its journal, and a WARN when the journal
     is not there;
-  * the shadow judge — `tropo-ship.py` over a journal carrying a frozen policy: a claim-policy
-    row on a SELECTED instrument is NO, an excluded one with its row is GO, no frozen policy
-    keeps the fixed four (through the shipped entry point, as its own suite drives it);
+  * (the shadow judge, the old ship-decision tool, was a fourth reader here — Case 30, sixteen tests.
+    The tool was deleted with the old release path under f015578a82ba and ONLY that class
+    went with it. The deletion inventory listed this whole file for deletion; seven of its
+    eight classes cover the validator's Rule 10a and the fire gate, which are KEPT, so the
+    file stays. argus-a189, 2026-09-20.)
   * wiring — the fire door asks the frozen-policy check between the frozen digest and the
     receipt gate and prints the grouped disclosure; the freeze's retry asks the same helper;
     neither door says "four instruments" any more; the two locked texts say the selected set.
@@ -49,9 +51,7 @@ from lib import release_applicability as ra  # noqa: E402
 from lib import release_capsule_contract as rcc  # noqa: E402
 from lib import release_verify as rv  # noqa: E402
 
-FREEZE = TOOLS / "tropo-freeze-release-candidate.py"
 PUBLISH = TOOLS / "tropo-publish-release.py"
-SHIP = TOOLS / "tropo-ship.py"
 CHECK_ONE = TOOLS / "tropo-check-one.py"
 VALIDATE = TOOLS / "tropo-validate.py"
 NODE = STUDIO / "vault" / "files" / "7de2c49f.md"
@@ -228,7 +228,7 @@ class TheOneFrozenPolicyCheck(unittest.TestCase):
         return ra.frozen_policy_refusal(
             frozen, bound_mapping=self.mapping if mapping is None else mapping,
             binding_sha=sha, selection=self.selection if selection is None else selection,
-            supersede="python3 vault/tools/tropo-supersede-release-package.py --run-dir R --old-sha S")
+            supersede="<the supersede text this caller was handed>")
 
     def test_an_untouched_freeze_passes(self):
         self.assertIsNone(self.refusal(self.frozen))
@@ -264,7 +264,7 @@ class TheOneFrozenPolicyCheck(unittest.TestCase):
         refusal = self.refusal(frozen)
         self.assertIn("the release policy changed after freeze", refusal)
         self.assertIn("policy_excluded_instruments, release_claims differ", refusal)
-        self.assertIn("tropo-supersede-release-package.py", refusal)
+        self.assertIn("<the supersede text this caller was handed>", refusal)
 
     def test_another_binding_refuses(self):
         frozen = dict(self.frozen, policy_binding_sha256="c" * 64)
@@ -703,274 +703,9 @@ class MixedOutcomesReachTheFireAndTheValidator(unittest.TestCase):
         self.assertIn("more than one PASSING receipt", problems[0])
 
 
-class TheShadowJudgeReadsTheFrozenSelection(unittest.TestCase):
-    """Case 30, through the shipped entry point as its own suite drives it."""
-
-    CANDIDATE_BYTES = b"F1 step 7: the bytes the shadow judge is asked about"
-
-    def setUp(self):
-        self.tmp = Path(tempfile.mkdtemp(prefix="f1-s7-ship-"))
-        self.addCleanup(lambda: subprocess.run(["rm", "-rf", str(self.tmp)], check=False))
-        self.zip = self.tmp / "candidate.zip"
-        self.zip.write_bytes(self.CANDIDATE_BYTES)
-        self.digest = hashlib.sha256(self.CANDIDATE_BYTES).hexdigest()
-
-    def rows(self, selection, receipts) -> list:
-        #: The journal's head — run_created and the one binding row — comes first,
-        #: as in every real journal; the frozen row below carries THAT row's sha,
-        #: which is what the judge compares it to (Argus, step 7 retest).
-        rows = []
-        self.bound_sha = ""
-        if selection is not None:
-            head = _journal_head(_run_and_entry(selection)[0])
-            self.bound_sha = head[-1]["data"]["binding_sha256"]
-            rows.extend(head)
-        rows.append({"event": "tropo.release.candidate_built", "ts": "2026-09-13T00:00:00Z",
-                     "actor": "talos-t76", "data": {"release_run_uid": RUN, "candidate_sha256": self.digest}})
-        for i, r in enumerate(receipts):
-            r = dict(r, candidate_sha256=self.digest)
-            rows.append({"event": "step_completed", "ts": f"2026-09-13T00:0{i}:00Z", "actor": "talos-t76", "data": {}})
-            rows.append({"event": rv.RECEIPT_KIND, "ts": f"2026-09-13T00:0{i}:01Z", "actor": "talos-t76", "data": r})
-        if selection is not None:
-            rows.append({"event": "tropo.release.package_frozen", "ts": "2026-09-13T01:00:00Z",
-                         "actor": "/tools/freeze-release-candidate",
-                         "data": {"release_run_uid": RUN, "package_sha256": self.digest,
-                                  "policy": _mapping(selection), "policy_binding_sha256": self.bound_sha}})
-        #: F1 step 14b: the go the judge wants is the PUBLIC-FIRE decision (the
-        #: terminal leaf), never a test/encounter acceptance such as the cold-walk.
-        rows.append({"event": "human_signoff", "ts": "2026-09-13T02:00:00Z", "actor": "mike-maziarz",
-                     "step": "3dd817cb", "data": {"verdict": "accepted", "signed_by": "mike-maziarz",
-                                                  "step": "3dd817cb"}})
-        return rows
-
-    def ship(self, rows) -> tuple:
-        run_dir = Path(tempfile.mkdtemp(prefix="run-", dir=self.tmp))
-        (run_dir / "run.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n")
-        out = subprocess.run([sys.executable, "-B", str(SHIP), "--run-dir", str(run_dir),
-                              "--candidate", str(self.zip)], capture_output=True, text=True, cwd=self.tmp,
-                             env={k: v for k, v in os.environ.items() if not k.startswith("GIT_")})
-        return out.returncode, (out.stdout + out.stderr).strip()
-
-    def test_go_on_the_frozen_selection_with_its_disclosure_rows(self):
-        selection = _selection()
-        code, text = self.ship(self.rows(selection, _receipts_for(selection)))
-        self.assertEqual(code, 0, text)
-        self.assertIn("full-validator, release-harness pass on it", text)
-        self.assertIn("external-test NOT APPLICABLE", text)
-        self.assertIn("cold-walk NOT APPLICABLE", text)
-
-    def test_no_when_a_claim_policy_row_stands_in_for_a_selected_instrument(self):
-        selection = _selection()
-        receipts = [r for r in _receipts_for(selection) if r["instrument"] != "release-harness"]
-        receipts.append(_policy_row("release-harness", selection))
-        code, text = self.ship(self.rows(selection, receipts))
-        self.assertEqual(code, 1, text)
-        # The resolver's words, since the shadow shares its meanings (step 7 Q1/Q4).
-        self.assertIn("release-harness is required by this release's selected set", text)
-        self.assertIn("its receipt is a claim-policy NOT APPLICABLE row", text)
-
-    def test_no_when_a_selected_instrument_has_no_receipt(self):
-        selection = _selection()
-        receipts = [r for r in _receipts_for(selection) if r["instrument"] != "full-validator"]
-        code, text = self.ship(self.rows(selection, receipts))
-        self.assertEqual(code, 1, text)
-        self.assertIn("no receipt for full-validator on run", text)
-
-    def test_a_frozen_policy_over_other_bytes_is_no(self):
-        """sa.skeptic record 152: a freeze must be about THESE bytes before its
-        policy governs; a frozen row over another digest is another candidate's."""
-        selection = _selection()
-        rows = self.rows(selection, _receipts_for(selection))
-        for r in rows:
-            if r["event"] == "tropo.release.package_frozen":
-                r["data"]["package_sha256"] = "f" * 64
-        code, text = self.ship(rows)
-        self.assertEqual(code, 1, text)
-        self.assertIn("binds ffffffffffff, not the live candidate", text)
-        self.assertIn("another candidate's", text)
-
-    def test_a_freeze_under_another_binding_is_no_by_identity_not_syntax(self):
-        """Argus (step 7 retest): 'shadow still GO on wrong 64-hex binding'. A
-        well-formed digest that is not the journal's own binding is another
-        run's evidence."""
-        selection = _selection()
-        rows = self.rows(selection, _receipts_for(selection))
-        for r in rows:
-            if r["event"] == "tropo.release.package_frozen":
-                r["data"]["policy_binding_sha256"] = "c" * 64
-        code, text = self.ship(rows)
-        self.assertEqual(code, 1, text)
-        self.assertIn("was bound under claim-policy binding cccccccccccc, but this run's journal binds", text)
-
-    def test_a_frozen_block_whose_lists_moved_under_an_authentic_binding_is_no(self):
-        """Argus's final step 7 probe: the binding row and its sha are authentic, but
-        the frozen selected/excluded contents were changed; the fire would refuse
-        (frozen_policy_refusal against the lock's mapping), so must this judge."""
-        selection = _selection()
-        rows = self.rows(selection, _receipts_for(selection))
-        for r in rows:
-            if r["event"] == "tropo.release.package_frozen":
-                r["data"]["policy"]["selected_instruments"] = list(selection.excluded)
-                r["data"]["policy"]["policy_excluded_instruments"] = list(selection.selected)
-        code, text = self.ship(rows)
-        self.assertEqual(code, 1, text)
-        self.assertIn("is not this run's bound policy", text)
-        self.assertIn("selected_instruments", text)
-
-    def test_a_frozen_mapping_missing_a_lock_key_is_no(self):
-        """Argus (step 7 retest): 'shadow with frozen mapping missing
-        instrument_contract_versions: GO'. The block is the lock's whole mapping."""
-        selection = _selection()
-        rows = self.rows(selection, _receipts_for(selection))
-        for r in rows:
-            if r["event"] == "tropo.release.package_frozen":
-                r["data"]["policy"].pop("instrument_contract_versions")
-        code, text = self.ship(rows)
-        self.assertEqual(code, 1, text)
-        self.assertIn("policy is missing instrument_contract_versions of the lock's mapping", text)
-
-    def test_a_journal_with_no_binding_row_cannot_back_a_frozen_policy(self):
-        selection = _selection()
-        rows = [r for r in self.rows(selection, _receipts_for(selection))
-                if r.get("event") != "policy_context_bound"]
-        code, text = self.ship(rows)
-        self.assertEqual(code, 1, text)
-        self.assertIn("carries 0 policy_context_bound rows", text)
-
-    def test_an_edited_binding_row_cannot_back_a_frozen_policy(self):
-        selection = _selection()
-        rows = self.rows(selection, _receipts_for(selection))
-        for r in rows:
-            if r.get("event") == "policy_context_bound":
-                r["data"]["selected"] = list(rv.INSTRUMENTS)  # edited after its hash was written
-        code, text = self.ship(rows)
-        self.assertEqual(code, 1, text)
-        self.assertIn("recorded hash does not match its own contents", text)
-
-    def test_a_frozen_policy_that_forgets_an_instrument_is_no(self):
-        """sa.skeptic record 152: an instrument the block names in neither set
-        would be neither required nor disclosed."""
-        selection = _selection()
-        rows = self.rows(selection, _receipts_for(selection))
-        for r in rows:
-            if r["event"] == "tropo.release.package_frozen":
-                r["data"]["policy"]["policy_excluded_instruments"] = ["external-test"]
-        code, text = self.ship(rows)
-        self.assertEqual(code, 1, text)
-        self.assertIn("does not account for every instrument", text)
-        self.assertIn("missing: cold-walk", text)
-
-    def test_go_on_a_mixed_history_by_the_shared_precedence(self):
-        """Argus's step 7 direction, the shadow's half: the same mixed set the
-        fire and the validator resolve, through the judge's own entry point,
-        in its own sentence."""
-        selection = _selection()
-        receipts, stale = _mixed_receipts(selection)
-        rows = self.rows(selection, receipts)
-        rows.insert(2, {"event": rv.RECEIPT_KIND, "ts": "2026-09-13T00:00:05Z", "actor": "talos-t76",
-                        "data": stale})  # other bytes: filtered, never a retained pass
-        code, text = self.ship(rows)
-        self.assertEqual(code, 0, text)
-        self.assertIn("full-validator, cold-walk pass on it", text)
-        self.assertIn("external-test NOT APPLICABLE", text)
-        self.assertIn("release-harness EXCUSED, NOT VERIFIED, by mike-maziarz", text)
-
-    def test_no_on_an_agreeing_duplicate_pass_in_the_resolvers_words(self):
-        selection = _selection()
-        receipts, _stale = _mixed_receipts(selection)
-        code, text = self.ship(self.rows(selection, receipts + [_duplicate_pass()]))
-        self.assertEqual(code, 1, text)
-        self.assertIn("more than one PASSING receipt", text)
-
-    def test_a_malformed_frozen_policy_is_no_not_legacy(self):
-        """Argus, step 7 Q1: 'malformed is not "no policy" and cannot fall back
-        to legacy'. Three shapes the freeze never writes, each refused by name."""
-        selection = _selection()
-        shapes = (
-            ("policy", "narrow", "policy is str, not a mapping"),
-            ("policy", dict(_mapping(selection), selected_instruments="full-validator"),
-             "selected_instruments is not a list of instrument names"),
-            ("policy_binding_sha256", "not-a-digest", "policy_binding_sha256 is not a 64-hex digest"),
-        )
-        for key, value, expected in shapes:
-            with self.subTest(key=key, value=value):
-                rows = self.rows(selection, _receipts_for(selection))
-                for r in rows:
-                    if r["event"] == "tropo.release.package_frozen":
-                        r["data"][key] = value
-                code, text = self.ship(rows)
-                self.assertEqual(code, 1, text)
-                self.assertIn(expected, text)
-                self.assertIn("malformed is not 'no policy'", text)
-
-    def test_no_frozen_policy_keeps_the_fixed_four(self):
-        selection = _selection()
-        code, text = self.ship(self.rows(None, _receipts_for(selection)))
-        # Without a frozen policy the judge wants four, and the two claim-policy
-        # rows are unbacked: nothing in the journal says those instruments were
-        # excluded, and the doors refuse such a journal, so the judge does too
-        # (sa.skeptic record 152, mutation X3: a retired policy must not go on
-        # deciding the selected set). The pre-F1 reader says it in its words.
-        self.assertEqual(code, 1, text)
-        self.assertIn("external-test, cold-walk is required by this release's selected set "
-                      "(full-validator, release-harness, external-test, cold-walk)", text)
-        self.assertIn("claim-policy NOT APPLICABLE row", text)
-        four = [_receipt(name) for name in rv.INSTRUMENTS]
-        code, text = self.ship(self.rows(None, four))
-        self.assertEqual(code, 0, text)
-        self.assertIn("full-validator, release-harness, external-test, cold-walk pass on it", text)
-        code, text = self.ship(self.rows(None, four[:3]))
-        self.assertEqual(code, 1, text)
-        self.assertIn("no receipt for cold-walk on run", text)
-
-    def test_a_matching_supersession_retires_the_frozen_policy(self):
-        """sa.skeptic record 152, mutation X3: once `package_superseded` names the
-        active freeze, its policy no longer decides the selected set."""
-        selection = _selection()
-        rows = self.rows(selection, _receipts_for(selection))
-        rows.append({"event": "tropo.release.package_superseded", "ts": "2026-09-13T01:30:00Z",
-                     "actor": "talos-t76",
-                     "data": {"release_run_uid": RUN, "old_package_sha256": self.digest,
-                              "reason": "re-freeze pending"}})
-        code, text = self.ship(rows)
-        self.assertEqual(code, 1, text)
-        # Retired policy → the fixed four govern → the two policy rows contradict them.
-        self.assertIn("external-test, cold-walk is required by this release's selected set "
-                      "(full-validator, release-harness, external-test, cold-walk)", text)
-
-    def test_a_supersession_naming_no_active_freeze_is_no_as_both_doors_are(self):
-        """sa.skeptic record 152 objection 4: `active_frozen_payload` raises
-        PackageRefusal on a supersession that matches nothing; the shadow judge
-        must not keep the freeze it failed to retire and say GO."""
-        selection = _selection()
-        rows = self.rows(selection, _receipts_for(selection))
-        rows.append({"event": "tropo.release.package_superseded", "ts": "2026-09-13T01:30:00Z",
-                     "actor": "talos-t76",
-                     "data": {"release_run_uid": RUN, "old_package_sha256": "e" * 64,
-                              "reason": "wrong freeze"}})
-        code, text = self.ship(rows)
-        self.assertEqual(code, 1, text)
-        self.assertIn("a package_superseded row names eeeeeeeeeeee but the active freeze is", text)
-        self.assertIn("the freeze and fire doors refuse this journal", text)
-
-
 class TheDoorsAreWired(unittest.TestCase):
     """Cases 28 (wiring half), 29 and 33."""
 
-
-    def test_the_freeze_retry_asks_the_same_helper(self):
-        decide = _function_source(FREEZE, "decide")
-        self.assertIn("release_applicability.frozen_policy_refusal(", decide)
-
-
-    def test_neither_door_says_four_instruments_any_more(self):
-        """The immutable frozen event's own note included (sa.skeptic record 152 P2):
-        `_frozen_event_body` wrote 'all four instrument receipts' under a policy
-        that had just excluded some of them."""
-        for path, name in ((FREEZE, "decide"), (FREEZE, "_frozen_event_body")):
-            source = _function_source(path, name)
-            self.assertNotIn("four instruments passed", source, path.name)
-            self.assertNotIn("all four instrument", source, path.name)
 
     def test_the_release_entry_validator_reads_the_bound_selection(self):
         """The 5b seam, flipped: step 7 owns it now."""

@@ -420,3 +420,306 @@ def plan_implementation_links(record: Mapping, *, resolve, producer_uid: str,
         proposed = plan_relationship(proposed, 'implements', target, written_by=producer_uid,
             basis='implementation_brief_uids' if explicit else 'references_cycle_brief').proposed
     return proposed
+
+
+# ---------------------------------------------------------------------------
+# The graph criterion — §352 "One grammar, one evaluator" (AC11).
+#
+# Extend the runtime's string-prefix criterion dispatch with EXACTLY three
+# criteria and no arbitrary expressions:
+#
+#     graph: work-chain/1 activation
+#     graph: work-chain/1 close
+#     graph: work-chain/1 freeze
+#
+# This module parses and evaluates them as a PURE function of a source view the
+# caller gathers. It performs no I/O, reads no index, and returns no acceptance
+# authority — §352's evaluator "returns the existing verdict/rationale/
+# substrate-state shape plus structured facts, source revisions, deficiencies and
+# repair choices", and `pipeline_obligations.resolve_obligation(kind="criterion")`
+# ALONE maps that into dispositions.
+#
+# Why parsing is separated from evaluating: §352 requires that an unknown graph
+# version or a missing subject binding be "unsatisfied with a specific
+# diagnostic, never passed as prose or swallowed by the ordinary DSL". A single
+# function that returned None for both "not mine" and "mine but malformed" would
+# hand `graph: work-chain/2 activation` to the DSL branch, where it would be read
+# as prose and quietly fail open. `parse_graph_criterion` therefore answers three
+# distinct states, and the runtime must route on the difference.
+# ---------------------------------------------------------------------------
+
+#: The only graph contract version this evaluator speaks.
+GRAPH_CRITERION_VERSION = 'work-chain/1'
+
+#: The three phases §352 defines. Nothing else is a graph criterion.
+GRAPH_CRITERION_PHASES = ('activation', 'close', 'freeze')
+
+#: Every graph criterion begins with this token.
+GRAPH_CRITERION_PREFIX = 'graph:'
+
+
+@dataclass(frozen=True)
+class GraphCriterion:
+    """A parsed graph criterion, or a named reason it cannot be evaluated."""
+    criterion: str
+    version: str | None
+    phase: str | None
+    recognized: bool          # the prefix is `graph:` — this criterion is OURS
+    evaluable: bool           # version and phase are both known
+    diagnostic: str | None    # why not, when evaluable is False
+
+
+def parse_graph_criterion(criterion: str) -> GraphCriterion | None:
+    """Parse one criterion. `None` means "not a graph criterion" — use the DSL.
+
+    Any other return means the criterion is OURS, and the ordinary DSL must not
+    see it, whether or not it turned out to be evaluable.
+    """
+    text = (criterion or '').strip()
+    if not text.startswith(GRAPH_CRITERION_PREFIX):
+        return None
+    body = text[len(GRAPH_CRITERION_PREFIX):].strip()
+    parts = body.split()
+    if len(parts) != 2:
+        return GraphCriterion(
+            criterion=criterion, version=None, phase=None, recognized=True, evaluable=False,
+            diagnostic=(f'malformed graph criterion {text!r}: expected '
+                        f'"graph: {GRAPH_CRITERION_VERSION} <{"|".join(GRAPH_CRITERION_PHASES)}>"'))
+    version, phase = parts
+    if version != GRAPH_CRITERION_VERSION:
+        return GraphCriterion(
+            criterion=criterion, version=version, phase=phase, recognized=True, evaluable=False,
+            diagnostic=(f'unknown graph contract version {version!r}; this evaluator speaks '
+                        f'only {GRAPH_CRITERION_VERSION}. Unsatisfied rather than passed as prose.'))
+    if phase not in GRAPH_CRITERION_PHASES:
+        return GraphCriterion(
+            criterion=criterion, version=version, phase=phase, recognized=True, evaluable=False,
+            diagnostic=(f'unknown graph phase {phase!r}; expected one of '
+                        f'{", ".join(GRAPH_CRITERION_PHASES)}'))
+    return GraphCriterion(criterion=criterion, version=version, phase=phase,
+                          recognized=True, evaluable=True, diagnostic=None)
+
+
+def evaluate_graph_criterion(criterion: str, *, subject: Mapping | None,
+                             source_revision: str | None = None,
+                             close_receipt_present: bool | None = None,
+                             freeze_binding: Mapping | None = None) -> dict:
+    """Evaluate one graph criterion against a caller-gathered source view.
+
+    Returns the runtime's existing criterion shape — `criterion`, `verdict`,
+    `rationale`, `substrate_state_at_check` — plus `facts`, `deficiencies` and
+    `repair_choices`, as §352 requires.
+
+    `verdict` is one of pass / fail / error, matching `evaluate_criterion`'s
+    existing vocabulary so `pipeline_obligations` needs no new disposition.
+
+    A MISSING SUBJECT IS `fail`, NOT `error`, and the distinction is load-bearing:
+    §352 says a missing subject binding is "unsatisfied", and unsatisfied is a
+    verdict about the world. `error` is reserved for a criterion this evaluator
+    cannot read at all, which is a statement about the criterion.
+    """
+    parsed = parse_graph_criterion(criterion)
+    if parsed is None:
+        return {'criterion': criterion, 'verdict': 'error',
+                'rationale': 'not a graph criterion; this evaluator should not have been called',
+                'substrate_state_at_check': None, 'facts': {}, 'deficiencies': ['not-a-graph-criterion'],
+                'repair_choices': []}
+    if not parsed.evaluable:
+        return {'criterion': criterion, 'verdict': 'fail', 'rationale': parsed.diagnostic,
+                'substrate_state_at_check': None, 'facts': {'version': parsed.version,
+                                                            'phase': parsed.phase},
+                'deficiencies': ['unevaluable-graph-criterion'],
+                'repair_choices': [f'declare one of: graph: {GRAPH_CRITERION_VERSION} '
+                                   f'{{{"|".join(GRAPH_CRITERION_PHASES)}}}']}
+
+    facts: dict[str, Any] = {'version': parsed.version, 'phase': parsed.phase}
+    if source_revision:
+        facts['source_revision'] = source_revision
+
+    if subject is None:
+        return {'criterion': criterion, 'verdict': 'fail',
+                'rationale': (f'graph {parsed.phase} criterion has no subject binding; the caller '
+                              'gathered no source view, so the chain cannot be read'),
+                'substrate_state_at_check': None, 'facts': facts,
+                'deficiencies': ['missing-subject-binding'],
+                'repair_choices': ['bind the criterion to the dev-spec whose chain it constrains']}
+
+    if parsed.phase == 'activation':
+        primary = subject.get('references_cycle_brief')
+        chain = subject.get('implementation_brief_uids')
+        facts['references_cycle_brief'] = primary
+        facts['implementation_brief_uids'] = list(chain) if isinstance(chain, (list, tuple)) else chain
+        missing = []
+        if not (isinstance(primary, str) and primary.strip()):
+            missing.append('references_cycle_brief')
+        if not chain:
+            missing.append('implementation_brief_uids')
+        if missing:
+            return {'criterion': criterion, 'verdict': 'fail',
+                    'rationale': (f'work-chain/1 activation is unsatisfied: {", ".join(missing)} '
+                                  'is missing, so the spec does not name what it implements'),
+                    'substrate_state_at_check': facts, 'facts': facts,
+                    'deficiencies': [f'missing-{m}' for m in missing],
+                    'repair_choices': [f'declare {m} on the dev-spec' for m in missing]}
+        return {'criterion': criterion, 'verdict': 'pass',
+                'rationale': (f'work-chain/1 activation satisfied: primary brief {primary} and an '
+                              f'implementation chain of {len(facts["implementation_brief_uids"])}'),
+                'substrate_state_at_check': facts, 'facts': facts,
+                'deficiencies': [], 'repair_choices': []}
+
+    if parsed.phase == 'close':
+        # §370: closure is a POSTCONDITION. Before it exists the honest answer is
+        # "pending", which this vocabulary spells `fail` — never a pass, and never
+        # an error, because nothing is wrong with the criterion or the subject.
+        facts['close_receipt_present'] = close_receipt_present
+        if close_receipt_present:
+            return {'criterion': criterion, 'verdict': 'pass',
+                    'rationale': 'work-chain/1 close satisfied: a canonical close receipt exists',
+                    'substrate_state_at_check': facts, 'facts': facts,
+                    'deficiencies': [], 'repair_choices': []}
+        return {'criterion': criterion, 'verdict': 'fail',
+                'rationale': ('work-chain/1 close is a postcondition and no canonical close receipt '
+                              'exists yet; pending, not failed-on-the-merits'),
+                'substrate_state_at_check': facts, 'facts': facts,
+                'deficiencies': ['close-postcondition-pending'],
+                'repair_choices': ['run the terminal close; this criterion passes from its receipt']}
+
+    # freeze
+    facts['freeze_binding'] = dict(freeze_binding) if freeze_binding else None
+    if not freeze_binding:
+        return {'criterion': criterion, 'verdict': 'fail',
+                'rationale': ('work-chain/1 freeze is unsatisfied: no ordered per-member graph '
+                              'binding was captured at the release lock'),
+                'substrate_state_at_check': facts, 'facts': facts,
+                'deficiencies': ['missing-freeze-binding'],
+                'repair_choices': ['capture graph_contract_version and the ordered member binding '
+                                   'at plan_release_lock']}
+    return {'criterion': criterion, 'verdict': 'pass',
+            'rationale': 'work-chain/1 freeze satisfied: an ordered per-member graph binding is present',
+            'substrate_state_at_check': facts, 'facts': facts,
+            'deficiencies': [], 'repair_choices': []}
+
+
+# ---------------------------------------------------------------------------
+# The five work questions — §274 / §286 (AC7).
+#
+#     §274: An agent given a small task should find what the task SERVES, what
+#     it NEEDS, what IMPLEMENTS it, what EVIDENCE supports completion and what
+#     SUPERSEDED earlier work.
+#
+#     §286: A metadata-only work-context view returns the five questions with
+#     directional paths, source IDs/revisions, relationship origin,
+#     completion-evidence classification and clearly labelled unknowns.
+#
+# The inputs already existed: `source_relations` returns typed edges each
+# carrying a `RelationOrigin` with source uid, revision, locator, field and the
+# predicate as declared. Nothing composed them, so an agent asking "what does
+# this serve?" had to read bodies. That gap is what this closes — the data was
+# never missing, the composition was.
+#
+# PURE, and the purity is a contract, not an implementation detail: AC7 requires
+# "no unrequested body reads", so this takes an already-parsed record and opens
+# nothing. A test watches `builtins.open` while it runs.
+#
+# UNKNOWNS ARE ANSWERS. A question with no edge returns `unknown: True` with a
+# reason, never an omitted key. §274 calls this "truthful limits": silence and
+# "no such relation" are the two states this contract exists to keep apart, and
+# a reader that cannot tell them apart will infer the wrong one — usually the
+# flattering one.
+# ---------------------------------------------------------------------------
+
+#: The five questions, in the contract's own order and wording (§274).
+WORK_QUESTIONS = ('serves', 'needs', 'implements', 'evidence', 'superseded')
+
+#: Which canonical predicates answer each question. A question may be answered
+#: by more than one predicate — `evidence` is both supporting evidence and a
+#: completion record, and §286 asks for them classified, not merged away.
+WORK_QUESTION_PREDICATES: dict[str, tuple[str, ...]] = {
+    'serves': ('member_of',),
+    'needs': ('depends_on',),
+    'implements': ('implements',),
+    'evidence': ('cites_evidence', 'completion_record', 'validated_by'),
+    'superseded': ('superseded_by', 'supersedes'),
+}
+
+
+def work_context_view(record: Mapping, *, source_revision: str) -> dict:
+    """Answer the five work questions from metadata alone.
+
+    Returns `{question: answer}` for every question in `WORK_QUESTIONS`, always
+    all five. Each answer carries its `origin` (source uid and revision), the
+    directional `targets` it found, and either `unknown: True` with a reason or
+    the edges that answered it.
+
+    `limits` carries anything the reader could not stand behind — malformed
+    relationship containers surface here as diagnostics rather than being
+    silently dropped, because a dropped edge and an absent edge look identical
+    to every downstream reader.
+    """
+    uid = str(record.get('uid') or '') or None
+    read = source_relations(record, source_revision=source_revision)
+
+    by_predicate: dict[str, list[SourceRelation]] = {}
+    for edge in read.relations:
+        by_predicate.setdefault(edge.predicate, []).append(edge)
+
+    limits = [
+        {'code': d.code, 'field': d.field, 'predicate': d.predicate, 'target': d.target}
+        for d in read.diagnostics
+    ]
+
+    view: dict[str, Any] = {}
+    for question in WORK_QUESTIONS:
+        predicates = WORK_QUESTION_PREDICATES[question]
+        edges = [e for p in predicates for e in by_predicate.get(p, ())]
+        origin = {'source_uid': uid, 'source_revision': source_revision}
+        if not edges:
+            view[question] = {
+                'question': question,
+                'predicates_searched': list(predicates),
+                'targets': [],
+                'unknown': True,
+                # The REASON matters as much as the flag: "nothing declared" and
+                # "declared but unreadable" are different worlds, and `limits`
+                # tells the caller which one it is in.
+                'why': (f'no {" / ".join(predicates)} edge is declared on '
+                        f'{uid or "this record"}'),
+                'origin': origin,
+            }
+            continue
+        view[question] = {
+            'question': question,
+            'predicates_searched': list(predicates),
+            'targets': [
+                {
+                    'uid': e.target_uid,
+                    'predicate': e.predicate,
+                    'direction': e.direction,
+                    'registered': e.registered,
+                    'derived': e.derived,
+                    # §286's "completion-evidence classification" — None for the
+                    # questions where it does not apply, never invented.
+                    'evidence_kind': e.evidence_kind,
+                    'origins': [
+                        {
+                            'source_uid': o.source_uid,
+                            'source_revision': o.source_revision,
+                            'source_locator': o.source_locator,
+                            'field': o.field,
+                            'declared_predicate': o.declared_predicate,
+                            'encoding': o.encoding,
+                            'written_by': o.written_by,
+                            'basis': o.basis,
+                        }
+                        for o in e.origins
+                    ],
+                }
+                for e in edges
+            ],
+            'unknown': False,
+            'origin': origin,
+        }
+
+    view['limits'] = limits
+    view['questions'] = list(WORK_QUESTIONS)
+    return view

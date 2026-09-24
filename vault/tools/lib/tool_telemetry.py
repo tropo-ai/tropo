@@ -95,6 +95,146 @@ def registry_digest() -> str:
     return _canonical_digest(load_registry())
 
 
+def verify_declared_refs(*, root: Path | None = None) -> list[dict]:
+    """Resolve every reference the registry declares (f01504196f3c).
+
+    ``content_digest`` proves the document was not hand-edited away from its
+    canonical form. It says nothing about whether what the document DECLARES
+    still exists: the registry named ``vault/tools/tropo-release.py`` as a
+    pilot producer for a full day after that tool was deleted, and every
+    consumer loaded it happily, because self-certification and reference
+    resolution are different questions.
+
+    Deliberately NOT called at import. ``load_registry()`` runs at module
+    import (lines below), and a box without ``vault/tools/`` must still be
+    able to import the recorder — that is the whole point of shipping
+    ``vault/schema/`` wholesale (tropo-build-release step_3j, F1). A
+    filesystem probe at import time would re-open exactly that hole.
+
+    Returns one record per UNRESOLVED declaration; an empty list is a pass.
+    Each record carries ``kind`` so a caller can tell a path miss from any
+    other reference shape added later.
+    """
+    registry = load_registry()
+    studio = Path(root).resolve() if root is not None else _STUDIO
+    unresolved: list[dict] = []
+
+    producers = registry.get("producers")
+    if not isinstance(producers, dict) or not producers:
+        # Vacuity (argus-a192 finding 2): "an empty list is a pass" must not mean
+        # "an empty DECLARATION is a pass". A registry that declares nothing
+        # resolves everything, and would report green forever.
+        return [{
+            "kind": "vacuity", "block": "producers", "declared": None,
+            "reason": "the registry declares no producers at all, so a pass here "
+                      "would be vacuous rather than earned",
+        }]
+
+    tool_uids: set[str] | None = None  # resolved lazily; None until first uid block
+    for group, declared in sorted(producers.items()):
+        block = f"producers.{group}"
+
+        if isinstance(declared, list):
+            if not declared:
+                unresolved.append({
+                    "kind": "vacuity", "block": block, "declared": None,
+                    "reason": "declares nothing, so it cannot fail",
+                })
+                continue
+            for rel in declared:
+                if not isinstance(rel, str) or not rel:
+                    unresolved.append({
+                        "kind": "path", "block": block,
+                        "declared": rel, "reason": "not-a-path",
+                    })
+                elif not (studio / rel).exists():
+                    unresolved.append({
+                        "kind": "path", "block": block,
+                        "declared": rel, "reason": "absent",
+                    })
+
+        elif isinstance(declared, dict):
+            # uid-shaped declarations (producers.segment_floor keys are tool uids).
+            # The dead entry this check was built for had BOTH faces: the path in
+            # producers.pilot and the same tool's uid here. A path-only check was
+            # blind to face 2 (argus-a192 ruling 1, 2026-09-22).
+            if not declared:
+                unresolved.append({
+                    "kind": "vacuity", "block": block, "declared": None,
+                    "reason": "declares nothing, so it cannot fail",
+                })
+                continue
+            if tool_uids is None:
+                tool_uids = _declared_tool_uids(studio)
+            if tool_uids is None:
+                unresolved.append({
+                    "kind": "unjudged", "block": block, "declared": None,
+                    "reason": "vault/tools is not present, so uid-shaped "
+                              "declarations cannot be resolved here",
+                })
+                continue
+            for uid in sorted(declared):
+                if not isinstance(uid, str) or not uid:
+                    unresolved.append({
+                        "kind": "uid", "block": block,
+                        "declared": uid, "reason": "not-a-uid",
+                    })
+                elif uid not in tool_uids:
+                    unresolved.append({
+                        "kind": "uid", "block": block,
+                        "declared": uid, "reason": "absent",
+                    })
+
+        else:
+            # MAKE THE SKIP EMIT (argus-a192 finding 1). This branch used to be a
+            # bare `continue`, which meant a shape change silently deleted coverage
+            # and still reported green — measured: pilot rewritten as a dict of dead
+            # uids passed. A block this check cannot judge is reported as unjudged,
+            # never skipped quietly.
+            unresolved.append({
+                "kind": "unjudged", "block": block, "declared": None,
+                "reason": f"declared as {type(declared).__name__}, a shape this "
+                          f"check cannot resolve — coverage here is absent, not clean",
+            })
+
+    return unresolved
+
+
+def _declared_tool_uids(studio: Path) -> set[str] | None:
+    """Every uid declared by a tool's own frontmatter, read from SOURCE.
+
+    Deliberately NOT the index: `vault/00-index.jsonl` is a gitignored per-machine
+    derived product that lags other machines, and boot doctrine is explicit that
+    state assertions read source, never the projection alone. The tools declare
+    their own uids; that is the fact. Returns None when vault/tools is absent, so
+    the caller reports `unjudged` instead of a false pass.
+    """
+    tools_dir = studio / "vault" / "tools"
+    if not tools_dir.is_dir():
+        return None
+    found: set[str] = set()
+    for path in sorted(tools_dir.glob("*.py")) + sorted(tools_dir.glob("lib/*.py")):
+        try:
+            head = path.read_text(encoding="utf-8", errors="replace")[:4000]
+        except OSError:
+            continue
+        match = re.search(r"^uid:\s*['\"]?([0-9a-f]{8,12})['\"]?\s*$", head, re.M)
+        if match:
+            found.add(match.group(1))
+    return found
+
+
+def count_declared_refs(registry: dict | None = None) -> int:
+    """How many references the registry declares — both shapes, one definition."""
+    registry = registry if registry is not None else load_registry()
+    producers = registry.get("producers")
+    if not isinstance(producers, dict):
+        return 0
+    return sum(
+        len(v) for v in producers.values() if isinstance(v, (list, dict))
+    )
+
+
 _registry_version = load_registry()["registry_version"]
 _recorder_version = load_registry()["recorder_version"]
 

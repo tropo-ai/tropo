@@ -326,7 +326,7 @@ def undispositioned(path: Path) -> List[RefusalSite]:
 #: called the assertions over it near-vacuous, and it was right: a detector
 #: knowing a single wrapper in a 4,221-line tool cannot say much about whether
 #: crashes masquerade as verdicts. Measured across the whole build path, the
-#: telemetry primitive is ALSO called directly — `tropo-release.py:433` reaches
+#: telemetry primitive is ALSO called directly — the release facade (since deleted), at its line 433, reached
 #: `telemetry.record_refused` with harm_class irreversible-write, and the
 #: single-name detector could not see it.
 #:
@@ -402,9 +402,9 @@ def emits_release_verdict(
     SPANS CARRY THEIR FILE, AND THE MATCH REQUIRES IT. They did not, and once
     the build path widened from one module to four the caller pooled spans
     across all of them — so a line number in `release_package.py` could fall
-    inside a span from `tropo-release.py` and be reported as emitting a verdict
+    inside a span from the release facade and be reported as emitting a verdict
     it has no code path to. Measured: `release_package.py:441` sits inside
-    `tropo-release.py`'s (424, 453) and produced a fabricated finding, in a file
+    the release facade's (424, 453) and produced a fabricated finding, in a file
     that records no verdicts at all.
 
     That is worse than the under-reach this detector was already criticised
@@ -446,7 +446,7 @@ def demotion_candidates(path: Path) -> List[RefusalSite]:
 #: `release_package.PackageRefusal` is raised FROM `tropo-build-release.py` —
 #: narrowing the scope to one file meant the build could refuse through a path
 #: the criterion claimed to cover and did not. And two of the three additions,
-#: `tropo-release.py` and `lib/release_metrics.py`, are committed substrate
+#: the release facade and `lib/release_metrics.py`, are committed substrate
 #: targets of this very spec: they were declared in scope by the spec and out of
 #: scope by the code checking it.
 #:
@@ -456,7 +456,7 @@ BUILD_PATH_RELATIVE = (
     "vault/tools/tropo-build-release.py",
     "vault/tools/lib/release_package.py",
 )
-#: tropo-release.py and lib/release_metrics.py were REMOVED from this tuple on
+#: The release facade and lib/release_metrics.py were REMOVED from this tuple on
 #: 2026-08-25 (Mike-approved, Metis G112 release-owner ruling). The build does
 #: not execute either of them — measured, not assumed: `tropo-build-release.py`
 #: contains ZERO references to either module, and imports neither. They are the

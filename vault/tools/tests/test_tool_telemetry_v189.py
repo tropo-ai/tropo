@@ -220,16 +220,24 @@ class PrivacyTests(unittest.TestCase):
     def test_producer_segment_floor_refuses_under_declaration(self) -> None:
         """A152 F2: a registered pilot tool cannot land a record in a shard
         less restrictive than its registry-declared floor."""
+        # RE-POINTED 2026-09-22 (talos-t89, argus-a192 ruling 2 on f01504196f3c).
+        # This asserted the floor for tool_uid 4e8d1c60 — tropo-release.py, deleted
+        # 2026-09-21. The BEHAVIOUR under test (a pilot tool cannot land a record in
+        # a shard less restrictive than its declared floor) is live; only the fixture
+        # named a corpse. Deleting live coverage because its fixture went stale is the
+        # deletion law running backwards: a kept test fails loudly, a deleted one
+        # fails never. Re-pointed to a1b8c2d4 (tropo-build-release.py), which is a
+        # live pilot producer with the same argo-private floor.
         with tool_telemetry.fresh_recorder() as rec:
             tool_telemetry.record_refused(
-                **_sample_refused(tool_uid="4e8d1c60",
+                **_sample_refused(tool_uid="a1b8c2d4",
                                   segment_inputs=["public"]))
             self.assertEqual(
                 rec.drain(), [],
-                "tropo-release under-declared its segment to public")
+                "tropo-build-release under-declared its segment to public")
         with tool_telemetry.fresh_recorder() as rec:
             tool_telemetry.record_refused(
-                **_sample_refused(tool_uid="4e8d1c60",
+                **_sample_refused(tool_uid="a1b8c2d4",
                                   segment_inputs=["argo-private"]))
             self.assertEqual(len(rec.drain()), 1)
 
@@ -398,8 +406,6 @@ def _load_identity():
     return module
 
 
-
-
 def _seed_shards(drainer_mod, root, segments_records):
     """Ingest+seal per segment; returns manifests."""
     drainer = drainer_mod.TelemetryDrainer(root)
@@ -558,6 +564,123 @@ class SchemaRegistryTests(unittest.TestCase):
         self.assertIn("record_schema", registry)
         self.assertIn("reason_taxonomy", registry)
         self.assertIn("segments", registry)
+
+    def test_declared_producer_refs_all_resolve(self) -> None:
+        """f01504196f3c — the live registry declares nothing that is gone.
+
+        This is the regression for the defect itself: producers.pilot named
+        vault/tools/tropo-release.py for a day after that tool was deleted,
+        and every consumer loaded the registry happily, because content_digest
+        certifies the document's FORM and says nothing about whether what it
+        declares still EXISTS.
+        """
+        unresolved = tool_telemetry.verify_declared_refs()
+        self.assertEqual(
+            unresolved, [],
+            "registry declares producer target(s) that do not resolve: "
+            + ", ".join(f"{r['block']}:{r['declared']} ({r['reason']})"
+                        for r in unresolved))
+
+    def test_check_goes_red_when_a_declared_target_is_absent(self) -> None:
+        """The negative half: the check must CHANGE VERDICT, and must name
+        whichever entry is actually missing rather than one hardcoded string.
+
+        Runs against a temporary root so the real (shared) checkout is never
+        mutated to produce the red — deleting a tracked file to prove a check
+        fires is how the tree gets damaged.
+        """
+        registry = tool_telemetry.load_registry()
+        pilot = registry["producers"]["pilot"]
+        floor_uids = sorted(registry["producers"]["segment_floor"])
+        self.assertGreaterEqual(
+            len(pilot), 2, "need >=2 pilot entries to prove it names the right one")
+
+        def probe(present):
+            """Build a faithful studio root: the pilot PATHS exist as files, and
+            between them they declare every segment_floor UID in frontmatter, so
+            both reference shapes resolve. A root with the paths but no uids is
+            not 'clean' — it is a root where the uid half is unjudgeable."""
+            with tempfile.TemporaryDirectory() as td:
+                root = Path(td)
+                (root / "vault" / "tools").mkdir(parents=True, exist_ok=True)
+                for i, rel in enumerate(present):
+                    target = root / rel
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    mine = floor_uids[i::len(present)] if present else []
+                    target.write_text(
+                        "".join(f"uid: {u}\n" for u in mine) or "x\n",
+                        encoding="utf-8")
+                return tool_telemetry.verify_declared_refs(root=root)
+
+        # green when every declared reference — both shapes — resolves
+        self.assertEqual(probe(pilot), [], "faithful root must resolve all refs")
+
+        # red, once, naming the specific entry withheld — for EACH entry
+        for withheld in pilot:
+            found = probe([p for p in pilot if p != withheld])
+            paths = [r["declared"] for r in found if r["kind"] == "path"]
+            self.assertEqual(
+                paths, [withheld],
+                f"withholding {withheld} must produce exactly that path finding")
+            row = next(r for r in found if r["kind"] == "path")
+            self.assertEqual(row["reason"], "absent")
+            self.assertEqual(row["block"], "producers.pilot")
+
+    # --- argus-a192's controls, 2026-09-22 (f01504196f3c ruling 1 + findings) ---
+    # He measured three states in which the path-only check reported GREEN while
+    # covering nothing. These are those states, kept as tests so they stay covered.
+
+    def _refs_under(self, mutate):
+        """Run the check against a mutated registry WITHOUT touching disk."""
+        import copy
+        original = tool_telemetry.load_registry()
+        mutant = copy.deepcopy(original)
+        mutate(mutant)
+        tool_telemetry._REGISTRY_CACHE = mutant
+        try:
+            return tool_telemetry.verify_declared_refs()
+        finally:
+            tool_telemetry._REGISTRY_CACHE = original
+
+    def test_uid_shaped_declarations_are_resolved_too(self) -> None:
+        """The dead entry had TWO faces: the path in producers.pilot and the same
+        tool's uid in producers.segment_floor. A path-only check was blind to the
+        second, so it would have shipped the identical defect in the half we had
+        just looked at."""
+        found = self._refs_under(
+            lambda r: r["producers"]["segment_floor"].update({"4e8d1c60": "argo-private"}))
+        self.assertEqual(
+            [(r["kind"], r["declared"]) for r in found], [("uid", "4e8d1c60")])
+
+    def test_a_shape_change_cannot_silently_delete_coverage(self) -> None:
+        """argus-a192 finding 1. The non-list branch used to be a bare `continue`:
+        rewriting pilot as a dict of dead uids passed GREEN, because coverage
+        vanished without a word. Whatever this check cannot judge, it SAYS."""
+        as_dict = self._refs_under(
+            lambda r: r["producers"].__setitem__("pilot", {"deadbeef": "argo-private"}))
+        self.assertTrue(as_dict, "a dict of dead uids must not pass")
+
+        unjudgeable = self._refs_under(
+            lambda r: r["producers"].__setitem__("pilot", "vault/tools/x.py"))
+        self.assertEqual([r["kind"] for r in unjudgeable], ["unjudged"],
+                         "an unjudgeable shape reports itself, never skips quietly")
+
+    def test_an_empty_declaration_is_not_a_pass(self) -> None:
+        """argus-a192 finding 2. 'An empty list is a pass' must not become 'an
+        empty DECLARATION is a pass' — a registry that declares nothing would
+        resolve everything and report green forever."""
+        for label, mutate in (
+            ("pilot emptied", lambda r: r["producers"].__setitem__("pilot", [])),
+            ("producers emptied", lambda r: r.__setitem__("producers", {})),
+        ):
+            found = self._refs_under(mutate)
+            self.assertTrue(found, f"{label} must not pass vacuously")
+            self.assertIn("vacuity", [r["kind"] for r in found], label)
+
+    def test_the_live_registry_stays_green(self) -> None:
+        """The over-cure control. Without this, every assertion above is satisfied
+        by a check that refuses everything."""
+        self.assertEqual(tool_telemetry.verify_declared_refs(), [])
 
     def test_digest_is_stable_and_content_addressed(self) -> None:
         first = tool_telemetry.registry_digest()
@@ -749,69 +872,11 @@ class ShardRetentionTests(unittest.TestCase):
             "state must never enter history (spec committed substrate)")
 
 
-
 class ReleasePilotTests(unittest.TestCase):
     """AC9 — release-orchestrator pilot: telemetry reconciles to the run
     journal's outcome by run/tool/invocation, is downstream evidence only,
     and its loss never moves a verdict."""
 
-    def _fire(self, root: Path, *, env_extra: dict | None = None):
-        import subprocess
-        env = dict(os.environ)
-        env.update(env_extra or {})
-        run_dir = root / "run"
-        run_dir.mkdir(parents=True, exist_ok=True)
-        (run_dir / "run.jsonl").write_text(
-            json.dumps({"data": {"saga_id": "saga-1",
-                                 "pipeline_run_uid": "run-77"}}) + "\n",
-            encoding="utf-8",
-        )
-        return subprocess.run(
-            [sys.executable, str(TOOLS / "tropo-release.py"),
-             "--vault", str(root), "fire", "--run-dir", str(run_dir)],
-            capture_output=True, text=True, env=env, cwd=str(STUDIO),
-        )
-
-    def test_refused_fire_enqueues_a_reconcilable_telemetry_record(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="pilot_release_") as tmp:
-            root = Path(tmp).resolve()
-            result = self._fire(root)
-            self.assertEqual(result.returncode, 2, "baseline: fire refused")
-            records = _pilot_drain(root)
-            self.assertTrue(records, "the refusal produced no telemetry record")
-            record = records[-1]["data"] if "data" in records[-1] else records[-1]
-            self.assertEqual(record["tool_uid"], "4e8d1c60")
-            self.assertEqual(record["outcome"], "refused")
-            self.assertEqual(record["release_run_uid"], "run-77")
-            # The record speaks the registry taxonomy (low-cardinality,
-            # AC2), not the tool's stderr code; the mapping is the pilot's
-            # and reconciles through it.
-            self.assertIn(record["reason_code"],
-                          ("dependency-missing", "gate-refused"))
-            # reconciliation BY run/tool/invocation: the journal-authoritative
-            # outcome for this fire is exit 2 + a stable refusal code, and the
-            # telemetry record names the same facts.
-            self.assertEqual(
-                _reconcile(record, exit_code=result.returncode,
-                           stderr=result.stderr),
-                True,
-                "telemetry record does not match the run outcome")
-
-    def test_telemetry_loss_leaves_the_verdict_unchanged_and_marks_it(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="pilot_release_") as tmp:
-            root = Path(tmp).resolve()
-            silenced = self._fire(
-                root, env_extra={"TROPO_TELEMETRY_OFF": "1"})
-            self.assertEqual(
-                silenced.returncode, 2, "telemetry down changed the verdict")
-            self.assertIn("[REFUSED:", silenced.stderr,
-                          "telemetry down changed the operator surface")
-            self.assertEqual(
-                _pilot_drain(root), [],
-                "the env guard did not silence the recorder")
-            # measurement honesty: no telemetry for a run that refused means
-            # the measurement is invalid, never "zero refusals observed"
-            self.assertFalse(_coverage_valid(_pilot_counters(), silenced))
 
     def test_refused_build_records_telemetry_at_the_gate_boundary(self) -> None:
         """AC9 pilot 2/3: the build pre-flight gate (version.md missing)
@@ -885,29 +950,6 @@ class ReleasePilotTests(unittest.TestCase):
             "no release-proof.json",
             silenced.stdout + silenced.stderr)
 
-    def test_a_failing_telemetry_handoff_never_moves_the_verdict(self) -> None:
-        """The swallow is load-bearing and now proven: when the handoff
-        itself fails (unwritable vault), fire still refuses identically."""
-        with tempfile.TemporaryDirectory(prefix="pilot_release_") as tmp:
-            root = Path(tmp).resolve()
-            blocker = root / "not-a-dir"
-            blocker.write_text("occupied", encoding="utf-8")
-            import subprocess
-            run_dir = root / "run"
-            run_dir.mkdir()
-            (run_dir / "run.jsonl").write_text(
-                json.dumps({"data": {"saga_id": "saga-1",
-                                     "pipeline_run_uid": "run-78"}}) + "\n",
-                encoding="utf-8")
-            result = subprocess.run(
-                [sys.executable, str(TOOLS / "tropo-release.py"),
-                 "--vault", str(blocker), "fire", "--run-dir", str(run_dir)],
-                capture_output=True, text=True, cwd=str(STUDIO),
-            )
-            self.assertEqual(
-                result.returncode, 2,
-                "a telemetry handoff failure changed the release verdict")
-            self.assertIn("[REFUSED:", result.stderr)
 
     def test_a_failing_publish_handoff_never_moves_the_verdict(self) -> None:
         """Publish swallow parity: blocker file where the telemetry dir
@@ -929,23 +971,6 @@ class ReleasePilotTests(unittest.TestCase):
             self.assertIn("no release-proof.json",
                           result.stdout + result.stderr)
 
-    def test_telemetry_cannot_flip_a_release_verdict(self) -> None:
-        """The plant the spec names: telemetry-authoritative release scoring.
-        A forged record claiming success must not change what fire/status
-        report — they read the run journal and nothing else."""
-        with tempfile.TemporaryDirectory(prefix="pilot_release_") as tmp:
-            root = Path(tmp).resolve()
-            result = self._fire(root)
-            self.assertEqual(result.returncode, 2)
-            forged = dict(_record("forge-1"))
-            forged["outcome"] = "refused"
-            forged["release_run_uid"] = "run-77"
-            again = self._fire(root)
-            self.assertEqual(
-                again.returncode, 2,
-                "a telemetry record altered the release verdict")
-            self.assertEqual(again.stderr, result.stderr)
-
 
 def _pilot_drain(root: Path) -> list[dict]:
     """Read what the fire subprocess PERSISTED: sealed local shards."""
@@ -960,18 +985,24 @@ def _pilot_counters() -> dict:
 
 
 def _reconcile(record: dict, *, exit_code: int, stderr: str) -> bool:
+    # NOTE (talos-t89, 2026-09-22): this helper has NO CALLER. It is scaffolding for
+    # ReleasePilotTests, which the module docstring says is deliberately absent until
+    # its phase is built. Kept rather than deleted for that reason — but re-pointed,
+    # because it was pinned to 4e8d1c60 (tropo-release.py, deleted 2026-09-21) and
+    # would have come back to life aimed at a tool that no longer exists.
+    # 15cae798 is tropo-publish-release.py, which is what actually stamps this
+    # tool_uid on a refusal today (_record_publish_refusal, tropo-publish-release.py:1922).
     refused_surface = exit_code == 2 and "[REFUSED:" in stderr
     return (
         record.get("outcome") == "refused" and refused_surface
         and bool(record.get("release_run_uid"))
-        and record.get("tool_uid") == "4e8d1c60"
+        and record.get("tool_uid") == "15cae798"
     )
 
 
 def _coverage_valid(counters: dict, result) -> bool:
     del result
     return counters.get("attempted", 0) > 0
-
 
 
 class LoadQualificationSmokeTests(unittest.TestCase):
@@ -1000,7 +1031,6 @@ class LoadQualificationSmokeTests(unittest.TestCase):
         self.assertEqual(
             battery["submissions"], accounted,
             "the books do not balance under eviction pressure")
-
 
 
 if __name__ == "__main__":

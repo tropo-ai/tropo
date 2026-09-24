@@ -81,7 +81,7 @@ class TheEnumerationIsReal(unittest.TestCase):
         HISTORY, BOTH DIRECTIONS. The first version asserted a one-file scope as
         CORRECT, which made a real narrowing look deliberate and reviewed. The
         fix over-corrected: it hardcoded four modules and asserted the build
-        "calls directly" two that it has never imported — tropo-release.py and
+        "calls directly" two that it has never imported — the release facade and
         release_metrics.py are the FIRE path. Measured 2026-08-25: zero
         references to either in tropo-build-release.py or in release_package.py;
         the only textual hits are the output directory `tropo-releases` and a
@@ -310,7 +310,7 @@ class AMisuseSiteIsNeverAVerdict(unittest.TestCase):
         # than recording it here.
         # Whole build path now. The detector knew ONE call name and scanned ONE
         # file. Measuring across the path found a second way a verdict is
-        # recorded — tropo-release.py reaches telemetry.record_refused directly,
+        # recorded — the release facade (since deleted) reached telemetry.record_refused directly,
         # with harm_class irreversible-write — which the single-name detector
         # could not see.
         #
@@ -360,14 +360,6 @@ class AMisuseSiteIsNeverAVerdict(unittest.TestCase):
             "verdict would invert the distinction",
         )
 
-    def test_the_detector_sees_the_directly_called_primitive(self) -> None:
-        """The specific blind spot, pinned."""
-        release_tool = STUDIO_ROOT / "vault" / "tools" / "tropo-release.py"
-        self.assertTrue(
-            rd.verdict_blocks(release_tool),
-            "no verdict block in tropo-release.py, which calls "
-            "telemetry.record_refused directly",
-        )
 
     def test_the_verdict_detector_finds_the_real_recording_sites(self) -> None:
         """Guards the detector itself. An inverted-polarity probe that finds

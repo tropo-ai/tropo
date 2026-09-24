@@ -37,9 +37,7 @@ from lib import signoff_targets as st  # noqa: E402
 from lib import release_authorization as ra  # noqa: E402
 from lib._identity import _resolve_principal_uid  # noqa: E402
 
-SHIP = TOOLS / "tropo-ship.py"
 ENGINE = TOOLS / "9e7003b1.py"
-BINDINGS = TOOLS / "lib" / "release_bindings.py"
 AUTH = STUDIO / ".tropo" / "scripts" / "lib" / "release_authorization.py"
 
 FIRE = st.PUBLIC_FIRE_STEP
@@ -344,87 +342,6 @@ def _receipt(name: str, digest: str, completed_at: str) -> dict:
             "completed_at": completed_at}
 
 
-class TheShadowJudgeWantsTheFireDecision(unittest.TestCase):
-    """Case 36: tropo-ship's go is the public-fire criterion on these bytes."""
-
-    BYTES = b"F1 step 14b: the bytes the judge is asked about"
-
-    def setUp(self):
-        self.tmp = Path(tempfile.mkdtemp(prefix="f1-s14b-ship-"))
-        self.addCleanup(lambda: subprocess.run(["rm", "-rf", str(self.tmp)], check=False))
-        self.zip = self.tmp / "candidate.zip"
-        self.zip.write_bytes(self.BYTES)
-        self.digest = hashlib.sha256(self.BYTES).hexdigest()
-
-    def rows(self, signoff, *, declared: bool = True) -> list:
-        rows = [_release_seed()] + (_declared_rows() if declared else [])
-        rows.append({"event": "tropo.release.candidate_built", "ts": "2026-09-13T00:00:00Z",
-                     "actor": "talos-t76", "data": {"release_run_uid": RUN, "candidate_sha256": self.digest}})
-        for i, name in enumerate(("full-validator", "release-harness", "external-test", "cold-walk")):
-            rows.append({"event": "step_completed", "ts": f"2026-09-13T00:0{i}:00Z", "actor": "talos-t76", "data": {}})
-            rows.append({"event": "release-verification-receipt", "ts": f"2026-09-13T00:0{i}:01Z",
-                         "actor": "talos-t76", "data": _receipt(name, self.digest, f"2026-09-13T00:0{i}:01Z")})
-        if signoff is not None:
-            rows.append(signoff)
-        return rows
-
-    def ship(self, rows) -> tuple:
-        run_dir = Path(tempfile.mkdtemp(prefix="run-", dir=self.tmp))
-        _save_snapshot(run_dir)
-        (run_dir / "run.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n")
-        out = subprocess.run([sys.executable, "-B", str(SHIP), "--run-dir", str(run_dir),
-                              "--candidate", str(self.zip)], capture_output=True, text=True, cwd=self.tmp,
-                             env={k: v for k, v in os.environ.items() if not k.startswith("GIT_")})
-        return out.returncode, (out.stdout + out.stderr).strip()
-
-    def test_go_on_a_legacy_answer_scoped_to_the_fire_step(self):
-        code, text = self.ship(self.rows(_legacy_signoff(FIRE)))
-        self.assertEqual(code, 0, text)
-        self.assertIn("said go", text)
-
-    def test_no_when_the_only_accepted_answer_is_a_test_acceptance(self):
-        code, text = self.ship(self.rows(_legacy_signoff(WALK)))
-        self.assertEqual(code, 1, text)
-        self.assertIn("covering the public-fire decision", text)
-        self.assertIn("A test or encounter acceptance is not fire authorization", text)
-
-    def test_go_on_a_new_format_answer_bound_to_these_bytes_and_no_on_other_bytes(self):
-        d = _decls()
-        code, text = self.ship(self.rows(_new_signoff([f"{FIRE}#0"], d, candidate=self.digest)))
-        self.assertEqual(code, 0, text)
-        code, text = self.ship(self.rows(_new_signoff([f"{FIRE}#0"], d, candidate="e" * 64)))
-        self.assertEqual(code, 1, text)
-        self.assertIn("covering the public-fire decision", text)
-        code, text = self.ship(self.rows(_new_signoff([f"{FIRE}#0"], d)))
-        self.assertEqual(code, 1, f"an outward decision binds to bytes: {text}")
-
-    def test_no_when_the_fire_criteria_moved_after_the_answer(self):
-        stale = _decls()
-        answer = _new_signoff([f"{FIRE}#0"], stale, candidate=self.digest)
-        rows = self.rows(answer)
-        rows.append({"event": "step_criteria_amended",
-                     "data": {"step_id": FIRE, "exit_criteria": ["human: inserted"] + stale[FIRE]}})
-        code, text = self.ship(rows)
-        self.assertEqual(code, 1, text)
-
-    def test_with_no_declared_terminal_leaf_only_a_legacy_answer_scoped_to_it_is_a_go(self):
-        """A journal that never declared the fire step (the shadow judge's own
-        suite's shape) accepts a legacy answer scoped to that step and nothing
-        else: a cold-walk acceptance is still not a go."""
-        code, text = self.ship(self.rows(_legacy_signoff(FIRE), declared=False))
-        self.assertEqual(code, 0, text)
-        code, text = self.ship(self.rows(_legacy_signoff(WALK), declared=False))
-        self.assertEqual(code, 1, text)
-        self.assertIn("covering the public-fire decision", text)
-        code, text = self.ship(self.rows(_new_signoff([f"{FIRE}#0"], _decls(), candidate=self.digest), declared=False))
-        self.assertEqual(code, 1, f"a new-format answer needs the declarations it binds to: {text}")
-
-    def test_the_drivers_cannot_say_go_to_the_fire_either(self):
-        code, text = self.ship(self.rows(_legacy_signoff(FIRE, actor="talos-t76")))
-        self.assertEqual(code, 1, text)
-        self.assertIn("did not drive", text)
-
-
 class TheFireGateRequiresTheFireCriterion(unittest.TestCase):
     """Case 37: release_authorization._has_human_signoff — the public-ship gate —
     covers the actual fire criterion, never any accepted signoff in the run."""
@@ -487,7 +404,9 @@ class TheFireGateRequiresTheFireCriterion(unittest.TestCase):
 
 
 class TheWiring(unittest.TestCase):
-    """Case 38: the four readers and both writers really go through the helper."""
+    """Case 38: the readers and both writers really go through the helper. (There were
+    four readers; the shadow judge (the old ship-decision tool) was deleted with the old release path
+    under f015578a82ba commit 2, and its Case 36 class went with it.)"""
 
     def test_the_engine_threads_the_owning_step_and_index_and_both_writers_share_one_payload(self):
         src = ENGINE.read_text(encoding="utf-8")
@@ -497,18 +416,18 @@ class TheWiring(unittest.TestCase):
         self.assertIn('rs.add_argument("--satisfies-criteria"', src)
         self.assertIn("args.satisfies_criteria.split(\",\")", src)
 
-    def test_the_shadow_judge_and_the_fire_gate_ask_for_the_fire_criterion(self):
-        ship = SHIP.read_text(encoding="utf-8")
-        self.assertIn("go = human_go(rows, digest, run_folder=run_dir)", ship)
-        self.assertIn("_st.fire_criterion_ids(decls)", ship)
+    def test_the_fire_gate_asks_for_the_fire_criterion(self):
         auth = AUTH.read_text(encoding="utf-8")
         self.assertIn("_targets.fire_criterion_ids(decls)", auth)
         self.assertIn("candidate_sha256=candidate, context=context)", auth)
         self.assertIn("public-fire criterion (terminal leaf 3dd817cb)", auth)
 
     def test_the_operator_command_names_the_flag(self):
-        bindings = BINDINGS.read_text(encoding="utf-8")
-        self.assertIn("--satisfies-criteria <step_uid#index,...>", bindings)
+        # 2026-09-20, f015578a82ba: this also read the bindings library's TEXT for the operator's
+        # signoff command (`OPERATOR_TOOLING["signoff_command"]`). That table's one consumer was
+        # the release runner, deleted with the old release path, and the table went with it. No
+        # grep for the table's NAME found this reader, because it read the VALUE; the whole-
+        # harness run did. What is kept is the half about the engine, which still takes the flag.
         help_text = subprocess.run([sys.executable, "-B", str(ENGINE), "--activation-uid", "x", "resume", "--help"],
                                    capture_output=True, text=True).stdout
         self.assertIn("--satisfies-criteria", help_text)

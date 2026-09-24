@@ -537,6 +537,110 @@ def open_activation(pipeline_uid: str, locked_by: str, cycle_context: str,
 
 
 
+#: The validator's module directory, mounted under a private package name.
+_E3_PACKAGE = "_lock_e3_scripts_lib"
+
+
+def _e3_module():
+    """The validator's own E3 module (`.tropo/scripts/lib/spec_lock_validators.py`).
+
+    Two `lib` packages exist: this tool imports `vault/tools/lib`, and the
+    validator imports `.tropo/scripts/lib`, where E3 lives. That directory is
+    mounted here as a private package (a module whose `__path__` is the
+    directory), so E3's own relative imports (`from . import
+    dev_spec_validators`, and that module's `spec_substrate_refs` and
+    `fast_yaml`) resolve inside it. Nothing is added to sys.path, so nothing
+    can shadow this tool's own `lib`. Loaded from this tool's Studio: it is
+    the validator's code, not the data being locked.
+    """
+    import importlib
+    import types
+
+    if _E3_PACKAGE not in sys.modules:
+        scripts_lib = Path(__file__).resolve().parents[2] / ".tropo" / "scripts" / "lib"
+        if not (scripts_lib / "spec_lock_validators.py").is_file():
+            raise ImportError(f"{scripts_lib / 'spec_lock_validators.py'} does not resolve")
+        package = types.ModuleType(_E3_PACKAGE)
+        package.__path__ = [str(scripts_lib)]
+        sys.modules[_E3_PACKAGE] = package
+    return importlib.import_module(f"{_E3_PACKAGE}.spec_lock_validators")
+
+
+def warn_what_e3_will_say(dev_spec_path: Path, fm: dict,
+                          vault_root: Path = VAULT_ROOT) -> list[str]:
+    """Print, before locking, the E3 lines the validator will print for this spec once locked.
+
+    f0157d270400: the capsule said committed_substrate is REQUIRED, this tool
+    warned that its absence was "often the honest state", and E3 failed the
+    spec within the minute. Now the lock reads E3's own function and prints its
+    sentences, and the three agree. Warn and proceed, never refuse (deb77758;
+    Metis's ruling on the task): a bounded amendment cures a gap, and a refusal
+    at the lock has blocked work before. Returns the lines it printed.
+    """
+    try:
+        e3 = _e3_module()
+    except Exception as exc:  # the preview is advisory; its absence never blocks a lock
+        line = (f"[WARN] E3 preview unavailable ({exc}); run tropo-validate.py after the "
+                f"lock to see its verdict on this spec")
+        print(line, file=sys.stderr)
+        return [line]
+    # The same relative path E3 prints (it reports path.relative_to(<studio root>)),
+    # so each line below is character-for-character the validator's.
+    try:
+        rel = dev_spec_path.resolve().relative_to(Path(vault_root).resolve())
+    except ValueError:
+        rel = dev_spec_path
+    printed: list[str] = []
+    note = e3.dev_spec_contract_note(fm)
+    if note:
+        printed.append(f"[WARN] {note}")
+    for finding in e3.dev_spec_lock_findings(rel, fm):
+        printed.append(f"[WARN] locking anyway; the validator will print, verbatim: {finding}")
+    for line in printed:
+        print(line, file=sys.stderr)
+    return printed
+
+
+def warn_what_verifiability_will_say(dev_spec_path: Path, vault_root: Path = VAULT_ROOT) -> list[str]:
+    """Print, before locking, what the lock-time verifiability check finds in this spec.
+
+    f0150fa5a708, ruled by metis-g139: the check existed
+    (`tropo-check-spec-verifiability.py`, argus-a157) and nothing ran it at the
+    one moment its answer could still change the spec. On 2026-09-19, 10 of 13
+    locked verify commands on f015053eb8c7 named test classes that did not
+    exist; three routes found it, all after the lock. Warn and proceed, never
+    refuse (deb77758). A criterion carrying the v1.12 marker is judged on its
+    form; every other one must already name what exists, down to its class.
+    """
+    import importlib.util as _ilu
+
+    name = "_lock_spec_verifiability"
+    try:
+        module = sys.modules.get(name)
+        if module is None:
+            spec = _ilu.spec_from_file_location(
+                name, Path(__file__).resolve().parent / "tropo-check-spec-verifiability.py")
+            module = _ilu.module_from_spec(spec)
+            sys.modules[name] = module
+            try:
+                spec.loader.exec_module(module)
+            except Exception:
+                sys.modules.pop(name, None)
+                raise
+        report = module.check_spec(dev_spec_path, Path(vault_root), at=module.AT_LOCK,
+                                   statuses=None)
+    except Exception as exc:  # advisory: its absence never blocks a lock
+        line = (f"[WARN] verifiability preview unavailable ({exc}); run "
+                f"tropo-check-spec-verifiability.py --uid <uid> --at lock after the lock")
+        print(line, file=sys.stderr)
+        return [line]
+    printed = [f"[WARN] locking anyway; lock-time verifiability: {finding.render()}"
+               for finding in (report.findings if report is not None else [])]
+    for line in printed:
+        print(line, file=sys.stderr)
+    return printed
+
+
 def refuse_on_own_findings(dev_spec_uid: str, inputs: dict) -> None:
     """S4 AC8 (29506520) — refuse on a precondition this gesture itself recorded.
 
@@ -564,9 +668,13 @@ def refuse_on_own_findings(dev_spec_uid: str, inputs: dict) -> None:
             f"  (S4 AC8, 29506520. This refusal names one harm and covers only it; "
             f"an absent committed_substrate warns and proceeds.)")
     if inputs.get("committed_substrate_present") is False:
-        print(f"[WARN] {dev_spec_uid} declares no `committed_substrate:` at lock time. "
-              f"Locking proceeds — a spec is locked before it is built, so this is often "
-              f"the honest state. The snapshot records it either way.", file=sys.stderr)
+        # Proceeds, as before; the words changed (f0157d270400). This used to call an
+        # absent substrate "often the honest state" while the capsule said REQUIRED
+        # and E3 failed the spec the same minute.
+        print(f"[WARN] {dev_spec_uid} declares no `committed_substrate:`. Locking proceeds "
+              f"(warn-safe), but the dev-spec capsule requires it from v1.8 and E3 will fail "
+              f"this spec until a bounded amendment adds it; the E3 lines above are what the "
+              f"validator will print. The snapshot records it either way.", file=sys.stderr)
 
 
 
@@ -807,7 +915,8 @@ def repair_lock_projection(dev_spec_uid, files_dir):
         snapshot = ignition.load_snapshot(snapshot_path)
         if snapshot['declaration_digest'] != run['declaration_digest'] or snapshot['pipeline_uid'] != run['pipeline']:
             raise ValueError('run declaration snapshot disagrees with committed identity')
-    except (ValueError, OSError, KeyError, ignition.SnapshotRefusal) as exc:
+    except (ValueError, OSError, KeyError, ignition.SnapshotRefusal,
+            ignition.IgnitionRefusal) as exc:  # IgnitionRefusal: unreadable spec front matter (f0156ff72bc9)
         return 1, f'REFUSED: projection repair cannot validate the original lock: {exc}; no new run created'
     from lib.work_graph import source_relations
     uids.extend(e.target_uid for e in source_relations(old_spec, source_revision='committed-lock').relations
@@ -936,7 +1045,7 @@ def plan_dev_snapshot_transaction(
     if not reused_activation:
         activation_uid = minter({root_uid, run_uid})
     run_name = f"dev-pipeline-{run_uid}-{time.strftime('%Y-%m-%d')}"
-    today = time.strftime("%Y-%m-%d")
+    today = time.strftime("%Y-%m-%d", time.gmtime())  # UTC clock (f015895a04b7 row 2)
 
     plan = _lt.LockPlan(kind="dev-spec-lock", subject_uid=dev_spec_uid, actor=locked_by)
     plan.notes = {
@@ -1183,6 +1292,9 @@ def lock_dev_spec(dev_spec_uid: str, locked_by: str, pipeline_uid: str = DEFAULT
         return 1, (f"ERROR: dev-spec {dev_spec_uid!r} is status:{current_status!r}, not in a "
                     f"lockable state ({sorted(LOCKABLE_STATUSES)}) — refusing to lock")
 
+    warn_what_e3_will_say(dev_spec_path, fm, vault_root)
+    warn_what_verifiability_will_say(dev_spec_path, vault_root)
+
     # --- The atomic gesture (ADR-052: "as one indivisible act") ---
     #
     # REFACTORED 2026-08-10 for argus-a147 stage-4 blocker 1. This used to shell
@@ -1206,7 +1318,7 @@ def lock_dev_spec(dev_spec_uid: str, locked_by: str, pipeline_uid: str = DEFAULT
     _sys.path.insert(0, str(Path(__file__).resolve().parent))
     from lib import ignition as _ig, lock_transaction as _lt
 
-    today = time.strftime("%Y-%m-%d")
+    today = time.strftime("%Y-%m-%d", time.gmtime())  # UTC clock (f015895a04b7 row 2)
 
     # The plan is built INSIDE the span, not before it. It was outside until the
     # lock token was added, and the token caught it immediately: a plan carries

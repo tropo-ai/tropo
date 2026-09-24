@@ -6,8 +6,8 @@ the release-validation gate refused. This module is the one answer both call
 sites resolve through:
 
   * the build's Step 0a ratchet (test_post_migration_release_clean.py)
-  * the release-validation gate (tropo-release-validation-gate.py compare —
-    step 4262d5fa's verifier)
+  * the release-validation gate's `compare` (step 4262d5fa's verifier; that tool
+    was deleted with the old release path, dev-spec f015578a82ba)
 
 The rule, in words: growth in a GATING class fails; total growth with no
 gating growth still fails (a gate that finds a technicality to say yes is

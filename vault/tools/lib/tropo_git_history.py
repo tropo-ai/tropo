@@ -187,18 +187,43 @@ def commit_message_reconcile(prior_fm: dict | None, boot_agent: str, boot_genera
     return '\n'.join(lines)
 
 
-def commit_message_vault_maintenance() -> str:
+def commit_message_vault_maintenance(names: list[str] | None = None) -> str:
+    """`names` is the path list being committed. Pass it on the scoped path: nothing
+    is staged there, so staged_names() would list a co-resident's work instead."""
     lines = [
         'tropo: vault-maintenance commit backstop',
         '',
         'trigger: vault-maintenance-loop',
         'attribution: vault-maintenance',
     ]
-    names = staged_names()
+    if names is None:
+        names = staged_names()
     if names:
         lines.append('files:')
         lines.extend(f'  - {n}' for n in names[:200])
     return '\n'.join(lines)
+
+
+def _commit_scoped(paths: list[str], message: str, root: Path) -> tuple[bool, str]:
+    """The `paths` branch of the two helpers below: commit exactly `paths`.
+
+    Until 2026-09-23 this branch was stage_paths() followed by a bare `git commit`,
+    and a bare commit takes the WHOLE shared index. stage_paths() promised staging
+    "without sweeping foreign work" and kept that promise; the commit after it did
+    not, so the backstop could commit whatever a co-resident had staged that
+    minute as "vault maintenance". lib/scoped_commit.py is the one mechanism now.
+    """
+    tools = str(Path(__file__).resolve().parents[1])
+    if tools not in sys.path:
+        sys.path.insert(0, tools)
+    from lib import scoped_commit
+
+    done = scoped_commit.commit_paths(root, paths, message)
+    if done.status == scoped_commit.COMMITTED:
+        return True, done.sha
+    if done.status == scoped_commit.NOTHING:
+        return True, 'nothing to commit'
+    return False, f'{done.status}: {done.detail}'
 
 
 def stage_and_commit(
@@ -213,6 +238,8 @@ def stage_and_commit(
         return False, 'not a git repository'
     if is_clean(root) and not allow_empty:
         return True, 'clean (nothing to commit)'
+    if paths is not None and not allow_empty:
+        return _commit_scoped(paths, message, root)
     ok, err = stage_paths(paths, root) if paths is not None else stage_all(root)
     if not ok:
         return False, err
@@ -241,12 +268,17 @@ def stage_then_commit(
     the commit message via commit_message_close/reconcile/vault_maintenance BEFORE
     staging ran, so their `files:` list read staged_names() against an empty index —
     always empty. `build_message` is a zero-arg callable invoked only after `git add -A`.
+
+    With `paths`, nothing is staged at all (see _commit_scoped), so a builder that
+    lists files must be handed the path list rather than read staged_names().
     """
     root = root or repo_root()
     if not is_git_repo(root):
         return False, 'not a git repository'
     if is_clean(root) and not allow_empty:
         return True, 'clean (nothing to commit)'
+    if paths is not None and not allow_empty:
+        return _commit_scoped(paths, build_message(), root)
     ok, err = stage_paths(paths, root) if paths is not None else stage_all(root)
     if not ok:
         return False, err

@@ -87,6 +87,7 @@ Deliberate absences, each one a named risk in the spec:
 import shlex
 import argparse
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -209,6 +210,15 @@ class Packet:
     not_to_read: list = field(default_factory=list)
     reads_outstanding: int = 0
     snapshot: dict = field(default_factory=dict)
+    # f015cdfd8a8a AC3: which of the four capture states this run is in, from
+    # the attempt record, not inferred from the snapshot's absence.
+    snapshot_state: dict = field(default_factory=dict)
+    # f015cdfd8a8a AC1: the half the identity card never answered — not "who am
+    # I" but "what was I doing". Sourced or named unavailable, never inferred.
+    working_position: dict = field(default_factory=dict)
+    # f015cdfd8a8a, the locker's addition: what this invocation wrote. A
+    # read-shaped command that leaves a permanent journal row must say so.
+    wrote: list = field(default_factory=list)
     pointers: dict = field(default_factory=dict)
 
     def to_dict(self) -> dict:
@@ -231,6 +241,9 @@ class Packet:
             "not_to_read": self.not_to_read,
             "reads_outstanding": self.reads_outstanding,
             "snapshot": self.snapshot,
+            "snapshot_state": self.snapshot_state,
+            "working_position": self.working_position,
+            "wrote": self.wrote,
             "pointers": self.pointers,
         }
 
@@ -512,6 +525,122 @@ def read_snapshot(root: Path, slug: str, identity) -> dict:
     if not valid_artifact(data, identity):
         raise ContinueRefusal('snapshot identity does not match activation target')
     return {"present": True, "path": str(rel), "data": data}
+
+
+#: The four states a capture can be in, as this tool reports them. Named as a
+#: module constant so the test can assert the set rather than string literals
+#: scattered across two files — the second reader is how these drift.
+SNAPSHOT_STATES = (
+    "succeeded",          # a snapshot exists and carries at least one resolved section
+    "succeeded-empty",    # a snapshot exists and every section degraded
+    "attempted-failed",   # the hook fired, the capture did not finish
+    "never-attempted",    # no snapshot AND no attempt record: nothing ever ran
+)
+
+
+def read_attempt_record(root: Path, slug: str, identity) -> dict:
+    """The producer-side evidence that a capture was TRIED (f015cdfd8a8a AC3).
+
+    Written by tropo-precompact-snapshot.py before its capture runs, in the
+    activation run's continuation directory (metis-g139's ruling). That is the
+    ONLY home: an attempt whose target could not be resolved is not recorded
+    anywhere, because there is no attributable place to record it and a
+    caller-supplied slug on a shared log is not one.
+    """
+    result = {"present": False, "source": None, "record": None, "path": None}
+    rel = recovery_path(root, identity, "precompact-attempt.json").relative_to(root)
+    path = root / rel
+    if path.is_file():
+        try:
+            result.update({
+                "present": True, "source": "activation-run",
+                "record": json.loads(path.read_text(encoding="utf-8", errors="replace")),
+                "path": str(rel),
+            })
+            return result
+        except (OSError, json.JSONDecodeError) as exc:
+            # An unreadable attempt record still proves an attempt happened.
+            # Losing that to a parse error would hand the reader the exact
+            # silence this whole criterion exists to remove.
+            result.update({"present": True, "source": "activation-run",
+                           "record": {"outcome": "unknown",
+                                      "reason": f"attempt record unreadable: {exc}"},
+                           "path": str(rel)})
+            return result
+    # NO STUDIO-LEVEL FALLBACK IS READ, because none is written any more.
+    # The writer had one and it was removed: it attributed rows from a
+    # caller-supplied --agent onto a shared log, and it broke the invariant
+    # that a mismatched invocation writes nothing. A reader kept alive for a
+    # file nothing writes is a declared primitive with no producer — the
+    # mirror image of the family this contract exists to catch — so it goes
+    # in the same change rather than being left to look like a feature.
+    return result
+
+
+def snapshot_state(snapshot: dict, attempt: dict) -> dict:
+    """Which of SNAPSHOT_STATES this run is in, and on what evidence.
+
+    THE POINT OF THIS FUNCTION, stated plainly because a naive version of it
+    passes its own test: before it, "no snapshot was ever attempted", "one was
+    attempted and failed" and "one succeeded and is empty" all printed the same
+    absent-file line. A reader could not separate them, and neither could an
+    assertion written against that line. Each state below is decided by a
+    DIFFERENT artifact, so removing any one of them changes the verdict.
+    """
+    if snapshot.get("present"):
+        data = snapshot.get("data") or {}
+        sections = data.get("sections") or {}
+        count = sections.get("count")
+        if count is None:
+            # A snapshot written before the sections stamp existed. Say so
+            # rather than grading it: an unmeasurable capture reported as
+            # non-empty would be the confident wrong answer this spec's
+            # risk section names as worse than nothing.
+            return {
+                "state": "succeeded",
+                "why": "snapshot present; written before the sections stamp, "
+                       "so its emptiness is unmeasured rather than known-false",
+                "sections": None,
+                "evidence": data.get("written_at"),
+            }
+        if count == 0:
+            return {
+                "state": "succeeded-empty",
+                "why": f"snapshot present and every section degraded "
+                       f"(0 of {sections.get('of')} resolved) — the capture ran "
+                       f"and captured nothing worth reading",
+                "sections": sections,
+                "evidence": data.get("written_at"),
+            }
+        return {
+            "state": "succeeded",
+            "why": f"snapshot present, {count} of {sections.get('of')} sections resolved",
+            "sections": sections,
+            "evidence": data.get("written_at"),
+        }
+    if attempt.get("present"):
+        record = attempt.get("record") or {}
+        outcome = str(record.get("outcome") or "unknown")
+        return {
+            "state": "attempted-failed",
+            "why": (
+                f"no snapshot, but an attempt is on record ({outcome})"
+                + (f": {record.get('reason')}" if record.get("reason") else "")
+                + f" [via {attempt.get('source')}]"
+            ),
+            "sections": None,
+            "evidence": record.get("attempted_at"),
+            "attempt_source": attempt.get("source"),
+            "attempt_path": attempt.get("path"),
+        }
+    return {
+        "state": "never-attempted",
+        "why": "no snapshot and no attempt record: nothing ran at compaction "
+               "time. On a harness with no PreCompact mechanism (Codex has "
+               "none) this is the expected state, not a fault.",
+        "sections": None,
+        "evidence": None,
+    }
 
 
 def continuation_kind(snapshot: dict, continuation_uid: str) -> dict:
@@ -1152,6 +1281,512 @@ def attest_reads(root: Path, slug: str, generation=None, activation_run=None) ->
 
 
 # --------------------------------------------------------------------------- #
+# Working position (f015cdfd8a8a AC1) — not "who am I", which the identity     #
+# card already answered well, but "what was I DOING".                          #
+#                                                                              #
+# argus-a185 measured this before speccing it: run against a session with no   #
+# snapshot, the tool already returned identity, git, the drain and a read list #
+# in 1.17 s. The gap was never orientation. It was the working position, and   #
+# it is the state an agent that has lost its context most needs and can least  #
+# reconstruct.                                                                 #
+#                                                                              #
+# THE DISCIPLINE, and it governs every line below: an unnamed gap is           #
+# indistinguishable from a fact that does not exist. The reader has no memory  #
+# to check this answer against, so a confident partial answer is worse than a  #
+# partial answer that names what it could not reach. Every source reports      #
+# itself read or unavailable-with-a-reason. Nothing here is inferred.          #
+# --------------------------------------------------------------------------- #
+
+#: Bound on the source walk. Set above this Studio's corpus on purpose — at
+#: 5,848 files the whole walk is ~1 s, so the cap is protection against a
+#: pathological Studio, not a routine narrowing. It is REPORTED when it bites,
+#: because a silently truncated list of "your open work" is exactly the
+#: confident wrong answer this contract forbids.
+OPEN_WORK_SCAN_CAP = 25000
+#: The PACKET's list cap. Raised 40 -> 200 for metis-g141, 2026-09-19: she
+#: could confirm recovery's TOTAL against her board but not the SET, because
+#: the list stopped at 40 of 114. A number two readers agree on while their
+#: sets differ is the weaker claim, and the cap was making the stronger one
+#: uncheckable. The human render slices to 8 independently, so this costs no
+#: noise on the rendered surface — only the JSON grows, which is the surface a
+#: verifier reads.
+OPEN_WORK_RETURN_CAP = 200
+RECENT_DECISION_CAP = 10
+
+
+def board_work_types(root: Path) -> Optional[frozenset]:
+    """The work-type set the founder's own board counts, loaded from that board.
+
+    THREE sets already answer some version of "what counts as work" in this
+    Studio, and they are not the same set:
+
+      lib/work_item_types.WORK_ITEM_TYPES  24 types — which types FLOW through
+                                           a lifecycle (includes note, document,
+                                           project, activation)
+      tropo-studio-status.py WORK_TYPES     9 types — what the founder's board
+                                           counts as an open work item
+      lib/orient_boot_current.WORK_TYPES    6 types — what the boot packet ranks
+
+    Recovery asks the board's question — "what work was I doing" — so it reads
+    the board's set, from the board, rather than choosing among the three or
+    adding a fourth. Measured 2026-09-19: the board's set gives 113 items for
+    argus where the lifecycle set gives 514, and a compacted agent handed 514
+    would be reading a different number than the principal beside it.
+
+    The collision itself is filed, not cured here: curing it means migrating
+    three readers, which is not this contract's subject.
+
+    Returns None when the set cannot be loaded. The caller reports open work
+    UNAVAILABLE in that case rather than substituting a private literal.
+    """
+    tool = _tool(root, "tropo-studio-status.py")
+    if not tool.is_file():
+        return None
+    try:
+        spec = importlib.util.spec_from_file_location("studio_status_for_recovery", tool)
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = module
+        spec.loader.exec_module(module)
+        types = getattr(module, "WORK_TYPES", None)
+        return frozenset(types) if types else None
+    except Exception:  # noqa: BLE001 — a degraded section, never a failed recovery
+        return None
+
+
+def _scalar(value: Any) -> str:
+    """A frontmatter scalar as a COMPARABLE value: inline comment removed.
+
+    This Studio writes rulings into frontmatter as YAML inline comments, and
+    they are load-bearing prose:
+
+        owner: argus   # the graph contract's owner; this changes what AC12 proves
+        status: closed # closed 2026-09-19 by metis-g140 (clean start): items 1 to 3 …
+
+    `_frontmatter` above keeps everything after the colon, so those read as
+    `"argus   # the graph…"` and `"closed # closed 2026-09-19…"`. Measured
+    2026-09-19: six records whose status is `closed` with a trailing note were
+    reported by the first cut of this function as OPEN WORK, because the
+    closed-status set quite correctly does not contain
+    `"closed   # closed 2026-09-19 by metis-g140 …"`.
+
+    Handing a compacted agent six finished items as live work is the confident
+    wrong answer this contract's risk section names. Normalised here, in the
+    reader, rather than in the shared `_frontmatter`, whose other callers this
+    contract has not tested — the shared defect is filed separately.
+    """
+    text = str(value).strip()
+    if text[:1] in ('"', "'"):
+        return text.strip("\"'")
+    cut = text.find(" #")
+    if cut != -1:
+        text = text[:cut]
+    return text.strip().strip("\"'")
+
+
+def _normalized(frontmatter: dict) -> dict:
+    """Every scalar comparable, so the shared predicates get clean input."""
+    return {key: _scalar(value) for key, value in frontmatter.items()}
+
+
+def _owns(frontmatter: dict, slug: str) -> bool:
+    """Owned by this agent, or by any GENERATION of this agent.
+
+    Records carry both shapes — `owner: argus` and `owner: argus-a123` — and
+    the founder's board matches by prefix for exactly that reason. An exact
+    match alone missed every generation-stamped record: 10 of the 13 the first
+    cut of this function was short.
+    """
+    slug = slug.lower()
+    for field_name in ("assigned_to", "owner"):
+        value = _scalar(frontmatter.get(field_name, "")).lower()
+        if value == slug or value.startswith(slug + "-"):
+            return True
+    return False
+
+
+def open_work(root: Path, slug: str) -> dict:
+    """This agent's open work, read from the records themselves.
+
+    WHY NOT THE ORIENT PACKET, which computes a better version of this: it
+    depends on the composed index, the viewer projection and an index write
+    lock. Every one of those is a thing that can be broken at the moment
+    recovery is needed, and a recovery tool that fails when the Studio is
+    unhealthy has inverted its own purpose. Orient stays the right answer at
+    boot; this is the floor underneath it.
+
+    WHY THE INDEX IS NOT USED AT ALL, not even to narrow, and this was
+    MEASURED rather than reasoned: the first cut of this function used
+    `00-index.jsonl` to pick candidates and then asserted each from its own
+    frontmatter, which looked like a faithful reading of the boot rule
+    (derived reads FIND, frontmatter ASSERTS). It is not. A record the index
+    does not know is yours is never asserted at all, so the narrowing decides
+    the answer it was supposed to only speed up. On this Studio, 2026-09-19:
+    1,117 index rows name argus against 1,503 source files that do — 487
+    records whose own frontmatter names the owner are invisible to it.
+    Recovery reported 100 open items where the founder's board reported 113.
+
+    The whole walk costs 1.05 s over 5,848 files. Under-reporting a compacted
+    agent's own open work to save one second is not a trade this contract is
+    allowed to make, so the index path is gone rather than fixed.
+
+    The open/closed predicate is `lib.open_work.is_open` — the one declared
+    source for it (f0154d5d9753). A second copy of that status set here is the
+    defect that module was filed against.
+    """
+    result: dict[str, Any] = {
+        "status": "unavailable",
+        "why": None,
+        "finder": None,
+        "items": [],
+        "total": 0,
+        # TWO questions, two fields — metis-g141 as non-author, 2026-09-19.
+        # One `truncated` flag answered both, and a reader seeing 40 items
+        # beside `truncated: False` reads "this is all of them" when it means
+        # "the scan was not capped". A reader that cannot tell two states
+        # apart is the crew pin f015a7546c60, here in a field name.
+        "scan_capped": False,    # the WALK stopped early: `total` is a floor
+        "items_capped": False,   # the LIST is shorter than `total`, which is exact
+        "scanned": 0,
+    }
+    files_dir = root / "vault" / "files"
+    if not files_dir.is_dir():
+        result["why"] = "no vault/files/ — this Studio has no governed records to read"
+        return result
+
+    try:
+        from lib.open_work import is_open  # the one declared predicate
+    except Exception as exc:  # noqa: BLE001
+        result["why"] = f"lib.open_work unavailable ({exc}); refusing to hand-roll the predicate"
+        return result
+
+    work_types = board_work_types(root)
+    if work_types is None:
+        # Deliberately NOT a fallback literal. Three sets answering "what
+        # counts as work" already exist in this Studio (see board_work_types);
+        # a private fourth one inside a recovery tool is how the count that
+        # reaches a compacted agent silently stops matching the board its
+        # principal is reading. Unavailable-and-named is the contract.
+        result["why"] = ("the work-type set could not be loaded from "
+                         "tropo-studio-status.py; open work is not reported "
+                         "rather than reported against a private copy of the set")
+        return result
+    result["work_types"] = sorted(work_types)
+
+    result["finder"] = "source walk over vault/files (the index is not consulted; see docstring)"
+    sources = sorted(files_dir.glob("*.md"))
+    result["scanned"] = len(sources)
+    if len(sources) > OPEN_WORK_SCAN_CAP:
+        result["scan_capped"] = True
+        sources = sources[:OPEN_WORK_SCAN_CAP]
+
+    items = []
+    for path in sources:
+        try:
+            frontmatter = _normalized(_frontmatter(path))
+        except OSError:
+            continue
+        if not frontmatter or not _owns(frontmatter, slug):
+            continue
+        if frontmatter.get("type", "").lower() not in work_types:
+            continue
+        if not is_open(frontmatter):
+            continue
+        items.append({
+            "uid": frontmatter.get("uid", ""),
+            "type": frontmatter.get("type", ""),
+            "status": frontmatter.get("status", ""),
+            "state": frontmatter.get("state", ""),
+            "title": str(frontmatter.get("title", ""))[:110],
+            "path": str(path.relative_to(root)),
+        })
+    result["total"] = len(items)
+    result["items"] = items[:OPEN_WORK_RETURN_CAP]
+    result["items_capped"] = len(items) > OPEN_WORK_RETURN_CAP
+    result["status"] = "read"
+    # The two caps are reported separately because they mean opposite things
+    # about `total`: a capped LIST leaves the total exact, a capped SCAN makes
+    # it a floor. Both can be true at once, so both are said.
+    reasons = []
+    if result["items_capped"]:
+        reasons.append(f"{len(items)} open records; the first {OPEN_WORK_RETURN_CAP} "
+                       f"are listed and the total is EXACT")
+    if result["scan_capped"]:
+        reasons.append(f"scan capped at {OPEN_WORK_SCAN_CAP} of {result['scanned']} "
+                       f"files — this list is INCOMPLETE and the total is a FLOOR")
+    if reasons:
+        result["why"] = "; ".join(reasons)
+    return result
+
+
+def pipeline_position(root: Path, slug: str, generation: str) -> dict:
+    """Which pipeline run this agent last acted on, and at which step.
+
+    Delegates to tropo-precompact-snapshot.py's `current_pipeline_work`, loaded
+    lazily rather than reimplemented. That tool already got this right and its
+    docstring carries the bound and the caveats; a second implementation here
+    is the one-fact-two-readers family this Studio measures as its most
+    expensive. Lazy, not module-level, because the snapshot tool loads THIS
+    module for its own pure functions — importing eagerly in both directions
+    is a cycle.
+    """
+    result: dict[str, Any] = {"status": "unavailable", "why": None, "run": None}
+    tool = _tool(root, "tropo-precompact-snapshot.py")
+    if not tool.is_file():
+        result["why"] = f"{tool.name} not found; pipeline position not derivable"
+        return result
+    try:
+        spec = importlib.util.spec_from_file_location(
+            "precompact_snapshot_for_recovery", tool)
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = module
+        spec.loader.exec_module(module)
+        work = module.current_pipeline_work(root, slug, generation)
+    except Exception as exc:  # noqa: BLE001 — a degraded section, never a failed recovery
+        result["why"] = f"pipeline scan failed: {exc}"[:300]
+        return result
+    result["status"] = "read" if work.get("resolved") else "read-empty"
+    result["run"] = work
+    if not work.get("resolved"):
+        result["why"] = work.get("note")
+    return result
+
+
+def recent_decisions(root: Path, slug: str, identity: dict) -> dict:
+    """What this agent said on the bus recently — its own emissions, not its inbox.
+
+    DELIBERATELY READS ALREADY-SEEN HISTORY. The spec's Implementation
+    Contract item 3: a drained inbox is not an idle agent, and the message
+    cursor is not the boundary of what is worth recovering. An agent that
+    drained everything before compacting has a cursor that says nothing and a
+    history that says everything. Reading only the unseen tail would return
+    cleanly and look like an answer, which is the case most likely to be got
+    wrong.
+
+    HONEST LIMIT, and it is named in the output rather than papered over: until
+    its sibling contract f0152aba5a10 lands, an event does not carry the work
+    it is about. So this returns what was SAID and cannot reliably return what
+    it was said ABOUT. metis-g139 ruled the degrade (open item 1): degrade, and
+    say so. This does.
+    """
+    result: dict[str, Any] = {
+        "status": "unavailable",
+        "why": None,
+        "items": [],
+        "work_reference": {
+            "available": False,
+            "why": "events do not yet name the work they are about; that is "
+                   "sibling contract f0152aba5a10, unbuilt. These rows are "
+                   "what was SAID, not what it was said ABOUT.",
+        },
+    }
+    party = identity.get("party_uid")
+    streams = root / "vault" / "events" / "streams"
+    if not streams.is_dir():
+        result["why"] = "no vault/events/streams/ — no bus history on this machine"
+        return result
+    if not party:
+        result["why"] = "party uid unresolved; cannot tell this agent's emissions from anyone's"
+        return result
+    rows: list = []
+    try:
+        for stream in sorted(streams.glob("*.jsonl")):
+            try:
+                lines = stream.read_text(encoding="utf-8", errors="replace").splitlines()
+            except OSError:
+                continue
+            for line in lines[-400:]:
+                try:
+                    event = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                # FIELD NAMES ARE READ FROM THE SCHEMA, NOT GUESSED. The bus
+                # writes CloudEvents: the emitter is `source_uid` and the clock
+                # is `time`. The first cut of this function read `data.from`
+                # and `ts`/`at`, which exist nowhere in the envelope — so every
+                # row sorted on an empty string and the "recent" five were
+                # whatever happened to sit at the tail of file order. It
+                # returned rows from four months earlier and looked right.
+                # That is this spec's own named risk (a recovery that fills
+                # gaps plausibly) reproduced inside the cure for it.
+                origin = str(event.get("source_uid") or "")
+                source = str(event.get("source") or "")
+                if origin != party and f"/agents/{slug.lower()}" != source.lower():
+                    continue
+                data = event.get("data")
+                if isinstance(data, str):
+                    # Some rows carry `data` as a repr string rather than an
+                    # object. Recovering a headline from it is not worth a
+                    # parser; the row still counts and says so.
+                    headline = data[:140]
+                else:
+                    data = data or {}
+                    headline = str(data.get("headline") or data.get("subject") or "")[:140]
+                stamp = str(event.get("time") or "")
+                if not stamp:
+                    continue
+                rows.append({
+                    "id": event.get("id", ""),
+                    "at": stamp,
+                    "type": event.get("type", ""),
+                    "headline": headline,
+                })
+    except OSError as exc:
+        result["why"] = f"stream read failed: {exc}"[:200]
+        return result
+    rows.sort(key=lambda r: r.get("at") or "", reverse=True)
+    result["items"] = rows[:RECENT_DECISION_CAP]
+    result["status"] = "read" if rows else "read-empty"
+    if not rows:
+        result["why"] = "no emissions found for this party in the scanned stream tails"
+    return result
+
+
+WORKING_TODO_CAP = 25
+
+
+def working_todo(root: Path, slug: str = "") -> dict:
+    """The working to-do list — the state most worth recovering, now READABLE.
+
+    §Current State item 5 said the working to-do an agent keeps mid-session is
+    harness-private, so it dies at compaction and the Studio has never been able
+    to see it — "the single largest known gap in recovery", named rather than
+    silently empty. Its Studio home was the list capsule, and this function's own
+    refusal named it as `unbuilt`.
+
+    IT IS BUILT. Capsule `f0153dc39b04`, dev-spec `f0152f241971`, ten criteria,
+    `list_kind: working` and `working_list()` as the lookup. So the refusal is now
+    the stale half of a declared-but-not-wired pair, and this is the wiring.
+
+    THE THREE OUTCOMES ARE CARRIED THROUGH, NOT FLATTENED, because collapsing them
+    is the exact defect `working_list` was shaped to prevent (`f0156ff72bc9`):
+
+      found      — here is what you were doing. AVAILABLE; the gap is closed.
+      absent     — you own no working list. Still a NAMED GAP, because the
+                   Studio genuinely cannot tell you what you were doing; the
+                   difference is that now it also names the cure.
+      unreadable — the list is right there with your work in it and a line is
+                   corrupt. Also a gap, and it must never read like `absent`:
+                   an agent told "absent" makes a SECOND working list beside the
+                   one holding everything they were doing.
+
+    ABSENT AND UNREADABLE ARE BOTH `unavailable` AND THAT IS NOT A COLLAPSE.
+    `f0156ff72bc9`'s rule is that they must never PRINT ALIKE, and they do not:
+    different `outcome`, and `why` lines that say opposite things — one tells you
+    to create a list, the other tells you not to. Bucketing them together is what
+    keeps Implementation Contract item 5 honest, which is that a source which
+    cannot answer is NAMED. What changed today is that a source which CAN answer
+    now does.
+
+    A RECOVERY TOOL MAY NOT FAIL TO BOOT. Mike's standing rule, verbatim: "I NEVER
+    EVER want to see my agents telling me they are failing to boot." So the import
+    is defensive and every failure becomes a NAMED unavailable — never a traceback
+    on the one path an agent reaches when it has already lost its context.
+    """
+    if not slug:
+        return {"status": "unavailable", "items": [],
+                "why": "no agent slug was resolved, so no working list could be "
+                       "looked up"}
+    try:
+        sys.path.insert(0, str(Path(root) / "vault" / "tools"))
+        from lib import list_rows  # noqa: PLC0415
+        result = list_rows.working_list(Path(root), slug)
+    except Exception as exc:  # noqa: BLE001 — see the docstring: never raise here
+        return {"status": "unavailable", "items": [],
+                "why": f"the working-list reader could not be used "
+                       f"({type(exc).__name__}: {exc}); the list substrate may be "
+                       f"missing from this checkout"[:300]}
+
+    outcome = result.get("outcome")
+    if outcome == "absent":
+        return {
+            "status": "unavailable", "outcome": "absent", "uid": None, "items": [],
+            "why": f"{slug} owns no working list, so what {slug} was doing is not "
+                   f"recorded anywhere the Studio can read. The cure is one "
+                   f"command: `python3 vault/tools/tropo-list.py new --title "
+                   f"\"{slug} — working to-do\" --as {slug} --kind working`, and "
+                   f"the next compaction recovers it.",
+        }
+    if outcome == "unreadable":
+        return {
+            "status": "unavailable", "outcome": "unreadable",
+            "uid": result.get("uid"), "items": [],
+            "why": f"{slug}'s working list {result.get('uid')} EXISTS and could not "
+                   f"be read ({result.get('reason')}). Do not create a second one — "
+                   f"your rows are in that file; repair it.",
+        }
+
+    # A row with NO `item_status` counts as OPEN, deliberately. `item_status` is
+    # optional by the capsule and `add` does not stamp one, so "unstated" is the
+    # normal state of a just-added row — found by adding seven real rows and
+    # watching every one come back with no status. Erring the other way would
+    # hide work an agent had just written down, which is the whole failure this
+    # source exists to prevent.
+    rows = result.get("rows") or []
+    finished = {"done", "dropped"}
+    open_rows = [r for r in rows if str(r.get("item_status") or "") not in finished]
+    try:
+        open_rows = list_rows.order_rows(open_rows, "item_rank")
+    except Exception:  # noqa: BLE001 — ordering is a nicety, never a failure
+        pass
+    items = [
+        {k: v for k, v in (
+            ("item_id", r.get("item_id")),
+            ("item_rank", r.get("item_rank")),
+            ("item_status", r.get("item_status")),
+            ("item_text", str(r.get("item_text") or "")[:220]),
+            ("item_record", r.get("item_record")),
+        ) if v is not None}
+        for r in open_rows[:WORKING_TODO_CAP]
+    ]
+    return {
+        "status": "read" if items else "read-empty",
+        "outcome": "found",
+        "uid": result.get("uid"),
+        "items": items,
+        "open_count": len(open_rows),
+        "total_rows": len(rows),
+        "why": "" if items else
+               f"{slug}'s working list {result.get('uid')} has {len(rows)} row(s) "
+               f"and none of them are open — the finished ones are still there.",
+    }
+
+
+def working_position(root: Path, slug: str, identity: dict, generation: str) -> dict:
+    """Assemble the four sources and declare, per source, which one answered.
+
+    The `unavailable` list is the contract's whole point (Implementation
+    Contract item 5). It is a first-class field, not a footnote, because the
+    agent reading it cannot detect a gap that is not named.
+    """
+    work = open_work(root, slug)
+    pipeline = pipeline_position(root, slug, generation)
+    decisions = recent_decisions(root, slug, identity)
+    todo = working_todo(root, slug)
+    sections = {
+        "open_work": work,
+        "pipeline": pipeline,
+        "recent_decisions": decisions,
+        "working_todo": todo,
+    }
+    unavailable = [
+        {"source": name, "why": section.get("why")}
+        for name, section in sections.items()
+        if section.get("status") == "unavailable"
+    ]
+    return {
+        **sections,
+        "unavailable": unavailable,
+        # Asserted explicitly so a test can hold it: none of the above is read
+        # from the inbox cursor. A drained inbox must never read as an idle
+        # agent, and the way to keep that true is to not source position from
+        # the cursor at all.
+        "derived_from_inbox_cursor": False,
+        "sources_read": [name for name, section in sections.items()
+                         if section.get("status", "").startswith("read")],
+    }
+
+
+# --------------------------------------------------------------------------- #
 # The gesture                                                                   #
 # --------------------------------------------------------------------------- #
 
@@ -1182,6 +1817,25 @@ def continue_session(root: Path, slug: str, generation=None, activation_run=None
             same_generation=identity["identity_basis"] == "observed-session-binding",
         )
         packet.snapshot = snapshot
+        # AC3: decide the capture state from the attempt record, not from the
+        # snapshot's absence. Absence is reported, never inferred.
+        packet.snapshot_state = snapshot_state(
+            snapshot, read_attempt_record(root, slug, identity))
+        # The locker's addition, folded under AC3's family: this command reads
+        # like a read and leaves a permanent journal row. Say so in its own
+        # output rather than letting --help's "never claims re-anchored" be
+        # taken to mean "writes nothing" — which is what argus-a185 took it to
+        # mean, producing a continuation directory for a session that was
+        # never compacted.
+        packet.wrote = [{
+            "path": str(journal_path(root, slug, generation, activation).parent
+                        .relative_to(root)),
+            "what": "a continuation journal for this run",
+            "why": "it is the durable spool --attest picks up; a crash after "
+                   "the drain must not be able to hide a message already "
+                   "marked seen",
+            "lineage": "untouched",
+        }]
         packet.git = prepared_git
         journal["phases"].append("git")
         save_journal(root, slug, generation, journal, activation)
@@ -1195,6 +1849,11 @@ def continue_session(root: Path, slug: str, generation=None, activation_run=None
 
         packet.recent_commits = recent_commits(root, slug, generation)
         packet.identity = identity_card(root, slug, identity)
+        # AC1: "what was I doing", from the Studio's own records. Derived AFTER
+        # the identity card because it needs the resolved party uid, and
+        # deliberately NOT from the events cursor (AC2, case one).
+        packet.working_position = working_position(
+            root, slug, packet.identity, generation)
         packet.read_list, packet.not_to_read = derive_read_list(
             root, slug, identity, packet.identity
         )
@@ -1236,6 +1895,82 @@ def continue_session(root: Path, slug: str, generation=None, activation_run=None
         lifecycle.__exit__(None, None, None)
 
 
+RECOVERY_PACKET_NAME = "recovery-packet.json"
+RECOVERY_PACKET_FIRST = "recovery-packet-first.json"
+
+
+def save_recovery_packet(root: Path, packet: "Packet") -> list[dict]:
+    """Write the recovery packet to the activation run, on EVERY run, no flag.
+
+    metis-g142's finding, scoring AC6 of `f015cdfd8a8a` on my own real
+    trigger:auto compaction this morning: *"AC6 says the agent 'records the
+    packet' and a non-author scores THAT PACKET. There is no packet. G141's
+    letter briefed him to save it with --json... A BRIEFING IS NOT A MECHANISM:
+    he was told in writing and the step still did not happen, because nothing in
+    the continue path requires the packet. Declared-but-not-wired, inside the
+    acceptance criterion of the member meant to cure it."*
+
+    She was right, and she is describing me. Her recommendation, verbatim:
+    *"Either the continue path writes the packet by default, or AC6 names the
+    attestation and says what it must contain. Control either way: run a
+    continue and require the packet to exist with nobody told to save it."*
+    This is the first branch, and that control is the test.
+
+    TWO FILES, BECAUSE THEY ANSWER DIFFERENT QUESTIONS. `recovery-packet.json`
+    is the latest and is overwritten every run. `recovery-packet-first.json` is
+    written ONCE and never again — it is what the agent knew at its FIRST
+    recovery, which is the only packet AC6's question is really about, and a
+    later run must not be able to quietly improve it.
+
+    IT NEVER RAISES. This runs on the one command an agent reaches after it has
+    already lost its context, and Mike's rule is standing: "I NEVER EVER want to
+    see my agents telling me they are failing to boot." A packet that cannot be
+    written is reported in the run's own output, never as a traceback.
+    """
+    try:
+        run = (getattr(packet, "activation_run", None) or {}).get("path")
+        if not run:
+            return [{"path": "", "what": "recovery packet NOT written",
+                     "why": "no activation run resolved, so there is nowhere it "
+                            "belongs", "lineage": "untouched"}]
+        folder = Path(root) / run / "continuation"
+        folder.mkdir(parents=True, exist_ok=True)
+        latest = folder / RECOVERY_PACKET_NAME
+        first = folder / RECOVERY_PACKET_FIRST
+        write_first = not first.exists()
+
+        # The rows go onto the packet BEFORE it is serialized, so the file on
+        # disk names itself and is byte-identical to what --json prints. A
+        # packet that does not mention the artifact it IS would be one more
+        # record disagreeing with its own world.
+        wrote = [{
+            "path": str(latest.relative_to(root)),
+            "what": "the recovery packet, written by the tool on every run",
+            "why": "AC6 of f015cdfd8a8a scores THIS artifact, and a briefing to "
+                   "save it by hand is not a mechanism (metis-g142)",
+            "lineage": "untouched",
+        }]
+        if write_first:
+            wrote.append({
+                "path": str(first.relative_to(root)),
+                "what": "what this agent knew at its FIRST recovery",
+                "why": "create-only: a later run must not be able to quietly "
+                       "improve the packet AC6 is asking about",
+                "lineage": "untouched",
+            })
+        packet.wrote = list(getattr(packet, "wrote", None) or []) + wrote
+
+        body = json.dumps(packet.to_dict(), indent=2, sort_keys=True)
+        latest.write_text(body, encoding="utf-8")
+        if write_first:
+            first.write_text(body, encoding="utf-8")
+        return []
+    except Exception as exc:  # noqa: BLE001 — see the docstring: never raise here
+        return [{"path": "", "what": "recovery packet NOT written",
+                 "why": f"{type(exc).__name__}: {exc}"[:200],
+                 "lineage": "untouched"}]
+
+
 def render_human(packet: Packet) -> str:
     git = packet.git
     ident = packet.identity or {}
@@ -1261,6 +1996,9 @@ def render_human(packet: Packet) -> str:
         lines.append("  (the delta between this and the fresh state below is yours to read)")
     else:
         lines.append(f"  {snap.get('reason', 'absent')} — {snap.get('path', '')}")
+    state = packet.snapshot_state or {}
+    if state:
+        lines.append(f"  capture state: {state.get('state')} — {state.get('why')}")
     if snap.get('legacy_context'):
         lines.append(f"  Historical snapshot (unbound; not caller identity): {snap['legacy_context']['path']}")
     lines += [
@@ -1311,6 +2049,84 @@ def render_human(packet: Packet) -> str:
             f"                 {commit['sha']} [{commit['ownership']}] {commit['subject']}"
         )
     lines.append("")
+    position = packet.working_position or {}
+    if position:
+        work = position.get("open_work") or {}
+        pipeline = position.get("pipeline") or {}
+        decisions = position.get("recent_decisions") or {}
+        todo = position.get("working_todo") or {}
+        lines.append("WORKING POSITION — what you were doing (sourced, never inferred):")
+
+        # The working to-do goes FIRST and is never elided. It is the only source
+        # here written BY the agent ABOUT the agent's own next move; the other
+        # three are inferred from the substrate. It was captured into the recovery
+        # packet from the day it was wired and never rendered, so it reached a JSON
+        # file nobody reads at boot and not the screen — and because the only line
+        # that mentioned it was the `unavailable` loop below, a list that FAILED
+        # printed and a list that WORKED stayed silent. Exactly inverted, and the
+        # feature's whole purpose ("the single largest known gap in recovery")
+        # was invisible whenever it was working. Found the hard way: I compacted,
+        # read this report, and got my own notes from the harness instead of from
+        # here, where row r31 said READ FIRST AFTER COMPACT. [talos-t87, 2026-09-20]
+        todo_read = todo.get("status", "").startswith("read")
+        items = todo.get("items") or []
+        if todo_read and not items:
+            # FOUND-BUT-EMPTY is its own outcome and must not wear the found
+            # sentence with a zero in it ("0 row(s) — YOUR OWN WORDS about your
+            # next move" reads like a defect). The list answered; it is simply
+            # empty, and that is a different world from "no list" and from
+            # "unreadable". Same rule as f0156ff72bc9, one layer down: the three
+            # must not print alike, and neither must the fourth.
+            lines.append("  working to-do: your list is present and EMPTY — you recorded "
+                         "nothing before compacting. Nothing was lost; there was nothing "
+                         "to lose.")
+        elif todo_read:
+            # "in the list's own order" and not "newest last": the rows come back
+            # ordered by `item_rank`, which is the list's ordering and not a
+            # timestamp — r4 can legitimately follow r31. Labelling it chronological
+            # would be an unverified claim about ordering printed as a fact.
+            lines.append(f"  working to-do: {len(items)} row(s) — YOUR OWN WORDS about your "
+                         f"next move, in the list's own order (item_rank); last {min(len(items), 6)} shown")
+            for item in items[-6:]:
+                rec = f" [{item['item_record']}]" if item.get("item_record") else ""
+                lines.append(f"                 {item.get('item_id')}{rec} "
+                             f"{item.get('item_text')}")
+        else:
+            lines.append(f"  working to-do: UNAVAILABLE — {todo.get('why')}")
+
+        if work.get("status") == "read":
+            lines.append(f"  open work:     {work.get('total', 0)} record(s) "
+                         f"[{work.get('finder')}]")
+            for item in (work.get("items") or [])[:8]:
+                lines.append(f"                 {item.get('uid')} {item.get('type')}/"
+                             f"{item.get('status')} — {item.get('title')}")
+            if work.get("why"):
+                lines.append(f"                 ({work['why']})")
+        else:
+            lines.append(f"  open work:     UNAVAILABLE — {work.get('why')}")
+        run = (pipeline.get("run") or {})
+        if pipeline.get("status") == "read":
+            lines.append(f"  pipeline:      {run.get('run_folder')} "
+                         f"step={run.get('current_step')} "
+                         f"(last acted {run.get('last_actor_event_ts')})")
+        else:
+            lines.append(f"  pipeline:      none found — {pipeline.get('why')}")
+        if decisions.get("status", "").startswith("read"):
+            lines.append(f"  you last said ({len(decisions.get('items') or [])} on the bus, "
+                         f"already-seen history included deliberately):")
+            for item in (decisions.get("items") or [])[:5]:
+                lines.append(f"                 {item.get('at')} {item.get('headline')}")
+        else:
+            lines.append(f"  recent bus:    UNAVAILABLE — {decisions.get('why')}")
+        for gap in position.get("unavailable") or []:
+            lines.append(f"  UNAVAILABLE:   {gap.get('source')} — {gap.get('why')}")
+        lines.append("")
+    if packet.wrote:
+        lines.append("THIS RUN WROTE (a read-shaped command that leaves a record says so):")
+        for written in packet.wrote:
+            lines.append(f"  {written.get('path')} — {written.get('what')}")
+            lines.append(f"           ({written.get('why')}; lineage {written.get('lineage')})")
+        lines.append("")
     lines.append("READ LIST — these specific files, in order (then attest):")
     for item in packet.read_list:
         label = 'read' if item.get('present', True) else 'unavailable'
@@ -1393,6 +2209,25 @@ def main(argv: Optional[list] = None) -> int:
         else:
             print(f"REFUSED: {exc}", file=sys.stderr)
         return 2
+
+    # EVERY path, both --attest and the plain run, and deliberately NOT behind
+    # --json: a flag the agent has to remember is the briefing metis-g142's
+    # finding says does not work. The packet is appended to `wrote` first so the
+    # run's own "THIS RUN WROTE" section names it.
+    # `save_recovery_packet` appends its own rows to `packet.wrote` before it
+    # serializes, so the file on disk names itself; anything it RETURNS is a
+    # failure row, which still has to reach the agent's eyes.
+    #
+    # DO NOT "SIMPLIFY" THIS BACK TO `packet.wrote = (packet.wrote or []) +
+    # save_recovery_packet(...)`. That is what it said, and Python evaluates the
+    # left operand FIRST: the one-row list is captured, the call then appends two
+    # rows to packet.wrote, and the assignment overwrites all of it with the
+    # stale capture. The file on disk listed three artifacts while the agent's
+    # own screen listed one — two readers of one fact with only one updated, in
+    # the very tool that exists to tell an agent the truth about its own state.
+    failures = save_recovery_packet(root, packet)
+    if failures:
+        packet.wrote = list(getattr(packet, "wrote", None) or []) + failures
 
     if args.json:
         print(json.dumps(packet.to_dict(), indent=2, sort_keys=True))

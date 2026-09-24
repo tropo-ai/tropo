@@ -1,6 +1,16 @@
 #!/usr/bin/env python3
 """v1.91 S2 AC4 (3fb41c99) — ONE receipt shape for the four instruments.
 
+[2026-09-20, f015578a82ba: the freeze tool, the CONSUMER half of this file's
+producer-and-consumer-run-together design, was deleted whole with the old release path.
+Three cases lost their freeze leg and kept their claim about the WRITER, which is kept
+engine code. The same writer's receipts are still read back by a real consumer in
+`f1_s7_cases` Case B (the composed studio's `executed` phase calls this same writer, and
+the engine's projection then reads those rows as NODE_EXECUTED), so the pairing this
+file was built to force is not left wholly unguarded. It IS narrower than it was: no
+kept test hands real-writer rows to the library gate `assert_ready_to_freeze`.
+The account below is left as it was written.]
+
 Argus A155's scope ruling (2026-08-23), correcting his own first read: this
 is not a new AC or a v1.92 candidate. AC4's own locked behaviour clause
 names both shapes verbatim -- "v1.90 required both a verification_receipt
@@ -56,7 +66,6 @@ def _load(name: str, filename: str):
 
 runtime = _load("ac4_runtime", "9e7003b1.py")
 release_verify = _load("ac4_release_verify", "lib/release_verify.py")
-freeze = _load("ac4_freeze", "tropo-freeze-release-candidate.py")
 
 RUN = "934436ca"
 
@@ -95,8 +104,9 @@ class ProductionDoorReceiptShapeTests(unittest.TestCase):
             written.append((step_uid, wrote))
         return written
 
-    def test_the_real_writer_and_the_real_freeze_gate_agree(self):
-        """The production door, closed: write four real receipts, freeze."""
+    def test_the_real_writer_uses_the_one_declared_shape(self):
+        """Write four real receipts through the production writer; read what it wrote.
+        (Until 2026-09-20 this case then handed them to the freeze tool; see the header.)"""
         for step_uid, wrote in self._write_all_four_receipts():
             self.assertTrue(wrote, f"emit_release_verification_receipt did not "
                                    f"write for step {step_uid}")
@@ -118,13 +128,6 @@ class ProductionDoorReceiptShapeTests(unittest.TestCase):
                 "the receipt still carries package_sha256 -- the pre-unification "
                 "field survived",
             )
-
-        # The real freeze tool, on exactly the receipts the real writer
-        # produced -- no fixture stands between them.
-        payload, refusal = freeze.decide(self.tmp, self.candidate)
-        self.assertIsNone(refusal, f"freeze refused against real receipts: {refusal!r}")
-        self.assertEqual(payload["verdict"], "pass")
-        self.assertEqual(len(payload["instrument_receipts"]), 4)
 
     def test_the_writer_refuses_before_any_candidate_exists(self):
         """No active candidate, no receipt -- the honest refusal, not a crash."""
@@ -149,17 +152,13 @@ class ProductionDoorReceiptShapeTests(unittest.TestCase):
             "a non-release pipeline run still got a receipt written",
         )
 
-    def test_a_failing_instrument_still_writes_and_still_blocks_the_freeze(self):
+    def test_a_failing_instrument_still_writes(self):
         instruments = sorted(release_verify.INSTRUMENT_NODES.values())
         for step_uid in instruments[:-1]:
             self.assertTrue(runtime.emit_release_verification_receipt(
                 self.tmp, self.pr, step_uid, "sa.test-harness", "pass"))
         self.assertTrue(runtime.emit_release_verification_receipt(
             self.tmp, self.pr, instruments[-1], "sa.test-harness", "fail"))
-
-        payload, refusal = freeze.decide(self.tmp, self.candidate)
-        self.assertIsNotNone(refusal)
-        self.assertEqual(payload["verdict"], "fail")
 
     # --- Authorized skips (Mike-ruled 2026-09-09) --------------------------
 
@@ -170,8 +169,8 @@ class ProductionDoorReceiptShapeTests(unittest.TestCase):
         return [r for r in self._rows()
                 if (r.get("data") or {}).get("verdict") == "skipped"]
 
-    def test_the_real_writer_writes_an_excusal_and_the_real_freeze_discloses_it(self):
-        """Three real passes plus the founder's real excusal earn the freeze, loudly."""
+    def test_the_real_writer_writes_an_excusal(self):
+        """Three real passes plus the founder's real excusal, written by the real writer."""
         harness = release_verify.INSTRUMENT_NODES["release-harness"]
         for step_uid in sorted(release_verify.INSTRUMENT_NODES.values()):
             if step_uid != harness:
@@ -183,11 +182,6 @@ class ProductionDoorReceiptShapeTests(unittest.TestCase):
         skipped = self._skipped_receipts()
         self.assertEqual(len(skipped), 1)
         self.assertEqual(skipped[0]["data"]["authorized_by"], "mike-maziarz")
-        payload, refusal = freeze.decide(self.tmp, self.candidate)
-        self.assertIsNone(refusal, f"freeze refused a signed excusal: {refusal!r}")
-        self.assertEqual(payload["verdict"], "pass")
-        self.assertEqual(len(payload["excused_instruments"]), 1)
-        self.assertIn("mike-maziarz", payload["excused_instruments"][0])
 
     def test_the_writer_refuses_an_excusal_nobody_signed(self):
         harness = release_verify.INSTRUMENT_NODES["release-harness"]

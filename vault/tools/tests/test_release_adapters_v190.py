@@ -327,7 +327,7 @@ class FireIntegrationTests(unittest.TestCase):
         run_folder.mkdir(parents=True)
 
         def _fixture_scorecard_producer(fired_version: str) -> None:
-            """Stands in for tropo-release.py::_write_real_fire_scorecard."""
+            """Stands in for the release facade's _write_real_fire_scorecard (that tool is deleted)."""
             if invalid_scorecard:
                 # Exactly the shape a real fire produced before this cycle: a
                 # card naming no release, with a null required timestamp. Valid

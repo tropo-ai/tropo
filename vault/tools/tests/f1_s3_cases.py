@@ -246,7 +246,7 @@ class ClaimSelectionLockCases:
             "status: specify", "state: active", "release_version: 9.9.9",
             "capsule_version: '1.10'",
             "capabilities_touched:", "  - cap00001",
-            "kernel_substrate_touched:", "  - vault/tools/tropo-release.py",
+            "kernel_substrate_touched:", "  - vault/tools/tropo-publish-release.py",
             "foundation:", "  - fnd00001",
             "ratchet_targets:", "  mike_gestures_max: 3",
             "hub_summaries:", "  8dd772a0: test hub summary",

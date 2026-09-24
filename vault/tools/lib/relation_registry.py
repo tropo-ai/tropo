@@ -65,6 +65,19 @@ SCALAR_RELATION_HOMES: Final = MappingProxyType({
 })
 # Explicit historical fields are readable claims, never registered C0 names.
 HISTORICAL_RELATION_FIELDS: Final = ("validated_by", "validates")
+# SCOPE: this table documents ONLY the five predicates the v1.100 vocabulary work
+# added (implements, implemented_by, completion_record, cites_evidence,
+# blocked_by). It is a changelog for those five, NOT a definition table for all
+# seventeen registered predicates. **An absent key therefore means "not one of
+# the new five", never "undefined"** — read SCALAR_RELATION_HOMES above for
+# storage semantics instead: a predicate WITH a scalar home is stored, a
+# predicate WITHOUT one is derived on read (which is why implemented_by, absent
+# from that mapping, says so in its meaning here).
+#
+# Named because the absence cost a blocking question on 2026-09-19: supersedes
+# and superseded_by have no entry here, which read as "undefined" when it meant
+# "out of this table's scope" — one output produced by two states, with nothing
+# saying which. [talos-t85, at argus-a184's suggestion in his last ruling]
 RELATION_MEANINGS: Final = MappingProxyType({
     "implements": "Explicit implementation commitment; does not assert built.",
     "implemented_by": "Inverse implementation commitment, derived on read.",

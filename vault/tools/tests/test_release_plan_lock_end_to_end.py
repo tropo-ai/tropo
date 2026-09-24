@@ -152,9 +152,17 @@ class ReleaseLockEndToEnd(unittest.TestCase):
         self._write(rl.RELEASE_PIPELINE_UID, _entry(
             rl.RELEASE_PIPELINE_UID, type="pipeline", title="release-pipeline",
             status="active", version="1.0.0", children="\n  - 57e90001"))
+        # `verification_class: false` is DECLARED as of f015aee4cdd5 item 2
+        # (talos-t87, 2026-09-19). This seed node declared neither
+        # verification_class nor exit_criteria and relied on the producer's old
+        # default (False) to stay out of B2's ship/close-step selector. With the
+        # one default now True it became a gate with no criteria, and bootstrap
+        # refused: "ship/close steps have empty exit_criteria (v1.62 B2)".
+        # False preserves exactly what this suite has always exercised.
         self._write("57e90001", _entry("57e90001", type="pipeline",
                                        subtype="workflow-node", title="assemble",
-                                       status="active"))
+                                       status="active",
+                                       verification_class="false"))
 
         for n, (spec, act, run, rep, ev) in enumerate([
             ("5ec00001", "ac700001", "0bb00001", "0ef00001", "e0000001"),
@@ -183,7 +191,7 @@ class ReleaseLockEndToEnd(unittest.TestCase):
             "uid: b1a00001", "type: release-plan", "title: test release plan",
             "status: specify", "state: active", "release_version: 9.9.9",
             "capabilities_touched:", "  - cap00001",
-            "kernel_substrate_touched:", "  - vault/tools/tropo-release.py",
+            "kernel_substrate_touched:", "  - vault/tools/tropo-publish-release.py",
             "foundation:", "  - fnd00001",
             "ratchet_targets:", "  mike_gestures_max: 3",
             "hub_summaries:", "  8dd772a0: test hub summary",

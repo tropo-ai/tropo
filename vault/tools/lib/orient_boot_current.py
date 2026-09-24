@@ -15,12 +15,39 @@ from datetime import datetime, timezone
 
 from lib import boot_identity, lifecycle_target, memory_surfaces, index_surfaces
 from lib import orient_context as oc, viewer_projection as vp, orient_usage
+from lib import open_work  # the one answer to "is this open work?" (f0154d5d9753); no private status set here
+from lib import work_item_types as wit  # the one answer to "what counts as board work?" (f0158e31abd9)
 from lib.orient_stage_c import StudioBodyReader
 from lib import pruning_contract as pc, segment, work_graph
 
 SCHEMA = 'orient-boot-baseline/1'
-SCOPE = 'visible-owned-open-work-and-declared-dependencies/1'
-WORK_TYPES = ('task', 'project', 'dev-spec', 'design-brief', 'idea', 'bug')
+SCOPE = 'visible-owned-open-work-and-declared-work-dependencies/2'
+#: What the inventory does NOT follow a declared edge into, by where the target
+#: lives (Argus A184's ruling as director on f015f142e521 item 4, 2026-09-19:
+#: "the inventory's subject is the agent's WORK, and a file being governed does
+#: not make it work"). These are read at boot by name from their own paths; the
+#: body reader has no home for them, and following them is why every executive
+#: inventory in this Studio read `partial` and the endpoint comparison never ran.
+#: His condition: the exclusion is DECLARED in the inventory, never silent.
+EXCLUDED_BY_DESIGN = (('.tropo/', 'kernel file'), ('.tropo-studio/', 'studio config or memory entry'),
+                      ('docs/', 'canonical document'), ('vault/tools/', 'tool script'))
+# THREE JOBS, THREE NAMED SETS (f0158e31abd9, ruled by argus-a191 2026-09-20).
+# One tuple used to serve all three, and narrowing it for one would have
+# silently changed the other two — the same one-fact-many-readers shape this
+# file's ownership predicate was just cured of.
+#
+#   BOARD_TYPES   what lands on an agent's board. `project` is OUT (it is the
+#                 container, 215 of them); `idea` and `bug` are OUT (zero
+#                 records each — a filter entry that never matched anything).
+#   FOLLOW_TYPES  what a declared dependency is followed INTO. Containers are
+#                 included on purpose: a board item may legitimately depend on
+#                 its project, and dropping that would prune real edges.
+#
+# WORK_TYPES stays as the FOLLOW set so `_excluded_class` keeps its exact
+# behaviour for projects; only board selection narrows.
+BOARD_TYPES = wit.BOARD_TYPES
+FOLLOW_TYPES = wit.BOARD_TYPES | wit.CONTAINER_TYPES | wit.COUNTED_SEPARATELY
+WORK_TYPES = tuple(sorted(FOLLOW_TYPES))
 _MODULES = {}
 
 
@@ -57,6 +84,25 @@ def _read(root, path):
     return path, raw
 
 
+_FRONTMATTER_BY_DIGEST = {}
+
+
+def _frontmatter(raw):
+    """The strict front matter of these exact bytes, parsed once per distinct content.
+
+    One boot walks its scope four times: two captures, each certified by a
+    second walk. The strict parser costs about 6 ms a record and the same bytes
+    always parse to the same mapping, so a repeat walk pays for a hash, not a
+    parse (task f015f142e521: 8,928 parses were 24% of a 148-second boot). A
+    changed file has different bytes and is parsed; a failed parse is never
+    held, so it fails the same way every time.
+    """
+    digest = _hash(raw)
+    if digest not in _FRONTMATTER_BY_DIGEST:
+        _FRONTMATTER_BY_DIGEST[digest] = pc.parse_markdown_bytes(raw).frontmatter
+    return dict(_FRONTMATTER_BY_DIGEST[digest])
+
+
 _SCOPED_FIELDS = ('owner', 'status', 'state', 'refs', 'depends_on', 'member_of')
 _SCOPED_LIST_FIELDS = ('refs', 'depends_on', 'member_of')
 
@@ -75,6 +121,21 @@ def _scoped_value(field, value):
             return [str(item) for item in value]
         return [str(value)]
     return None if value is None else str(value)
+
+
+def _excluded_class(row):
+    """Why a declared dependency is not inventoried, or None when it is followed.
+
+    Work is followed wherever it is filed: the type decides before the path does
+    (sa.skeptic 176, finding 2: a task under docs/ must not be excluded by its
+    folder). Only non-work in the named homes is left out.
+    """
+    if row.get('type') in WORK_TYPES:
+        return None
+    path = str(row.get('path') or '')
+    if path and '/' not in path:
+        return 'root document'
+    return next((name for prefix, name in EXCLUDED_BY_DESIGN if path.startswith(prefix)), None)
 
 
 def _skipped(diagnostics, uid, stage, error):
@@ -100,7 +161,7 @@ def principal_for(root, agent):
     raise ValueError('agent principal unavailable; repair the existing agent identity')
 
 
-def _scope_records(root, agent, principal, projection, viewer, include_uids=()):
+def _scope_records(root, agent, principal, projection, viewer, include_uids=(), excluded=None):
     # Strict surfaces certify enumeration; current bodies are captured separately.
     all_rows = index_surfaces.load_index_records(root, include_archive=True,
         require_complete_union=True)
@@ -109,10 +170,18 @@ def _scope_records(root, agent, principal, projection, viewer, include_uids=()):
                   for row in index_surfaces.read_jsonl_strict(root/'vault'/name)]
     if len(identities) != len(set(identities)):
         raise ValueError('conflicting source identities in current/archive indexes')
-    owners = {agent, principal}
-    for birth in lifecycle_target.rows(root/'agents'/agent/'lineage.jsonl'):
-        if birth.get('t') == 'born':
-            owners.update((agent+'-'+str(birth['gen']), agent+'-'+str(birth['gen']).lower()))
+    # WHO IS THIS AGENT — built by the shared resolver, not here (f01577646714,
+    # ruled by argus-a191 2026-09-20). This used to be a private set, and
+    # tropo-studio-status.py built its own a different way (split on the first
+    # '-' instead of enumerating births). Two readers, one fact, two strategies.
+    # They happened to agree on the live index when measured; the resolver is
+    # what stops them diverging the first time an owner names a generation that
+    # never existed. `principal` is a party UID, not a name.
+    owners = open_work.identities(
+        agent,
+        party_uid=principal,
+        generations=[birth['gen'] for birth in lifecycle_target.rows(root/'agents'/agent/'lineage.jsonl')
+                     if birth.get('t') == 'born'])
     by_uid = {row['uid']: row for row in all_rows}
     visible = set(oc._visible(projection, viewer, by_uid))
     rows = {uid: by_uid[uid] for uid in visible}
@@ -128,8 +197,31 @@ def _scope_records(root, agent, principal, projection, viewer, include_uids=()):
             fm = boot_identity.parse_frontmatter(path.read_text())
             derived = segment.derive_segment({**fm, 'path':relative}, root)
             audience = projection._legacy_segment_aliases.get(derived, derived)
-            if audience in visible_segments.value and fm.get('owner') in owners and fm.get('type') in WORK_TYPES:
-                raise ValueError('new owned source is not indexed; run tropo-rebuild-index.py --apply')
+            if (audience in visible_segments.value
+                    and open_work.in_scope(fm, owners, open_work.EITHER)
+                    and fm.get('type') in WORK_TYPES):
+                # NAME THE SUBJECT — f015c532bd56. This raised a cure with no
+                # subject, and it cost two Talos generations an hour between
+                # them: both were told in good faith that the index was stale,
+                # both ran the named rebuild (6,562 records, 0 parse failures),
+                # and both got the identical message back. A finding that cannot
+                # say WHICH record it means cannot be acted on, and
+                # `unavailable` is indistinguishable, to every reader of this
+                # packet, from "this agent genuinely has no work".
+                #
+                # Every fact the condition just used goes into the message, so
+                # the next occurrence diagnoses itself instead of needing a
+                # replication that — measured on the primary tree, deliberately
+                # broadened past this check's own narrowing — finds ZERO
+                # candidates and cannot reproduce the raise at all.
+                raise ValueError(
+                    f'new owned source is not indexed: {relative} '
+                    f'(owner {fm.get("owner")!r}, type {fm.get("type")!r}, '
+                    f'audience {audience!r}). It is on disk and absent from the '
+                    f'trusted derivation manifest ({len(known_paths)} source '
+                    f'entries). Run tropo-rebuild-index.py --apply; if that does '
+                    f'not clear it, the rebuild is not the cure — report the '
+                    f'path above (f015c532bd56).')
     # Ownership/state are current source facts, not a stale index assignment.
     pointers = StudioBodyReader(root, root/'vault/files', rows)
     diagnostics = []
@@ -139,7 +231,7 @@ def _scope_records(root, agent, principal, projection, viewer, include_uids=()):
         try:
             path = pointers.source_path(uid)
             _, raw = _read(root, path)
-            current = pc.parse_markdown_bytes(raw).frontmatter
+            current = _frontmatter(raw)
             if str(current.get('uid')) != uid:
                 raise ValueError('indexed work identity changed; rebuild the composed index')
             derived = segment.derive_segment({**row, **current}, projection._graph.vault_root(uid))
@@ -151,14 +243,53 @@ def _scope_records(root, agent, principal, projection, viewer, include_uids=()):
         permitted = projection.visible_segments(viewer)
         if not permitted.ok:
             raise ValueError('current authority unavailable')
-        if projection._legacy_segment_aliases.get(derived, derived) not in permitted.value:
+        audience = projection._legacy_segment_aliases.get(derived, derived)
+        if audience not in permitted.value:
+            # MAKE THE SKIP EMIT (f0158e31abd9, talos-t88 2026-09-20). This popped
+            # silently while its sibling three lines up names every record it
+            # withholds. Found by measuring the residue between this packet and
+            # tropo-studio-status after both were put on shared predicates: they
+            # agreed on 64 of 65 records, and the one that differed was dropped
+            # here with nothing said. A record can vanish from an agent's own
+            # ASSIGNED work and the packet reports no work missing — which is the
+            # state this file already refuses to be in one branch above ("a
+            # finding that cannot say WHICH record it means cannot be acted on").
+            #
+            # The FILTER is unchanged and this is deliberately not a policy
+            # change: whether an agent's own assigned work should be segment
+            # filtered at all is a contract question, filed separately. Only the
+            # silence is cured here.
             rows.pop(uid)
+            _skipped(diagnostics, uid, 'scope audience',
+                     ValueError(f'derived audience {audience!r} is not in this viewer\'s '
+                                f'permitted segments {sorted(permitted.value)!r}; the record '
+                                f'is withheld from the packet, not absent from the Studio'))
             continue
         rows[uid] = {**row, **current}
+    # Open means lib/open_work.is_open (f0154d5d9753, slice 5 of v1.100): archived state, or a
+    # closed status including superseded, shipped, recycled and both spellings of cancelled. The
+    # private tuple this replaced read superseded and recycled records as open and could not see
+    # `canceled`; moved by metis-g140 2026-09-19 at argus-a187's census, before/after counts on
+    # three executives' boots recorded on that task.
+    # TWO BLOCKS, NOT A UNION (argus-a191's ruling on f01577646714, 2026-09-20).
+    # `owned` keeps its exact meaning — ADDITIVE, never a redefinition, because
+    # every existing reader of open_work answers "what did I request?" with it.
+    # `assigned` is the new second question: what must this agent BUILD. They
+    # carry different actions, which is why one list cannot serve both: owned-and
+    # -assigned-elsewhere means chase or unblock it and do NOT build it, because
+    # building collides with the assignee.
+    def _work(row):
+        # BOARD selection, deliberately narrower than FOLLOW_TYPES.
+        return wit.is_board_work(row) and open_work.is_open(row)
     owned = {uid for uid, row in rows.items()
-             if row.get('type') in WORK_TYPES and row.get('owner') in owners and row.get('state', 'active') != 'archived'
-             and row.get('status') not in ('done', 'complete', 'completed', 'retired', 'cancelled', 'closed')}
-    wanted = owned | (set(include_uids) & set(rows))
+             if _work(row) and open_work.in_scope(row, owners, open_work.OWNER)}
+    assigned = {uid for uid, row in rows.items()
+                if _work(row) and open_work.in_scope(row, owners, open_work.ASSIGNED)}
+    # Both blocks are followed for dependencies: work assigned to this agent is
+    # work it will open, and its declared dependencies are as load-bearing as an
+    # owned record's. Before this, an assigned record reached the packet only if
+    # something owned happened to point at it.
+    wanted = owned | assigned | (set(include_uids) & set(rows))
     for uid in tuple(wanted):
         # One declared hop from exact source bytes. The canonical normalizer
         # owns scalar/structured aliases, precedence and conflict diagnostics.
@@ -180,16 +311,46 @@ def _scope_records(root, agent, principal, projection, viewer, include_uids=()):
             details = ', '.join(f'{d.code} ({d.field})' for d in relations.diagnostics)
             diagnostics.append(f'record {uid} dependencies withheld: source relationships need correction: {details}')
             continue
-        wanted.update(edge.target_uid for edge in relations.relations
-                      if edge.registered and edge.target_uid in rows)
-    return {uid: rows[uid] for uid in sorted(wanted)}, sorted(owned), sorted(diagnostics)
+        for edge in relations.relations:
+            if not (edge.registered and edge.target_uid in rows):
+                continue
+            reason = _excluded_class(rows[edge.target_uid])
+            if reason is None:
+                wanted.add(edge.target_uid)
+            elif edge.target_uid not in wanted and excluded is not None:
+                # (A uid asked for by name is already wanted, so it is followed and not listed here.)
+                excluded[edge.target_uid] = reason
+    return ({uid: rows[uid] for uid in sorted(wanted)}, sorted(owned),
+            sorted(diagnostics), sorted(assigned))
 
 
-def capture_inventory(root, agent, principal, *, include_uids=(), projection=None):
+def _lock_holder(root):
+    """Who holds the index lock, as far as the lock file and `ps` can say."""
+    import subprocess
+    try:
+        text = (Path(root)/index_surfaces.INDEX_LOCK_RELATIVE_PATH).read_text().strip()
+        pid = text.split(':', 1)[1].strip() if text.startswith('pid:') else ''
+        if not pid.isdigit():
+            return 'an unnamed holder'
+        command = subprocess.run(['ps', '-p', pid, '-o', 'command='], capture_output=True, text=True,
+                                 timeout=2).stdout.strip()
+        return f'pid {pid}' + (f' ({command[:160]})' if command else ' (no longer running)')
+    except Exception:
+        return 'an unnamed holder'
+
+
+def capture_inventory(root, agent, principal, *, include_uids=(), projection=None, wait_seconds=3):
     # Same lock as native source/index writers, read-only: no transaction repair.
-    # A busy writer is a bounded unavailable capture, never a lifecycle gate.
-    with index_surfaces.index_write_lock(Path(root), timeout_seconds=3, recover=False):
-        return _capture_inventory_locked(root, agent, principal, include_uids=include_uids, projection=projection)
+    # A busy writer is a bounded unavailable capture, never a lifecycle gate, and
+    # the capture that gives up names who it waited for (task f015f142e521 item 3).
+    try:
+        with index_surfaces.index_write_lock(Path(root), timeout_seconds=wait_seconds, recover=False):
+            return _capture_inventory_locked(root, agent, principal, include_uids=include_uids, projection=projection)
+    except index_surfaces.IndexLockTimeout as error:
+        # "Names", not "held by": the lock file carries the pid of whoever last
+        # took the file lock, which is the holder in every case but a same-process
+        # thread wait, where it is the previous one (sa.skeptic 175, finding 5).
+        raise index_surfaces.IndexLockTimeout(f'{error}; the lock file names {_lock_holder(root)}') from error
 
 
 def _capture_inventory_locked(root, agent, principal, *, include_uids=(), projection=None):
@@ -197,7 +358,9 @@ def _capture_inventory_locked(root, agent, principal, *, include_uids=(), projec
     root = Path(root).resolve()
     projection = projection or vp.ViewerProjection.from_repo_root(root)
     viewer = vp.Viewer(principal_uid=principal)
-    records, roots, diagnostics = _scope_records(root, agent, principal, projection, viewer, include_uids)
+    excluded = {}
+    records, roots, diagnostics, assigned_roots = _scope_records(
+        root, agent, principal, projection, viewer, include_uids, excluded)
     resolver = projection._resolver
     if resolver is None:
         raise ValueError('current authority unavailable')
@@ -212,7 +375,7 @@ def _capture_inventory_locked(root, agent, principal, *, include_uids=(), projec
             source = reader.source(uid)
             pointer = reader.source_path(uid)
             pointer_path, pointer_raw = _read(root, pointer)
-            current = pc.parse_markdown_bytes(pointer_raw).frontmatter
+            current = _frontmatter(pointer_raw)
             for field in _SCOPED_FIELDS:
                 if field in current and field in row and _scoped_value(field, current[field]) != _scoped_value(field, row[field]):
                     raise ValueError(f'scoped metadata changed ({field}); rebuild the composed index')
@@ -250,14 +413,32 @@ def _capture_inventory_locked(root, agent, principal, *, include_uids=(), projec
     refreshed = vp.ViewerProjection.from_repo_root(root)
     if str(refreshed._resolver.revision) != authority:
         raise ValueError('authority changed during capture')
-    again, again_roots, _ = _scope_records(root, agent, principal, refreshed, viewer, include_uids)
-    if set(again) != set(records) or again_roots != roots:
+    again, again_roots, _, again_assigned = _scope_records(root, agent, principal, refreshed, viewer, include_uids)
+    # The re-check covers BOTH blocks. Adding a second scope without adding it
+    # here would leave assigned work uncertified while owned work is certified —
+    # a guard that silently covers less than the thing it guards.
+    if set(again) != set(records) or again_roots != roots or again_assigned != assigned_roots:
         raise ValueError('scope changed during capture')
     # Delivered roots are the owned records actually captured; each withheld
     # one is named in diagnostics, so partial is never mistaken for complete.
     return dict(status='partial' if diagnostics else 'complete', scope=SCOPE, work_types=list(WORK_TYPES),
-                roots=[uid for uid in roots if uid not in skipped], declared_uids=list(include_uids),
+                roots=[uid for uid in roots if uid not in skipped],
+                # ADDITIVE (f01577646714, argus-a191): `roots` keeps its exact
+                # meaning — records this agent OWNS — because every existing
+                # reader answers "what did I request?" with it. `assigned_roots`
+                # is the second question, what this agent must BUILD.
+                assigned_roots=[uid for uid in assigned_roots if uid not in skipped],
+                declared_uids=list(include_uids),
                 principal=principal, authority_revision=authority, sources=inventory,
+                # "Complete" means complete over this declared scope, and the
+                # scope says what it leaves out: a reader can tell a whole
+                # inventory from a narrowed one.
+                excluded_by_design=dict(
+                    rule='a declared dependency is followed only into work; kernel files, canonical documents, '
+                         'tool scripts, studio config and memory entries, and root documents are read by name '
+                         'at boot and are not inventoried',
+                    count=len(excluded), classes=sorted(set(excluded.values())),
+                    uids={uid: excluded[uid] for uid in sorted(excluded)}),
                 diagnostics=sorted(diagnostics), captured_at=datetime.now(timezone.utc).isoformat())
 
 
@@ -282,7 +463,10 @@ def capture_retirement_baseline(root, agent, generation, letter_ref, *, principa
             if comparable(current) != comparable(old['inventory']):
                 raise ValueError('orphan baseline is no longer current; preserved as unavailable')
             return dict(status='captured', path=str(path.relative_to(root)), sha256=_hash(path.read_bytes()))
-        inventory = capture_inventory(root, agent, principal)
+        # A baseline is written once, at a retirement, and never again: it waits
+        # as long as a boot's first capture does, so a colleague booting in the
+        # same minute cannot cost it (sa.skeptic 175, finding 4).
+        inventory = capture_inventory(root, agent, principal, wait_seconds=20)
         if inventory['status'] != 'complete':
             # Endpoints compare complete inventories only; name what withheld it.
             raise ValueError('scoped inventory partial; baseline not written: '
@@ -409,17 +593,36 @@ def orient_current_boot(root, *, agent, generation=None, principal=None, k=8, bo
                         if r.get('t')=='retired' and r.get('gen')==predecessor_gen), None)
     letter = predecessor_letter(root, agent, predecessor_gen, predecessor)
     try:
-        current = capture_inventory(root, agent, principal, projection=projection)
+        # The open work comes from this capture, so it waits out an ordinary
+        # index write (a single-record rebuild takes seconds); the re-check
+        # below keeps the short wait, because giving up there costs nothing
+        # the agent reads.
+        current = capture_inventory(root, agent, principal, projection=projection, wait_seconds=20)
     except Exception as error:
         current = dict(status='unavailable', reason=str(error), roots=[], diagnostics=[str(error)])
     packet = oc.assemble_packet(root, question='current open work for ' + agent, principal=principal,
         include_uids=current.get('roots', []), k=k, body_budget=body_budget, projection=projection, viewer=viewer,
         ranking_time=ranking_time)
     if current['status'] in ('complete', 'partial'):
-        rechecked = capture_inventory(root, agent, principal)
+        # Warn-safe (deb77758, f015cb737702; task f015f142e521 item 3). In a
+        # folder several agents share, another agent saving a record or holding
+        # the index lock while this packet assembles is ordinary, and refusing
+        # the whole packet for it names no irreversible harm: on 2026-09-19 it
+        # failed three of eight runs in one hour, each after 44 to 148 seconds.
+        # The packet is delivered and says what it could not certify. Nothing
+        # is certified on it: the endpoint below compares complete inventories
+        # only, and a retirement baseline is a separate capture.
         stable_fields = ('scope','roots','declared_uids','principal','authority_revision','sources')
-        if any(current.get(key) != rechecked.get(key) for key in stable_fields):
-            raise ValueError('current boot source/authority changed before delivery; retry orient')
+        try:
+            rechecked = capture_inventory(root, agent, principal)
+            moved = [key for key in stable_fields if current.get(key) != rechecked.get(key)]
+            unverified = ('inventory changed while the packet was assembled (' + ', '.join(moved)
+                          + '); run orient again for a settled view') if moved else None
+        except Exception as error:
+            unverified = f'inventory could not be re-checked before delivery: {type(error).__name__}: {error}'
+        if unverified:
+            current = {**current, 'status': 'unverified',
+                       'diagnostics': sorted([*(current.get('diagnostics') or []), unverified])}
     # The endpoint is the source-level delta between the predecessor's
     # retirement baseline and this boot's inventory. Name the missing side.
     if not predecessor_gen:
@@ -433,18 +636,67 @@ def orient_current_boot(root, *, agent, generation=None, principal=None, k=8, bo
     else:
         comparison = compare_endpoints(root, agent, predecessor or {}, letter, current, projection, viewer)
     evidence = packet.evidence
+    # A ROOT WITH NO INVENTORY ROW IS A SILENT LOSS — name it (f0158e31abd9).
+    # Both blocks below are built by FILTERING `evidence['inventory']`, which is
+    # scoped upstream by the packet builder, while `roots`/`assigned_roots` come
+    # from `capture_inventory`. When the two disagree the record simply is not
+    # there, and the packet reports no work missing: `inventory_scope.roots` says
+    # 39 while the block shows 38, and nothing connects those numbers.
+    #
+    # MEASURED: found as the one-record residue between this packet and
+    # tropo-studio-status after both were put on shared predicates — they agreed
+    # on 64 of 65, and f015ba8d5022 (a p1 task ASSIGNED to the booting agent) was
+    # the one that differed. It is in `assigned_roots` and absent from the
+    # inventory rows, so it never reached the block.
+    #
+    # This names the loss rather than curing it: whether the packet's inventory
+    # scope should cover assigned work is a contract question, filed separately.
+    # Counted for BOTH blocks, not just the one that exposed it — open_work has
+    # the identical shape and is only passing today because its roots happen to
+    # be covered.
+    _rows_present = {row['uid'] for row in evidence['inventory']}
+    _work_diagnostics = []  # appended to the canonical diagnostics list below, never a second copy
+    for _label, _key in (('open_work', 'roots'), ('assigned_work', 'assigned_roots')):
+        _lost = sorted(set(current.get(_key) or []) - _rows_present)
+        if _lost:
+            _work_diagnostics.append(
+                f'{_label}: {len(_lost)} scoped root(s) have no inventory row and are '
+                f'absent from the block: {_lost}. They are IN this agent\'s work and '
+                f'NOT rendered here; the packet inventory is scoped upstream of '
+                f'capture_inventory (f0158e31abd9).')
     evidence['current_boot'] = dict(agent=agent, generation=identity['gen'], identity_basis=identity['identity_basis'],
         open_work=[{**row, 'source':current.get('sources',{}).get(row['uid'])} for row in evidence['inventory'] if row['uid'] in current.get('roots',[])],
+        # The two blocks carry DIFFERENT ACTIONS: open_work is what this agent
+        # requested and may be waiting on someone else for; assigned_work is
+        # what it must build. Before this, assigned_work did not exist and a p1
+        # task assigned to the booting agent was invisible in its own packet.
+        assigned_work=[{**row, 'source':current.get('sources',{}).get(row['uid'])}
+                       for row in evidence['inventory'] if row['uid'] in current.get('assigned_roots',[])],
         predecessor_generation=predecessor_gen, letter=letter, soul=boot_identity.resolve_soul(root, agent).to_dict(),
         memory=dict(agent=str(memory_surfaces.agent_index(root, agent)), studio=str(memory_surfaces.studio_index(root))),
         endpoint=comparison, current_inventory_status=current['status'],
+        # roots and sources are counted here so an EMPTY inventory that reads
+        # `complete` cannot be mistaken for a whole one (sa.skeptic 176, finding 4).
+        inventory_scope=dict(scope=current.get('scope'), roots=len(current.get('roots') or []),
+                             sources=len(current.get('sources') or {}),
+                             excluded_by_design=current.get('excluded_by_design')),
         inventory_identity=_hash(_json({k:current.get(k) for k in ('scope','roots','declared_uids','principal','authority_revision','sources')}).encode()),
-        diagnostics=list(current.get('diagnostics') or ([] if current['status'] == 'complete' else [current.get('reason')])))
+        diagnostics=(list(current.get('diagnostics') or ([] if current['status'] == 'complete' else [current.get('reason')]))
+                     + _work_diagnostics))
     encoded = _json(evidence)
     return oc.ContextPacket(encoded, packet.observations_json, orient_usage._issue_snapshot(root, encoded))
 
 
-BOUNDED_VIEW = 'orient-boot-bounded/1'
+BOUNDED_VIEW = 'orient-boot-bounded/2'  # /2: letter text, chunk uid lists and row bookkeeping withheld (f015f142e521)
+#: The four values `current_inventory_status` can take, each with the one cause
+#: that produces it, stated in the packet itself so a reader never has to guess
+#: which happened (argus-a185's condition on adopting the source-changed path).
+INVENTORY_STATUS_MEANINGS = {
+    'complete': 'every owned open record and every followed dependency was captured; the scope block says what was excluded by design',
+    'partial': 'the capture ran, and at least one record in scope was withheld; each is named in diagnostics with its reason',
+    'unavailable': 'the first capture could not run at all (the index lock was held past the wait, or the capture raised); the open work is missing and the diagnostic says why',
+    'unverified': 'the capture ran and delivered, but the re-check before delivery could not confirm it: a source changed while the packet assembled, or the lock was held at the re-check; the diagnostic says which',
+}
 _OPEN_REQUEST_STATES = ('unanswered', 'progress')
 
 
@@ -509,17 +761,65 @@ def _compact_event(event, text_chars, ref_cap):
     return row
 
 
-OPEN_WORK_FIELDS = ('uid', 'title', 'type', 'status', 'rank', 'relation', 'locator', 'source_home_status')
-OPEN_WORK_SOURCE_FIELDS = ('namespace', 'audience', 'source_kind', 'revision_sha256')
+OPEN_WORK_FIELDS = ('uid', 'title', 'type', 'status', 'path')
+#: What the view withholds from a row and from the packet, named once so the
+#: view can say so. The full packet keeps all of it.
+OPEN_WORK_WITHHELD = ('rank', 'relation', 'source', 'ranking evidence')
 
 
-def _lean_work(row):
-    """One open-work row as the boot step reads it; ranking evidence stays in the full packet."""
-    lean = {field: row[field] for field in OPEN_WORK_FIELDS if field in row}
-    source = row.get('source')
-    lean['source'] = ({field: source.get(field) for field in OPEN_WORK_SOURCE_FIELDS}
-                      if isinstance(source, dict) else source)
+def _lean_work(row, root=None):
+    """One open-work row as a booting agent reads it: what it is and where it is.
+
+    The path is relative to the Studio root, so it opens from the agent's own
+    working folder and costs no bytes for a prefix every row shares. A row whose
+    source home did not resolve says so; a resolved one does not repeat it.
+    Rows arrive in rank order; rank, relation, the source revision and the
+    ranking evidence stay in the full packet (task f015f142e521: 33 KB of a
+    90 KB view was this bookkeeping, 500 bytes a row).
+    """
+    lean = {field: row[field] for field in ('uid', 'title', 'type', 'status') if field in row}
+    locator = row.get('locator')
+    if locator and root is not None:
+        try:
+            locator = Path(locator).relative_to(root).as_posix()
+        except ValueError:
+            pass  # outside the Studio root: the locator is already the honest answer
+    lean['path'] = locator
+    if row.get('source_home_status') not in (None, 'resolved'):
+        lean['source_home_status'] = row['source_home_status']
     return lean
+
+
+def _lean_letter(letter):
+    """The letter's identity, never a second copy of its text.
+
+    The boot reads the predecessor's letter from its file before it reaches
+    this packet; the packet's job is to say which file is the ACTUAL letter
+    (lineage field, else the transfers folder) and the digest it had.
+    """
+    if not isinstance(letter, dict) or 'text' not in letter:
+        return letter, 0
+    lean = {key: value for key, value in letter.items() if key != 'text'}
+    lean['text_withheld'] = 'read the file at `path`; the full packet carries the text'
+    return lean, len(letter['text'] or '')
+
+
+def _lean_observations(observations):
+    """Delivery facts as they are; chunk uid lists become their counts."""
+    if not isinstance(observations, dict):
+        return observations, 0
+    lean, withheld = dict(observations), 0
+    feedback = observations.get('usage_feedback')
+    if isinstance(feedback, dict):
+        slim = {}
+        for key, value in feedback.items():
+            if key.endswith('_chunk_uids') and isinstance(value, list):
+                slim[key[:-len('_uids')] + '_count'] = len(value)
+                withheld += len(value)
+            else:
+                slim[key] = value
+        lean['usage_feedback'] = slim
+    return lean, withheld
 
 
 def bounded_boot_view(root, packet, *, open_work_cap=120, diagnostic_cap=50, pending_cap=20, recent_cap=30,
@@ -527,9 +827,12 @@ def bounded_boot_view(root, packet, *, open_work_cap=120, diagnostic_cap=50, pen
     """The boot step's readable view of one delivered boot packet.
 
     A projection of the packet already delivered and recorded, never a second
-    capture. `current_boot` keeps every field; its open-work rows carry their
-    identity, state and source revision (ranking evidence stays in the full
-    packet). Activity is a capped window addressed to this agent or about its
+    capture, cut to what a booting agent reads (v2, task f015f142e521: v1 was
+    90 KB for 66 rows, past what one Read call returns). `current_boot` keeps
+    every field but two: an open-work row is what it is and where it is, and
+    the letter is its path and digest, not a second copy of text the boot has
+    already read from that file. Chunk uid lists in the observations become
+    counts. Activity is a capped window addressed to this agent or about its
     open work: unanswered requests first at any age (answered-state, not
     watermark), then newest first since the predecessor's birth. Every cap and
     projection reports what it withheld; nothing is dropped silently. The full
@@ -539,13 +842,20 @@ def bounded_boot_view(root, packet, *, open_work_cap=120, diagnostic_cap=50, pen
     evidence = packet['evidence']
     full_boot = evidence['current_boot']
     work_rows = full_boot.get('open_work') or []
+    assigned_rows = full_boot.get('assigned_work') or []
     diagnostics = full_boot.get('diagnostics') or []
-    boot = {**full_boot, 'open_work': [_lean_work(row) for row in work_rows[:open_work_cap]],
-            'diagnostics': diagnostics[:diagnostic_cap]}
+    letter, letter_chars = _lean_letter(full_boot.get('letter'))
+    observations, chunk_uids = _lean_observations(packet.get('observations'))
+    boot = {**full_boot, 'open_work': [_lean_work(row, root) for row in work_rows[:open_work_cap]],
+            # The bounded view is what BOOT reads. A block the full packet
+            # carries and this view drops is invisible exactly where it was
+            # needed — which is how the defect this fixes stayed unseen.
+            'assigned_work': [_lean_work(row, root) for row in assigned_rows[:open_work_cap]],
+            'diagnostics': diagnostics[:diagnostic_cap], 'letter': letter}
     activity = evidence.get('activity') or {}
     principal = evidence['viewer']['principal_uid']
     addressed, unreadable = _addressed_uids(root, full_boot['agent'], principal)
-    work = {row['uid'] for row in work_rows}
+    work = {row['uid'] for row in work_rows} | {row['uid'] for row in assigned_rows}
     since_gen, since_at, since = _window_start(root, full_boot['agent'], full_boot['generation'],
                                                full_boot.get('predecessor_generation'))
     events = activity.get('events') or []
@@ -561,13 +871,29 @@ def bounded_boot_view(root, packet, *, open_work_cap=120, diagnostic_cap=50, pen
         'packet_version': packet.get('packet_version'),
         'view': dict(kind=BOUNDED_VIEW,
             full_packet='run the same command without --bounded for the full packet; this view omits inventory, '
-                        'blocks, open-work ranking evidence and activity outside the window',
+                        'blocks, the letter text, chunk uid lists, open-work rank, relation, source revision and '
+                        'ranking evidence, and activity outside the window',
             current_boot=dict(open_work_total=len(work_rows), open_work_returned=len(boot['open_work']),
-                              open_work_fields=list(OPEN_WORK_FIELDS), open_work_source_fields=list(OPEN_WORK_SOURCE_FIELDS),
+                              # Counted and NAMED, so an empty assigned block reads as
+                              # 'nothing is assigned to you' and never as 'this view does
+                              # not carry that' (f015fd3a22e7: ask what it prints when it
+                              # SUCCEEDS). open_work is what you requested; assigned_work
+                              # is what you must build.
+                              assigned_work_total=len(assigned_rows),
+                              assigned_work_returned=len(boot['assigned_work']),
+                              block_meanings=dict(
+                                  open_work='records this agent OWNS: requested by it, possibly built by someone else',
+                                  assigned_work='records ASSIGNED to this agent: what it must build'),
+                              inventory_status=full_boot.get('current_inventory_status'),
+                              inventory_status_meanings=dict(INVENTORY_STATUS_MEANINGS),
+                              open_work_fields=list(OPEN_WORK_FIELDS), open_work_withheld=list(OPEN_WORK_WITHHELD),
+                              open_work_order='rank order, best first',
                               diagnostics_total=len(diagnostics), diagnostics_returned=len(boot['diagnostics'])),
             omitted=dict(inventory_rows=len(inventory), blocks=len(evidence.get('blocks') or []),
                          open_work_rows=len(work_rows) - len(boot['open_work']),
+                         assigned_work_rows=len(assigned_rows) - len(boot['assigned_work']),
                          diagnostics=len(diagnostics) - len(boot['diagnostics']),
+                         letter_text_chars=letter_chars, chunk_uids=chunk_uids,
                          activity_events=len(events) - min(len(pending), pending_cap) - min(len(recent), recent_cap))),
         'evidence': {
             'schema_version': evidence.get('schema_version'),
@@ -585,7 +911,7 @@ def bounded_boot_view(root, packet, *, open_work_cap=120, diagnostic_cap=50, pen
             'snapshot': {'identity': (evidence.get('snapshot') or {}).get('identity')},
             'diagnostics': evidence.get('diagnostics'),
         },
-        'observations': packet.get('observations'),
+        'observations': observations,
     }
 
 
@@ -603,6 +929,9 @@ def record_boot_delivery(root, packet):
         source_revisions={row['locator']: row['revision_sha256'] for row in ev['blocks']},
         authority_revision=(ev.get('chunk_mapping') or {}).get('authority_revision'),
         inventory_identity=boot['inventory_identity'],
+        # What was delivered, said as it was: a receipt for an unverified or
+        # partial inventory says so (sa.skeptic 175, finding 7).
+        inventory_status=boot.get('current_inventory_status'),
         delivered_at=datetime.now(timezone.utc).isoformat(), observed_reads=False, use=None)
     letter = boot['letter']
     if letter.get('status') == 'available':
@@ -648,7 +977,16 @@ def ensure_boot_delivery(root, agent, generation=None, completed=True):
         attempted = True
         result = subprocess.run(command, capture_output=True, text=True, timeout=30)
         if result.returncode != 0:
-            raise ValueError('bounded orient recovery failed: ' + (result.stderr or result.stdout)[-1200:])
+            # NOT 'bounded': the command above is the UNBOUNDED --packet form, and
+            # this message claimed otherwise for as long as it has existed — a
+            # reader debugging it was told the bounded path failed when the bounded
+            # path was never invoked (f015664dc168, filed by talos-t88).
+            # The message is what was wrong, not the command: talos-t88 MEASURED
+            # --bounded at 46s against --packet's 42s. It bounds output, not
+            # computation, so switching the command would have made this slower
+            # while appearing to cure the timeout. Fixed by talos-t89 2026-09-23.
+            raise ValueError('orient boot-packet recovery failed (unbounded --packet form): '
+                             + (result.stderr or result.stdout)[-1200:])
         payload = json.loads(result.stdout)
         return dict(status='recovered', recovery_attempted=True, observed_reads=False, use=None,
                     packet=payload, request_id=payload['observations']['request_id'])

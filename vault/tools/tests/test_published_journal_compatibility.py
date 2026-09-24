@@ -36,7 +36,6 @@ def load(name, filename):
 
 
 PUBLISH = load('publish_journal_compatibility', 'tropo-publish-release.py')
-SUPERSEDE = load('supersede_journal_compatibility', 'tropo-supersede-release-package.py')
 VERIFY = load('verify_journal_compatibility', 'tropo-verify-release-live.py')
 PUBLISHED = 'tropo.release.published'
 RSHA = 'a' * 64
@@ -154,19 +153,6 @@ class JournalCompatibility(unittest.TestCase):
         counts = release_metrics.count_gestures_v2(rows, {'principal'}, release_metrics.REAL_FIRE)
         self.assertEqual(counts['principal_inputs'][0]['event'], fire)
 
-    def test_supersession_still_refuses_after_historical_publication(self):
-        with tempfile.TemporaryDirectory() as temp:
-            journal = Path(temp) / 'run.jsonl'
-            journal.write_text(json.dumps({'type': PUBLISHED, 'data': {
-                'pipeline_run_uid': 'f015abcdef12', 'receipt_sha256': RSHA,
-            }}) + '\n')
-            original = journal.read_bytes()
-            argv = ['supersede', '--run-dir', temp, '--old-sha', 'b' * 64, '--reason', 'test']
-            error = io.StringIO()
-            with patch.object(sys, 'argv', argv), contextlib.redirect_stderr(error):
-                self.assertEqual(SUPERSEDE.main(), SUPERSEDE.EXIT_REFUSED)
-            self.assertIn('already published', error.getvalue())
-            self.assertEqual(journal.read_bytes(), original)
 
     def test_completion_dedup_sees_historical_alias(self):
         with tempfile.TemporaryDirectory() as temp:

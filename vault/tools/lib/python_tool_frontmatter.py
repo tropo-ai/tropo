@@ -23,8 +23,8 @@ and false of the equally common
 where the fence shares the docstring's opening line. Tools written in the
 second shape were not failing the gate — they were never reaching it. Three
 shipped tools sat outside the floor check with nothing reporting their absence:
-`tropo-distiller-model-edge.py`, `tropo-distiller-metered-canary.py`, and
-`tropo-release-validation-gate.py`.
+`tropo-distiller-model-edge.py`, `tropo-distiller-metered-canary.py`, and the
+release validation gate (since deleted with the old release path).
 
 Anchoring to the module docstring rather than to line starts also fixes the
 other half of the same defect. A file-wide regex matches a fence anywhere,

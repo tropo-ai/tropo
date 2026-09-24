@@ -74,7 +74,7 @@ END = tropo_validate._COMPOSED_PATH_SURFACES_END
 FIXTURE_SURFACES = [
     "vault/tools/lib/release_package.py",
     "vault/tools/9e7003b1.py",
-    "vault/tools/tropo-release.py",
+    "vault/tools/tropo-publish-release.py",
 ]
 UNDECLARED_SURFACE = "vault/tools/some-ordinary-unshared-tool.py"
 
@@ -167,7 +167,7 @@ class TestLeg1KnownPositiveFires(_ScratchStudio):
         self.assertIn("composed_path", findings[0])
 
     def test_leg1_fires_for_draft_status_too(self) -> None:
-        self.write_spec("aaaa2222", target="vault/tools/tropo-release.py", status="draft")
+        self.write_spec("aaaa2222", target="vault/tools/tropo-publish-release.py", status="draft")
         _findings, checked, violations = check_fn(self.tmp)
         self.assertEqual((checked, violations), (1, 1))
 
@@ -257,13 +257,13 @@ class TestLeg3RatchetChangesVerdict(_ScratchStudio):
         # Membership must NOT suppress the finding — it changes the cure note
         # only, exactly as the check_dev_spec_activation_coupling precedent does.
         seeded_uid = sorted(tropo_validate.DEV_SPEC_COMPOSED_PATH_ALLOWLIST)[0]
-        self.write_spec(seeded_uid, target="vault/tools/tropo-release.py")
+        self.write_spec(seeded_uid, target="vault/tools/tropo-publish-release.py")
         findings, checked, violations = check_fn(self.tmp)
         self.assertEqual((checked, violations), (1, 1), findings)
         self.assertTrue(findings[0].startswith("[WARN]"), findings)
         self.assertIn("on the f5790777 seed allowlist", findings[0])
 
-        self.write_spec("dddd9999", target="vault/tools/tropo-release.py")
+        self.write_spec("dddd9999", target="vault/tools/tropo-publish-release.py")
         findings2, _c2, _v2 = check_fn(self.tmp)
         not_seeded = [f for f in findings2 if "dddd9999" in f]
         self.assertEqual(len(not_seeded), 1, findings2)

@@ -3,7 +3,8 @@
 
 Argus F-02: the build ratchet (test_post_migration_release_clean.py — the
 debt ceiling gate Step 0a runs) and the release-validation gate
-(tropo-release-validation-gate.py compare — step 4262d5fa's verifier) are
+(the validation gate's `compare`, step 4262d5fa's verifier; deleted with the old
+release path on 2026-09-20, f015578a82ba, and its case here with it) were
 two predicates for one question: "did validator debt get worse?" They
 disagreed three times on v1.90 — one passing while the other refused.
 
@@ -49,14 +50,6 @@ class SingleDebtRuleTests(unittest.TestCase):
             "verdict through lib.debt_rule — a private copy of the rule is "
             "the second-reader defect this AC closes")
 
-    def test_release_gate_calls_the_one_predicate(self) -> None:
-        src = _source("vault/tools/tropo-release-validation-gate.py")
-        self.assertIn(
-            "debt_verdict",
-            src,
-            "the release-validation gate (step 4262d5fa's verifier) must "
-            "resolve its verdict through lib.debt_rule — two predicates for "
-            "one question refused while the other passed (F-02)")
 
     def test_the_rule_itself(self) -> None:
         from lib import debt_rule

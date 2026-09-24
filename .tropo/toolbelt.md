@@ -3,14 +3,14 @@ uid: toolbelt
 name: toolbelt
 type: catalog
 kind: belt
-generated_at: 2026-09-18
+generated_at: 2026-09-23
 generated_by: generate-capability-catalogs.py
 extraction_scope: ship
 ---
 
 # Tropo Toolbelt
 
-*21 core tools. Derived from `belt: true` frontmatter — do not hand-edit.*
+*22 core tools. Derived from `belt: true` frontmatter — do not hand-edit.*
 
 ---
 
@@ -44,6 +44,14 @@ Drain your event log (directed + broadcasts; cannot miss a reply_required).
 python3 vault/tools/tropo-check-events.py --as <name>
 ```
 *Example:* `python3 vault/tools/tropo-check-events.py --as talos`
+
+### check-identifiers
+Run before writing an identifier into a commit message, a spec, or a governed record — and over a range of commits to audit what has already been claimed.
+
+```
+python3 vault/tools/tropo-check-identifiers.py
+```
+*Example:* `python3 vault/tools/tropo-check-identifiers.py --commits 20`
 
 ### compact-continue
 Reach for this the moment a session was compacted or an agent cannot remember completing boot.
@@ -183,4 +191,4 @@ python3 vault/tools/tropo-vault-search.py \"<query>\"
 
 *Anything not here? → `python3 vault/tools/tropo-vault-search.py <query>`*
 
-*Tropo Toolbelt | 2026-09-18 | v1.15 substrate*
+*Tropo Toolbelt | 2026-09-23 | v1.15 substrate*

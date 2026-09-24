@@ -1073,7 +1073,9 @@ class ReceiptParityWriterCases:
         code, out, err = self.cli(studio, "apply-policy-skip", "external-test")
         self.assertEqual(code, 4, f"a frozen run must refuse: {out}{err}")
         self.assertIn("package_frozen", err)
-        self.assertIn("tropo-supersede-release-package.py", err)
+        #: It named the supersede tool until that tool was deleted with the old release
+        #: path (f015578a82ba); the refusal says so now instead of naming a missing tool.
+        self.assertIn("retired with the old release path", err)
         self.assertEqual(studio.journal_bytes(), before,
                          "a post-freeze policy skip still wrote to the journal")
         self.assertEqual(studio.receipts("external-test"), [])

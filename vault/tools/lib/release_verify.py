@@ -21,7 +21,7 @@ it tested.
 
 F1 §1's per-instrument execution-mode rule is OPT-IN through `required=` and
 that is a seam, not an oversight: it goes live the moment S6's freeze
-(tropo-freeze-release-candidate.py:236), S7's fire (tropo-publish-release.py
+(the freeze door, :236, deleted with the old release path f015578a82ba), S7's fire (tropo-publish-release.py
 :1760) and Rule 10 (lib/release_capsule_contract.py:368) pass the claim-tiered
 selection, and the default cannot be flipped from inside this step because two
 pre-F1 suites outside F1's committed_substrate —
@@ -56,7 +56,7 @@ INSTRUMENT_NODES = {
 }
 
 #: v1.91 S2 (3fb41c99), Argus A155's ruling part 5: ONE instrument
-#: vocabulary. tropo-freeze-release-candidate.py kept its own step-uid-keyed
+#: vocabulary. The freeze door (since deleted, f015578a82ba) kept its own step-uid-keyed
 #: dict with DIFFERENT NAMES for the same four instruments (e.g.
 #: "full-release-validation" here spelled "full-validator") -- a
 #: sibling-drift pair, not two designs. Derived, not hand-duplicated, so the
@@ -218,7 +218,7 @@ def validate_receipt(raw: dict, *, enforce_execution_mode: bool = False) -> Rece
     plainly because the previous wording here claimed the opposite.
     `resolve_receipt_set` turns the check ON for any caller that passes a
     claim-tiered `required=` selection — but as of this step NO production
-    caller does: tropo-freeze-release-candidate.py:236,
+    caller does: the freeze door at :236 (since deleted, f015578a82ba),
     tropo-publish-release.py:1760 and lib/release_capsule_contract.py:368 all
     call the gates positionally, and 9e7003b1.py:3651 validates with this
     default. So a machine-mode external-test PASS is accepted at freeze and at
@@ -933,8 +933,9 @@ def instrument_for_node(node_uid: str) -> Optional[str]:
 # those instruments a given release must run a function of what the release
 # CLAIMS, and puts that function here rather than in each reader, because the
 # instrument inventory named the live defect: freeze, fire and shadow-ship each
-# resolve the set, and `tropo-ship.py` carries a duplicated copy of the
-# vocabulary and skip handling. A tiered selector added at three call sites
+# resolve the set, and the shadow-ship tool carried a duplicated copy of the
+# vocabulary and skip handling (it was deleted with the old release path at
+# v1.100, dev-spec f015578a82ba; the reasoning below stands without it). A tiered selector added at three call sites
 # would be the same one-fact-three-readers shape that produced the
 # spelling drift this module's NODE_INSTRUMENTS comment already records.
 #
@@ -1407,8 +1408,9 @@ def selection_for_plan(plan: dict, *, qualified: Iterable[str] = (),
 #:
 #:   full-validator   machine   v1.95 run.jsonl rows 49, 67; v1.96 rows 59, 73,
 #:                              91. §1 fixes the instrument to node 4262d5fa,
-#:                              which runs `tropo-release-validation-gate.py
-#:                              compare` — a command, not a judgement.
+#:                              which ran the release validation gate's
+#:                              `compare` — a command, not a judgement. (That
+#:                              tool was deleted with the old release path.)
 #:   release-harness  agent     v1.95 row 75 (evidence f015fe026fe7).
 #:                              Corroborated in production by
 #:                              tropo-check-harness-receipt.py:146-152, which
@@ -1968,7 +1970,7 @@ def _first_field(record: dict, fields) -> str:
 def _looks_fabricated(evidence: dict) -> str:
     """Name the marker that makes this evidence a rehearsal of evidence.
 
-    F1 step 8: the SAGA rehearsal card (`tropo-release.py rehearse`, the
+    F1 step 8: the SAGA rehearsal card (the release facade's `rehearse`, the
     fire's checkpoint progression driven against local fakes) is named for what
     it is when it is offered as instrument evidence. It shares the word
     "rehearsal" with the three-agent candidate rehearsal and nothing else: it

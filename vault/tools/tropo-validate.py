@@ -2860,7 +2860,10 @@ def check_pipeline_root_terminal_closure(vault: Path) -> tuple[list[str], int, i
     if not files_dir.is_dir():
         return findings, 0, 0
 
-    TERMINAL = {"done", "retired", "closed", "complete", "cancelled"}
+    # "Is this status finished?" is the one declared set (f0154d5d9753, argus-a187
+    # 2026-09-19). The private copy here missed superseded, shipped, completed,
+    # canceled and recycled, so a root finished by any of those was never warned about.
+    from lib.open_work import CLOSED_STATUSES as TERMINAL
     total_roots = 0
     violations = 0
 
@@ -9183,9 +9186,17 @@ def check_completion_recording(vault: Path) -> tuple[list[str], int, int]:
     total_checked = 0
     defects = 0
 
-    # 1. Map all completion events by correlationid
+    # 1. Map all completion events by correlationid. Acceptance set extended
+    # 2026-09-20 (vela-v84, task f015fe78ab9a): tropo.entry.archived carries
+    # data.uid — the archive gesture's own close event — and demanding only
+    # replied/closed called a loud close silent (f01503a9f70f, 2026-09-19).
     completions: set[str] = set()
     for ev in _canonical_event_union(vault):
+        if ev.get('type') == 'tropo.entry.archived':
+            au = (ev.get('data') or {}).get('uid')
+            if au:
+                completions.add(str(au))
+            continue
         if ev.get('type') not in ('tropo.message.replied', 'tropo.cycle.closed'):
             continue
         cid = ev.get('correlationid')
@@ -9222,15 +9233,27 @@ def check_completion_recording(vault: Path) -> tuple[list[str], int, int]:
                     target_rel_str = get_scalar(fm_text, 'target_release')
                     target_rel = parse_version(target_rel_str)
 
-                    if target_rel and target_rel >= v170:
+                    # Date grandfather (vela-v84 2026-09-20, f015fe78ab9a): the
+                    # completion-event machinery went live 2026-07-18 (earliest
+                    # correlated event in the log); a terminal record closed before
+                    # that date could never correlate, whatever its target number —
+                    # v2.0.0 was a roadmap number stamped on July records.
+                    modified_str = get_scalar(fm_text, 'modified') or ''
+                    closed_pre_wiring = bool(modified_str) and modified_str < '2026-07-18'
+
+                    if target_rel and target_rel >= v170 and not closed_pre_wiring:
                         findings.append(
                             f'[FAIL] {rel} — state:{state} but NO correlated completion event found (Check 32; 2fe61817; ERROR)'
                         )
                         defects += 1
                     else:
+                        reason = (
+                            'grandfathered: closed pre-2026-07-18, before completion events existed; honest-record'
+                            if closed_pre_wiring else
+                            f'grandfathered: pre-{CHECK32_GRANDFATHER_MAX_RELEASE}/no-target_release; honest-record'
+                        )
                         findings.append(
-                            f'[INFO] {rel} — state:{state} but NO correlated completion event found '
-                            f'(grandfathered: pre-{CHECK32_GRANDFATHER_MAX_RELEASE}/no-target_release; honest-record)'
+                            f'[INFO] {rel} — state:{state} but NO correlated completion event found ({reason})'
                         )
                     continue
 
@@ -10045,6 +10068,69 @@ def check_calls_pointer_resolution(vault: Path) -> tuple[list[str], int, int]:
 # ---------------------------------------------------------------------------
 # v1.79 S1 — Agent-Memory Surface Bound Gate
 # ---------------------------------------------------------------------------
+
+def check_cutover_evidence_intact(vault: Path) -> tuple[str, str]:
+    """f015007cf0c6 — are the records the event cutover marker pins still byte-exact?
+
+    Drift used to stop the whole bus, discovered only by the next agent whose emit
+    failed (twice on f15a9b85, the second time for fourteen minutes). Since
+    f015007cf0c6 item 2 the EMIT WARNS AND KEEPS WRITING on drift; THIS CHECK STILL
+    ERRORS, and that asymmetry is the design, not a gap: the validator is where drift
+    is supposed to be fatal, and the bus is where it is supposed not to be.
+
+    Still the same function (`event_identity.load_cutover_marker`), imported and never
+    copied, so "intact" cannot come to mean two things — but it is called with the
+    default `on_drift="raise"` while the emit passes `"warn"`. Do not "restore
+    parity" by passing warn here; that would delete the only surface that stops on
+    drift. Returns (level, line): PASS, INFO (no marker) or ERROR (the drift text,
+    which names the file and the restore).
+    """
+    if not (vault / '.tropo' / 'event-streams-v2.enabled').is_file():
+        return 'INFO', 'no event cutover marker in this Studio; no record is pinned'
+    try:
+        from lib import event_identity as _ei
+    except Exception as exc:
+        return 'ERROR', f'event_identity could not be imported: {exc}'
+    try:
+        marker = _ei.load_cutover_marker(vault) or {}
+    except RuntimeError as exc:
+        return 'ERROR', str(exc)
+    pinned = ', '.join(str(marker.get(key)) for key, _ in _ei.CUTOVER_EVIDENCE_FIELDS)
+    return 'PASS', f'the records the cutover marker pins ({pinned}) are byte-exact; emits can run'
+
+
+def count_records_without_state(vault: Path) -> tuple[int, int, list]:
+    """f0154d5d9753 item 2 — how many governed records carry no `state`. A COUNT, never a gate.
+
+    `lib/open_work.is_closed` reads a missing `state` as "not archived" (the warn-safe
+    reading: a missing field must never hide live work). That makes the blank case
+    a filing gap worth watching shrink, not a structural impossibility, so this
+    returns a number for a WARN line and never adds to the failure tally
+    (f015eb797361: gates assert shape; everything else warns). Read from each
+    record's own front matter, never the index (derived reads find; front matter
+    asserts). 875 of 5,847 at argus-a187's first run, 2026-09-19.
+
+    Returns (records read, records with no state, the five commonest types among them).
+    """
+    import collections as _collections
+    files = vault / 'vault' / 'files'
+    read = missing = 0
+    by_type: _collections.Counter = _collections.Counter()
+    if not files.is_dir():
+        return 0, 0, []
+    for path in files.glob('*.md'):
+        try:
+            fm = split_frontmatter(path.read_text(encoding='utf-8', errors='replace'))
+        except OSError:
+            continue
+        if fm is None:
+            continue
+        read += 1
+        if not (get_scalar(fm, 'state') or '').strip().strip('"\''):
+            missing += 1
+            by_type[(get_scalar(fm, 'type') or '(no type)').strip().strip('"\'')] += 1
+    return read, missing, by_type.most_common(5)
+
 
 def check_agent_memory_bound(vault: Path) -> tuple[list[str], int, int]:
     """v1.79 S1 — Memory-bound gate for v3 agent-memory surfaces.
@@ -12013,7 +12099,20 @@ def _scan_committed_substrate_at_done(vault: Path) -> tuple[list[dict], int]:
     planned committed_substrate target.
 
     Row shape: {'uid', 'filename', 'capsule_version_raw', 'unresolved',
-    'planned'}.
+    'planned', 'deprecated_later'}.
+
+    DEPRECATED LATER IS HISTORY, NOT A DEFECT (v1.100, metis-g145's ruling on
+    the orphan question, built by argus-a193 2026-09-23). A done spec's
+    committed_substrate records what THAT cycle touched. When a LATER locked-or-
+    done dev-spec declares one of those targets `change_class: DEPRECATED` and
+    removes it, the earlier record did not become false: the target existed
+    when it was named. Such a target leaves `unresolved` and is listed in
+    `deprecated_later` with the spec that deprecated it, per TARGET, never per
+    spec: any other unresolved target on the same spec is judged exactly as
+    before. "Later" is the deprecating spec's commitment date (locked_at, else
+    created) strictly after this spec's; a same-day or undated pair is NOT
+    exempt. A target nobody deprecated stays unresolved. Only dev-specs
+    deprecate, and a spec never exempts itself.
     """
     files_dir = vault / 'vault' / 'files'
     if not files_dir.is_dir():
@@ -12033,6 +12132,9 @@ def _scan_committed_substrate_at_done(vault: Path) -> tuple[list[dict], int]:
     uid_union = _index_union_uids(vault)
     rows: list[dict] = []
     checked = 0
+    # target key -> [(deprecating dev-spec uid, its commitment date)], from every
+    # locked or done dev-spec, collected in this same pass over the corpus.
+    deprecations: dict[str, list[tuple[str, str]]] = {}
 
     for f in sorted(files_dir.glob('*.md')):
         try:
@@ -12048,12 +12150,21 @@ def _scan_committed_substrate_at_done(vault: Path) -> tuple[list[dict], int]:
             continue
         if not isinstance(fm, dict) or fm.get('type') != 'dev-spec':
             continue
-        if fm.get('status') != 'done':
+        status = fm.get('status')
+        uid = str(fm.get('uid') or f.stem)
+        substrate = fm.get('committed_substrate')
+        commitment_date = _spec_commitment_date(fm)
+        if status in ('locked', 'done') and isinstance(substrate, list):
+            for entry in substrate:
+                if (isinstance(entry, dict)
+                        and str(entry.get('change_class') or '').strip().upper() == 'DEPRECATED'
+                        and isinstance(entry.get('target'), str) and entry['target'].strip()):
+                    deprecations.setdefault(_substrate_target_key(entry['target']), []).append(
+                        (uid, commitment_date))
+        if status != 'done':
             continue
         checked += 1
 
-        uid = str(fm.get('uid') or f.stem)
-        substrate = fm.get('committed_substrate')
         if not isinstance(substrate, list):
             continue
 
@@ -12065,6 +12176,16 @@ def _scan_committed_substrate_at_done(vault: Path) -> tuple[list[dict], int]:
             # own documented compatibility clause.
             target = entry.get('target') if isinstance(entry, dict) else entry
             if not isinstance(target, str) or not target:
+                continue
+            if (isinstance(entry, dict)
+                    and str(entry.get('change_class') or '').strip().upper() == 'DEPRECATED'):
+                # A row this spec declares DEPRECATED names a target it removed or
+                # retired, so its absence is the INTENDED state, never a defect. The
+                # check used to ignore change_class and demand every row resolve,
+                # which flagged 305bfe33 and b5fe4096 for their own deletions and
+                # would have flagged the v1.100 deletion f015578a82ba at its close:
+                # six deleted tools, one ERROR, AC5 red at the very commit it judges.
+                # Found by argus-a193 building the orphan rule, 2026-09-23.
                 continue
             kind = _classify_substrate_target(target)
             if kind == 'uid':
@@ -12091,9 +12212,44 @@ def _scan_committed_substrate_at_done(vault: Path) -> tuple[list[dict], int]:
                 'capsule_version_raw': fm.get('capsule_version'),
                 'unresolved': unresolved,
                 'planned': planned,
+                'commitment_date': commitment_date,
             })
 
+    for row in rows:
+        remaining, deprecated_later = [], {}
+        for target in row['unresolved']:
+            later = [(by, when) for by, when in deprecations.get(_substrate_target_key(target), [])
+                     if by != row['uid'] and when and row['commitment_date']
+                     and when > row['commitment_date']]
+            if later:
+                deprecated_later[target] = min(later, key=lambda pair: pair[1])
+            else:
+                remaining.append(target)
+        row['unresolved'] = remaining
+        row['deprecated_later'] = deprecated_later
+
     return rows, checked
+
+
+def _spec_commitment_date(fm: dict) -> str:
+    """The date a spec's commitments were fixed, YYYY-MM-DD: `locked_at`, else
+    `created`; '' when neither parses (an undated spec is never 'later')."""
+    for key in ('locked_at', 'created'):
+        value = fm.get(key)
+        text = str(value).strip() if value else ''
+        if re.match(r'^\d{4}-\d{2}-\d{2}', text):
+            return text[:10]
+    return ''
+
+
+def _substrate_target_key(target: str) -> str:
+    """One spelling per committed_substrate target, so a DEPRECATED row and the
+    earlier spec that named the same target meet: trimmed, no leading './',
+    no trailing '/'."""
+    key = target.strip()
+    while key.startswith('./'):
+        key = key[2:]
+    return key.rstrip('/')
 
 
 COMMITTED_SUBSTRATE_DEBT_BASELINE_RELATIVE_PATH = '.tropo/committed-substrate-debt-baseline.json'
@@ -12274,6 +12430,16 @@ def check_committed_substrate_resolves_at_done(
 
     for row in rows:
         uid, fname = row['uid'], row['filename']
+
+        if row.get('deprecated_later'):
+            # Emitted, never skipped silently: the exemption says what it exempted and why.
+            shown = ', '.join(f"{target} (deprecated by {by}, committed {when})"
+                              for target, (by, when) in sorted(row['deprecated_later'].items()))
+            findings.append(
+                f"[WARN] {uid} ({fname}) — committed_substrate names target(s) that a "
+                f"LATER locked-or-done dev-spec deprecated: history of what that cycle "
+                f"touched, not a live path (v1.100 orphan ruling): {shown}"
+            )
 
         if row['planned']:
             findings.append(
@@ -16307,6 +16473,46 @@ def main() -> int:
                 print(line)
             total_warnings += len(pruning_warnings)
 
+    # --- f01504196f3c: the tool-telemetry registry's declarations must RESOLVE ---
+    # content_digest proves the document was not hand-edited. It says nothing
+    # about whether what the document DECLARES still exists — the registry
+    # named a deleted tool as a pilot producer and every consumer loaded it
+    # happily. This is that check's caller; without one it reports green forever.
+    print('\n--- check_tool_telemetry_declared_refs (f01504196f3c; WARN) ---')
+    try:
+        # `vault` here is the STUDIO ROOT (resolve_vault_root returns the dir
+        # holding vault/ and .tropo/), so the tools dir is vault/vault/tools.
+        _tt_sys_path = str((vault / 'vault' / 'tools').resolve())
+        if _tt_sys_path not in sys.path:
+            sys.path.insert(0, _tt_sys_path)
+        from lib import tool_telemetry as _tool_telemetry
+        # count_declared_refs counts BOTH shapes. Counting only lists here would
+        # have under-reported the denominator on exactly the uid block that
+        # motivated this check (argus-a192 ruling 1).
+        _tt_declared = _tool_telemetry.count_declared_refs()
+        _tt_unresolved = _tool_telemetry.verify_declared_refs(root=vault)
+    except FileNotFoundError:
+        print('[INFO] tool-telemetry registry not present — skipping')
+    except Exception as e:  # noqa: BLE001 — a validator never dies on one check
+        print(f'[WARN] tool-telemetry registry check unavailable: {type(e).__name__}: {e}')
+        total_warnings += 1
+    else:
+        if not _tt_unresolved:
+            print(
+                f'[PASS] {_tt_declared} declared producer reference(s) all resolve'
+            )
+            total_passes += 1
+        else:
+            print(
+                f'[WARN] {len(_tt_unresolved)} of {_tt_declared} declared '
+                f'producer reference(s) do not resolve'
+            )
+            for _row in _tt_unresolved:
+                print(
+                    f"  [WARN] {_row['block']}: {_row['declared']} — {_row['reason']}"
+                )
+            total_warnings += len(_tt_unresolved)
+
     # --- v1.56 Lane E + v1.64 tool-discovery: tool.capsule v1.7 §4 Validation Checks ---
     # v1.7 adds: Check v1.7-1 (name != uid; WARN at v1.64, ERROR ratchet v1.65)
     #            Check v1.7-2 (cli_command non-empty for transport:cli; same ratchet)
@@ -16911,6 +17117,36 @@ def main() -> int:
         _tb.print_exc()
         total_fails += 1
 
+    # --- f015007cf0c6: the records the event cutover marker pins must be byte-exact ---
+    print('\n--- Pinned cutover evidence (f015007cf0c6; every emit verifies these bytes; drift stops the bus) ---')
+    try:
+        cev_level, cev_line = check_cutover_evidence_intact(vault)
+        print(f'[{cev_level}] {cev_line}')
+        if cev_level == 'PASS':
+            total_passes += 1
+        elif cev_level == 'ERROR':
+            total_fails += 1
+    except Exception as e:
+        print(f'[FAIL] pinned-cutover-evidence check CRASHED: {e}')
+        total_fails += 1
+
+    # --- f0154d5d9753 item 2: records with no `state` — a COUNT, never a gate ---
+    print('\n--- Records with no state (f0154d5d9753; read as not-archived by lib/open_work; WARN-only, never a gate) ---')
+    try:
+        nos_read, nos_missing, nos_top = count_records_without_state(vault)
+        if nos_read == 0:
+            print('[INFO] no governed records found under vault/files — nothing to count')
+        elif nos_missing == 0:
+            print(f'[PASS] all {nos_read} governed records carry a state')
+            total_passes += 1
+        else:
+            top = ', '.join(f'{t} {n}' for t, n in nos_top)
+            print(f'[WARN] {nos_missing} of {nos_read} governed records carry no state '
+                  f'(a filing gap, watched so it can shrink; commonest: {top})')
+    except Exception as e:
+        # A counter that crashes must say so, but it is not a gate, so it adds no failure.
+        print(f'[WARN] records-without-state count could not run: {e}')
+
     # --- v1.79 S1 Gauntlet: memory-bound inline fixture (plant proves the gate fires) ---
     print('\n--- Agent-Memory Bound Gauntlet (v1.79 S1; inline plant — gate must fire on over-bound surface) ---')
     try:
@@ -17336,10 +17572,12 @@ def main() -> int:
         total_fails += 1
 
     # --- Event Ledger v2 Cutover Evidence Pins (P0 guardrail 2026-07-18; ERROR on drift) ---
-    # A pinned-evidence file that drifts from the marker fail-closes EVERY v2 emit
-    # crew-wide (load_cutover_marker raises). Before this check, that drift only
-    # surfaced at the next agent's emit; now it fails loud here at validate/commit.
-    # Reuses load_cutover_marker verbatim so this check is exactly the emit gate.
+    # A pinned-evidence file that drifts from the marker USED TO fail-close every v2
+    # emit crew-wide. Since f015007cf0c6 item 2 the emit warns loudly and still writes;
+    # this check is now the surface where drift is fatal, deliberately. Same function,
+    # called with the default on_drift="raise" — the emit passes "warn". The two are no
+    # longer the same gate ON PURPOSE, which is why this comment says so: it previously
+    # read "exactly the emit gate" and would have been quietly false.
     print('\n--- Event Ledger v2 Cutover Evidence Pins (fail loud at validate, not at every emit) ---')
     try:
         marker_path = vault / '.tropo' / 'event-streams-v2.enabled'
@@ -17361,6 +17599,58 @@ def main() -> int:
     except Exception as e:
         import traceback as _tb
         print(f'[FAIL] cutover-evidence-pin check CRASHED: {e}')
+        _tb.print_exc()
+        total_fails += 1
+
+    # --- f0154c56c8fa: Identifiers that name nothing (WARN-only, never blocks) ---
+    # Two Argus generations recorded the same failure in their own handover letters:
+    # identifiers typed from memory instead of read, including a commit hash that did
+    # not exist. The cure had always been prose. This is the mechanical reader.
+    #
+    # WARN, never ERROR, and the reason is load-bearing: the check is a heuristic over
+    # free text, it cannot prove intent, and deb77758 says a refusal earns its existence
+    # by naming its irreversible harm. There is none here — a dangling identifier in a
+    # commit message is a thing to fix, not a thing to stop the Studio for. A check that
+    # blocks on a heuristic is how the heuristic gets switched off.
+    print('\n--- Identifiers that name nothing (f0154c56c8fa; WARN-only, recent commits) ---')
+    try:
+        from lib import identifier_resolution as _ident
+        _ident_resolver = _ident.Resolver(vault)
+        _ident_proc = subprocess.run(
+            ['git', 'log', '-50', '--format=%H%x00%B%x01'],
+            cwd=str(vault), capture_output=True, text=True)
+        if _ident_proc.returncode != 0:
+            print('[INFO] no Git history to read — identifier check skipped '
+                  '(a plain-files Studio is a real shipped shape, not a fault)')
+        else:
+            _ident_rows = []
+            for _chunk in _ident_proc.stdout.split('\x01'):
+                if not _chunk.strip():
+                    continue
+                _sha, _, _body = _chunk.partition('\x00')
+                for _row in _ident.scan_text(_body, _ident_resolver):
+                    _row['where'] = _sha[:9]
+                    _ident_rows.append(_row)
+            if not _ident_rows:
+                # Say the denominator. "No findings" and "nothing ran" print the
+                # same reassuring silence otherwise, which is the crew pin
+                # f015a7546c60 and not a thing this check may reproduce while
+                # reporting on it.
+                print(f'[PASS] every identifier in the last 50 commit messages resolves '
+                      f'({len(_ident_resolver._vault)} declared uids, '
+                      f'{len(_ident_resolver._memory)} memory entries, '
+                      f'{len(_ident_resolver._streams)} streams, and Git)')
+                total_passes += 1
+            else:
+                print(f'[WARN] {len(_ident_rows)} identifier(s) name nothing in any namespace')
+                for _row in _ident_rows[:10]:
+                    print(f'  [{_row["where"]}] {_row["token"]} — {_row["context"][:110]}')
+                print('  Cure: correct the text, or file the record it claims exists. '
+                      'Nothing is blocked.')
+                total_warnings += 1
+    except Exception as e:
+        import traceback as _tb
+        print(f'[FAIL] identifier check CRASHED: {e}')
         _tb.print_exc()
         total_fails += 1
 

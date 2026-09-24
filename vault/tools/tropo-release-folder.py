@@ -338,13 +338,15 @@ def check_version_is_stamped(export: Path, version: str) -> None:
     if not version_file.is_file():
         raise Stop("version-file-present", ".tropo/version.md",
                    f"the commit carries no .tropo/version.md; stamp the release in the "
-                   f"repo before naming its commit")
+                   f"repo before naming its commit: "
+                   f"python3 vault/tools/tropo-build-release.py --stamp-version {version}")
     declared = version_file.read_text(encoding="utf-8").strip().lstrip("v")
     if declared != version:
         raise Stop("version-file-matches-plan", ".tropo/version.md",
                    f"the commit declares {declared!r} and the plan declares {version!r}; "
-                   f"name the commit that carries this release's stamp, or stamp it and "
-                   f"re-point release_commit")
+                   f"name the commit that carries this release's stamp, or stamp it "
+                   f"(python3 vault/tools/tropo-build-release.py --stamp-version {version}), "
+                   f"commit, and re-point release_commit")
 
     changelog = export / "CHANGELOG.md"
     if not changelog.is_file():
@@ -923,9 +925,12 @@ def check_shipped_tests_collect(unzipped: Path) -> str:
     That is the honest price of the claim and it belongs in front of the director rather
     than inside a commit; if it should be build-only, moving it is one line.
 
-    ONE DEFINITION: the builder's own step does the collecting. A second implementation of
-    "can this module be collected" is precisely the shape this release exists to stop.
-    [talos-t84, 2026-09-18]
+    ONE DEFINITION, AND IT LIVES HERE NOW. talos-t84 (2026-09-18) had this delegate to the
+    builder's own step for exactly that reason. The deletion spec f015578a82ba removes the
+    builder's share that held it, so the definition moved to
+    `shipped_test_collection_failures` below rather than being lost with it (argus-a189,
+    2026-09-20). Until that share is deleted the builder still carries its copy; that
+    interval is the only time there are two, and the spec that made it ends it.
     """
     # THE PROBE NEEDS PYTEST, AND SAYING SO IS NOT OPTIONAL. The underlying step shells
     # out to `python -m pytest --collect-only` per module and treats any exit code outside
@@ -952,15 +957,65 @@ def check_shipped_tests_collect(unzipped: Path) -> str:
                 "NOT probed and this check found nothing either way; install it "
                 "(python3 -m pip install pytest) and re-run, or read this verdict in the "
                 "proof as the check not having run")
-    builder = _load("_rf_builder_tests_collect", _TOOLS / "tropo-build-release.py")
-    try:
-        builder.step_10b_assert_shipped_tests_collect(str(unzipped))
-    except SystemExit as exc:
-        raise Stop("shipped-tests-collect", "vault/tools/tests/",
-                   str(exc) or "a shipped test module cannot be collected in the box")
-    tests_dir = unzipped / "vault" / "tools" / "tests"
-    count = len(list(tests_dir.glob("test_*.py"))) if tests_dir.is_dir() else 0
+    failures, count = shipped_test_collection_failures(unzipped)
+    if failures:
+        names = ", ".join(name for name, _ in failures)
+        first_name, first_reason = failures[0]
+        raise Stop("shipped-tests-collect", f"vault/tools/tests/{first_name}",
+                   f"shipped test module(s) cannot collect in-box: {names} — {first_reason}. "
+                   "An import-time dependency that ships missing must refuse the build, not "
+                   "fall through silently in a customer studio (F1). Cure: ship the missing "
+                   "file or unship the module")
     return f"{count} shipped test module(s) collect in-box"
+
+
+def shipped_test_collection_failures(unzipped: Path) -> tuple:
+    """([(module, reason)], modules probed) — every shipped test module, collected in-box.
+
+    MOVED HERE BY COPY from `tropo-build-release.step_10b_assert_shipped_tests_collect`
+    under dev-spec f015578a82ba AC3 (argus-a189, 2026-09-20). Until this commit the check
+    above DELEGATED to that function by loading the builder by path — "one definition", and
+    right at the time. But the deletion inventory counts that function, with
+    `_box_probe_env`, inside the builder's Tier A share: deleting the share would have taken
+    this program's own check with it, SILENTLY, in the one check where `could-not-run`
+    already reads as a normal verdict (argus-a185's finding, recorded with that spec).
+    The builder's copy goes with the share; after that there is again one definition, here.
+
+    Three measured decisions travel with it, and each was paid for:
+      * pytest's own collector, never a hand-rolled importlib probe — the homemade one
+        reported 3 modules uncollectable that pytest collects (metis-g110, 2026-08-22);
+      * cwd is the BOX ROOT, where a customer stands: shipped modules import
+        `vault.tools.tests.X`, which resolves from there and nowhere else (same);
+      * exit 0 and exit 5 both pass. 5 is "collected nothing", which is not a collection
+        failure — 11 shipped modules exit 5 legitimately. 2, 3 and 4 are the signal;
+      * THE PROBE MUST NOT SEE THE BUILDER'S IMPORT PATH. The builder's PYTHONPATH points
+        at this studio's tree, so a probe that inherits it satisfies a box's missing
+        dependency from OUTSIDE the box — the one thing this check exists to catch.
+        Measured by argus-a166 (2026-09-01): the negative passed on a bare shell and failed
+        under the suite harness, i.e. blind in exactly the run that gates a release. The
+        builder cured it by scrubbing a copy of the process environment. This program may
+        not read the process environment at all (the built_by guard: the OS account must
+        never be reachable from a release record), so it uses the interpreter's own `-E`,
+        which ignores every PYTHON* variable. Same cure, no environment read.
+    """
+    tests_dir = unzipped / "vault" / "tools" / "tests"
+    if not tests_dir.is_dir():
+        return [], 0
+    failures, probed = [], 0
+    for path in sorted(tests_dir.glob("test_*.py")):
+        probed += 1
+        proc = subprocess.run(
+            [sys.executable, "-E", "-m", "pytest", "--collect-only", "-q",
+             str(Path("vault") / "tools" / "tests" / path.name)],
+            cwd=str(unzipped), capture_output=True, text=True, timeout=120)
+        if proc.returncode not in (0, 5):
+            # pytest -q prints its collection errors on STDOUT; stderr is usually empty. The
+            # last non-empty line of either stream is the reason, never "no stderr".
+            said = [line for line in ((proc.stderr or "") + "\n" + (proc.stdout or "")).splitlines()
+                    if line.strip()]
+            failures.append((path.name, said[-1].strip() if said
+                             else f"exit {proc.returncode}, no output"))
+    return failures, probed
 
 
 def check_generated_carries_no_build_date(unzipped: Path, rows: list, commit_date: str):

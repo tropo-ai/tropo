@@ -88,8 +88,10 @@ class EveryLeafBindsExactlyOneExecutor(unittest.TestCase):
         self.bindings, self.source_of = rb.collect_from_tools(STUDIO_ROOT)
 
     def test_every_declared_leaf_has_a_binding(self) -> None:
+        """...or is DECLARED retired, with the reason, in `rb.RETIRED_EXECUTORS` (2026-09-20,
+        f015578a82ba: three leaves' tools were deleted with the old release path)."""
         bound = {b.step_uid for b in self.bindings}
-        missing = sorted(set(self.leaves) - bound)
+        missing = sorted(set(self.leaves) - bound - set(rb.RETIRED_EXECUTORS))
         self.assertEqual(
             missing, [],
             "these declared leaves bind no executor, so a runner reaching them "
@@ -242,6 +244,20 @@ class OneFactOneReader(unittest.TestCase):
                 )
         return steps
 
+    def test_a_retired_executor_is_loud_both_ways(self) -> None:
+        """THE CONTROL on the declaration above. A retired entry must still be a declared
+        leaf (or the declaration has outlived the node), must carry a reason, and must NOT
+        also be bound (or a tool came back and the declaration is a lie in the record)."""
+        bindings, _ = rb.collect_from_tools(STUDIO_ROOT)
+        bound = {b.step_uid for b in bindings}
+        leaves = rb.declared_leaves(STUDIO_ROOT)
+        self.assertTrue(rb.RETIRED_EXECUTORS, "nothing is declared retired: delete this test with the dict")
+        for uid, reason in rb.RETIRED_EXECUTORS.items():
+            with self.subTest(leaf=uid):
+                self.assertIn(uid, leaves, "declared retired, but no longer a pipeline leaf")
+                self.assertNotIn(uid, bound, "declared retired, but something binds it")
+                self.assertGreater(len(reason.strip()), 20, "a retirement needs its reason")
+
     def test_the_profile_and_the_contract_agree_on_every_shared_leaf(self) -> None:
         bindings, _ = rb.collect_from_tools(STUDIO_ROOT)
         mine = {b.step_uid: (b.kind, b.entry, b.executor) for b in bindings}
@@ -250,8 +266,10 @@ class OneFactOneReader(unittest.TestCase):
         self.assertTrue(shared, "the profile shares no leaves with the contract")
         # EVERY leaf, not merely the ones both sides happen to key alike. Without
         # this the comparison silently narrowed to 11 of 12 and reported clean.
+        # Minus the leaves whose executor is DECLARED retired: the contract binds none of
+        # them by design, so they are absent from `shared` for a stated reason.
         self.assertEqual(
-            len(shared), len(rb.declared_leaves(STUDIO_ROOT)),
+            len(shared), len(rb.declared_leaves(STUDIO_ROOT)) - len(rb.RETIRED_EXECUTORS),
             f"the profile and the contract share only {len(shared)} of "
             f"{len(rb.declared_leaves(STUDIO_ROOT))} declared leaves; a leaf "
             f"missing from either side is not compared, and an uncompared leaf "
@@ -271,7 +289,7 @@ class OneFactOneReader(unittest.TestCase):
         """The gap that let two of these drift unnoticed.
 
         Playbook entries were existence-checked from the start; tool entries
-        were not, so `tropo-release-validation-gate.py:capture` sat in the
+        were not, so the validation gate's `:capture` entry sat in the
         contract naming a callable that does not exist — `capture` is an
         argparse subcommand and the function is `capture_baseline`.
         """
@@ -527,8 +545,12 @@ class TheDeclarationSitesAreReal(unittest.TestCase):
             b for b in bindings
             if source_of[b.step_uid].name != contract_file
         ]
+        # The floor was 5 when six leaves were tool-declared. Three of those declarers (the
+        # validation gate, twice, and the freeze door) were deleted with the old release
+        # path on 2026-09-20, leaving the build, the harness receipt and the publisher.
+        # Re-measured, not loosened: what this guards is still "not collapsed to zero".
         self.assertGreaterEqual(
-            len(tool_declared), 5,
+            len(tool_declared), 3,
             "the tools that perform the release must declare their own leaves; "
             "collapsing every binding into the contract module would restore "
             "the gap AC2 exists to close",
@@ -536,17 +558,6 @@ class TheDeclarationSitesAreReal(unittest.TestCase):
         for binding in tool_declared:
             with self.subTest(step=binding.step_uid):
                 self.assertEqual(binding.kind, rb.KIND_TOOL)
-
-    def test_the_two_leaves_that_share_one_tool_are_still_two_bindings(
-        self,
-    ) -> None:
-        """Sharing a tool is legitimate; sharing a binding is not. capture
-        fixes the baseline at fan-in, compare re-runs it at Verify."""
-        bindings, _ = rb.collect_from_tools(STUDIO_ROOT)
-        gate = [b for b in bindings if "validation-gate" in b.entry]
-        self.assertEqual(len(gate), 2)
-        self.assertNotEqual(gate[0].step_uid, gate[1].step_uid)
-        self.assertNotEqual(gate[0].entry, gate[1].entry)
 
 
 if __name__ == "__main__":

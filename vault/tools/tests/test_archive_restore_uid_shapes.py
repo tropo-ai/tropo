@@ -103,6 +103,21 @@ class ArchiveUidShapeTests(unittest.TestCase):
     def test_legacy_and_composite_entries_and_superseders_archive(self) -> None:
         legacy = self.studio.entry("deadbeef")
         composite = self.studio.entry("1a2b3c4d5e6f", slug="readable-record")
+        # A THIRD entry, added 2026-09-20 by talos-t87 building AC5 (§334).
+        #
+        # This test superseded deadbeef BY 1a2b3c4d5e6f and then 1a2b3c4d5e6f BY
+        # deadbeef — each record superseding the other, which is a supersession
+        # CYCLE and now refused: "no new supersession cycle" is a clause of the
+        # locked graph contract, and AC5's own test asserts that refusal.
+        #
+        # The cycle was incidental here. This test's subject is UID SHAPES —
+        # legacy 8-hex, composite 12-hex with a slug — and it reached for the
+        # two entries it already had. Pointing the second supersession at a third
+        # record preserves exactly what it set out to prove and stops it
+        # asserting a state the contract forbids. Two suites in one repo were
+        # asserting opposite things about the same gesture; the locked contract
+        # wins and this is the reconciliation, named rather than quietly patched.
+        third = self.studio.entry("c0ffeec0ffee", slug="third-record")
 
         legacy_result = self.studio.tool(
             "tropo-archive.py",
@@ -125,7 +140,7 @@ class ArchiveUidShapeTests(unittest.TestCase):
             "--reason",
             "composite fixture",
             "--superseded-by",
-            "deadbeef",
+            "c0ffeec0ffee",
         )
         self.assertEqual(
             composite_result.returncode,
@@ -134,7 +149,9 @@ class ArchiveUidShapeTests(unittest.TestCase):
         )
         composite_text = composite.read_text(encoding="utf-8")
         self.assertIn("state: archived", composite_text)
-        self.assertIn("superseded_by: deadbeef", composite_text)
+        self.assertIn("superseded_by: c0ffeec0ffee", composite_text)
+        # And the reverse link AC5 added, on the third record.
+        self.assertIn("supersedes: 1a2b3c4d5e6f", third.read_text(encoding="utf-8"))
 
     def test_undeclared_and_non_hex_shapes_refuse_without_mutation(self) -> None:
         entry = self.studio.entry("feedface")

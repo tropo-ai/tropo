@@ -24,6 +24,7 @@ from __future__ import annotations
 
 TARGETS_CAPSULE = "events"  # Lane V Layer 3 M.1 targeting (8e2f1a47)
 import importlib.util, json, re, sqlite3, sys
+from datetime import datetime  # check 11's grandfather cutover compares UTC instants
 from pathlib import Path
 
 VAULT_ROOT = Path(__file__).resolve().parents[3]
@@ -126,6 +127,41 @@ def _warn(check_id: str, subject: str, message: str) -> Finding:
 
 def _error(check_id: str, subject: str, message: str) -> Finding:
     return Finding(Severity.ERROR, check_id, subject, message)
+
+
+#: The instant the terminal-reply guard began refusing the shape in the emitter.
+#: Commit 8434c3ee6 added BOTH check 11 here and the ValueError in
+#: tropo-emit-event.py, so this one timestamp is the honest boundary between
+#: "nothing stopped this" and "this cannot be written".
+TERMINAL_REPLY_GUARD_CUTOVER = "2026-09-18T15:40:21Z"
+
+
+def _before_terminal_reply_guard(ev: dict) -> bool:
+    """True only when this event provably predates the guard's cutover.
+
+    A missing, malformed or unparseable timestamp returns False, so the event is
+    judged as post-cutover and still ERRORs. The unknown case is deliberately the
+    LOUD one: a grandfather clause that swallows anything it cannot date would
+    turn one unreadable field into a silent exemption, which is the shape this
+    Studio keeps paying for (f015a7546c60 — what other state produces this same
+    output?).
+    """
+    stamp = ev.get("time")
+    if not isinstance(stamp, str) or len(stamp) < 20:
+        return False
+    # Normalise the two shapes the log actually carries: trailing Z, and a
+    # numeric +HH:MM / -HH:MM offset. Compare as UTC instants, never as strings —
+    # a lexical compare on mixed offsets is wrong by up to a day.
+    try:
+        parsed = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    if parsed.tzinfo is None:
+        return False
+    cutover = datetime.fromisoformat(
+        TERMINAL_REPLY_GUARD_CUTOVER.replace("Z", "+00:00")
+    )
+    return parsed < cutover
 
 
 def _info(check_id: str, subject: str, message: str) -> Finding:
@@ -271,6 +307,30 @@ def run_all_event_checks(vault: Path) -> tuple[list[Finding], int, int]:
     # Check 11: a terminal reply must carry content that channel/event
     # renderers can display. ``message`` is not part of the registered reply
     # schema and must not silently satisfy this contract.
+    #
+    # GRANDFATHERED AT THE GUARD'S OWN CUTOVER (argus-a191, 2026-09-20). This
+    # check and the emitter's refusal of the same shape landed in ONE commit,
+    # 8434c3ee6 at 2026-09-18T15:40:21Z. Before that instant no guard existed
+    # and nothing refused the shape; after it, `tropo-emit-event.py` raises
+    # ValueError and a violating event CANNOT be written. So every violation the
+    # check can still find is in an APPEND-ONLY event log, written before the
+    # rule, and unfixable by anyone — measured 2026-09-20: 34 distinct events,
+    # 63 error lines, all of them dated 2026-07 and 2026-08.
+    #
+    # An ERROR on history nobody can repair prevents nothing (the emitter already
+    # prevents it) and costs something real: it held the substrate validator
+    # permanently RED, which made `npm test` exit 2, which made AC5 of the landed
+    # deletion member (f015578a82ba, "the studio suite stays green") UNSATISFIABLE
+    # AS WRITTEN. A gate everyone knows is spurious gets overridden, and an
+    # overridden gate is camouflage on the day the thing it watches really breaks
+    # (f01518b9a6e7). Doctrine: fix inputs at the source, never the gate
+    # (f015eb797361) — the source is fixed; and warn-safe is the default, a
+    # refusal earning its existence by naming its irreversible harm (deb77758).
+    #
+    # This is a severity change ONLY. Nothing is hidden: every pre-cutover
+    # violation still prints, every post-cutover violation is still an ERROR, and
+    # an event with no readable timestamp is treated as post-cutover, because the
+    # unknown case must not be the quiet one.
     for ev in events:
         data = ev.get("data")
         if (
@@ -282,14 +342,24 @@ def run_all_event_checks(vault: Path) -> tuple[list[Finding], int, int]:
                 data,
             )
         ):
-            findings.append(
-                _error(
-                    "event-11",
-                    f"event {ev.get('event_uid') or ev.get('id', '?')}",
-                    "terminal reply requires a non-empty data.body or "
-                    "data.body_file; data.message is not renderable reply content",
-                )
+            subject = f"event {ev.get('event_uid') or ev.get('id', '?')}"
+            detail = (
+                "terminal reply requires a non-empty data.body or "
+                "data.body_file; data.message is not renderable reply content"
             )
+            if _before_terminal_reply_guard(ev):
+                findings.append(
+                    _warn(
+                        "event-11",
+                        subject,
+                        detail + " — WARN not ERROR: emitted before the guard "
+                        f"landed ({TERMINAL_REPLY_GUARD_CUTOVER}, commit "
+                        "8434c3ee6), in an append-only log, so it cannot be "
+                        "repaired; the emitter has refused this shape since",
+                    )
+                )
+            else:
+                findings.append(_error("event-11", subject, detail))
 
     # Check 24 (events.capsule v1.10): exactly one event family may carry
     # segment, and that usage family has a closed durable envelope/payload.

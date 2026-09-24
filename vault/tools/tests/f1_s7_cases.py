@@ -36,8 +36,9 @@ have to agree, or the writer's live re-evaluation reads the run as a moved
 policy. Nothing else is stubbed. The candidate comes from release_package's
 resolver and payload builder, the passes from the engine's own receipt writer,
 the exclusions from `apply-policy-skip` through `main()`, the projection from
-the engine's state writer, and the walk from tropo-release-run's `walk()` over
-the real profile's bindings, with a driver that records instead of acting.
+the engine's state writer. (Until 2026-09-20 the walk came from the release runner's
+`walk()` over the real profile's bindings; the runner was deleted with the old release
+path, f015578a82ba, and the walker legs left these cases with it.)
 
 Each case names, in its docstring, the mutation that must turn it red. The step
 5a receipt records which of them were proven by applying the mutation.
@@ -270,22 +271,6 @@ def _frontmatter(path: Path) -> dict:
     return fast_yaml.safe_load(text[4:end]) or {}
 
 
-_RUNNER = []
-
-
-def runner():
-    """The real walker, tropo-release-run.py, loaded once under its own alias."""
-    if not _RUNNER:
-        alias = "f1_s7_release_run"
-        spec = importlib.util.spec_from_file_location(
-            alias, TOOLS / "tropo-release-run.py")
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[alias] = module
-        spec.loader.exec_module(module)
-        _RUNNER.append(module)
-    return _RUNNER[0]
-
-
 def instrument_profile() -> ReleaseProfile:
     """The real profile's four instrument bindings, in its own order.
 
@@ -421,27 +406,6 @@ class ReleaseCompositionCases:
     def composed(self, **kw) -> ComposedStudio:
         return ComposedStudio(self, **kw)
 
-    def walk(self, studio: ComposedStudio):
-        """One --execute walk of the instrument chain; the driver only records."""
-        walker = runner()
-        calls = []
-
-        def drive(ctx, sub, uid, extra=None):
-            calls.append((sub, uid))
-            return None
-
-        context = walker.RunContext(
-            vault_root=studio.root, release_plan_uid=PLAN_UID,
-            run_dir=studio.run_dir, activation_uid=studio.activation_uid)
-        outcome = walker.walk(instrument_profile(), base_dir=studio.root / "vault" / "tools",
-                              execute=True, context=context, drive=drive)
-        return outcome, calls
-
-    def printed(self, outcome) -> str:
-        buf = io.StringIO()
-        with contextlib.redirect_stdout(buf):
-            runner()._print_outcome(outcome)
-        return buf.getvalue()
 
     # -- Case A: the real bootstrap binds the real lock's answer -------------
 
@@ -503,10 +467,17 @@ class ReleaseCompositionCases:
                          "bootstrap's own projection reads the binding it just wrote")
         studio.assert_production_untouched()
 
-    # -- Case B: writer, projection and walker over that binding -------------
+    # -- Case B: writer and projection over that binding ----------------------
 
-    def test_the_real_writer_projection_and_walker_compose_over_the_real_binding(self):
-        """Case B. On the run the real lock and bootstrap produced:
+    def test_the_real_writer_and_projection_compose_over_the_real_binding(self):
+        """[2026-09-20, f015578a82ba: this case was `..._projection_and_walker_compose_...`.
+        The walker was deleted with the old release path; its three walks and the
+        mutation that named its TERMINAL_STEP_STATES went with it. What the real
+        lock, the real bootstrap, the engine's writer and the engine's projection do
+        over one binding is kept code, and is what this case still proves. The prose
+        below is left as it was written.]
+
+        Case B. On the run the real lock and bootstrap produced:
         full-validator and release-harness pass on the active candidate
         through the engine's own receipt writer; external-test is materialized
         through the real `apply-policy-skip` main(); cold-walk is not. The
@@ -521,8 +492,8 @@ class ReleaseCompositionCases:
         moves earlier, to bc6b17ec.
 
         Mutation that must turn it red: make the walker treat not_applicable
-        as not terminal (drop NOT_APPLICABLE from tropo-release-run.py's
-        TERMINAL_STEP_STATES).
+        as not terminal (drop NOT_APPLICABLE from the release runner's
+        TERMINAL_STEP_STATES). [The runner is deleted; this mutation is history.]
         """
         studio = self.composed()
         studio.lock()
@@ -543,50 +514,18 @@ class ReleaseCompositionCases:
         self.assertIn(f"--activation-uid {studio.activation_uid} apply-policy-skip cold-walk",
                       pending["next_action"])
 
-        with self.subTest("walk 1: past the materialized node, halted at the pending one"):
-            outcome, calls = self.walk(studio)
-            #: F1 step 6 (Argus's C3): an executing walk asks the engine writer for
-            #: the pending exclusion once before it halts — no step is driven,
-            #: only the writer. This recorder driver writes nothing, so the
-            #: projection is unchanged and the halt stands where it did.
-            self.assertEqual(calls, [("apply-policy-skip", "cold-walk")],
-                             "a step was driven before the policy halt")
-            self.assertEqual(outcome.status, "halted")
-            self.assertEqual(outcome.halted_at.step_uid, COLD)
-            self.assertIn(pending["next_action"], outcome.halted_at.command)
-            walked = [a for a in outcome.actions if not a.command.startswith("apply-policy-skip ")]
-            self.assertEqual(
-                [(a.step_uid, a.already_done, a.not_applicable) for a in walked[:-1]],
-                [(FULL, True, False), (HARNESS, True, False), (EXTERNAL, True, True)])
-            lines = [ln for ln in self.printed(outcome).splitlines() if EXTERNAL in ln]
-            self.assertEqual(len(lines), 1, lines)
-            self.assertIn("[NOT APPLICABLE (claim policy)]", lines[0])
-            self.assertNotIn("already done", lines[0])
-
-        with self.subTest("the named command materializes cold-walk; walk 2 passes both"):
+        with self.subTest("the named command, run exactly as named, materializes cold-walk"):
             studio.run("command", *shlex.split(pending["next_action"]))
             state = studio.state()
             self.assertEqual(state["step_status"][COLD], "not_applicable")
             self.assertIn(FREEZE, state["eligible_steps"])
-            outcome, calls = self.walk(studio)
-            self.assertEqual(calls, [])
-            self.assertEqual(outcome.status, "complete")
-            self.assertEqual(
-                [(a.step_uid, a.already_done, a.not_applicable) for a in outcome.actions],
-                [(FULL, True, False), (HARNESS, True, False),
-                 (EXTERNAL, True, True), (COLD, True, True)])
 
-        with self.subTest("control: without the external-test row the halt moves earlier"):
+        with self.subTest("control: without the external-test row that node is pending again"):
             studio.drop_policy_row("external-test")
             studio.run("project")
             state = studio.state()
             self.assertEqual(state["policy_nodes"][EXTERNAL]["state"], rv.NODE_POLICY_PENDING)
             self.assertEqual(state["step_status"][EXTERNAL], "declared")
-            outcome, calls = self.walk(studio)
-            self.assertEqual(calls, [("apply-policy-skip", "external-test")])
-            self.assertEqual(outcome.status, "halted")
-            self.assertEqual(outcome.halted_at.step_uid, EXTERNAL)
-            self.assertIn("apply-policy-skip external-test", outcome.halted_at.command)
 
         studio.assert_production_untouched()
 

@@ -370,6 +370,12 @@ class NativePreCompact(unittest.TestCase):
         result = self.snapshot(**payload_changes)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, '')
+        # The wording gained a clause when f015cdfd8a8a added attempt
+        # recording; 'wrote nothing' is still the head of it, and it is
+        # still TRUE for this case — a mismatched invocation resolves no
+        # target, so there is nowhere attributable to record an attempt
+        # and none is written. The fingerprint assertion below is what
+        # actually holds that line.
         self.assertIn('degraded, wrote nothing', result.stderr)
         self.assertEqual(self.fingerprints(), before)
         return result

@@ -146,7 +146,8 @@ class ActualResumeBindings(unittest.TestCase):
         self.assertEqual(result.returncode,0,result.stderr)
         rows=s.rows(); answer=self.answer(s); sha=answer['data']['candidate_sha256']
         engine=load('bound_reader_engine',s.root/'vault/tools/9e7003b1.py')
-        ship=load('bound_reader_ship',ROOT/'vault/tools/tropo-ship.py')
+        # The third reader here was tropo-ship.human_go, deleted with the old release path
+        # (f015578a82ba commit 2). Two readers remain and must still agree.
         decls=engine.get_step_declarations(rows)
         original=(s.run_dir/'run.jsonl').read_bytes()
         for field in ('baseline','candidate_sha256','release_run_uid','release_activation_uid',
@@ -167,8 +168,6 @@ class ActualResumeBindings(unittest.TestCase):
                 evaluated=engine.evaluate_criterion(decls[FIRE]['exit_criteria'][0],{}, {},run_events=altered,
                                                      owning_step=FIRE,criterion_index=0,declarations=decls)
                 self.assertEqual(evaluated['verdict']=='pass',good,evaluated)
-                if field!='actor': # shadow keeps its existing non-driver policy, separate from principal registry
-                    self.assertEqual(bool(ship.human_go(altered,sha,run_folder=s.run_dir)),good)
                 self.assertEqual(authorization._has_human_signoff(s.run_dir),good)
         (s.run_dir/'run.jsonl').write_bytes(original)
         s.assert_production_untouched()
@@ -179,7 +178,6 @@ class ActualResumeBindings(unittest.TestCase):
         self.assertEqual(result.returncode,0,result.stderr)
         rows=s.rows(); answer=self.answer(s); sha=answer['data']['candidate_sha256']
         engine=load('marker_reader_engine',s.root/'vault/tools/9e7003b1.py')
-        ship=load('marker_reader_ship',ROOT/'vault/tools/tropo-ship.py')
         decls=engine.get_step_declarations(rows)
         # Derive the table from what the actual producer emitted, not from the discriminator.
         legacy_keys={'verdict','step','signed_by','signer_principal_uid','notes'}
@@ -200,7 +198,6 @@ class ActualResumeBindings(unittest.TestCase):
                 verdict=engine.evaluate_criterion(decls[FIRE]['exit_criteria'][0],{}, {},run_events=altered,
                                                    owning_step=FIRE,criterion_index=0,declarations=decls)
                 self.assertEqual(verdict['verdict']=='pass',good,verdict)
-                self.assertEqual(bool(ship.human_go(altered,sha,run_folder=s.run_dir)),good)
                 self.assertEqual(authorization._has_human_signoff(s.run_dir),good)
         s.assert_production_untouched()
 

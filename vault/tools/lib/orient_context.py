@@ -157,7 +157,7 @@ def _source_pruning(uid, source, current_records, origin_studio, *, exception=No
     return decision
 
 
-def _event_activity(root, viewer, projection, scope_uids, records):
+def _event_activity(root, viewer, projection, scope_uids, records, anchor=None):
     try:
         spec = importlib.util.spec_from_file_location(
             "orient_event_reader", Path(__file__).resolve().parents[1] / "tropo-check-events.py")
@@ -167,10 +167,18 @@ def _event_activity(root, viewer, projection, scope_uids, records):
         roots = {record.get("agent_root_uid") for record in records.values()
                  if record.get("party_uid") == party or record.get("uid") == party}
         return reader.read_context_activity(root, viewer=viewer, projection=projection,
-            scope_uids=scope_uids, party_uid=party, agent_root_uids=tuple(uid for uid in roots if uid))
+            scope_uids=scope_uids, party_uid=party, agent_root_uids=tuple(uid for uid in roots if uid),
+            anchor_uid=anchor, anchor_record=records.get(anchor) if anchor else None)
     except Exception as error:
-        return {"status": "unavailable", "events": [], "count": None,
-                "reason": type(error).__name__, "cursor_mutated": False}
+        result = {"status": "unavailable", "events": [], "count": None,
+                  "reason": type(error).__name__, "cursor_mutated": False}
+        if anchor:
+            # An unreadable bus must not look like a quiet one (f0152aba5a10 AC4).
+            from lib import work_activity
+            result["about_work"] = work_activity.classify(
+                root, work_uid=anchor, record=None, events=(),
+                load_error=f"{type(error).__name__}: {error}")
+        return result
 
 
 _READ_CONTEXT_ISSUER = object()
@@ -541,7 +549,8 @@ def assemble_packet(studio_root, *, task_uid=None, question=None, principal,
             "decisions": [decisions[row["uid"]] for row in inventory if row["uid"] in decisions],
             "exclusions": [{"uid": row["uid"], "rank": row["rank"], "reason": row["selection_exclusion"]}
                            for row in inventory if row["selection_exclusion"] is not None]}
-        activity = _event_activity(root, viewer, projection, tuple(row["uid"] for row in inventory), records)
+        activity = _event_activity(root, viewer, projection, tuple(row["uid"] for row in inventory), records,
+                                   anchor=anchor)
         external, external_blocks = orient_reach.retrieve_installed(root,
             source_id=reach_source, corpus_id=reach_corpus, principal=viewer.principal_uid,
             query=" ".join(query_terms), request_id=str(uuid.uuid4()))

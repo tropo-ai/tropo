@@ -1224,11 +1224,29 @@ actually ran, and authorized by a human who did not also drive the build. It is 
 defect-dense area of this system: every "one fact, two readers" disagreement in the Studio surfaces
 here at once.
 
-### The eight stages
+### The eight stages — the pre-v1.100 model, removed 2026-09-20
 
-The release path is declared as data in `vault/tools/lib/release_bindings.py:93`, `MACRO_SEQUENCE`.
-Each stage names the evidence store that answers "did this happen" and the module that owns the
-reader. Evidence functions call those readers; they never re-parse another component's files.
+**This whole section describes a path that no longer exists, and is kept as the record of what was
+deleted.** Until v1.100 the release path was declared as data in
+`vault/tools/lib/release_bindings.py`, `MACRO_SEQUENCE`: each stage named the evidence store that
+answered "did this happen" and the module that owned the reader, and evidence functions called
+those readers rather than re-parsing another component's files.
+
+`MACRO_SEQUENCE` was deleted with the release facade under dev-spec `f015578a82ba`
+(commit `9cc7669f8`, argus-a189, 2026-09-20) and **the symbol does not occur anywhere in the tree
+today**. Four of the eight readers below were deleted with it; the other four are tools that
+survive, but their membership in a declared macro sequence does not, because there is no longer a
+declared macro sequence to belong to.
+
+**What runs today is not a shorter version of this table — it is a different shape.** Publishing is
+one gesture on the promotion lane (`promote --version X.Y.Z --activation-uid <uid>`), which resolves
+the named record, runs both verdicts and asks once; the procedure a human reads lives in
+`RELEASING.md`. The build's own account of why the printed sequence went is at
+`vault/tools/tropo-build-release.py:6448` — *"prose addressed to an agent is not a wire, it is a
+request."* A current-path section belongs here and is not yet written; that gap is named rather than
+papered over with a half-corrected table.
+
+*The table below is left verbatim as the pre-v1.100 model. Do not read any cell as current.*
 
 | Stage | Evidence store | Declared reader |
 |---|---|---|
@@ -1241,9 +1259,9 @@ reader. Evidence functions call those readers; they never re-parse another compo
 | ORCHESTRATOR | run journal + bus (`orchestrator_invoked`, joined) | `tropo-release-run.py: _requires_orchestrator_invoked` |
 | FIRE | `publish_state` live + release object on the remote | `tropo-verify-release-live.py: clear_publish_pending` |
 
-FIRE is the one stage whose gate is authorization plus completion rather than mere occurrence.
-`MACRO_SEQUENCE` declares no step order of its own, so the runner's DAG stays the authority on
-micro-order.
+FIRE was the one stage whose gate was authorization plus completion rather than mere occurrence.
+`MACRO_SEQUENCE` declared no step order of its own, so the runner's DAG stayed the authority on
+micro-order. Both the sequence and that runner are gone.
 
 Underneath the sequence sits the pipeline activation key. `require_release_authorization`
 (`.tropo/scripts/lib/release_authorization.py`) refuses a build or a public upload without a
@@ -1257,7 +1275,12 @@ principal, and excludes anyone who executed a step in the run (a hole closed in 
 is signed: an actor able to append to `run.jsonl` under a registered, independent human label can
 still forge. The un-forgeable control is the outward act.
 
-### The runner executes
+### The runner executes — and was then deleted
+
+*Dated record. The runner described below was deleted in v1.100 under `f015578a82ba`
+(commit `9cc7669f8`, 2026-09-20). What follows is the state it reached before it went, and the
+reason this section is worth keeping is that its growth is the measurement that justified removing
+it.*
 
 v4 described `tropo-release-run.py` as a 137-line cold walker that "deliberately does not yet
 resolve the exact runnable command or invoke tools." That is no longer true. The file is **1,196
@@ -1297,8 +1320,14 @@ registered them and gave the build two run points:
 
 - **Run point one, `lock-static`** — every tree-checkable guard, run against the source tree before
   the word "build". All failures report together, each naming in one line the harm it prevents.
-  `tropo-release-run.py`'s build adapter (`require_clean_lock_static`, `:424`) refuses to invoke the
-  build without clean rows for the current HEAD. There is no waiver argument.
+  The build runs the registry's `lock-static` phase itself
+  (`tropo-build-release.py: step_0_4_lock_static_gates`, `:3675`, v1.95 Spine B) and refuses without
+  clean rows for the current HEAD. There is no waiver argument. *(Until v1.100 the runner's build
+  adapter `require_clean_lock_static` supplied a second, laxer reading of the same rows, recorded
+  beside this one as `runner_would_accept_lock_static` so an operator could see both accept-sets.
+  The runner was deleted under `f015578a82ba`; there is one reading now, this strict one, and the
+  two summary keys went with the second reader rather than staying behind as a constant `None` that
+  reads like an answer — `tropo-build-release.py:5225`.)*
 - **Run point two, `candidate`** — every guard that is only visible in the assembled box, run
   immediately before the zip closes. A verdict of `skipped-inputs-absent` counts as a refusal here:
   the box is not sealed by silence.
@@ -1472,6 +1501,12 @@ shrinking, zero new tools, one `promote` subcommand, and the recency selector de
 guarded. The apparatus it would allow deleting measures **3,513 lines at HEAD** (`wc -l` across
 `tropo-release.py`, `release_authorization.py`, `release_saga.py`, `release_legs.py` and
 `tropo-freeze-release-candidate.py`, 2026-09-07); `tropo-ship.py`'s own docstring still says 3,310.
+
+**Carried out.** This section proposed a deletion, and the deletion happened: the six tools named
+across this chapter were removed in v1.100 under dev-spec `f015578a82ba`, and `promote` is the
+gesture that replaced them. The section is kept in place, unrewritten, because a proposal and its
+execution recorded together are what makes this document worth reading — the failure record is the
+reason to read it, and so is the occasional entry where the record says the thing was done.
 That tool, 180 lines, is the candidate answer to what a fire needs to know: it returns GO on the real
 v1.95.0 zip, verified by execution 2026-09-07, and its docstring carries a standing instruction that
 it is shadowed, not swapped in. Mike gave that instruction a termination condition rather than
@@ -1628,7 +1663,7 @@ once, by hand.
 | Validate-time gate | **PROVEN** — a rebuild pre-step that refuses the rebuild on FAIL, and loaded by the release preflight; 120 check functions, live run exit 1 |
 | Release/build gate registry | **BUILT, exercised once end to end** (v1.95); 23–34 gates, 5 phases, 45 registry tests green |
 | Capsules as schemas | **PROVEN** — 69 capsules, 33 with `enforced_enums` |
-| Write-time tools | **PART-BUILT.** `archive()` exists (`vault/tools/tropo-archive.py`, `6cc9dcdb`); so does the mint chokepoint (`tropo-mint-id.py`, 1,812 lines). `set_stage`, `supersede`, `reparent`, `set_hub` and `create_entry` do not exist as entry-mutation tools — two spellings appear in other roles (`reparent_out_of_inbox`, `tropo-disposition.py:245`; `tropo-supersede-release-package.py`, which supersedes packages, not entries), neither the tier-invariant seam ADR-044 names. ADR-044 §1 still calls the locus "designed, not yet built" |
+| Write-time tools | **PART-BUILT.** `archive()` exists (`vault/tools/tropo-archive.py`, `6cc9dcdb`); so does the mint chokepoint (`tropo-mint-id.py`, 1,812 lines). `set_stage`, `supersede`, `reparent`, `set_hub` and `create_entry` do not exist as entry-mutation tools — two spellings appeared in other roles (`reparent_out_of_inbox`, `tropo-disposition.py:245`; `tropo-supersede-release-package.py`, which superseded packages, not entries, and was deleted in v1.100 under `f015578a82ba`), neither the tier-invariant seam ADR-044 names. ADR-044 §1 still calls the locus "designed, not yet built" |
 | `schema_strictness` per-type dial | **NAMED, NEVER BUILT.** Declared 2026-06-05; `grep -rn schema_strictness .` finds it in two governed documents and **zero capsules, zero lines of code** |
 | Continuous grooming | **BUILT, unevenly run** — 16 `sa.*` classes on disk (`ls -d agents/sa/sa.*`) |
 | Human review (Self-Healing) | **RULED and live** — `.tropo/SELF-HEALING.md`; 4 capsule edits flagged as drift in today's validator run |
@@ -1659,12 +1694,16 @@ openly amended or quietly narrowed. Ruling 3 moves cold-walk disposition to the 
 marked **"GRANTED (as a lean)"**, with the proposer's conflict on the face of the record: *"the
 driver proposed this ruling and the driver is the one relieved of work by it."*
 
-### The challenge to the ceremony — proposed, not adopted
+### The challenge to the ceremony — proposed, not adopted, tool since deleted
 
 `vault/tools/tropo-ship.py` (180 lines) proposes that the release permission apparatus reduces to
 three facts read from the run's own journal — the zip re-hashes to the recorded digest, the latest
 receipt per instrument passes and names that digest, and a human who did not drive the run said go.
 Nothing else gates.
+
+*The tool was deleted in v1.100 under `f015578a82ba`. The proposal is recorded here as it stood;
+what was never adopted was the reduction, and the tool's removal is not the same event as the
+proposal being answered.*
 
 A proposal is not a ruling, and this one says so itself. Its first instruction: **"THIS FILE IS A
 CANDIDATE ANSWER, TO BE SHADOWED AND NOT SWAPPED IN."** Ruling 2 gave that instruction an end date
@@ -1695,7 +1734,7 @@ Three departures from verified completion are on the record from 2026-09-07 alon
 
 **Artifact-class — three instruments:** build, independent architect review, and a cold-boot stranger who opens only the target file. Each catches what the others structurally cannot; the naivety is the instrument, and a review does not substitute for it (`.tropo-studio/memory/entries/7a4b6c91.md`, Mike-pinned).
 
-**Release-class — four instruments:** `full-validator`, `release-harness`, `external-test`, `cold-walk`, defined at `vault/tools/lib/release_verify.py:33` and derived from there — not hand-duplicated — by the freeze, `vault/tools/tropo-freeze-release-candidate.py:64`. The freeze re-hashes the candidate on disk and refuses unless the latest receipt per instrument says pass and binds that digest (`release_verify.py:67-77`). Freeze and receipt-writer once named the same four instruments differently, so the writer's names never matched what the reader sought; both now read one table.
+**Release-class — four instruments:** `full-validator`, `release-harness`, `external-test`, `cold-walk`, defined at `vault/tools/lib/release_verify.py:47` (`INSTRUMENTS`) and derived from there — not hand-duplicated — by every consumer. The module owns the vocabulary and the digest-binding rule: a receipt answers "did THIS instrument pass against THESE bytes" by binding `candidate_sha256`, and a wrong-digest or non-`pass` receipt is refused at validation. Freeze and receipt-writer once named the same four instruments differently, so the writer's names never matched what the reader sought; both read one table. **Changed in v1.100:** the freeze that derived the table (`tropo-freeze-release-candidate.py:64`) was deleted under `f015578a82ba`, and the live consumer is now the pipeline runtime (`vault/tools/9e7003b1.py`, via `release_verify.INSTRUMENT_NODES`). The re-hash-and-refuse gate survives the tool that carried it, in the ZIP-byte domain rather than the freeze's: candidate eligibility requires the archive's bytes to re-hash to the recorded `archive_sha256` and refuses reuse otherwise, naming every mismatch (`tropo-build-release.py:4488`).
 
 Built and verified is not shipped; **stranger encounter is ship** (OP-10, `.tropo-studio/operating-principles.md:211`). Three-instrument verification proves correctness, the First-Use Walk proves encounter, and both are required before ship. The honest state of the second: the first-boot orientation walk exists as a 14KB playbook (`vault/playbooks/po-first-boot-orientation-f015f6f98b9b.md`) with a 20KB test suite (`vault/tools/tests/test_po_first_boot_orientation.py`), its dev-spec `f01564310146` closed done 2026-09-03 by a non-author — and **has never fired once, anywhere, including on the founder's own install**, because its only trigger was a boot step the concierge skipped while believing she had complied (`vault/files/v196-design-brief-f0155c4aa2c7.md:61`).
 
@@ -2134,7 +2173,7 @@ run did not take.
 | **The seam rule** | One AC per shared-surface dev-spec runs the whole chain end-to-end on a throwaway, marked `composed_path: true` | `tropo-dev-spec.capsule.md` Rule 10 (v1.10) + `check_dev_spec_composed_path_ac` | BUILT, enforced at WARN |
 | **The negative control** | A test must change verdict when the mechanism it names is removed | Acceptance criteria, one spec at a time | RULED; no machine, no countable field |
 | **Author cannot certify** | Whoever built it may not record its verdict | Fail-closed at the release signoff (`_has_human_signoff`); honor-system at the pipeline step | RULED; the verifier-isolation check (`check_verification_receipt_actor_class`) was dropped from v1.46.0, never built |
-| **The machine never manufactures a human fact** | A tool may not write a record meaning a human acted | `tropo-release-run.py:594-650`, tested at `test_release_runner_executes.py:760` | BUILT and PROVEN |
+| **The machine never manufactures a human fact** | A tool may not write a record meaning a human acted | `tropo-build-release.py:3391` — a non-interactive `no` cannot create `skipped-by-mike`; tested at `test_release_coupling_fbe50871.py` and `test_release_velocity_v187.py` | BUILT and PROVEN |
 | **Assign or build, never both** | Whoever assigns a task does not also build it; every builder claims on the channel first | Nowhere | ADOPTED 2026-09-06 by the release driver and two agents, never put to the founder |
 
 **The seam rule** answers the v1.93 seam diagnosis (`bcce1bb4`) by making the composed chain

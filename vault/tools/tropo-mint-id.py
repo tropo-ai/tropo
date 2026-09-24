@@ -118,6 +118,14 @@ from __future__ import annotations
 import argparse
 import contextlib
 import datetime as _dt
+
+def _utc_today() -> "_dt.date":
+    """UTC today, ONE seam (argus-a186's cure, red 2026-09-19): tests freeze time by
+    patching mint._dt.date with a FixedDate; inline datetime.now(timezone.utc) calls
+    bypassed the freeze and turned test_typed_mint_phase1 red (4 pilots). Every
+    UTC-date stamp in this tool goes through here (f015895a04b7 row 2)."""
+    return _dt.datetime.now(_dt.timezone.utc).date()
+
 import importlib.util
 import io
 import json
@@ -403,7 +411,7 @@ def mint_studio_identity(
         if legacy:
             data["legacy_mint_prefix"] = str(data["mint_prefix"])
             data["mint_prefix"] = mint_prefix
-            data["prefix_reissued"] = _dt.date.today().isoformat()
+            data["prefix_reissued"] = _utc_today().isoformat()
             changed = True
         if changed:
             _write_manifest(path, data)
@@ -422,7 +430,7 @@ def mint_studio_identity(
     data = {
         "studio_id": studio_id,
         "mint_prefix": mint_prefix,
-        "created": _dt.date.today().isoformat(),
+        "created": _utc_today().isoformat(),
         "minted_by": minted_by,
         "hq_registered": False,
         "schema_version": _MANIFEST_SCHEMA_VERSION,
@@ -1596,7 +1604,7 @@ def prepare_birth(
         root, author, activation_uid
     )
     uid = mint(1, kind="file", studio_root=studio_root)[0]
-    today = _dt.date.today().isoformat()
+    today = _utc_today().isoformat()  # UTC clock through the seam (f015895a04b7 row 2)
     instance_text = template_leg.stamp(
         leg,
         uid=uid,

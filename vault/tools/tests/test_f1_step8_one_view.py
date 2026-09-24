@@ -10,7 +10,7 @@ filtered second profile; local-fake rehearsal named distinctly from the three-ag
     `ReleaseProfile` by filtering steps on claims (the two test helpers that do are named);
     the facade's fire-sequence gate refuses STEPS only on `failed` and names `not_applicable`
     nodes as the bound policy's exclusions.
-  * THE LOCAL FAKE, NAMED — `tropo-release.py rehearse` calls itself the SAGA rehearsal
+  * THE LOCAL FAKE, NAMED — the release facade's `rehearse` (deleted 2026-09-20) called itself the SAGA rehearsal
     against local fakes everywhere an operator reads it; the fire's rehearsal gate says "saga
     rehearsal card"; and a saga card offered as `release-harness` evidence is refused by the
     qualification reader BY NAME, as is the fake adapter's self-declared output.
@@ -33,8 +33,6 @@ for _path in (str(TOOLS), str(TESTS_DIR)):
 
 from lib import release_verify as rv  # noqa: E402
 
-RUNNER = TOOLS / "tropo-release-run.py"
-FACADE = TOOLS / "tropo-release.py"
 PROFILE = TOOLS / "lib" / "release_profile.py"
 BINDINGS = TOOLS / "lib" / "release_bindings.py"
 PUBLISH = TOOLS / "tropo-publish-release.py"
@@ -60,7 +58,7 @@ def _function_source(path: Path, name: str) -> str:
 class OneSelectedNodeView(unittest.TestCase):
     """No production module builds a second, filtered profile."""
 
-    PRODUCTION = (RUNNER, FACADE, PUBLISH, BUILD, BINDINGS)
+    PRODUCTION = (PUBLISH, BUILD, BINDINGS)
 
     def test_no_production_module_filters_a_profile_on_claims(self):
         builder = re.compile(r"\b(ReleaseProfile|SlotSpec)\(")
@@ -73,22 +71,6 @@ class OneSelectedNodeView(unittest.TestCase):
         for word in ("release_claims", "selected_instruments", "policy_excluded", "claims"):
             self.assertNotIn(word, loader, f"load_profile filters steps on {word!r}")
 
-    def test_the_runner_loads_the_profile_whole_and_reads_the_projection(self):
-        text = _source(RUNNER)
-        self.assertIn("load_profile(", text)
-        walk = _function_source(RUNNER, "walk")
-        self.assertIn("_policy_halt_command(state, binding.step_uid, context.run_dir)", walk)
-        self.assertIn("not_applicable=(status == NOT_APPLICABLE)", walk)
-
-    def test_the_facade_gate_refuses_steps_only_on_failed_and_names_not_applicable(self):
-        gate = _function_source(FACADE, "_fire_sequence_gate")
-        steps = gate.split('elif stage == "STEPS":', 1)[1].split('elif stage == "BUILD":', 1)[0]
-        self.assertIn('if str(v) == "failed"', steps)
-        self.assertNotIn('"declared"', steps, "the facade counts no unfinished steps; the receipt gate does")
-        self.assertIn('if str(v) == "not_applicable"', steps)
-        #: The sentence is one string literal split over two source lines.
-        self.assertIn("NOT APPLICABLE under this", steps)
-        self.assertIn("release's bound claim policy", steps)
 
     def test_the_only_filtered_profiles_are_test_helpers(self):
         for helper, name in ((TESTS_DIR / "f1_s7_cases.py", "instrument_profile"),
@@ -97,24 +79,7 @@ class OneSelectedNodeView(unittest.TestCase):
 
 
 class TheLocalFakeIsNamed(unittest.TestCase):
-    def test_the_rehearse_command_says_what_it_is(self):
-        text = _source(FACADE)
-        self.assertIn("SAGA_REHEARSAL_NOTICE", text)
-        self.assertIn("saga rehearsal: the fire's checkpoint progression against LOCAL FAKES", text)
-        #: The notice is one string literal split over source lines.
-        self.assertIn("three-agent candidate rehearsal (tropo-candidate-rehearsal.py); qualifies no", text)
-        self.assertIn('print("[NOTE] " + SAGA_REHEARSAL_NOTICE)', _function_source(FACADE, "cmd_rehearse"))
-        parser = text.split('sub.add_parser(\n        "rehearse"', 1)[1].split("rehearse.add_argument", 1)[0]
-        self.assertIn("saga rehearsal", parser)
-        self.assertIn("qualifies no instrument", parser)
 
-    def test_the_rehearsal_gate_says_saga_rehearsal_card(self):
-        gate = _function_source(FACADE, "_rehearsal_gate")
-        for sentence in ("no saga rehearsal card at", "saga rehearsal card unreadable",
-                         "saga rehearsal verdict is", "saga rehearsal card names version",
-                         "saga rehearsal performed"):
-            self.assertIn(sentence, gate)
-        self.assertNotIn('"no rehearsal card at', gate)
 
     def saga_card(self) -> dict:
         return {"mode": "rehearsal", "verdict": "pass", "saga_id": "release:" + RUN,

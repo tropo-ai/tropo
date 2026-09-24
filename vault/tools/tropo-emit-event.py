@@ -110,44 +110,24 @@ REBUILD_SCRIPT_PATH = VAULT_ROOT / event_identity.REBUILD_SCRIPT_REL
 AUTOREBUILD_COOLDOWN_PATH = VAULT_ROOT / event_identity.AUTOHEAL_COOLDOWN_REL
 AUTOREBUILD_COOLDOWN_SECONDS = event_identity.AUTOHEAL_COOLDOWN_SECONDS
 
-REGISTERED_TYPES = {
-    # Five Primitive Event Types (per events.capsule v1.1 §3)
-    "tropo.message.sent", "tropo.message.acked", "tropo.message.replied",
-    "tropo.cycle.opened", "tropo.cycle.closed",
-    # Substrate-Write Auto-Emission Family (per events.capsule v1.1 §3; Stream C target shape)
-    "tropo.substrate.created", "tropo.substrate.modified",
-    "tropo.substrate.recycled", "tropo.substrate.inboxed",
-    # Validator run completion (per events.capsule v1.1 §3)
-    "tropo.validator.run.completed",
-    # Pipeline lifecycle family (v1.58 C.4-C.5)
-    "tropo.pipeline.activated", "tropo.pipeline.bootstrapped",
-    "tropo.pipeline.step_completed", "tropo.pipeline.closed",
-    # Release lifecycle (v1.58 C.6)
-    "tropo.release.shipped",
-    # Release Coupling (fbe50871, Mike-locked 2026-07-13 -- this spec's lock IS the
-    # lock-break authority for this registration): emitted by tropo-publish-release.py
-    # --fire on full green (tag + main sha + release object all verified live); never
-    # emitted on a partial/unverified outcome.
-    "tropo.release.published",
-    # v1.91 S2 (3fb41c99, Mike-locked -- this spec's lock IS the lock-break
-    # authority per v1.8/v1.9/v1.10/v1.11/v1.12's composition law): emitted
-    # once by tropo-lock-release-plan.py's plan_release_lock() after
-    # apply_plan succeeds, recording the principal locked the release's
-    # scope. Never on a failed or partial lock.
-    "tropo.release.scope_locked",
-    # Cycle Coordination Family (v1.59 Lane A events.capsule v1.2 §3)
-    "tropo.cycle.activated", "tropo.cycle.ship_gate_progress",
-    # v1.61 Lane EC events.capsule v1.3 additions
-    "tropo.broadcast.crew", "tropo.substrate.archived",
-    # Agent Lifecycle Family (events.capsule §3; auto-emitted by write-activation-entry.py)
-    "tropo.agent.activated", "tropo.agent.retired",
-    # Cut 4 R4/Q5 bounded usage capture (events.capsule v1.10; dev-spec 8078657b)
-    "tropo.distill.usage.recorded",
-    # Concierge Arrival Family (events.capsule v1.14; v1.95 Spine A AC5 f015de6b3a18,
-    # Mike-ruled 2026-09-05 "Q1 of 1, go with option 1."): Po's companion offer
-    # and its decline are records on the bus, not prose.
-    "tropo.concierge.companion_offer_made", "tropo.concierge.companion_offer_declined",
-}
+# THE REGISTRY MOVED to lib/event_types.py (f0152aba5a10). It was a literal
+# here, and the Studio's OTHER emit path — .tropo/scripts/lib/event_emitter.py
+# auto_emit — consulted no registry at all: one fact, two readers, one blind.
+# This name is kept so existing callers and tests resolve, but it is now a
+# VIEW of the declared source rather than a second copy of it.
+from lib.event_types import WORK_REFERENCE as _WORK_REFERENCE  # noqa: E402
+from lib import event_types as _event_types  # noqa: E402
+REGISTERED_TYPES = frozenset(_WORK_REFERENCE)
+# ⚠ THIS SET IS THE REGISTRY. The capsule is not parsed by anything in
+# production -- only tests read it -- yet the refusal message above says
+# "not in events.capsule v1.1 §3", which sends a reader to edit the file that
+# is NOT the gate. Measured 2026-09-18 (talos-t85): the two surfaces have
+# already diverged in both directions, and every type documented in the capsule
+# but missing HERE has exactly zero events on a 15,556-event bus --
+# tropo.sub_agent.{commissioned,acked,work_assigned,work_completed,terminated},
+# the commission protocol's whole vocabulary, plus the two above. Adding a type
+# to the capsule alone changes nothing, silently. Routed to Argus as its own
+# finding; the durable cure is one source, not two.
 
 VALID_LIFECYCLE = {"evergreen", "ephemeral"}  # per events.capsule v1.1 §2 (query-filter semantics; NOT cycle-phase)
 
@@ -301,15 +281,15 @@ def _is_reply_required_task(correlationid: str) -> bool:
     trouble), but it now says so rather than deciding in silence.
     """
     try:
-        for event in event_identity.load_event_union(VAULT_ROOT):
-            identities = {
-                str(event.get("id", "")),
-                str(event.get("id", "")).zfill(8),
-                event_identity.immutable_event_uid(event),
-            }
-            if correlationid in identities or correlationid.zfill(8) in identities:
-                data = event.get("data") or {}
-                return isinstance(data, dict) and data.get("reply_required") is True
+        # v1.100 (f01537039742 item 2): bounded lookup. Same canonical source,
+        # same identity rules, but it stops at the match instead of building
+        # and de-duplicating the entire bus to read one record. The loop that
+        # stood here returned early and saved nothing — load_event_union had
+        # already materialised all 15,556 events before it ran.
+        event = event_identity.find_event_by_identity(VAULT_ROOT, correlationid)
+        if event is not None:
+            data = event.get("data") or {}
+            return isinstance(data, dict) and data.get("reply_required") is True
     except Exception as exc:
         print(
             f"WARN: could not resolve {correlationid} against the canonical event "
@@ -578,8 +558,26 @@ def emit(event_type: str, source: str, source_uid: str, lifecycle: str,
             "event bus: enqueue via vault/tools/lib/tool_telemetry.py "
             "(record_refused/record_failed) and let "
             "tropo-drain-tool-telemetry.py seal local shards (3f38521a)")
+    # f0152aba5a10: the work-reference obligation is checked beside the type,
+    # from the same declared source, and every complaint is a WARNING. An event
+    # that names no work is incomplete, not impossible, and a refusal here
+    # takes the whole Studio's bus down — measured twice in one day.
+    for _complaint in _event_types.check(event_type, data):
+        if 'unregistered event type' not in _complaint:
+            print(f"WARN: {_complaint}", file=sys.stderr)
     if event_type not in REGISTERED_TYPES:
-        msg = f"unregistered event type {event_type!r} (not in events.capsule v1.1 §3)"
+        # Names the gate that actually decided this, not the document that
+        # describes it. The old text read "(not in events.capsule v1.1 §3)" and
+        # sent every reader it ever refused to edit a file that decides nothing
+        # -- silently, because adding the type there changes no behaviour. It
+        # cost 2,233 silent archive refusals their diagnosis (f0157ac98ce8), and
+        # it cost me an hour tonight doing exactly what it said (f0159e461f5d).
+        msg = (
+            f"unregistered event type {event_type!r} — the gate is WORK_REFERENCE "
+            f"in vault/tools/lib/event_types.py; add the type there IN THE SAME "
+            f"COMMIT as its writer, and document it in "
+            f"vault/capsules/tropo-events.capsule.md §3 (documentation, not the gate)"
+        )
         if strict:
             raise ValueError(msg)
         print(f"WARN: {msg}", file=sys.stderr)
@@ -626,11 +624,21 @@ def emit(event_type: str, source: str, source_uid: str, lifecycle: str,
     if SQLITE_PATH.is_file():
         # v1.10: detect-and-heal is one shared gesture in event_identity, so an
         # emit and a read repair the same divergence the same way.
+        # v1.100 (f01537039742 item 2): the completeness check compares SETS OF
+        # IDENTITIES and never reads an event body, so it no longer gets handed
+        # 15,556 parsed dicts to derive them from. `canonical_identity_set`
+        # keeps both of the union's refusals — identity conflict and duplicate
+        # release-receipt pointer — because both require a repeated uid, which
+        # a set finds for free. `canonical_events` stays empty here on purpose:
+        # it is unused when the identities are supplied, and the heal path below
+        # re-derives the full union itself, so the expensive read happens only
+        # when a repair is actually running.
         projection_complete = event_identity.ensure_sqlite_projection(
             VAULT_ROOT,
-            event_identity.load_event_union(VAULT_ROOT),
+            [],
             sqlite_path=SQLITE_PATH,
             context="emit dual-write",
+            canonical_uids=event_identity.canonical_identity_set(VAULT_ROOT),
         )
 
     ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -671,7 +679,12 @@ def emit(event_type: str, source: str, source_uid: str, lifecycle: str,
         ev = event_identity.append_stream_event(VAULT_ROOT, writer_uid, ev)
         return ev, json.dumps(ev, ensure_ascii=False)
 
-    if event_identity.streams_enabled(VAULT_ROOT):
+    # on_drift="warn": a pinned record's bytes changing is a DETECTION signal,
+    # not a reason to take the whole Studio's bus down (task f015007cf0c6 item 2;
+    # deb77758 warn-safe; Mike's f015cb737702 — refuse only the structurally
+    # impossible). The emit shouts on stderr and still writes. A malformed marker
+    # still refuses here, unchanged.
+    if event_identity.streams_enabled(VAULT_ROOT, on_drift="warn"):
         ev, raw = _append_v2(ev)
     else:
         cut_over_while_waiting = False
@@ -682,7 +695,7 @@ def emit(event_type: str, source: str, source_uid: str, lifecycle: str,
                 # under THIS lock. An emitter that chose legacy before waiting
                 # must re-read the mode once it holds the lock, or it appends
                 # to an epoch the marker has already hash-frozen.
-                if event_identity.streams_enabled(VAULT_ROOT):
+                if event_identity.streams_enabled(VAULT_ROOT, on_drift="warn"):
                     cut_over_while_waiting = True
                 else:
                     f.seek(0)
@@ -768,6 +781,10 @@ def main() -> int:
     p.add_argument("--lifecycle", required=True, choices=sorted(VALID_LIFECYCLE))
     p.add_argument("--subject", default=None)
     p.add_argument("--data", default=None, help="JSON string payload")
+    p.add_argument("--work", default=None, metavar="UID",
+                   help="the work this event is ABOUT (f0152aba5a10) — distinct from "
+                        "--subject, which is who it is ADDRESSED to. Written under the "
+                        "type's declared reference key in lib/event_types.py.")
     p.add_argument("--correlationid", default=None)
     p.add_argument("--causationid", default=None)
     p.add_argument("--final", action="store_true", default=None, help="Mark reply as terminal (data.final:true)")
@@ -818,6 +835,20 @@ def main() -> int:
         except json.JSONDecodeError as e:
             print(f"ERROR: --data is not valid JSON: {e}", file=sys.stderr)
             return 1
+
+    if args.work:
+        # One way to say what an event is about, under the key the registry
+        # declares for this type. Two different answers in one emit is refused:
+        # there is no honest way to pick, and the join cannot be backfilled.
+        if not isinstance(data, dict):
+            print("ERROR: --work needs --data to be a JSON object (or absent)", file=sys.stderr)
+            return 1
+        _work_key = _event_types.reference_key(args.type)
+        if data.get(_work_key) not in (None, args.work):
+            print(f"ERROR: --work {args.work} disagrees with data[{_work_key!r}]="
+                  f"{data.get(_work_key)!r}; say what the event is about once", file=sys.stderr)
+            return 1
+        data[_work_key] = args.work
 
     # S2.4 emit-on-completion (spec 2fe61817): enforce terminality declaration for reply_required
     # v1.11 (1f29bcfb Case 5): the terminality guard used to check ONLY

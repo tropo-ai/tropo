@@ -546,9 +546,39 @@ class ClosingReportRunState(Scratch):
         self.assertTrue(lifecycle_target.activation(self.root, 'argus', 'A9')['complete'])
         self.assertEqual(br.boot_run_state(self.root, 'argus', 'A8')['status'], 'unavailable')
         # An unrelated malformed journal (the real Studio carries one) does not
-        # hide the named run from the report; the shared glob still refuses it.
+        # hide the named run from the report — and, since f0156977c6a0, no longer
+        # refuses the whole lookup either.
+        #
+        # THIS ASSERTION USED TO EXPECT A REFUSAL ('invalid journal') AND WAS
+        # STALE, not broken (f0155ed53262). Task f0156977c6a0 deliberately
+        # replaced that behaviour: a journal that cannot be parsed still REFUSES
+        # when its folder could hold this target's run (`_may_hold_run`), and any
+        # other is SKIPPED AND NAMED — "so one unrelated legacy journal cannot
+        # break discovery for every agent". A vela RETIRE folder cannot hold
+        # argus A9's run, so it is skipped. Measured: `_may_hold_run` returns
+        # False for it, and the lookup returns the match carrying
+        # `skipped_journals`.
+        #
+        # The old assertion was NOT proving the guard that stops a compacted
+        # agent running `born` — that is the `incomplete boot` refusal asserted
+        # above, and it fires correctly. Two different refusals, and only this
+        # one was superseded.
         write(self.root, 'playbook-runs/agent-retire-vela-v51-2026-05-24/run.jsonl', '{} {}\n')
         self.assertEqual(br.boot_run_state(self.root, 'argus', 'A9')['status'], 'resolved')
+        resolved = lifecycle_target.activation(self.root, 'argus', 'A9')
+        self.assertTrue(resolved['complete'])
+        self.assertEqual(
+            [s['path'] for s in resolved.get('skipped_journals') or []],
+            ['playbook-runs/agent-retire-vela-v51-2026-05-24/run.jsonl'],
+            'the unreadable journal was skipped SILENTLY — f0156977c6a0 requires '
+            'it named, and a skip nobody can see is the silent gate that rule '
+            'exists to prevent')
+
+        # THE CONTROL, and the half that makes the skip safe rather than merely
+        # convenient: a malformed journal whose folder COULD hold this target's
+        # run must still refuse. Without this, "skip what you cannot read" would
+        # be free to hide the very run being asked about.
+        write(self.root, 'playbook-runs/agent-activation-argus-A9-2026-01-01/run.jsonl', '{} {}\n')
         with self.assertRaisesRegex(lifecycle_target.TargetError, 'invalid journal'):
             lifecycle_target.activation(self.root, 'argus', 'A9')
 
@@ -625,7 +655,7 @@ class ShippedContract(Scratch):
         self.assertNotIn(str(ROOT),(extracted/'.claude/settings.json').read_text())
         return extracted
 
-    def hook_chain(self,root,settings=None):
+    def hook_chain(self,root,settings=None,due=7):
         config=json.loads((settings or root/'.claude/settings.json').read_text())
         env={**os.environ,'CLAUDE_PROJECT_DIR':str(root),'CLAUDE_ENV_FILE':str(root/'hook-env.sh'),
              'PYTHONDONTWRITEBYTECODE':'1'}
@@ -660,13 +690,63 @@ class ShippedContract(Scratch):
              tool_input=dict(file_path=str(root/rel)),tool_response=dict(type='text',file=dict(
                  content='fixture catalog\n',startLine=1,numLines=1,totalLines=1))))
         result=call(['--window-id',begin['window_id']])
-        self.assertEqual((result['done'],result['due']),(1,8),result)
-        self.assertEqual(sum(i['status'].startswith('skipped') for i in result['items']),7)
+        # SEVEN, NOT EIGHT, AND THE READER IS RIGHT (f0155ed53262). The companion
+        # manifest declares 8 markers: 7 `required` and ONE `if-present`,
+        # `memory-crew-memories`. A box ships no crew-memories.jsonl — no
+        # companion in this repo carries one and nothing ships it, which is
+        # precisely why it is declared if-present — so that declaration is NOT
+        # APPLICABLE, not skipped, and not due. `due == 7` is the contract.
+        #
+        # This assertion read 8 and was stale, not broken. Measured both ways:
+        # create crew-memories.jsonl inside the box and the same chain reports
+        # due == 8 and passes. That control is `test_an_if_present_declaration_
+        # becomes_due_when_its_file_exists` below, and without it "7" would be
+        # indistinguishable from a reader that silently drops any declaration it
+        # finds inconvenient.
+        self.assertEqual((result['done'],result['due']),(1,due),result)
+        self.assertEqual(sum(i['status'].startswith('skipped') for i in result['items']),due-1)
         self.assertTrue(br.receipt_path(root,sid).exists())
         return result
 
     def test_actual_manifest_emit_extract_settings_observer_receipt_report(self):
         self.hook_chain(self.package())
+
+    def test_an_if_present_declaration_becomes_due_when_its_file_exists(self):
+        """THE CONTROL FOR `due == 7` (f0155ed53262).
+
+        Three tests in this class asserted `due == 8` against a box that ships
+        no crew-memories.jsonl, and all three had been red since. The reader was
+        right: `memory-crew-memories` is declared `if-present`, no companion in
+        this repo carries that file, and nothing ships it — so it is NOT
+        APPLICABLE and not due.
+
+        But "7" on its own is indistinguishable from a reader that silently drops
+        any declaration it finds inconvenient, which is the failure mode the
+        whole boot-read instrument exists to prevent. So the same chain is run
+        with the optional file CREATED, and the count must move to 8. Measured
+        both directions rather than argued.
+        """
+        box = self.package()
+        for slug in ('po', 'cal', 'darin'):
+            home = box / 'agents' / slug / '.tropo-capsule' / 'memory'
+            home.mkdir(parents=True, exist_ok=True)
+            (home / 'crew-memories.jsonl').write_text('{}\n')
+
+        # hook_chain asserts the shipped counts, so drive the pieces here and
+        # assert the moved one.
+        # hook_chain asserts the counts itself; tell it the one this world has,
+        # rather than muting its assertions — a helper whose checks are switched
+        # off is a helper that cannot fail.
+        result = self.hook_chain(box, due=8)
+        self.assertEqual(result['due'], 8,
+                         'the if-present declaration did not become due when its '
+                         'file appeared — the reader is dropping it, not honouring '
+                         'its applicability')
+        crew = [i for i in result['items'] if 'crew-memories' in i['id']]
+        self.assertEqual(len(crew), 1, result['items'])
+        self.assertTrue(crew[0]['status'].startswith('skipped'),
+                        f"an existing if-present file must be DUE and unread, not "
+                        f"waved through: {crew[0]}")
 
     def test_live_settings_commands_match_and_execute_from_scratch(self):
         root=self.root/'live settings fixture';root.mkdir();copy_runtime(root)
@@ -717,6 +797,98 @@ class ShippedContract(Scratch):
         applier.apply(image_dir=image,studio_dir=studio,prior_manifest=prior)
         self.assertEqual((studio/'.claude/settings.json').read_text(),'{"operator": true}')
         self.assertEqual((studio/'tool.py').read_text(),'updated')
+
+
+class TheReportDoesNotHandTheAgentTheWholePacket(unittest.TestCase):
+    """f0159d1e5288 — found at talos-t87's own Group 5, 2026-09-19.
+
+    The report is the LAST instrument a booting agent runs before its startup
+    signal, and the fast path tells every agent to fold its summary and
+    diagnostic "verbatim" into that signal. Its useful output is nine lines.
+    Measured at that boot it was 23.4 MB: `ensure_boot_delivery`'s `recovered`
+    branch returns `packet=<the whole orient payload>` — 6,598 events and every
+    governed chunk — and the human line dumped it as one JSON blob.
+
+    An agent that follows the instruction literally loses its context window at
+    Group 5, AFTER the entire boot has been paid for. That harness happened to
+    save the output to a file rather than return it, which is the only reason
+    the boot survived; a harness without that behaviour hands the agent the blob.
+
+    THE PACKET STAYS IN THE RESULT DICT. `--json` is the machine surface and
+    `test_orient_adoption` pins `'packet' in result['orient_delivery']`; the
+    finding says the fix belongs in the report, not in orient. Only what a human
+    is handed changes.
+    """
+
+    def trim(self, delivery):
+        return br._delivery_without_payload(delivery)
+
+    def recovered(self, events=6598):
+        return {'status': 'recovered', 'recovery_attempted': True,
+                'observed_reads': False, 'use': None,
+                'request_id': 'fcc43c0c-aaaa-bbbb-cccc-ddddeeeeffff',
+                'packet': {'observations': {'request_id': 'fcc43c0c'},
+                           'events': [{'id': n, 'body': 'x' * 200}
+                                      for n in range(events)]}}
+
+    def test_the_printed_line_is_small_MEASURED_not_estimated(self):
+        """The criterion says "measure, do not estimate", so this measures."""
+        delivery = self.recovered()
+        inlined = len(json.dumps(delivery))
+        trimmed = len(json.dumps(self.trim(delivery)))
+        self.assertGreater(inlined, 1_000_000,
+                           'the fixture no longer reproduces a large packet, so '
+                           'a pass here would say nothing')
+        self.assertLess(trimmed, 16 * 1024,
+                        f'the delivery line is {trimmed} bytes; the criterion is '
+                        f'under 16 KB on a Studio with a full event log')
+
+    def test_every_other_field_is_BYTE_IDENTICAL(self):
+        """The cure removes a payload; it does not reword a finding."""
+        delivery = self.recovered()
+        trimmed = self.trim(delivery)
+        for key in ('status', 'recovery_attempted', 'observed_reads', 'use', 'request_id'):
+            self.assertEqual(trimmed[key], delivery[key], key)
+        self.assertEqual(set(trimmed), set(delivery),
+                         'a field was added or dropped; only the packet VALUE changes')
+
+    def test_the_line_names_the_command_that_gets_the_packet(self):
+        """Omitting without saying how to get it is a different defect.
+
+        An agent that needed the payload would be left with no route to it, and
+        the next fix would be to inline it again.
+        """
+        trimmed = self.trim(self.recovered())
+        self.assertIn('tropo-orient.py', trimmed['packet'])
+        self.assertIn('--packet', trimmed['packet'])
+        self.assertIn('--json', trimmed['packet'],
+                      'the line does not say the payload is still on the machine surface')
+
+    def test_THE_NEGATIVE_CONTROL_a_failed_delivery_prints_its_diagnostic_verbatim(self):
+        """The criterion's own control. A trimmer that quietly reshaped the
+        failure case would hide the one output the fast path requires verbatim,
+        and no size assertion would notice."""
+        reason = ('incomplete boot for talos; finish its existing activation; '
+                  'never run born')
+        failed = {'status': 'unavailable', 'reason': reason,
+                  'recovery_attempted': False, 'observed_reads': False, 'use': None}
+        self.assertEqual(self.trim(failed), failed,
+                         'a delivery with no packet was altered on its way to the line')
+        rendered = json.dumps(self.trim(failed))
+        self.assertIn(reason, rendered)
+        self.assertNotIn('delivered', rendered,
+                         'a failure line carries a success word')
+
+    def test_a_delivery_with_no_packet_is_passed_through_untouched(self):
+        """The `delivered` branch never carried a payload and must not grow one."""
+        delivered = {'status': 'delivered', 'request_id': 'fcc43c0c',
+                     'recovery_attempted': False, 'observed_reads': False, 'use': None}
+        self.assertEqual(self.trim(delivered), delivered)
+
+    def test_an_unserialisable_packet_is_still_omitted_and_never_raises(self):
+        """This runs at Group 5 of a boot. It may not raise, ever."""
+        trimmed = self.trim({'status': 'recovered', 'packet': {'bad': object()}})
+        self.assertIn('omitted', trimmed['packet'])
 
 
 if __name__ == '__main__':
