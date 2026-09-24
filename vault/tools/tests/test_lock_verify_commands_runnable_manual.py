@@ -90,10 +90,6 @@ class ManualCriteriaAreNotShellLines(unittest.TestCase):
         self.assertEqual(out.evidence.get("skipped_manual"), ["fixture01 AC6"])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class ACommandIsAShellLineNotAPathList(unittest.TestCase):
     """The v1.95 ignition refusal (argus-a172 + metis-g121, 2026-09-05).
 
@@ -444,14 +440,26 @@ class AGateChecksWhatACommandRuns(unittest.TestCase):
         that had really deleted a suite: `python3 -m pytest -q tests/test_x.py` names no
         program after `python3`, so the path was only SAID. But the path IS what runs, and
         pytest handed a missing file reports "no tests ran": a criterion passing on nothing.
-        The real line is 5b608d28 AC6's, a done spec whose suite went with its subject."""
-        for command in ("python3 -m pytest -q vault/tools/tests/test_release_runner_cold_v192.py",
-                        "python3 -m unittest vault/tools/tests/test_release_runner_cold_v192.py",
-                        "python3 -B -m pytest -q vault/tools/tests/test_release_runner_cold_v192.py"):
+        The real line is 5b608d28 AC6's, a done spec whose suite went with its subject:
+        test_release_runner_cold_v192.py. Use a synthetic absence now, preserving
+        that history without an executable input tied to the removed product file.
+        This checks path interpretation, not execution of the test body."""
+        relative = "vault/tools/tests/test_synthetic_runner_subject.py"
+        subject = self.corpus / relative
+        for command in (f"python3 -m pytest -q {relative}",
+                        f"python3 -m unittest {relative}",
+                        f"python3 -B -m pytest -q {relative}"):
             with self.subTest(command=command):
+                self.assertFalse(subject.exists())
                 out = self._run(command)
                 self.assertEqual(out.verdict, self.mod.VERDICT_REFUSED, out.detail)
-                self.assertIn("runs vault/tools/tests/test_release_runner_cold_v192.py", out.detail)
+                self.assertIn(f"runs {relative}", out.detail)
+                subject.write_text("", encoding="utf-8")
+                try:
+                    present = self._run(command)
+                    self.assertEqual(present.verdict, self.mod.VERDICT_PASS, present.detail)
+                finally:
+                    subject.unlink()
 
     def test_THE_CONTROL_a_runner_handed_a_file_that_exists_passes(self):
         (self.corpus / "vault" / "tools" / "tests" / "test_here.py").write_text("", encoding="utf-8")
@@ -472,3 +480,8 @@ class AGateChecksWhatACommandRuns(unittest.TestCase):
         out = self._run("git check-attr merge -- vault/lists/example.jsonl")
         self.assertEqual(out.verdict, self.mod.VERDICT_PASS, out.detail)
         self.assertFalse(out.evidence.get("unresolved_arguments"))
+
+
+if __name__ == "__main__":
+    # Define every class before discovery, including the runner-path controls.
+    unittest.main()

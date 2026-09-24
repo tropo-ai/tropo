@@ -671,20 +671,28 @@ class PositiveCensus(BoxCase):
         self.test_completeness_floor_is_derived_from_the_builds_own_rules()
 
     def test_explicit_tool_rules_ship_the_tools_and_their_portable_callers(self):
+        import re
         resolver = build_resolver(str(_Box.studio))
-        for name in ('tropo-check-memory-freshness.py', 'tropo-render-backlog-board.py'):
+        for name in ('tropo-check-memory-freshness.py', 'tropo-render-backlog-board.py',
+                     'tropo-backlog.py'):
             rel = 'vault/tools/' + name
             with self.subTest(tool=name):
                 decision = resolver.resolve(rel)
                 self.assertEqual(decision.verdict, SHIP_AS_IS)
                 self.assertEqual(decision.grain, 'file')
                 self.assertTrue(self.in_box(rel), f'explicitly shipping tool absent: {rel}')
-        for name in ('test_memory_freshness_f015.py', 'test_backlog_board_portable.py'):
+        for name in ('test_memory_freshness_f015.py', 'test_backlog_board_portable.py',
+                     'test_backlog_refresh_portable.py'):
             with self.subTest(caller=name):
                 proc = subprocess.run(
                     [sys.executable, str(self.box('vault/tools/tests/' + name))],
                     cwd=str(_Box.build_dir), capture_output=True, text=True, timeout=60)
                 self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+                # f015c2cefa04: Python 3.9's unittest exits 0 on "Ran 0 tests"; rc alone
+                # would pass a caller that ran nothing (a pytest module run as a script).
+                ran = re.findall(r'^Ran (\d+) tests?', proc.stderr, re.M)
+                self.assertTrue(ran and int(ran[-1]) > 0,
+                                f'{name} ran no tests in the box: ' + proc.stderr[-400:])
 
     def test_must_be_present_set_is_in_the_box(self):
         """A box missing any of these is not a studio. Asserted by path.

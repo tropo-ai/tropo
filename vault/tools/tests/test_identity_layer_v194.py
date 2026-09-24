@@ -262,6 +262,8 @@ class IdentityLayerReceipt(unittest.TestCase):
             "RUN-RECORD DEFERRAL MARKER"), 2)
         self.assertIn("RUN-RECORD DEFERRAL MARKER",
                       src("vault/tools/lib/metered_model.py"))
+        self.assertIn("RUN-RECORD DEFERRAL MARKER",
+                      src("vault/tools/tropo-boot-run.py"))
 
     def test_row_event_validators(self) -> None:
         self.assertTrue(has_marker(src(

@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -269,6 +270,13 @@ class TestGitBeat1Core(unittest.TestCase):
             fx.init_repo()
             drift = fx.root / 'vault' / 'files' / 'ccddeeff.md'
             drift.write_text('---\nuid: ccddeeff\ntype: note\n---\n\nDrift\n')
+            # Vela's adopted default is six hours quiescent, not every dirty
+            # path. First commit fixture furniture so this checks one subject.
+            _git(fx.root, 'add', 'playbook-runs', 'vault/events', 'vault/files/ccddeeff.md')
+            _git(fx.root, 'commit', '-m', 'fixture furniture')
+            drift.write_text(drift.read_text() + 'Quiescent drift.\n')
+            old = time.time() - 7 * 3600
+            os.utime(drift, (old, old))
             script = TOOLS / 'tropo-vault-git-commit.py'
             import lib.tropo_git_history as gh
             gh.set_repo_root(fx.root)
@@ -281,6 +289,14 @@ class TestGitBeat1Core(unittest.TestCase):
                 self.assertTrue(gh.is_clean(fx.root), gh.porcelain(fx.root))
                 log = _git(fx.root, 'log', '-1', '--format=%B').stdout
                 self.assertIn('vault-maintenance', log.lower())
+                drift.write_text(drift.read_text() + 'Fresh edit must remain in flight.\n')
+                before = _git(fx.root, 'rev-parse', 'HEAD').stdout
+                r = subprocess.run([sys.executable, str(script), '--vault-root', str(fx.root)],
+                                   cwd=str(fx.root), capture_output=True, text=True)
+                self.assertEqual(r.returncode, 0, r.stderr or r.stdout)
+                self.assertFalse(gh.is_clean(fx.root))
+                self.assertEqual(_git(fx.root, 'rev-parse', 'HEAD').stdout, before)
+                self.assertIn('in-flight', r.stdout)
             finally:
                 gh.set_repo_root(ROOT)
         finally:

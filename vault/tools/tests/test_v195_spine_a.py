@@ -533,7 +533,7 @@ class PrinciplesShipWhole(unittest.TestCase):
             self.assertTrue(__import__("re").search(r"^## %d\. " % n, text, __import__("re").M),
                             "principle %d missing from the baseline" % n)
         self.assertIn("## 14. Memory Writes Use Tropo Memory, Not Harness Memory", text)
-        self.assertIn("## 15. Ask Before You Assume You Cannot Dispatch", text)
+        self.assertIn("## 15. Dispatch Is Standing — Size the Sleeve, and Name What No Standing Answer Covers", text)
         self.assertIn("## Adapting these principles to your vault", text)
         self.assertIn("Remove", text[text.index("## Adapting"):])
 
@@ -542,6 +542,34 @@ class PrinciplesShipWhole(unittest.TestCase):
         real_heads = [l for l in real.splitlines() if l.startswith("## ")]
         base_heads = [l for l in BASELINE.read_text(encoding="utf-8").splitlines() if l.startswith("## ")]
         self.assertEqual(base_heads[:len(real_heads)], real_heads)
+
+    def _op15_body(self) -> str:
+        section = BASELINE.read_text(encoding="utf-8").split("\n## 15. ", 1)[1]
+        return section.split("\n", 1)[1].split("\n## ", 1)[0]
+
+    def test_op15_carries_standing_permission_without_a_per_boot_question(self) -> None:
+        body = self._op15_body()
+        self.assertIn("permission to dispatch sub-agents is STANDING", body)
+        self.assertIn("do not ask for it at boot", body)
+        self.assertNotIn("ask Mike whether you have permission", body)
+        self.assertNotIn("One line, one question, every boot", body)
+
+    def test_op15_sizes_and_records_models_with_portable_inline_guidance(self) -> None:
+        body = self._op15_body()
+        for phrase in ("explicit model sized to the work on every dispatch path",
+                       "inexpensive models for readers, extractors, censuses, link checks and cold reads",
+                       "more capable models for design, adversarial review and critical-path code",
+                       "Record the chosen model on every activation record and workflow label",
+                       "`model:`", "models available in your harness"):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, body)
+
+    def test_op15_surfaces_uncovered_constraints_without_overriding_the_harness(self) -> None:
+        body = self._op15_body()
+        self.assertIn("a harness constraint no standing answer covers", body)
+        self.assertIn("ask the principal's word on it", body)
+        self.assertIn("Follow higher-priority harness and platform instructions", body)
+        self.assertIn("not permission to circumvent them", body)
 
 
 class Position1ReachesBothBootPaths(unittest.TestCase):

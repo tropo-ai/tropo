@@ -21,7 +21,7 @@ cannot see is the placeholder problem wearing different clothes:
                              parent, derived at run time from the merge commit that
                              landed the branch. NOT a pasted sha: a pasted sha is a
                              fact that goes stale, which is the defect one level up.
-  <deleted-tool>         ->  the six tools named in the spec's own
+  <deleted-tool>         ->  all nine files (six tools and three tests) in the spec's own
                              `committed_substrate` DEPRECATED rows, read from the
                              record at run time. If the spec changes which tools it
                              deletes, this census follows it.
@@ -141,6 +141,16 @@ def _prose_spans(path: Path) -> list[tuple[int, int]]:
 
 
 class AC4NoDeletedToolHasALiveReader(unittest.TestCase):
+    def assert_complete_population(self, names):
+        """Independent row extraction guards the collector, including input loss."""
+        frontmatter = SPEC.read_text(encoding="utf-8").split("---", 2)[1]
+        targets = re.findall(r'^  - target: ([^\n]+)\n    change_class: DEPRECATED$',
+                             frontmatter, re.MULTILINE)
+        self.assertEqual(len(targets), 9, "the locked declaration is six tools plus three tests")
+        self.assertEqual(sum('/tests/' in target for target in targets), 3)
+        expected = sorted(Path(target).name for target in targets)
+        self.assertEqual(sorted(names), expected, "collector omitted or duplicated declared DEPRECATED input")
+
     def _census(self, names: list[str], code_only: bool = True) -> dict[str, list[str]]:
         """Files naming each tool. With code_only, comments and docstrings do not count."""
         found: dict[str, list[str]] = {}
@@ -174,14 +184,19 @@ class AC4NoDeletedToolHasALiveReader(unittest.TestCase):
 
     def test_the_census_finds_no_live_reader_of_any_deleted_tool(self) -> None:
         names = deleted_tools()
-        self.assertEqual(len(names), 6,
-                         f"expected the spec to name six deleted tools, found {names}")
+        self.assert_complete_population(names)
         live: list[str] = []
         for name, hits in self._census(names).items():
             for path in hits:
                 if not any(path.startswith(d) for d in FIXTURE_DIRS):
                     live.append(f"{name} read by {path}")
         self.assertEqual(live, [], "live readers of a deleted tool: " + "; ".join(live))
+
+    def test_a_dropped_target_fails_the_same_population_assertion(self):
+        names = deleted_tools()
+        self.assert_complete_population(names)
+        with self.assertRaisesRegex(AssertionError, "collector omitted"):
+            self.assert_complete_population(names[:-1])
 
     def test_THE_CONTROL_the_same_census_finds_readers_of_tools_the_deletion_KEEPS(self) -> None:
         """The colliding state: a census finds nothing because it is BROKEN.

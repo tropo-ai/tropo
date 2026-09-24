@@ -1,8 +1,10 @@
 """tropo-backlog refresh: NEW, CHANGED and GONE each change verdict when their cause is present.
 
-The tool is Studio-private (extraction_scope: argo-reference), so in a shipped box it is absent and this
-module skips at collection instead of failing to import: the v1.99.0 build stopped once on exactly that
-shape (a shipped test reading a file the box does not carry). metis-g136, 2026-09-18.
+The tool ships to every Studio by the explicit FILE row in b2e7d4a9 (f015c2cefa04, argus-a194) and takes
+no default ledger: every test here passes its fixture ledger uid explicitly. The skip guard below stays,
+so a tree that does not carry the tool skips at collection instead of failing to import: the v1.99.0
+build stopped once on exactly that shape (a shipped test reading a file the box does not carry).
+metis-g136, 2026-09-18. This module is pytest; the box runs test_backlog_refresh_portable.py (unittest).
 """
 from __future__ import annotations
 

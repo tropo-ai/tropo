@@ -19,6 +19,7 @@ AC5 JournalWeldTests     — one publication, two records, idempotent
 from __future__ import annotations
 
 import importlib.util
+import ast
 import io
 import re
 import unittest
@@ -845,10 +846,11 @@ class CloserCompanionTests(unittest.TestCase):
                       "an emit failure must be logged, not raised, after the stamp")
 
     def test_check32_accepts_the_correlation_shape_this_emits(self):
-        """Both halves must agree on the contract or the weld proves nothing:
-        Check 32 keys on correlationid over cycle.closed events."""
+        """Structural presence in the whole function, not runtime correlation proof."""
         validator = _source(TOOLS / "tropo-validate.py")
-        check = validator[validator.index("def check_completion_recording"):][:2600]
+        function = next(node for node in ast.parse(validator).body
+                        if isinstance(node, ast.FunctionDef) and node.name == "check_completion_recording")
+        check = ast.get_source_segment(validator, function)
         self.assertIn("tropo.cycle.closed", check)
         self.assertIn("correlationid", check)
         emitter = self._emitter_source()

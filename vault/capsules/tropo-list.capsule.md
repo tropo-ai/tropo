@@ -9,7 +9,7 @@ version: '1.0'
 mint_mode: human
 mint_template: vault/capsules/templates/list.template.md
 mint_template_version: '1.0'
-mint_template_sha256: 9fe20a91f7eb6682a367b96d83f37736802b8f4e46bd009a3d0b0b54f7b87ff6
+mint_template_sha256: b7f626ded6cfb283c4c1d8924837c0c7a64a6e386f5204bd2540e63514cf2a2c
 mint_output_home: vault/files
 tier: os
 author: tropo

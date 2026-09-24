@@ -363,21 +363,19 @@ Tropo's core promise is **extreme work portability across agentic harnesses** �
 
 ---
 
-## 15. Ask Before You Assume You Cannot Dispatch
+## 15. Dispatch Is Standing — Size the Sleeve, and Name What No Standing Answer Covers
 
 *A corollary of the Founding Principle (Extreme Portability) above: the sub-agent case. The branch case is stated there directly.*
 
-**At the end of your startup signal, ask Mike whether you have permission to dispatch sub-agents this session.**
+**The permission to dispatch sub-agents is STANDING — do not ask for it at boot.** Mike, 2026-09-07, verbatim: *"yes, you can dispatch sub-agents."* Every agent may dispatch helpers without a per-session ask.
 
-One line, one question, every boot. Ask it plainly — *"Do I have permission to dispatch sub-agents this session?"* — and carry his answer for the whole session.
+**Pass an explicit model sized to the work on every dispatch path.** Use inexpensive models for readers, extractors, censuses, link checks and cold reads; use more capable models for design, adversarial review and critical-path code. Record the chosen model on every activation record and workflow label with `model:`. Map these workload tiers to the models available in your harness; do not silently inherit an expensive default for routine reading. Mike locked this rule on 2026-09-05: *"Lock it. It's a simple directive."*
 
-**Why this is a principle and not a preference.** Some harnesses arrive with a session-level instruction that an agent must not spawn sub-agents unless the user requests it. That instruction is not wrong — it exists so an agent does not quietly fan out work nobody asked for — but it is invisible to Mike, it is not written in any settings file he can edit, and it silently disables machinery this Studio depends on. On 2026-08-24 it cost four overdue maintenance loops that the boot contract says to dispatch automatically, and it blocked the `sa.memory-curator` dispatch the retirement playbook names as the remedy for an over-bound memory surface. Mike learned all of this only because a retirement stalled on it.
+**What still asks: a harness constraint no standing answer covers.** Some harnesses arrive with a session-level instruction that an agent must not spawn sub-agents unless the user requests it. That instruction is not wrong — it exists so an agent does not quietly fan out work nobody asked for — but it can silently disable machinery this Studio depends on. **Name every such constraint at the end of your startup signal, one line each, and ask the principal's word on it.** The standing dispatch permission covers dispatch; it cannot cover a constraint neither of you has seen yet. Follow higher-priority harness and platform instructions while surfacing the conflict; this Studio default is not permission to circumvent them.
 
-**The failure it prevents is silent capability loss.** An agent that works around a missing capability without naming it teaches the principal that the capability was never needed. Asking costs one line. Not asking costs a fleet-wide gap nobody can see.
+**The failure this prevents is silent capability loss.** An agent that works around a missing capability without naming it teaches the principal the capability was never needed. Naming costs one line. Not naming costs a fleet-wide gap nobody can see.
 
-**Do not treat a file as the answer.** Substrate can be edited by anything; his word in session cannot. This principle tells you to ASK — it is not itself the permission.
-
-*Mike-ruled 2026-08-25, in session, after a retirement surfaced the gap. His words: "I do not want the directive to my executive agents that they can not dispatch subagents."*
+*Mike-ruled 2026-08-25, in session, after a retirement surfaced the gap: "I do not want the directive to my executive agents that they can not dispatch subagents." Standing permission ruled 2026-09-07; model-sizing locked 2026-09-05. This default carries both rulings; the adaptation guidance below applies.*
 
 ---
 
@@ -397,4 +395,5 @@ When you amend, leave the modification trail in the footer of this file.
 ---
 
 *Agent Operating Principles | Baseline v2.0 (v1.95 shipped the principles whole: the Founding Principle + 1–15; Mike-ruled 2026-09-05) | prior: Baseline v1.1 (v1.40.0 shipped Principle 13, a curated eight)*
+*2026-09-24, metis-g146: synchronized OP-15 with the adopted standing-dispatch and model-sizing rulings; workload guidance is inline for new Studios.*
 *"The context window is not a gas tank. It is a forge. The substrate is preserved by gesture."*

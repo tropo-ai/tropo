@@ -1578,11 +1578,32 @@ print(json.dumps(event))
                 ROOT / ".tropo" / "scripts" / "lib" / "event_validators.py",
             )
             findings, _, defects = event_validators.run_all_event_checks(root)
-            self.assertGreater(defects, 0)
+            self.assertEqual(defects, 0)
             self.assertTrue(
-                any(finding.check_id == "event-11" for finding in findings),
-                "validator must detect malformed rows that bypass emit-event",
+                any(finding.check_id == "event-11" and finding.severity == event_validators.Severity.WARN
+                    for finding in findings),
+                "historical violations remain visible WARNs under the adopted cutoff",
             )
+            # The cutoff is an instant; missing/malformed timestamps stay loud.
+            for stamp, severity in (("2026-09-18T15:40:20Z", event_validators.Severity.WARN),
+                                    ("2026-09-18T15:40:21Z", event_validators.Severity.ERROR),
+                                    ("2026-09-18T15:40:22Z", event_validators.Severity.ERROR),
+                                    (None, event_validators.Severity.ERROR),
+                                    ("not-a-timestamp", event_validators.Severity.ERROR)):
+                with self.subTest(timestamp=stamp):
+                    planted = dict(reply)
+                    if stamp is None:
+                        planted.pop("time", None)
+                    else:
+                        planted["time"] = stamp
+                    written = event_identity.append_stream_event(root, writer, planted)
+                    findings, _, defects = event_validators.run_all_event_checks(root)
+                    specific = [f for f in findings if f.check_id == "event-11"
+                                and written["event_uid"] in f.subject]
+                    self.assertEqual(len(specific), 1, findings)
+                    self.assertEqual(specific[0].severity, severity)
+                    if severity == event_validators.Severity.ERROR:
+                        self.assertGreater(defects, 0)
 
     def test_terminal_reply_accepts_inline_body_or_body_file(self) -> None:
         for field, value in (

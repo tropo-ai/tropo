@@ -3072,6 +3072,11 @@ def step_10b_assert_shipped_tests_collect(build_dir):
 
 def step_10_sanitize_argo_identity(build_dir):
     print('Step 10 — Sanitize Argo Studio Identity')
+    # Validate the copied companion declarations BEFORE any sanitation. Re-pinning
+    # after a write must never bless corruption that was already in the source.
+    template_leg = _load_vault_lib('tropo_sanitize_template_leg', 'template_leg.py')
+    original_bindings = [] if DRY_RUN else json.loads(
+        template_leg.build_mint_registry_bytes(Path(build_dir)))['types']
     # v1.71 (argus-a114, Mike-authorized 2026-06-16): GENERICIZE the public artifact instead of
     # refusing. The Argo source legitimately references "Argo Studio" (it IS the Argo Studio — the
     # governance hub, dev-pipeline, capsules correctly describe it); the public template must not.
@@ -3108,14 +3113,14 @@ def step_10_sanitize_argo_identity(build_dir):
                 continue
             path = os.path.join(root, f)
             try:
-                content = Path(path).read_text(encoding='utf-8')
+                content = Path(path).read_bytes().decode('utf-8')
             except Exception:
                 continue
             new = content
             for pat, repl in replacements:
                 new = pat.sub(repl, new)
             if new != content:
-                Path(path).write_text(new, encoding='utf-8')
+                Path(path).write_bytes(new.encode('utf-8'))
                 sanitized += 1
 
     stripped_scope = 0
@@ -3125,22 +3130,37 @@ def step_10_sanitize_argo_identity(build_dir):
                 continue
             path = Path(root) / f
             try:
-                content = path.read_text(encoding='utf-8')
+                content = path.read_bytes().decode('utf-8')
             except Exception:
                 continue
-            if not content.startswith('---\n'):
+            if not re.match(r'---\r?\n', content):
                 continue
-            end = content.find('\n---', 4)
-            if end == -1:
+            fence = re.search(r'\r?\n---', content[4:])
+            if fence is None:
                 continue
+            end = 4 + fence.start()
             head, rest = content[:end], content[end:]
+            # YAML determines which scalar this is; offsets let us remove only
+            # its original line without reserializing templates or mint tokens.
+            # A regex alone also matches lines INSIDE another quoted scalar.
+            try:
+                document = yaml.compose(head)
+            except yaml.YAMLError:
+                continue
+            scope_offsets = {
+                key.start_mark.index for key, value in document.value
+                if isinstance(key, yaml.ScalarNode) and key.value == 'extraction_scope'
+                and isinstance(value, yaml.ScalarNode) and value.value == 'argo-reference'
+            } if isinstance(document, yaml.MappingNode) else set()
             # The trailing newline is optional: the LAST frontmatter line ends
             # at the fence, not at a newline, and requiring one silently missed
             # every single-field frontmatter (START-TROPO.md, GEMINI.md).
-            cleaned = re.sub(r'^extraction_scope:[ \t]*argo-reference[ \t]*(?:\n|$)', '',
+            cleaned = re.sub(r'''^extraction_scope:[ \t]*(?:argo-reference|'argo-reference'|"argo-reference")'''
+                             r'(?=[ \t\r\n]|$)[ \t]*(?:#[^\r\n]*)?(?:\r?\n|$)',
+                             lambda match: '' if match.start() in scope_offsets else match[0],
                              head, flags=re.M)
             if cleaned != head:
-                path.write_text(cleaned + rest, encoding='utf-8')
+                path.write_bytes((cleaned + rest).encode('utf-8'))
                 stripped_scope += 1
     if stripped_scope:
         print(f'  Build-metadata frontmatter stripped from {stripped_scope} file(s)')
@@ -3178,8 +3198,37 @@ def step_10_sanitize_argo_identity(build_dir):
         sys.exit(1)
     print(f'  ✓ Build sanitized — genericized {sanitized} artifact file(s); no Argo-isms remain.')
 
+    # Only companions changed by this sanitation receive new BUILD-COPY pins.
+    # Keep capsule formatting, comments, versions and all other bytes intact.
+    changed_bindings = []
+    for row in original_bindings:
+        if row['mint_mode'] == 'disabled':
+            continue
+        companion = Path(build_dir) / row['mint_template']
+        new_hash = hashlib.sha256(companion.read_bytes()).hexdigest()
+        old_hash = row['mint_template_sha256']
+        if new_hash == old_hash:
+            continue
+        capsule = Path(build_dir) / row['capsule_path']
+        text = capsule.read_bytes().decode('utf-8')
+        fence = re.search(r'\r?\n---', text[4:])
+        end = 4 + fence.start() if fence is not None else -1
+        pattern = (r'^(mint_template_sha256:[ \t]*)([\'\"]?)' + re.escape(old_hash)
+                   + r'\2(?=[ \t]*(?:#[^\r\n]*)?\r?$)')
+        head, count = re.subn(pattern, lambda m: m[1] + m[2] + new_hash + m[2],
+                              text[:end], flags=re.M)
+        if end == -1 or count != 1:
+            raise template_leg.TemplateLegError(
+                f'{capsule}: expected exactly one original companion hash declaration')
+        capsule.write_bytes((head + text[end:]).encode('utf-8'))
+        changed_bindings.append(row)
+
     # Welded to the sanitiser, not merely sequenced after it — see below.
     regenerate_shipped_mint_registry(build_dir)
+    for row in changed_bindings:
+        loader = (template_leg.load_mint_template if row['mint_mode'] == 'human'
+                  else template_leg.load_system_mint_template)
+        loader(Path(build_dir), row['type'])
 
 
 def reset_shipped_loop_run_state(build_dir):

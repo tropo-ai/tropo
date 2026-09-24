@@ -203,6 +203,10 @@ class ClaimSelectionLockCases:
                                    status="active", activation_uid=f"'{act}'"))
         write("0ef00001", _entry("0ef00001", type="completion-report", title="report one"))
         write("0ef00002", _entry("0ef00002", type="completion-report", title="report two"))
+        # This constructor is independent of the end-to-end lock fixture.
+        # Adopted work-chain/1 requires real governed context in this Studio too.
+        write("b1ef0001", _entry("b1ef0001", type="design-brief",
+                                 title="claims fixture cycle brief", status="locked"))
 
         write(RL.RELEASE_PIPELINE_UID, _entry(
             RL.RELEASE_PIPELINE_UID, type="pipeline", title="release-pipeline",
@@ -218,6 +222,8 @@ class ClaimSelectionLockCases:
                 f"uid: {spec}", "type: dev-spec", f"title: spec {n}", "status: done",
                 f"dev_spec_activation_uid: '{act}'",
                 f"completion_report_uid: '{rep}'",
+                "references_cycle_brief: b1ef0001",
+                "implementation_brief_uids:", "  - b1ef0001",
                 "acceptance_evidence:", f"  - {ev}",
             ]) + "\n---\n\n# spec\n")
             write(act, _entry(act, type="activation", title=f"act {n}", status="done"))
@@ -563,6 +569,23 @@ class ClaimSelectionLockCases:
     def test_the_check_flag_passes_a_plan_that_declares_its_claims(self):
         root, files, runs = self._lock_studio(release_claims=["first-minute"])
         self.assertEqual(RL.check_release_lock("b1a00001", "talos", files, runs), [])
+
+    def test_each_missing_graph_declaration_refuses_the_same_claims_fixture(self):
+        root, files, runs = self._lock_studio(release_claims=["first-minute"])
+        self.assertEqual(RL.check_release_lock("b1a00001", "talos", files, runs), [])
+        path = files / "5ec00001.md"
+        original = path.read_text()
+        for field, declaration in (("references_cycle_brief", "references_cycle_brief: b1ef0001\n"),
+                                   ("implementation_brief_uids", "implementation_brief_uids:\n  - b1ef0001\n")):
+            with self.subTest(field=field):
+                self.assertEqual(original.count(declaration), 1)
+                path.write_text(original.replace(declaration, ""))
+                try:
+                    problems = RL.check_release_lock("b1a00001", "talos", files, runs)
+                    self.assertTrue(any("work-chain/1" in p and field in p and "missing" in p
+                                        for p in problems), problems)
+                finally:
+                    path.write_text(original)
 
     # ================================================== the real lock transaction
 

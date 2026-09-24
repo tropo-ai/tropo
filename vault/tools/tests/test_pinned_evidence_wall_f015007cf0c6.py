@@ -13,8 +13,8 @@ noticed was somebody else's failed emit. These tests hold the three cheap walls
                     writes a byte (closing means editing the spec)
   the refusal       the emit's own refusal carries the restore, at both sites
 
-The fourth piece of the task (the emit warning instead of refusing) is deliberately
-not here: it changes the bus's behaviour and goes to the crew first.
+The adopted fourth piece warns and continues emitting while the validator still
+reports an ERROR until the pinned evidence is restored.
 
     python3 -m unittest vault.tools.tests.test_pinned_evidence_wall_f015007cf0c6
 """
@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -104,7 +105,31 @@ class TheRefusalCarriesTheCure(unittest.TestCase):
         source = (TOOLS / "lib" / "event_identity.py").read_text(encoding="utf-8")
         self.assertEqual(source.count("+ PINNED_EVIDENCE_GUIDANCE"), 2)
         self.assertIn("git checkout", event_identity.PINNED_EVIDENCE_GUIDANCE)
-        self.assertIn("NO emit", event_identity.PINNED_EVIDENCE_GUIDANCE)
+        self.assertIn("emit WARNS and keeps writing", event_identity.PINNED_EVIDENCE_GUIDANCE)
+        self.assertIn("validator ERRORS", event_identity.PINNED_EVIDENCE_GUIDANCE)
+
+    def test_real_emit_warns_and_writes_while_validator_reports_error(self):
+        import test_event_ledger_distributed_identity as fixtures
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            tools = fixtures.DistributedEventIdentityTests._prepare_event_cli_sandbox(self, root)
+            pinned = root / "vault/files/f15a9b85.md"
+            pinned.write_text(pinned.read_text() + "\nChanged pinned bytes.\n")
+            proc = subprocess.run(
+                [sys.executable, str(tools / "tropo-emit-event.py"), "--type", "tropo.message.sent",
+                 "--source", "/agents/argus", "--as", "argus", "--lifecycle", "evergreen",
+                 "--subject", "cdf9b3ad", "--data", '{"body":"still deliver despite evidence drift"}'],
+                cwd=root, capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("WARN", proc.stderr)
+            self.assertIn("git checkout", proc.stderr)
+            emitted = json.loads(proc.stdout)
+            rows = [json.loads(line) for stream in (root / "vault/events/streams").glob("*.jsonl")
+                    for line in stream.read_text().splitlines() if line.strip()]
+            self.assertTrue(any(row["event_uid"] == emitted["event_uid"] for row in rows))
+            level, message = VALIDATE.check_cutover_evidence_intact(root)
+            self.assertEqual(level, "ERROR")
+            self.assertIn("git checkout", message)
 
 
 if __name__ == "__main__":

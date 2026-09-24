@@ -138,10 +138,17 @@ def mint_run_uid(studio: Path) -> str:
     `secrets.token_hex(4)` would collide about once in 65,000 draws at this
     corpus size, which is small and not zero — and a duplicated run UID is the
     kind of defect that surfaces months later in somebody else's census.
+
+    Since the lineage-birth cutover (2026-08-06) a boot run_uid is a run-record
+    identity, and no new boot writes it as an identity field of a governed
+    record. Every reference carries the run's path; bus references also carry
+    run_identity_hash. Pre-cutover activation records that used boot run IDs as
+    their uids are history, not precedent. If a new writer ever needs it as a
+    governed identity, the mint moves through `mint()`.
     """
     used = existing_run_uids(studio)
     for _ in range(64):
-        candidate = secrets.token_hex(4)
+        candidate = secrets.token_hex(4)  # RUN-RECORD DEFERRAL MARKER (3d430852); boot run record, addendum f0156d6a1bb3
         if candidate not in used:
             return candidate
     raise SystemExit("ERROR: could not mint a unique 8-hex run UID in 64 attempts")

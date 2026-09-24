@@ -51,8 +51,10 @@ class BootRunCase(unittest.TestCase):
 
     def run_tool(self, *argv: str) -> subprocess.CompletedProcess:
         return subprocess.run(
-            [sys.executable, "-B", str(self.root / "vault" / "tools" / TOOL.name),
+            [sys.executable, "-E", "-B", str(self.root / "vault" / "tools" / TOOL.name),
              "--studio", str(self.root), *argv],
+            # A copied CLI must not find the real writer through the suite
+            # runner's PYTHONPATH when the fixture deliberately removes it.
             cwd=self.root, capture_output=True, text=True)
 
     def open_run(self, **kw) -> subprocess.CompletedProcess:

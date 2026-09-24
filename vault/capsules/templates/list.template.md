@@ -7,7 +7,6 @@ state: active
 data_path: "<!-- WRITTEN BY THE TOOL: vault/lists/<uid>.jsonl -->"
 member_of:
   - "2d5f9b04" # <!-- OPTIONAL: replace with the real owning project; vault-inbox is the D7 fallback -->
-extraction_scope: argo-reference   # argo-private for a private list
 # ─────────────────────────────────────────────────────────────────────────────
 # THE LIST HEADER. Every name below is OPTIONAL and every name is FIXED.
 # Choose the ones this list needs and delete the rest — but do not invent a name.

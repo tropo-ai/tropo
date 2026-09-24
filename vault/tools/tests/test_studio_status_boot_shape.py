@@ -84,12 +84,16 @@ class BoardShape(unittest.TestCase):
         self.tmp = tempfile.mkdtemp(prefix="ss-board-")
         idx_dir = Path(self.tmp) / "vault"
         idx_dir.mkdir(parents=True)
+        lineage = Path(self.tmp) / "agents" / "vela" / "lineage.jsonl"
+        lineage.parent.mkdir(parents=True)
+        lineage.write_text(json.dumps({"t": "born", "gen": "V77", "at": "2026-09-01T00:00:00Z"}) + "\n")
         rows = [
             {"uid": "aaaa0001", "type": "task", "status": "new", "owner": "vela", "title": "Open task one"},
             {"uid": "aaaa0002", "type": "dev-spec", "status": "draft", "assigned_to": "vela-v77", "title": "Open spec two"},
             {"uid": "aaaa0003", "type": "task", "status": "done", "owner": "vela", "title": "Closed task"},
             {"uid": "aaaa0004", "type": "document", "status": "published", "owner": "vela", "title": "A document is not work"},
             {"uid": "aaaa0005", "type": "task", "status": "new", "owner": "argus", "title": "Someone else's"},
+            {"uid": "aaaa0006", "type": "task", "status": "new", "assigned_to": "vela-v999", "title": "Invented generation"},
         ]
         with open(idx_dir / "00-index.jsonl", "w") as f:
             for r in rows:
@@ -122,6 +126,14 @@ class BoardShape(unittest.TestCase):
         _, lines = SS.section_work("orpheus")
         self.assertTrue(lines[0].startswith("  0 open work item(s)"), lines[0])
         self.assertTrue(any("nothing open" in ln for ln in lines))
+
+    def test_a_nonexistent_generation_is_not_resolved_by_slug_alone(self):
+        _, lines = SS.section_work("vela", board="full")
+        self.assertFalse(any("Invented generation" in line for line in lines))
+        (Path(self.tmp) / "agents/vela/lineage.jsonl").unlink()
+        _, lines = SS.section_work("vela", board="full")
+        self.assertTrue(lines[0].startswith("  1 open work item(s)"), lines)
+        self.assertFalse(any("Open spec two" in line for line in lines))
 
 
 if __name__ == "__main__":

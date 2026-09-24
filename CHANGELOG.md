@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.100.1] - 2026-09-24
+
+### Fixed
+- Retirement rehearsal accepts the driver's report-only close-debt diagnostic while still rejecting unfinished required practices and unknown verdicts.
+- Release sanitation removes build-only scope metadata when YAML contains quotes or inline comments. Unrelated bytes and mint tokens are preserved, and copied template bindings are regenerated only after their source bindings are checked.
+- New Studios receive the adopted helper-dispatch policy: standing permission, an explicit model sized to the work, and questions only where no standing answer covers a constraint.
+- The backlog tool ships portably and requires an explicit `--ledger <uid>` instead of assuming this Studio's ledger. Backlog and evidence-bridge identifiers use the shared UID authority.
+- Boot run IDs have an explicit, tested run-record identity contract; their format and runtime mint behavior are unchanged.
+- Regression fixtures exercise the adopted event cutoff, maintenance timing, lineage, traceability, verifier controls, deletion census and related contracts. The new retirement-diagnostic tests also collect independently inside the shipped package.
+
+### Verification
+- All nine repair scopes have retained non-author acceptance evidence and fault controls. The original 32 failing methods pass in the combined targeted rerun.
+- Complete-suite execution and package verification are separate evidence. The complete-suite results accompany the candidate review; existing failures, skips and unfinished measurements are not represented as an all-green result.
+- Full-suite capture remains a reviewed manual release procedure. Recurring capture and publication integration is proposed separately for v1.101.
+
 ## [1.100.0] - 2026-09-23
 
 *Tropo remembers: a Studio any agent can walk into.* An agent that arrives cold, or comes back

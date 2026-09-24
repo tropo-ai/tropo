@@ -1657,6 +1657,13 @@ def verify_stage(stage: str, record: Dict[str, Any], artifacts: Path, mutable: P
             else:
                 for label, step in steps.items():
                     status = step.get("status") if isinstance(step, dict) else step
+                    if label == "Close debt (row vs driver)":
+                        #: The driver's row comparison reports evidence, not a required-practice
+                        #: verdict. Dispatch first: even generic passing statuses are invalid here.
+                        if str(status) not in ("no-debt-recorded", "agree", "DISAGREE"):
+                            problems.append(f"successor: the retirement audit diagnostic {label!r} reads "
+                                            f"unrecognized status {status!r}")
+                        continue
                     if str(status) in ("complete", "not applicable") or \
                             (label in REPORT_ONLY_AUDIT_STEPS and str(status) == "open"):
                         continue

@@ -28,6 +28,7 @@ import importlib.util
 import io
 import json
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -314,6 +315,18 @@ TEST_ALL_SKIPPED = TEST_ONE_SKIPPED.replace("        self.assertTrue(True)\n",
 RUN_HALF = "python3 -B vault/tools/tests/test_half.py Half"
 
 
+def failing_same_subject(filename, command):
+    """Flip an assertion in the very file the criterion executes, then run it."""
+    script = ("from pathlib import Path; p=Path('vault/tools/tests/" + filename + "'); "
+              "s=p.read_text(); assert 'self.assertTrue(True)' in s; "
+              "p.write_text(s.replace('self.assertTrue(True)', 'self.assertTrue(False)'))")
+    return "python3 -c " + shlex.quote(script) + " && " + command
+
+
+FAIL_HALF = failing_same_subject("test_half.py", RUN_HALF)
+FAIL_PRESENT = failing_same_subject("test_real.py", RUN_PRESENT)
+
+
 class ASkipIsNotAPass(_Studio):
     """f0152dd99f6d (metis-g141). `OK (skipped=1)` exits 0 and counts the skipped
     test in `Ran N`, so this tool read it as the same verdict as `OK`.
@@ -346,7 +359,7 @@ class ASkipIsNotAPass(_Studio):
 
     def test_a_real_skipped_test_makes_the_criterion_partial_and_says_how_many(self):
         self.half(TEST_ONE_SKIPPED)
-        self.spec([criterion("AC1", RUN_HALF, control="false", control_expect="fail")])
+        self.spec([criterion("AC1", RUN_HALF, control=FAIL_HALF, control_expect="fail")])
         result = self.only(self.verify())
         self.assertEqual(result["verdict"], VERIFY.PARTIAL)
         self.assertEqual((result["command_run"]["ran"], result["command_run"]["skipped"]), (2, 1))
@@ -360,7 +373,7 @@ class ASkipIsNotAPass(_Studio):
         self.half(TEST_ONE_SKIPPED.replace(
             "        self.skipTest('the binding capture is not reachable from this fixture')\n",
             "        self.assertTrue(True)\n"))
-        self.spec([criterion("AC1", RUN_HALF, control="false", control_expect="fail")])
+        self.spec([criterion("AC1", RUN_HALF, control=FAIL_HALF, control_expect="fail")])
         self.assertEqual(self.only(self.verify())["verdict"], VERIFY.PASS)
 
     def test_every_test_skipped_is_vacuous_not_partial(self):
@@ -372,12 +385,16 @@ class ASkipIsNotAPass(_Studio):
 
     def test_a_partial_is_never_an_overall_pass_and_is_named_in_the_receipt(self):
         self.half(TEST_ONE_SKIPPED)
-        self.spec([criterion("AC1", RUN_PRESENT, control="false", control_expect="fail"),
-                   criterion("AC2", RUN_HALF, control="false", control_expect="fail")])
+        self.spec([criterion("AC1", RUN_PRESENT, control=FAIL_PRESENT, control_expect="fail"),
+                   criterion("AC2", RUN_HALF, control=FAIL_HALF, control_expect="fail")])
         report = self.verify()
         verdicts = {r["criterion"]: r["verdict"] for r in report["results"]}
         self.assertEqual(verdicts, {"AC1": VERIFY.PASS, "AC2": VERIFY.PARTIAL})
         self.assertEqual(VERIFY.VR.rollup([{"verdict": v} for v in verdicts.values()]), "partial")
+
+    def test_bare_false_is_still_blind_without_a_test_failure(self):
+        self.spec([criterion("AC1", RUN_PRESENT, control="false", control_expect="fail")])
+        self.assertEqual(self.only(self.verify())["verdict"], VERIFY.BLIND)
 
 
 class CriteriaAndCodeComeFromTheSameTree(_Studio):

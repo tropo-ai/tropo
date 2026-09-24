@@ -245,12 +245,12 @@
     },
     {
       "capsule_path": "vault/capsules/tropo-list.capsule.md",
-      "capsule_sha256": "bc6a38ba92a3b915cd9673f4ebb9e866ba2855675188df2cea5d86bf16109f52",
+      "capsule_sha256": "31ab300774abf33ce2cea1f7383f51c86be9eb1566924dbad30b0fd2f8563d61",
       "capsule_version": "1.0",
       "mint_mode": "human",
       "mint_output_home": "vault/files",
       "mint_template": "vault/capsules/templates/list.template.md",
-      "mint_template_sha256": "9fe20a91f7eb6682a367b96d83f37736802b8f4e46bd009a3d0b0b54f7b87ff6",
+      "mint_template_sha256": "b7f626ded6cfb283c4c1d8924837c0c7a64a6e386f5204bd2540e63514cf2a2c",
       "mint_template_version": "1.0",
       "type": "list"
     },

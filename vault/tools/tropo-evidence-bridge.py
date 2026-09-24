@@ -77,6 +77,8 @@ import re
 import subprocess
 import sys
 
+from lib.governed_path import is_governed_uid_shape, new_uid_is_valid_shape
+
 TOOLS = os.path.dirname(os.path.abspath(__file__))
 STUDIO = os.path.dirname(os.path.dirname(TOOLS))
 FILES = os.path.join(STUDIO, "vault", "files")
@@ -144,7 +146,7 @@ def receipts(spec_uid: str) -> dict:
 
 
 def _resolves(pointer: str) -> bool:
-    if re.fullmatch(r"[0-9a-f]{8}(?:[0-9a-f]{4})?", pointer):
+    if is_governed_uid_shape(pointer):
         return _entry(pointer) is not None
     p = pointer if os.path.isabs(pointer) else os.path.join(STUDIO, pointer)
     return os.path.isfile(os.path.realpath(p)) and os.path.realpath(p).startswith(STUDIO)
@@ -197,7 +199,7 @@ def _mint() -> str:
     proc = subprocess.run([sys.executable, os.path.join(TOOLS, "tropo-mint-id.py")],
                           capture_output=True, text=True, cwd=STUDIO)
     uid = proc.stdout.strip().splitlines()[-1] if proc.stdout.strip() else ""
-    if proc.returncode != 0 or not re.fullmatch(r"[0-9a-f]{12}", uid):
+    if proc.returncode != 0 or not new_uid_is_valid_shape(uid):
         raise SystemExit(f"evidence-bridge: could not mint a uid: {proc.stderr.strip()[:160]}")
     return uid
 

@@ -1,7 +1,7 @@
-# Tropo-OS v1.100.0 — Build Manifest
+# Tropo-OS v1.100.1 — Build Manifest
 
-**Files:** 1694
-**Total size:** 30,443,320 bytes (29729.8 KB)
+**Files:** 1700
+**Total size:** 30,510,732 bytes (29795.6 KB)
 
 | Path | Size | SHA-256 |
 |------|-----:|--------|
@@ -44,7 +44,7 @@
 | .tropo-studio/memory/memory-current.md | 7,611 | `c3c2ad64fe4a66c5c954fb99bd012093757d40e074217d56db40bb8f305792bc` |
 | .tropo-studio/memory/three-instrument-verification.md | 9,036 | `594817eebbd30dd632742d5b6ab6d59da7f6f2d4a4a57da029306511b2a9c2fc` |
 | .tropo-studio/mission-brief.md | 2,134 | `d7aa81b7e0e7ebe01778db5f0fa21cf4af4c73ba2d1146380ef4b0ab5a564a51` |
-| .tropo-studio/operating-principles.md | 43,686 | `996f6c97a39cbfee4725a21c89b2e31f621e0d2f41ac51528fae70eeea0d7849` |
+| .tropo-studio/operating-principles.md | 44,303 | `14fd72b39a707c3fbf59858a7b03a06ae41d51409129a32359c84db526040806` |
 | .tropo-studio/readable-filenames.json | 145 | `7515482c2bf391e0fb902998aa2fb067230824b774b161cf3c682d869e2128dc` |
 | .tropo-studio/registries/CAPSULE.md | 2,400 | `297a274374e6617f2655ae816166a3a65f717329f096c0f61bd9dabd36d5a598` |
 | .tropo-studio/registries/agent-registry.yaml | 4,639 | `dcd640f0f1d288af70128f6f23e70f861e199240832a6daa596e95cf05bdc048` |
@@ -58,13 +58,13 @@
 | .tropo/HUMAN-NAVIGATION.md | 24,148 | `0c14371b354082e49fcc9d66bf30d685a33f4e861dc25e2f920589ea11a7090c` |
 | .tropo/MODES-AND-PROTOCOLS.md | 4,617 | `43e8d26c229f71db585c315ef7973fc916f46ba989434769c5bc0577d7c92d12` |
 | .tropo/SELF-HEALING.md | 22,639 | `563755565f4151f71edbb0dae90e115baf4d9ba4cfe714430014bef90f56f66c` |
-| .tropo/TROPO-CONTROL.md | 10,524 | `4c04cb71e4ab449113984fe9168f7d05c80d3e66d7841bd2c5fc67479e6fa0d1` |
+| .tropo/TROPO-CONTROL.md | 10,524 | `69e9ca24b4f8d08704763166fd77981d0382aab4e8ae694a5c2367c4112c1ee4` |
 | .tropo/WAKE-DISCIPLINE.md | 22,922 | `5feef9d515440a8aada2a65461f317cc80ff1d6b9fdce72a99b1dac8b92f04dd` |
 | .tropo/app-ship.manifest.md | 5,808 | `db8fceaa83861e4780b4fb1d071ec42c1a8cd8e3bb89e5c70d838f41ef871f26` |
 | .tropo/boot-config.md | 2,966 | `65814f327d81a2fceaf66237c9713b3f3e16ec687dabcc8ed670cdbb4fc1d411` |
 | .tropo/cache/updates-manifest.json | 28,426 | `953ab73184df3ff9820fa49aa40590b65cc58b686704ef5a69c5f9d37caee74b` |
 | .tropo/committed-substrate-debt-baseline.json | 6,917 | `ffeb3c577619f601b09d6608bdb72c0959899e6ec0a2e9ce2af0e14b9083a9a4` |
-| .tropo/concierge/activate.md | 93,058 | `189617c9240d7242077f96a2b123727868e299005cd87b15798aa424ebfb6852` |
+| .tropo/concierge/activate.md | 93,058 | `0ee2fc8535540d1a1f092e58dfc99fc4ac57698fed9726654710656ab6a72b69` |
 | .tropo/definitions/AGENTS.md | 642 | `1563a7d3dcc06653263cc6d9420057cb45bf766e14ac6201a223330e297b0436` |
 | .tropo/definitions/CAPSULE.md | 4,487 | `642f21d631f3c053bd60be30d03fd1eb1e60eb780ff4dd2bcee7b2a1fdd6b312` |
 | .tropo/definitions/edge-types.definitions.jsonl | 2,729 | `1d3c533688feeb25757879c88238d67f1e88b6e476600be5535194baa4420592` |
@@ -102,7 +102,7 @@
 | .tropo/playbooks/test-harness.playbook.md | 8,713 | `d1769dc7cd42b035a3beb1f8159bbb6bd80a9d8f62d0b6abf6a1d104b735e652` |
 | .tropo/playbooks/update-walk-box-flow.playbook.md | 568 | `33e5527aa36c3bfdae5ffcceaf6c633525754d4a09d4e3833a3ef60ecf677407` |
 | .tropo/release-refusal-baseline.json | 2,640 | `a413db139858dd35001a622a253ea108da8251e711b5995b51a0b7bd52401cd1` |
-| .tropo/sa-agent-catalog.md | 5,994 | `11beb86581d4623dcb5ede2e1a94796eb4d7f21b9dd20fa9e1c95b6160a6a024` |
+| .tropo/sa-agent-catalog.md | 5,994 | `2bb0d612a30937288b5f3343a4446b5156d02e24f77d145641192e8b40190c88` |
 | .tropo/scheduled-agents.md | 692 | `416336c5db9482d8c457d42c50c1c3e22c98494d4d59c707f94259c3c70366a5` |
 | .tropo/schema/agents-md-compatibility.md | 3,870 | `c259bd654f0f58501762be12d198c88ac090cd46b692b049f505656b8b47c8aa` |
 | .tropo/schema/charter-schema.md | 2,352 | `c8968778e51b35dfae57a6dc9918c81dd424ce12f9fd659cb492778b6171e1bd` |
@@ -174,14 +174,14 @@
 | .tropo/scripts/view/view-by-status.py | 5,032 | `c02999d1d9ef5e8650849b62c4aaca74a3a715e99c557b8f2d7e4b4116e10ad1` |
 | .tropo/scripts/view/view-by-tag.py | 3,793 | `220d75071192097aee1c146452bb63d61b7984dcd8c614ed34f7d6c8885a0f64` |
 | .tropo/seed/vault/project-board.board-definition.md | 4,895 | `40c8fc9ba9cbf326b0fd6c7fb93260d86e5204cb9a9f0cd85809f84ec84f0b30` |
-| .tropo/skill-catalog.md | 25,043 | `6eb7c89df7f79417f4370bd8e2b5c283c0d30d6cfc2b6f5555fec92b7d70963f` |
+| .tropo/skill-catalog.md | 25,043 | `64012c2065a5626e2596be954f81646793a6e2fb416feabc7804d1597c6ddae1` |
 | .tropo/state-pairing-debt-baseline.json | 137,179 | `c438609956ae1805b1a1e4e3cf5bf1e51082d0ed1b8309aaa0b66bf533e37085` |
 | .tropo/system/README.md | 334 | `818601329126658b406024375ea51f40f0de10fb5153c4b4d72488f83fc43563` |
 | .tropo/system/vault-steward.template.md | 30,332 | `91230b0c67c07dc77a6e689f603977f702e84fd9a31ee1e4dc35869efb23d17a` |
-| .tropo/tool-catalog.md | 72,943 | `9df8362628abdedcc6caca1352798a930e59945d5b93039a5dfb8f8efcf58a00` |
-| .tropo/toolbelt.md | 5,462 | `029f4833d29c193fcd7d8ec3aaabb634477b3467bcb4a1040e1da3ad91e3783b` |
+| .tropo/tool-catalog.md | 72,943 | `229bc86573ab974ab521ed29fc946c01dff58c09c3ffcdf9da3b3db591d2a4e4` |
+| .tropo/toolbelt.md | 5,462 | `02c59c4dec1015495823de829ff03b092d649a1d3113460881772a138dc28452` |
 | .tropo/update-source.json | 428 | `d730fc04413708a6b0cabce4b8d738de2becfe4b57d7370b3d708cdddb3d3de9` |
-| .tropo/version.md | 9 | `6036acad52b51667b60cee15e9760d70d0723528eb371ebc43c1c5dba357fc80` |
+| .tropo/version.md | 9 | `1d0f3368ca58a5ebf444246329df0c617b024ce31940b981e2195846a0067f69` |
 | .tropo/vocabulary/edge-types.md | 3,300 | `53899e8768430bd032ffd6d80c7fd0db7ee270f20b8d277be8797b5432ae0af9` |
 | 00-tropo-nav/00-tropo-active/external-context/48f8c52c — external-context.md | 1,673 | `f6ecd517a9a792232c731e28c450efa01b946e81a1e211b627081c53f97545af` |
 | 00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Agents/99ed55fd — Tropo Agents.md | 11,199 | `d65633f4214b07a16cc7fa990d6861e7159687fa64536ad51df624e57b09c50a` |
@@ -387,7 +387,7 @@
 | AGENT-ORIENTATION.md | 5,443 | `4fdefd0b15999fcebf3e34760166c121251597060dbf5cc32590ab45a4d180d6` |
 | AGENTS.md | 2,470 | `5481c94b15aa31e4fdab22f8636134b3ef5d4fbb2118a943e86ad682463d2932` |
 | CAPSULE.md | 7,762 | `746156509579ef9510b497e0dd8842f7a64db1f8f29aadce82e3d8a86f1c5356` |
-| CHANGELOG.md | 73,960 | `f9d6849ba502f0d9ec23ed0da0da8a23a4f668badc3f081d7a4911241223c5d9` |
+| CHANGELOG.md | 75,686 | `93e02ab4e37f0deeeebff59426d4f26874193dcc0c95e9c701293937fb6854de` |
 | CLAUDE.md | 6,651 | `809cb0c3a4568810ae5d2a157f08505ed2d19cd9dbb4a55f7a071942bd28a533` |
 | GEMINI.md | 1,738 | `17ea7ee64531ff01ed4bd5a32dd0fcd2bdafacccdb2bcc2a26fbdec491a16959` |
 | KNOWN-LIMITATIONS.md | 10,255 | `705783bd32addf683c1c586c8375661be45baa9700694d1e7b1770ef0bcfa19e` |
@@ -406,13 +406,13 @@
 | agents/sa/sa.vault-janitor/sa.vault-janitor.md | 10,730 | `5cb4c2598169e65767792a16faa8ba5a8044881d64caa31bf12f796e21caea15` |
 | agents/tropo/CAPSULE.md | 9,391 | `884fcc471475a28b1d522e6c11753b6555e60b163c7cb655f1516f048980821b` |
 | agents/tropo/briefing-package/00-index.md | 4,663 | `db754e224814b93c5bc255f5fcc52b3e212e7df7e825647b76bd5536578f89b9` |
-| agents/tropo/briefing-package/current-release-notes.md | 2,673 | `1b900b95fbbc677803ced49ebb6d7f0c9b0808ca37fd45eb0d83c1986ca36ccd` |
+| agents/tropo/briefing-package/current-release-notes.md | 2,594 | `a76ca2df53d88db22a5d6b8b3fb06b26a16d0f27ebb7153d3ac3f0528bc968ab` |
 | boards/_formats/README.md | 3,736 | `841bb7132b4f44a53888640e237e8e1c1f692761f3cd104a9fe1264531e4c336` |
 | boards/_formats/design-status-board.html | 6,148 | `2a98078ef1a00c88820f8ceed5a0d31113c7f3a0371c0ab116af8ef396c992af` |
 | boards/_formats/release-board.html | 9,408 | `df34f9e5806bf8806c0adbc53690b7ddbd94ba8eacaada87312d04919b553632` |
 | boards/_formats/roadmap-board.html | 9,056 | `d0a2e04e9a1a6efc3de525fde2eb9767f515e86f93626ba5e7f748769db385a6` |
 | boards/_shared/board.css | 12,927 | `dd71262e0b031fd8efbd78fbcc877b5fc6a5b975b5e0ea712f7c4fe100084e35` |
-| boards/po/studio-map.html | 49,996 | `f3d5d6783e23e9990302703dfc928eb011c0aa2aeed8a7552881c786c249c4ff` |
+| boards/po/studio-map.html | 49,996 | `62f73d1cc657fd63c3d289ed8c835cc41736321dec58fd7ad1b8518b5470ca2d` |
 | boards/roadmap.html | 4,851 | `b483486fee0c863ee8e6e7bcd3ac40966f7d77f26e8989614cdd45a0eb02cd3a` |
 | channels/AGENTS.md | 626 | `dc79143e0f802f7538d135f7951cc4dc2a12ee2cc37ac88c9818327a030a10bc` |
 | channels/CAPSULE.md | 1,895 | `7b088b55774c7b7391f88ec3a484da8d5523852cad40cee24c94100bad4c9917` |
@@ -437,9 +437,9 @@
 | docs/tropo-studio-map.md | 12,339 | `209f6c800eb9bf02319fcf2968c3fdcb4c18cfd17e9ad0f98b3d2fa4304c11f0` |
 | operating-agreement.md | 7,007 | `d4197d7b671a4395d06903fe8db6f7b4eb0d90a536b2aafda4794dbc14b4975a` |
 | operating-agreement/AGENTS.md | 1,059 | `d387e348ae038adc6f54fa8bdbaa5d6de20f70e95a47fda331e018f96600c13b` |
-| package.json | 916 | `09370082bcb18ba7145886b6270c34372a803915e158c23cb9ac05bdcd9230c2` |
+| package.json | 916 | `b7db6dca9562f3fafd0db4e63653f45fcec09d1142a8b639f886d219b1db4089` |
 | requirements.txt | 3,713 | `096e9369484983164aa4f2978a54d72e76d24e6ab8cf473c20d21b9f92dceadb` |
-| test-report.md | 1,287 | `16fcc8e349ffb738987bdaea243180a82f082ab8cdde5962d0dc36e59845d724` |
+| test-report.md | 1,287 | `cc51de1b7f9d66264b9a4c55292e5de64d5ec6e2b07ccd92e3981b94dcdb1ecb` |
 | vault/AGENTS.md | 22,623 | `186209822a350e7543c57a8d0c44ffc1dd1d2bebf1b3701b1b0d8526c0e3014e` |
 | vault/CLAUDE.md | 877 | `e89c49b115b21f0b916c25ee75887eab30aa692d6b58abc37cfe0f45b333338f` |
 | vault/actions/tropo-create-collection.md | 8,936 | `71ad8d0d23206f5443b7e2012705617753cb33b339ca34ffa46bfbabfbc23f90` |
@@ -453,12 +453,12 @@
 | vault/actions/tropo-generate-view.md | 10,773 | `ad1d1356e647a9465162d31c10f5ef65789185012ddb1c33b11ff09075696f38` |
 | vault/actions/tropo-refresh-view.md | 10,863 | `a78fe091db2781318c77f222bb9ba3899d8f77eca49d18de5a8721f6790c1856` |
 | vault/agents/566770f7.md | 38,954 | `0c979c91c56a696d6cb39cf4f5e4c24339208e0318a2fc0794e6e5d16862dd4a` |
-| vault/capsules/mint-registry.json | 20,970 | `844b53037df3063079c0696d861e91e4a5f7ede84cbf63c2a0ebeaad47545ad7` |
+| vault/capsules/mint-registry.json | 20,970 | `572b66e63f7089d0228670ca1787bdba5e247c3a96fa8b4328cfdf9c7d8dbef4` |
 | vault/capsules/templates/decision.template.md | 1,283 | `778b10ba179232c1f2923a57ffdbbb8d9eb802d71af3c4f7735ac6df2655975e` |
 | vault/capsules/templates/design-brief.template.md | 988 | `532a9082275a94cd9ef76cb00fb35b8b20f1cd58237aab1ac2d334fba45a023d` |
 | vault/capsules/templates/dev-spec.template.md | 5,003 | `444e0966ddc257039bf14acef499c6e84485a2b4ee9b5c6baa77f7b22d59441e` |
 | vault/capsules/templates/document.template.md | 549 | `123f8be65d88558cad9260248a62ccf385de1bd96465f518756c71dbbadbb8f9` |
-| vault/capsules/templates/list.template.md | 4,455 | `9fe20a91f7eb6682a367b96d83f37736802b8f4e46bd009a3d0b0b54f7b87ff6` |
+| vault/capsules/templates/list.template.md | 4,386 | `b7f626ded6cfb283c4c1d8924837c0c7a64a6e386f5204bd2540e63514cf2a2c` |
 | vault/capsules/templates/note.template.md | 480 | `786e93806d3456e7093a568fb02a3efa2d51e963482b14560c480b6ea14e63b3` |
 | vault/capsules/templates/principal.template.md | 766 | `f757934f59ede925d6eec863899276ee4868299532178b404e6191277e6c5cce` |
 | vault/capsules/templates/project.template.md | 731 | `7a72dcd07c13bc1339b4dcfc2cb0f13a010865753f69c78aa13a167c8899a5d5` |
@@ -497,7 +497,7 @@
 | vault/capsules/tropo-how-to.capsule.md | 18,604 | `63583ca342b89c88a6fe841793c144a5372a7f28986ff1bc310714c1f3e6f990` |
 | vault/capsules/tropo-kb-article.capsule.md | 10,759 | `daeff3ca2ffbde35b5f286a13a095d3582ffdb7d470cda0b0560b4ac2fdae509` |
 | vault/capsules/tropo-kernel.capsule.md | 7,394 | `d12eb3f999a5a4efcd3916d9b4305c887b9d7e6a069e88cf57b287c70eb92630` |
-| vault/capsules/tropo-list.capsule.md | 7,503 | `bc6a38ba92a3b915cd9673f4ebb9e866ba2855675188df2cea5d86bf16109f52` |
+| vault/capsules/tropo-list.capsule.md | 7,503 | `31ab300774abf33ce2cea1f7383f51c86be9eb1566924dbad30b0fd2f8563d61` |
 | vault/capsules/tropo-loop-run.capsule.md | 11,983 | `c1748fd35b8f9251d01f080d0018cb931a626e567a4771eed51bb1fde5aa2db8` |
 | vault/capsules/tropo-loop.capsule.md | 32,274 | `064dbd53e5b87b4ddb9ba6b81520ce6ce15693293e52e57fcfd90c82ac1e9a8d` |
 | vault/capsules/tropo-memory.capsule.md | 42,677 | `06c6af74e2838a469a8e8a59d0284e8b961dbbd0c057c084adf6cba0384907d6` |
@@ -942,7 +942,7 @@
 | vault/tools/lib/briefing_notes.py | 4,464 | `723b15dc70d83ba97d7b439440d2ac817996c4c1c32f53f547a7bee2cacc8600` |
 | vault/tools/lib/build_guards.py | 39,013 | `5b39982c2711ba8e42770784042a8a3da722f58cccf3524e3aa7bb5a40d95059` |
 | vault/tools/lib/candidate_agent_adapter.py | 215,113 | `37c8b8f650d2af266b41c69f2d428707c0275b3b9a9630ff3eae69bc66e7b888` |
-| vault/tools/lib/candidate_scenario.py | 116,042 | `43df75ff2b64e62e97e0b804ffce10dda6a76dbd2bc7ee80ef7ac452b1164b0f` |
+| vault/tools/lib/candidate_scenario.py | 116,609 | `ca26661e07284ec25b8dd56c5172da2be78177f2bb1f08476a721df3baf0af0b` |
 | vault/tools/lib/capture_segment.py | 8,996 | `87ce54bb8828b8d5b1d43df63810740042c440bdc79a1bca1a46194f64747337` |
 | vault/tools/lib/close_receipt.py | 4,503 | `0e67d43d72260fcda80f19baa3e89ab073d8716e7da0cf6fc85cb507205c2983` |
 | vault/tools/lib/commit_rows.py | 22,616 | `6c0d42cc298438c9342363bc6a04ca12314b66f57c00343c8421299d7176b78e` |
@@ -1086,7 +1086,7 @@
 | vault/tools/tests/control_pair_refused_f0152c17aaf0.py | 7,403 | `46ce601e54831c7e94ca7f1bea99625b71f48a40f9db8dce402caf2b1629e6fc` |
 | vault/tools/tests/control_tool_entry_f0157d692861.py | 6,041 | `1b689c920d78961adbb74e9860166252126631cbd67414d2cf9320e8d861c4f0` |
 | vault/tools/tests/f1_s13_cases.py | 38,217 | `9c04eec6f75d67e87b0e5f7409c510c2d41993737e75226c4582089af4e291b1` |
-| vault/tools/tests/f1_s3_cases.py | 58,779 | `1cd48393611b457f9a107e007ffd81e18051314a5a8f26d06ce65b9c2af205fa` |
+| vault/tools/tests/f1_s3_cases.py | 60,257 | `7fa7b13a760dada941294a1fdcadf6bd98ab0db153fb0490bcea4b662a4aa22b` |
 | vault/tools/tests/f1_s4_cases.py | 92,654 | `050722c3c957f7fed350cf285f9024648534fea2de6a76b541d2bc79e80002a1` |
 | vault/tools/tests/f1_s5_cases.py | 100,313 | `98becb5f4622640ba113b3b2675aa0a0c003189a8774f9bed227646c7410cb7e` |
 | vault/tools/tests/f1_s5b_cases.py | 27,025 | `150ab7fcee8c494ca6b2252cb53ae01774a70d9d9e5cce726c93502439e43bf5` |
@@ -1176,6 +1176,7 @@
 | vault/tools/tests/test_b4a_group_contract.py | 26,784 | `7de5f3dc2c577a40e81dd43db71fd3377a839a4f886e01abfe313c456c39586b` |
 | vault/tools/tests/test_b4a_group_registry.py | 31,428 | `11bde0bf6c61538ec4594a12c3ea5ccf15be9087b334187b2cb99dac69dcaae5` |
 | vault/tools/tests/test_backlog_board_portable.py | 4,047 | `ec4df1896cd101319a0c658a652a3b9e68f4ee3407cd12a0c0d9e089e7577851` |
+| vault/tools/tests/test_backlog_refresh_portable.py | 5,973 | `b58e635d59d529bc73b15b8ad16fe82c3be6501951e5b97cd48f51101b00ce9f` |
 | vault/tools/tests/test_badge_adapter_v191.py | 6,633 | `76cfc9f7349c81d0073ec36606ea46efd19c08e10c0513b598968eb7515ccba5` |
 | vault/tools/tests/test_birth_syncs_agent_card.py | 7,457 | `67586284dacb95f2c9263f84234ee77e115ad6587fd02706c8cdd28e6c106b0f` |
 | vault/tools/tests/test_board_types_f0158e31abd9.py | 6,822 | `34af6c229877f17cb42c4b8577dbe6e8c7593d48b498e5dfaab393fa038a0715` |
@@ -1184,7 +1185,8 @@
 | vault/tools/tests/test_boot_packet_f015f142e521.py | 24,767 | `7019ed3ec7b8c3069e8c7591e56be21116bb27f8d75581d6c08f4dac5f17640c` |
 | vault/tools/tests/test_boot_read_report.py | 53,236 | `b50556009a5551cf1908c343b4d9a16eba0d1884508b1f0fa8730333e105ffaf` |
 | vault/tools/tests/test_boot_reconcile_additive_only.py | 9,509 | `082e4ed565c84a90671bbace493b41b4d86f28d29801fbdc71e1e95eeedb42d1` |
-| vault/tools/tests/test_boot_run.py | 19,995 | `877eeaecd3cd1b480ba6eacd0c4956606f95d800f517c5e49c6ef7ef796bad85` |
+| vault/tools/tests/test_boot_run.py | 20,152 | `3cca135d27c2450145b4fad77684d09ee56d95b0166ece2b1364de4b0384b22e` |
+| vault/tools/tests/test_boot_run_record_identity.py | 8,107 | `4e2f51f225cb2a8d595fd6dd378becab246a6c10086b3aa63d22be918d122f31` |
 | vault/tools/tests/test_boot_single_source_22289459.py | 17,954 | `68ee2068afe393ef6d2517aa8870d2b16229e621b19b3f9d33f3769646aedeaf` |
 | vault/tools/tests/test_boundary3_receipt_sha_pushdown.py | 13,089 | `228c65c02386fd493219d60de57b653c9547ae480d06293e807f7157b0412b00` |
 | vault/tools/tests/test_bounded_amend_f01586a26b64.py | 10,671 | `1f3e727e2f235ce7995728d1c92a0370d700ad5e03aacde306cd8c08326b4fca` |
@@ -1239,7 +1241,7 @@
 | vault/tools/tests/test_daily_spend.py | 29,947 | `3face4c7e46c13d4e8b83fda164326f8c1fc6442b3c9ae0ebb1aff6a71d833b7` |
 | vault/tools/tests/test_dead_link_summary_f01548417e95.py | 6,707 | `68f7c32a3a7532f7e40e227ff4c5ca5ca024e7605f515bfdbee7a40231814a80` |
 | vault/tools/tests/test_debt_enumerable_v191.py | 3,608 | `e7bcac344cd2c45c36a1d8c29fddf05a9640aa6102841b81b2f00cdfa87c6c70` |
-| vault/tools/tests/test_deletion_census_f015578a82ba.py | 9,210 | `4685b22ad70896e9aeb638dc7e4c41c342cae54a34453802ca4493679f2fdede` |
+| vault/tools/tests/test_deletion_census_f015578a82ba.py | 10,138 | `ae3767ac34443247e3eab0cf3a0eeb4e1e66ad70dfe784672206f6c4f9c3ee43` |
 | vault/tools/tests/test_delivery_channel_e2e.py | 14,474 | `25ad22b961b2ca1ad27687f9c280f9528023a27b0d08cc226e6b33daca8cc867` |
 | vault/tools/tests/test_derive_state_receipt_parity.py | 26,393 | `dfa3c44f425c2b1a6f25ead6fc0362ee55401a91f84ec0a2360e3a310056851d` |
 | vault/tools/tests/test_derived_row_title.py | 5,224 | `e06cb6cd0db50c7e3d7b6b1b19fd5994543c5462d6671b433e07cc5f35a9a840` |
@@ -1267,7 +1269,7 @@
 | vault/tools/tests/test_dry_run_never_writes.py | 24,984 | `1f2313980c5dc13f93ec216218bd2bd2a69eb9793033588f801bfdea1504fc3a` |
 | vault/tools/tests/test_event11_grandfather_cutover.py | 6,063 | `71a3808100b6be1e90336d04437b6dde5475ef36fb131cbbecb843e0459b6523` |
 | vault/tools/tests/test_event_body_cap_f015474ddf77.py | 6,688 | `23f978c482aabb159363d637a8c7744f3f3e222e492262398cc742c31286b861` |
-| vault/tools/tests/test_event_ledger_distributed_identity.py | 83,286 | `54b082762b44af3ec71ce99886550cc4c8f5423e5f92a742be08f6b4f4b1e3f9` |
+| vault/tools/tests/test_event_ledger_distributed_identity.py | 84,738 | `67e9941e332699f9a4ad2b1101fc3f9a512235508724a006d32640326b5e83ab` |
 | vault/tools/tests/test_event_to_work_linkage_f0152aba5a10.py | 36,483 | `8bf5aaf5e07d64f9121e604c9ba3b208d372440698372c889580042ea14de249` |
 | vault/tools/tests/test_event_type_registry_parity_f0159e461f5d.py | 15,263 | `c6f6036a6ee5eda4ed0d2eb331df5f8887b11240284a433842378d69c5fb0380` |
 | vault/tools/tests/test_event_usage_visibility.py | 15,461 | `77a53ddaefb40f1cd7d8182e29a7f4cbe5c0f7e9e194c992d3d366274f662a9f` |
@@ -1303,7 +1305,7 @@
 | vault/tools/tests/test_gates_never_pass_on_an_unreadable_index.py | 14,909 | `d90abe3cd320327c063a09f79ba862dbe03864a15d405c066f5ec59b158d07ce` |
 | vault/tools/tests/test_generation_targeted_lifecycle.py | 25,297 | `2999293d19f401b4c91f409de0ab904a91186d1e27401a7cf76fe69f3e4ebdb8` |
 | vault/tools/tests/test_get_list.py | 1,349 | `880206a70740aa6637d58f164d4f9ebb8622f9cd9e1e5c4e0ea9df3de984daa8` |
-| vault/tools/tests/test_git_beat1_98b9610a.py | 26,773 | `128b9f2344b354bd80467785dbd196b255b2a3d9f01ef2a63ea66e670a0887b3` |
+| vault/tools/tests/test_git_beat1_98b9610a.py | 27,853 | `3a28f0659c064d610ba03773f7de2a4fd22b2684ac4b251cbee1ff906afa1f6d` |
 | vault/tools/tests/test_git_env_containment.py | 10,585 | `b590431c425392a1fb3dbb9caf7ce683f5842adec4d08ccb7774dd90a72260ce` |
 | vault/tools/tests/test_governed_autonomy_s2.py | 13,253 | `a6704b6a379cffb13b4598128c3dee6551716dae4be044864fa788736d024b3e` |
 | vault/tools/tests/test_governed_body_d1.py | 10,390 | `2fcb737494bd34978a33021c95c36a0ca9b49cd55a1402cfde13d41020e84c2b` |
@@ -1312,7 +1314,7 @@
 | vault/tools/tests/test_governed_skips_d9ca03fd.py | 18,638 | `d87c6da4e1207c504a5ae454fec1b01c6335e7975d4a12575c3ee7713435c964` |
 | vault/tools/tests/test_history_only_diagnosis.py | 6,665 | `ecb5d39c39ada784ae05cbcc6f4460c26d6c8889d01ecf5553e1ff37059bbf08` |
 | vault/tools/tests/test_identifier_resolution_f0154c56c8fa.py | 13,722 | `a64872a01e42e38ad146e80225c045c394fa499b2923fe68028e2b8461a76e2f` |
-| vault/tools/tests/test_identity_layer_v194.py | 46,315 | `840605bb2a10de802aee6677186775495a8b46139a1ba1e37045c488a73e2e62` |
+| vault/tools/tests/test_identity_layer_v194.py | 46,427 | `360f2dfb1f0866a5ffe5f8884837174b98368a8d2520d87135b29cfc7dbb8d92` |
 | vault/tools/tests/test_identity_shape_classes_v194.py | 10,053 | `d8b2c41530670b2039d04be7fb9808d1480d4f23bf781d11f85319003adb2988` |
 | vault/tools/tests/test_ignition_snapshots.py | 19,074 | `025c22f3cd4aac99258d77feb76590858147e4ce1794318d50280e9d5542bc2a` |
 | vault/tools/tests/test_index_coverage_no_330.py | 3,813 | `75b2c2d1c62af5ef252a7da4c9d0bfe23adf50bb43e4c5efff1d3300cc7603c0` |
@@ -1342,7 +1344,7 @@
 | vault/tools/tests/test_lock_stamps_paired_test_specs_v194.py | 14,770 | `d0e0252c7bb40ce07f790e7176ee62f61d16c9b72980097ba8e4f453f1ec5308` |
 | vault/tools/tests/test_lock_transaction_and_fan_in.py | 44,834 | `eaf6d10f5b202ca7098871a6ea1a64f4a55df484f5368a91c91b2afe627ea57f` |
 | vault/tools/tests/test_lock_transaction_crash_matrix.py | 30,880 | `cf563b045fef657c769ccd70e4f8c27b27bb477b9e051ff9c2f80aa85c3a24ef` |
-| vault/tools/tests/test_lock_verify_commands_runnable_manual.py | 25,563 | `128b39f1183a79d7e999feca613fce96d20a5dad1b22b05cd55cc96b575ea015` |
+| vault/tools/tests/test_lock_verify_commands_runnable_manual.py | 26,170 | `d07dec2d91a0305594c126d9699cc9a774f96ab53c7ef877b5b6cc3c254c08cb` |
 | vault/tools/tests/test_lock_writes_entry_uid_v191.py | 4,104 | `cb93314e5724cfb297cd74ec5f93b75d303cdad712fae9f90bf86beefc92ebf4` |
 | vault/tools/tests/test_loop_activate_writes_run_uid.py | 6,097 | `0d7b784f226fc8a04d29f6e474cc8c99cba7aaaa3b7c6730b9aff518433ae756` |
 | vault/tools/tests/test_loop_capsule_schema.py | 2,046 | `bc776aa65147961af6f9149dc5ef0655a84f8a6c2fc57e5035a5af50d89e57b5` |
@@ -1398,7 +1400,7 @@
 | vault/tools/tests/test_package_link_integrity_d7170a1d.py | 6,069 | `aa50d07a3752e212220c6c50c789622cdebd16d9a434fddd84d422793482e85d` |
 | vault/tools/tests/test_package_operations_generator.py | 7,528 | `319b2099e27d8a7ae94c3a83515f77b2e7fff941ce6b878d4ebe6d49833ef380` |
 | vault/tools/tests/test_package_state_exclusions.py | 19,110 | `a7a2f11f5e8876ffdf2c41c03759ae25ece6e7fba328afffa70549abae67c03c` |
-| vault/tools/tests/test_pinned_evidence_wall_f015007cf0c6.py | 4,846 | `3454f1984d67363aaed135f0f8fe57d8b8352a9dc4396d48ba056a6df557d8c0` |
+| vault/tools/tests/test_pinned_evidence_wall_f015007cf0c6.py | 6,447 | `f085e85b8c08dfe5d7f541337e030f7be8811d0208df6ae0e970dfa498672a34` |
 | vault/tools/tests/test_pipeline_durable_closure.py | 26,324 | `b2d6934e4d5d400bd645726e009199cd76b623b2d51d9559e777327228de92b2` |
 | vault/tools/tests/test_po_first_boot_orientation.py | 20,288 | `6130bdf26f573c4518fbf973d26b8f814a074da729be4c02d6b98fffa424c7c0` |
 | vault/tools/tests/test_post_migration_release_clean.py | 14,701 | `a065e599e3bf869edefcbae097f5a0ee13f308c34ad74d2cad9ce69a4e6d7667` |
@@ -1443,12 +1445,13 @@
 | vault/tools/tests/test_release_mint_survives_a_shape_change.py | 10,479 | `ec21aaa64469b0ed69e5c43958e03bdee8d5952c5630d0188efb017a80d4da1a` |
 | vault/tools/tests/test_release_moved_checks.py | 20,307 | `d412f1c941ccf1d3b52a97a19d30015cdcefde6beb8bae7f14116e55c424b0c1` |
 | vault/tools/tests/test_release_package_identity.py | 9,923 | `4e691adb8bebaa2b8fb1e2b55cc3421e931332cc7cdfb03fcebaa19fab7e8b4a` |
-| vault/tools/tests/test_release_plan_lock_end_to_end.py | 70,949 | `504aaa78c880ddace161022b1b106897039ca3ae2b359f8d30b857177c49dedf` |
+| vault/tools/tests/test_release_plan_lock_end_to_end.py | 72,195 | `f82ccdd6bb5585543627567bb46a847dff308ad8102e08ef102606494b692fc1` |
 | vault/tools/tests/test_release_plan_status_set_one_reader.py | 4,383 | `9083e51462ecf9a964f4cc49965363d1bae147c0bf1961e7261fb8f62a16b90d` |
 | vault/tools/tests/test_release_preflight_reports_all_v192.py | 8,401 | `3e6670cd136213c5ac660fff701a846790ea721412b2f54e1d6ec520047ff575` |
 | vault/tools/tests/test_release_profile_seam_v192.py | 11,750 | `8b04ae03a8a7a19f675537c39b9765a0ca5bca2405d07d7c75633f118e60601e` |
 | vault/tools/tests/test_release_receipt_adapter.py | 56,535 | `475d4afb02ac6a0ec2ca4db24acfdba2fd0ba5766ef5b09050929ffd63428e39` |
 | vault/tools/tests/test_release_runtime_binds_executors_v192.py | 25,815 | `118bd7d995e141da90be916bb292384a20e4e69d110f3056100b7f3dc7b0bb42` |
+| vault/tools/tests/test_release_scope_sanitation.py | 8,273 | `1ea904eaa8a6f83f3fe6699d58d36f8d40fc98386217a6928756835aef66be83` |
 | vault/tools/tests/test_release_scorecard_produced.py | 16,741 | `35a98e7d7b2b0e66160157e70cee14b4a7187d527b06fb366a82c4cac9f05955` |
 | vault/tools/tests/test_release_scorecard_verdict.py | 8,249 | `0b8722cccb269d0d4e53c4d40e315dee95196d1a9cde9c25cf34f7813bf3616b` |
 | vault/tools/tests/test_release_site_target_2fae6312.py | 12,079 | `51678d8e59f3b66effc0be0eb3501e271c52a757bedc9175e728a57ea53da2ee` |
@@ -1462,6 +1465,7 @@
 | vault/tools/tests/test_retire_driver_emits_v192.py | 21,983 | `a713626a546314bd0f1936c668dd511688bf9a6fb49c29299c149154a2438e51` |
 | vault/tools/tests/test_retire_driver_v192.py | 22,388 | `e6bc2204dc933acc97a9c2d9c61c6bbf2b3da5ce6daa01e23ced3ad677cd8665` |
 | vault/tools/tests/test_retire_prints_receipts_f015671d8547.py | 17,701 | `842dfeee3c56b9d745060843a4a19896dcd875c234e22370d8033b830d45f00c` |
+| vault/tools/tests/test_retirement_audit_diagnostic.py | 8,530 | `edf25de1c622e84415dc5eb7395b03a25b6b3b91f40bbdf89cf03826bc2a2178` |
 | vault/tools/tests/test_retirement_broadcast_body.py | 7,305 | `9d8acb89fa593f07dbbadc83c6a56153c596a8ae9d1e6f228094ad525773c227` |
 | vault/tools/tests/test_retirement_contract.py | 44,750 | `7332aa089fb6e2ea716971ef0360bee8257e18bf53a753b999ec39612784f28b` |
 | vault/tools/tests/test_retirement_notice_category_v191.py | 5,764 | `17f93276b3669549f6e0d684aeed58696379e44011aa5d82f8cdb14f1f104c5c` |
@@ -1485,7 +1489,7 @@
 | vault/tools/tests/test_shard_index_c6f6bea4.py | 36,656 | `e0b5a5b9b567aaed86e64e4b935f7e95e8536ec26e4c7ddc7a319921cca99995` |
 | vault/tools/tests/test_ship_census_gates_v1901.py | 6,163 | `7615cf7dfe70b744dc294fd9c90f66e9b1728255714d0071420dfe825b0eb172` |
 | vault/tools/tests/test_ship_list.py | 14,784 | `34336dfb2b950b932f61580b183aaca32204ccb3f570131e964c9fee20549ea5` |
-| vault/tools/tests/test_ship_manifest.py | 38,755 | `f9cba8c8f9e634ce9f03bad4975c545b774ebfa13232010e948496b40b591d71` |
+| vault/tools/tests/test_ship_manifest.py | 39,272 | `07ed4caa3142c480cea37ff69cd3600e222a570b5488e7d132e4765456f362a6` |
 | vault/tools/tests/test_ship_python_interpreter_floor.py | 24,372 | `aee1dba2f59e6d9db35658ea84318fa1be4582793c6082c5707f2d9d9c196986` |
 | vault/tools/tests/test_shipgate_signoff_independence.py | 12,712 | `452d5eafcfe4390e83309b89cdc2e5a12a485d6428d727ed458b94fb5d732b2d` |
 | vault/tools/tests/test_shipped_write_guide_links.py | 4,531 | `434958dbeaeeedb4450ef9af0bba19f7c88af169468db8eb68185ae19bbcb26d` |
@@ -1508,7 +1512,7 @@
 | vault/tools/tests/test_studio_genesis_first_boot.py | 32,435 | `957d47ece28aed3d30e84cb913cb6eeff7fd47cb43d7daf1f4e5af81df062093` |
 | vault/tools/tests/test_studio_identity_32067bea.py | 15,760 | `aced5b73dd0b49053d6227e775414fea3be2057c73ce16cfdce866756375900c` |
 | vault/tools/tests/test_studio_map_projection_f015bd6183c8.py | 34,143 | `788c786828e730356035d798311a35fd379b6f3ca0e7104b8448de120141d65b` |
-| vault/tools/tests/test_studio_status_boot_shape.py | 5,683 | `d0257c9dcae414fdcaf037ab3f1b0147bc525850db32bfd164e8641d57b4f018` |
+| vault/tools/tests/test_studio_status_boot_shape.py | 6,511 | `4b016de8aa1291517f5f6b2ee52592900a5690790c751cc376a841982c426830` |
 | vault/tools/tests/test_studio_status_crew_generation.py | 3,565 | `77fb4111515ca7c54afe1f766117e0e4e308acb022ce8207e12156cf9f8568ba` |
 | vault/tools/tests/test_studio_status_identity_before_floor.py | 5,721 | `682df836f8e9871dc7818f96b625c1f7769efb8be2ea9de8b706694c4ab3f6bb` |
 | vault/tools/tests/test_studio_status_nightly.py | 9,373 | `151191debf5cdaf9dc49a4b5a0b9f7fa2add4c6068fb495696b7d55abd1ce435` |
@@ -1523,7 +1527,7 @@
 | vault/tools/tests/test_tool_telemetry_v189.py | 49,824 | `ce0de608d16b6e6853984c3ca29a5bf4cca2be9d8df9a6ab5e36eadad791177d` |
 | vault/tools/tests/test_transport_preflight_v191.py | 8,764 | `077c6dca0f321336673d475a75b96cb1b99cfb6df350551a69045b3e6ff67b51` |
 | vault/tools/tests/test_trigger_seed_bootstrap_adoption.py | 2,730 | `0916f4a20def3f8cda0ad82a36268ac355dc4106164f3a20111e9c475ec98f5d` |
-| vault/tools/tests/test_tropo_backlog.py | 7,519 | `8161527638b37d4f64ecb68b254eed0955b068a51af99dad05eae35974bab0c7` |
+| vault/tools/tests/test_tropo_backlog.py | 7,737 | `19307a1bbe9ce322560311fbc54b1aa1a272941cd0cbf75571625c179989e807` |
 | vault/tools/tests/test_tropo_commit_f015bb19bd47.py | 21,621 | `f916e9198350e26c7e966d25b37dca86ebccc8367597a646763228e44bef7ec2` |
 | vault/tools/tests/test_tropo_folder.py | 187,150 | `3eb7727bd1766f4f61bd90a34aaf19debfda876079f650772c5d3c6341f9d153` |
 | vault/tools/tests/test_tropo_namespace_and_prepcheck.py | 3,560 | `ccc918c6e4570a0be6464458263455803ff7969a978abbbf5c91f29fb34085a7` |
@@ -1533,19 +1537,20 @@
 | vault/tools/tests/test_tropo_run_suites.py | 15,197 | `caadb3133766b9f6ce075a4edc3f312be3d5d64b808a22ee47c0eddc8817df81` |
 | vault/tools/tests/test_tropo_smoke.py | 248,884 | `1c20a2d82f8400fd773cb3b6c4204395c0bb5db2939e46a01727f5c01045e194` |
 | vault/tools/tests/test_tropo_test_health.py | 5,862 | `18088129df25032b98b02d61c7ceaa15f7ec8408cb386574126babe92e178f44` |
-| vault/tools/tests/test_tropo_verify.py | 58,115 | `0b8bff1891f7e413df9ab2b7edf109c405a432bf9c719719a48f1cbb6f1964c9` |
+| vault/tools/tests/test_tropo_verify.py | 58,949 | `aaa027254ff55bed5b1d54b64df67673c22412e57766201ff2344083da317e28` |
 | vault/tools/tests/test_two_machine_sovereignty_44badb55.py | 37,701 | `18eeb3cd75210e44cb1972b15942fcac1fda58e05b0e43f5b789e82026199d80` |
 | vault/tools/tests/test_two_pipeline_split_0a0a6777.py | 36,003 | `bc446e6b4dfb01832171a91dc8b0be293952e444ef8eb701950b3052f3a09105` |
 | vault/tools/tests/test_typed_findings_engine_phase1.py | 4,152 | `fe94645710388ce8fdf8f55fc8f3d994cf1755099a57ded56830a65baee3adbe` |
 | vault/tools/tests/test_typed_mint_phase1.py | 76,034 | `69a29c4f0b26b8daf59fd13c26b1e36b02aeb0269a585d817a8742a5d825125b` |
+| vault/tools/tests/test_uid_authority_consumers.py | 7,042 | `60a653d8f133525822f6b53944e3886e9fa7732a71b7e28727315d402760ad41` |
 | vault/tools/tests/test_uid_shape_authority_parity.py | 3,880 | `e2b359c250d4f3e685b02416c7cf3e855592ad721d0d6952af8b6da4ac6d7c9a` |
 | vault/tools/tests/test_uid_shape_has_one_home.py | 12,140 | `75bc26aced2c5d77c4c2608e0201b1af822f53f3995043655e4fca86d18c1683` |
 | vault/tools/tests/test_unmeasured_is_not_green.py | 10,190 | `3fe2477711b9c22d4281147aa0ee47defec8a5af0d24af7d8e90accbf4f5193f` |
 | vault/tools/tests/test_update_manifest_box_url.py | 6,823 | `55dbe34d0aa2ad10c9cc1d0f7e7f60f2a44acb3676ccbedcc8d74d981a47cf9b` |
 | vault/tools/tests/test_update_manifest_from_source.py | 5,252 | `1d659913fd8bf0e253a4691e02e3d774e75bc126ceb98034dd64f5ca4a9c676b` |
 | vault/tools/tests/test_v187_legacy_convergence_58e8b6cf.py | 6,642 | `d8141e9b2780028919c9181fb634ef29440d6495319330a68b52cfd574a59c7c` |
-| vault/tools/tests/test_v188_weld_batch_cb194126.py | 43,848 | `7a2d88fe55efe40fd6be9164fd25cbf549db0db7d8c276dc023e181ba68a8569` |
-| vault/tools/tests/test_v195_spine_a.py | 59,183 | `3a0c506d217f50db8a57dcdd738eb19ce4477f9e9fcd6f814763b98cf9f287a1` |
+| vault/tools/tests/test_v188_weld_batch_cb194126.py | 43,951 | `2422c07600cd619d47e8313742bbeada5ae1b4fac81d10e0281491159157500d` |
+| vault/tools/tests/test_v195_spine_a.py | 60,887 | `9175eeeed3f393a9f216cc34d9f270632c2b27bdf12419df9e129e06f76a4af4` |
 | vault/tools/tests/test_v195_spine_a_ac8_build_step.py | 8,439 | `6d2172ec4e4ed80832a2c9327b0148ed1aba3ff93164f61cb10240a07d55f767` |
 | vault/tools/tests/test_v195_spine_a_render.py | 56,474 | `98b0fad67b6f19e8a8ba63127252cbb7b612edd5763117d26daf42623c74565c` |
 | vault/tools/tests/test_v196_upgrade_owner_records.py | 15,524 | `fc0604cc9c95d27aadde158da13ca0f7d89f41c5f999bf88e3346cf35a118682` |
@@ -1577,13 +1582,14 @@
 | vault/tools/tropo-apply-image.py | 17,709 | `8c02a3f9cbc244ca21f56100be70d4cd58343b555182913c30ffc91d077a9736` |
 | vault/tools/tropo-archive.py | 18,482 | `3520578a9bf06c8615aaf4c6831f34c5dd9ea02db4281e8b44df5ec32b45f785` |
 | vault/tools/tropo-backfill-styles.py | 23,699 | `ec3c2939a0f7d2666cd94e2cd0bc77f911c44b7baadcd8c08c8a77db227c0544` |
+| vault/tools/tropo-backlog.py | 10,426 | `4b1b11d9006ce2b5d5c9366cfdc06af5943c3213fd8b43771dbc2140d983ecce` |
 | vault/tools/tropo-boot-identity.py | 13,586 | `dd6addbe67784384908b89b281ac4885fca1f2387a2d8b8eccbb9f11ee47c746` |
 | vault/tools/tropo-boot-read-observe.py | 3,121 | `49f7447ca011bf67023e4bff1298b0173e58baa020158de4681983b8718d0dfc` |
 | vault/tools/tropo-boot-read-report.py | 3,234 | `ead8c0ef3f49c87d781abd238798d7b6fdcea5b276f19c3bb064318cd967a8ee` |
-| vault/tools/tropo-boot-run.py | 22,288 | `1869e78021d79de03ab9835669e3208f4baaf22c179036ffb8d4acf7955b85d5` |
+| vault/tools/tropo-boot-run.py | 22,817 | `630be38af77e332963f26c4982dd2cf71cf434cf1580fbecf766aca82aee34b3` |
 | vault/tools/tropo-bounded-amend.py | 13,194 | `75403efeefc63c9bd93dd5493561897a75ccb017e68324be6307441731dc4269` |
 | vault/tools/tropo-build-candidate-box.py | 51,043 | `a263815f4e3525396603505ef09e7303f97475ee7fcacb4890ce8ef111d04ef7` |
-| vault/tools/tropo-build-release.py | 350,023 | `6ed639886ed8c5a3eaafaaaa1ace9e0476d996e3b7dcd50d43782711ec4da250` |
+| vault/tools/tropo-build-release.py | 352,861 | `31533b835b4ad33bf1c86ea6966747d3f5d494b4cb92af2ec8a143b4e8f08837` |
 | vault/tools/tropo-candidate-rehearsal.py | 87,753 | `dd36b875300938af0256f8a8dc0f443dee51616d4f27dc28772c692c970d52e0` |
 | vault/tools/tropo-check-doc-currency.py | 23,758 | `0e816749d2d543a0863f7fa775be15cf65551163ea47d2be10406f2d736a9290` |
 | vault/tools/tropo-check-events.py | 52,452 | `f23b4174628fc6875666b0ca10a229c9533e20181d7c053e07adc28d388ba046` |
@@ -1603,7 +1609,7 @@
 | vault/tools/tropo-drain-tool-telemetry.py | 15,202 | `389d87b9d4d5c8520c9b90c913137f01167f1bc41dccf205937e149db12aa7ee` |
 | vault/tools/tropo-election-walk.py | 11,954 | `61f45f3b3a9186e424e2c0872318e0049087abbc87d04122381ed495ee3ad6fb` |
 | vault/tools/tropo-emit-event.py | 52,190 | `1e8534e0f996d27b4dc27fa7ef80d0b73bf64f947dea9fc403d86e9c7abe1f5d` |
-| vault/tools/tropo-evidence-bridge.py | 19,828 | `ac6dc86d1e7f42d4ccf7c3aba100903b89462db8e7f47476e25c92c15ea5093c` |
+| vault/tools/tropo-evidence-bridge.py | 19,875 | `e9b3e0df6da05ccd242be9936ec71e2f3bec40b5342cd9aa57de7a9303bd7c92` |
 | vault/tools/tropo-export-public-snapshot.py | 28,957 | `a38ea1a7c36fbd429949953c7bddc55e19beb2b79ccf254547210b3a7150a4d3` |
 | vault/tools/tropo-export.py | 99,204 | `832232bc709d68e0ec93bdd7647a4b8848cb0082040f89a0260e066f15b9b61f` |
 | vault/tools/tropo-extract-text.py | 14,612 | `b1266b749f73726c4d7fdff637e2946383f61b6fc00272e9a00d0516c8400189` |
@@ -1698,4 +1704,4 @@
 | vault/updates/receipts/.gitkeep | 0 | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
 | vault/updates/update-history.jsonl | 0 | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
 | vault/updates/v1.90-validator-baseline-2026-08-21.md | 1,311 | `a1f82d469adb4a653319882c6763d562d8204e5cb99af7375729eba3a79d2b9c` |
-| vault/vendor-refs-manifest.json | 6,585 | `75f7a10d71a83d50cea8e3c663323997fc14f9e43f28617e1b37057ce4289b11` |
+| vault/vendor-refs-manifest.json | 6,605 | `e6422a3150ee45cc8acb56c0b2855b999173837175dac318a77b5d688cd02dce` |

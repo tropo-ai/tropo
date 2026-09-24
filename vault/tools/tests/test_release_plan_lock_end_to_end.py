@@ -146,6 +146,9 @@ class ReleaseLockEndToEnd(unittest.TestCase):
                                      status="active", activation_uid=f"'{act}'"))
         self._write("0ef00001", _entry("0ef00001", type="completion-report", title="report one"))
         self._write("0ef00002", _entry("0ef00002", type="completion-report", title="report two"))
+        # work-chain/1 activation needs real governed context, not a graph mock.
+        self._write("b1ef0001", _entry("b1ef0001", type="design-brief", title="fixture cycle brief",
+                                      status="locked"))
 
         # The release-pipeline root and one step, ACTIVE and versioned, so the
         # ignition can snapshot a real declaration set instead of a hardcoded one.
@@ -172,6 +175,8 @@ class ReleaseLockEndToEnd(unittest.TestCase):
                 f"uid: {spec}", "type: dev-spec", f"title: spec {n}", "status: done",
                 f"dev_spec_activation_uid: '{act}'",
                 f"completion_report_uid: '{rep}'",
+                "references_cycle_brief: b1ef0001",
+                "implementation_brief_uids:", "  - b1ef0001",
                 "acceptance_evidence:", f"  - {ev}",
             ]) + "\n---\n\n# spec\n")
             self._write(act, _entry(act, type="activation", title=f"act {n}",
@@ -220,6 +225,21 @@ class ReleaseLockEndToEnd(unittest.TestCase):
         return rl.lock_release_plan("b1a00001", "talos", self.files, self.runs)
 
     # ---------------------------------------------------------------- happy path
+
+    def test_each_missing_traceability_declaration_is_still_rejected(self) -> None:
+        path = self.files / "5ec00001.md"
+        original = path.read_text()
+        for field, declaration in (("references_cycle_brief", "references_cycle_brief: b1ef0001\n"),
+                                   ("implementation_brief_uids", "implementation_brief_uids:\n  - b1ef0001\n")):
+            with self.subTest(field=field):
+                self.assertIn(declaration, original)
+                path.write_text(original.replace(declaration, ""))
+                try:
+                    problems = rl.check_release_lock("b1a00001", "talos", self.files, self.runs)
+                    self.assertTrue(any("work-chain/1" in p and field in p and "missing" in p
+                                        for p in problems), problems)
+                finally:
+                    path.write_text(original)
 
     def test_a_clean_lock_writes_the_whole_transaction(self) -> None:
         code, message = self._lock()
