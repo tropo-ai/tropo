@@ -1102,9 +1102,13 @@ def op_open(args):
             raise
         print(uid)  # stdout returns the UID
         provisional.announce()
-        # V4 — v1.59 Lane D: auto-fire render-crew-brief on activation open
+        # V4 — v1.59 Lane D: auto-fire render-crew-brief on activation open. The renderer
+        # is found under VAULT_ROOT, as the close path's render is, never from this file:
+        # the renderer writes the brief beside its own location, so a path built from
+        # __file__ rewrote the real tree's brief under every test that patches VAULT_ROOT
+        # (f015a458205b). In production the two roots are the same directory.
         try:
-            _crew_script = Path(__file__).resolve().parents[2] / "vault" / "tools" / "6510afc7.py"
+            _crew_script = VAULT_ROOT / "vault" / "tools" / "6510afc7.py"
             if _crew_script.exists():
                 import subprocess as _sp
                 _sp.run([sys.executable, str(_crew_script)], capture_output=True, timeout=15)
@@ -2567,4 +2571,11 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        from lib import tool_run  # invocation telemetry, f015cb578f43 (exit unchanged)
+    except ImportError:  # no Studio lib/ beside this copy: run as before the wrap
+        tool_run = None
+    if tool_run:
+        tool_run.run(main, __file__)
+    else:
+        sys.exit(main())

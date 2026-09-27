@@ -738,7 +738,8 @@ def test_a_loaded_tool_is_recorded_by_the_digest_of_its_bytes(folder):
 
 V198_PLAN = "f015a46f076f"
 V198_COMMIT = "ff7267cd495612189752834c913b1ea6fc364a44"
-V198_ARTIFACTS = ["packing-list.jsonl", "release-proof.json", "tropo-os-v1.98.0.zip"]
+V198_ARTIFACTS = ["packing-list.jsonl", "release-proof.json", "suite-evidence.json",
+                  "tropo-os-v1.98.0.zip"]
 
 
 @pytest.fixture(scope="module")
@@ -756,11 +757,14 @@ def code_only_studio(tmp_path_factory):
 
 
 def run_program(studio, *args, tz="UTC", cwd):
+    """Every real build in this file passes the suite-evidence opt-out (f015188cef9c): a
+    fixture build must never start a full-suite capture of its own."""
     from git_env import scrubbed_env
     env = scrubbed_env()
     env["TZ"] = tz
     program = studio / "vault" / "tools" / "tropo-release-folder.py"
-    return subprocess.run([sys.executable, str(program), *[str(a) for a in args]], env=env,
+    return subprocess.run([sys.executable, str(program), *[str(a) for a in args],
+                           "--no-suite-evidence", "--reason", "fixture"], env=env,
                           cwd=str(cwd), capture_output=True, text=True, timeout=1800)
 
 

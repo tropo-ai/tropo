@@ -404,4 +404,13 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    # run_bare, not run: this main() returns a truthy dict and the bare guard has
+    # always discarded it, so this tool exits 0 today. AC8/T10 keeps that true.
+    try:
+        from lib import tool_run  # invocation telemetry, f015cb578f43 (exit unchanged)
+    except ImportError:  # no Studio lib/ beside this copy: run as before the wrap
+        tool_run = None
+    if tool_run:
+        tool_run.run_bare(main, __file__)
+    else:
+        main()

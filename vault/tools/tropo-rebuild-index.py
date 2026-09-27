@@ -9108,7 +9108,21 @@ def _preflight_warn(caller_name: str) -> None:
     except Exception:
         return
 
-if __name__ == '__main__':
+
+def _cli_entry():
+    """Preflight warning, then main(), as one callable the invocation record wraps."""
     _preflight_warn('tropo-rebuild-index')
-    sys.exit(main())
+    return main()
+
+if __name__ == '__main__':
+    # Multi-statement guard, wrapped by hand (f015cb578f43). The warn-only preflight
+    # still runs first, now inside the record; run() exits with main()'s return as before.
+    try:
+        from lib import tool_run  # invocation telemetry, f015cb578f43 (exit unchanged)
+    except ImportError:  # no Studio lib/ beside this copy: run as before the wrap
+        tool_run = None
+    if tool_run:
+        tool_run.run(_cli_entry, __file__)
+    else:
+        sys.exit(_cli_entry())
 

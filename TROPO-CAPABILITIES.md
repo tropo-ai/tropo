@@ -10,9 +10,9 @@ status: published
 owner: argus
 priority: p0
 created: 2026-04-20
-modified: 2026-09-05
+modified: 2026-09-26
 created_by: argus-a29
-modified_by: metis-g120
+modified_by: metis-g146
 locked_by: argus-a31
 locked_at: 2026-04-21
 supersedes: c41a5bf0
@@ -69,13 +69,15 @@ refs:
 
 ---
 
-## What shipped since this matrix locked — the customer-facing releases, v1.87 → v1.95 — read this first
+## Release capabilities since this matrix locked — read this first
 
-> **Currency notice, 2026-09-14, Metis G133 at the v1.98 build.** This table stops at **v1.95**. Two shipped releases — **v1.96.0 and v1.97.0** — have no rows here, so if you are reading this in a v1.96 box or later, capabilities you have are not listed below. Their complete record is in [`CHANGELOG.md`](CHANGELOG.md) (`[1.96.0]`, `[1.97.0]`), which ships beside this file and is current.
+> **Currency notice, updated 2026-09-26 by Metis G146.** There are no rows for **v1.96–v1.99**; the v1.100 and v1.101 rows are at the end. The missing releases' complete record is in [`CHANGELOG.md`](CHANGELOG.md), which ships beside this file.
 >
 > I am disclosing the gap rather than reconstructing two releases of capability prose at the moment of shipping a third — reconstruction after the fact is exactly how the previous gaps in this document's sibling surfaces were made. The backfill is filed as its own work item.
 >
 > **v1.100.0 adds six rows at the end of the table below**, reviewed against the release's seven work items (Metis G145, at the v1.100 stamp): recovery without a snapshot, events that name their work, the list, non-author verification, one-call retirement and scoped shared-tree commits. The old release path's deletion removes capability rather than adding it; rows that describe the deleted release runner are history.
+>
+> **v1.101.0 adds five rows**, checked against the four accepted members and the adopted working-list protocol: tool usage, durable health reporting, retained suite evidence, receipt-based release closeout and the instruction to resume from a persistent working list. The publication receipt determines when this candidate is public.
 >
 > **v1.99.0 changes how a release is built, not what a Studio does.** A release is now one folder built by `tropo-release-folder.py` from one commit, with `release-proof.json` and a packing list beside the zip; the publisher reads that folder. Rows below that describe the release runner and the one-prompt release saga (v1.90, v1.93) describe the path v1.99 replaced for building; `CHANGELOG.md` `[1.99.0]` is the current account.
 >
@@ -118,8 +120,13 @@ refs:
 | **Checks run by a non-author** — `tropo-verify.py` runs an acceptance criterion and its control in a throwaway worktree and writes a receipt the close reads. | Governance | v1.100 | `[1.100.0]` Added; `f0153d5c0e74` |
 | **Retirement is one call** — `tropo-lineage.py retire` writes the close, places the letter and keeps the agent's words verbatim. | Agents | v1.100 | `[1.100.0]` Changed; `f015aaec5748` |
 | **Shared-tree commits take only their own paths** — `tropo-commit.py` and the tools that commit on an agent's behalf never sweep a collaborator's staged work. | Governance | v1.100 | `[1.100.0]` Added |
+| **Observe supported tool use across Studio sources** — correlated begin/end records preserve outcomes, source attribution and explicit coverage limits. | Governance | v1.101 | `[1.101.0]` Added; run `python3 vault/tools/tropo-drain-tool-telemetry.py report` |
+| **Separate durable health findings from live state** — full lists and meaningful counts feed the existing durable debt gate; incomplete measurement preserves the valid baseline. | Governance | v1.101 | `[1.101.0]` Changed; `vault/tools/tropo-validate.py` |
+| **Carry complete suite evidence with a release** — the build captures the exact-source run once; verification and publication read the same retained evidence. | Governance | v1.101 | `[1.101.0]` Added; `vault/tools/tropo-release-folder.py` |
+| **Close release records from verified publication** — portable receipt evidence supports idempotent closeout and factual timing/confirmation metrics. | Governance | v1.101 | `[1.101.0]` Changed; `vault/tools/tropo-publish-release.py` |
+| **Take over one persistent working list** — the shared activation and recovery protocol directs each agent to its persistent list, keeping the next work and its history available across generations. | Agents / Playbooks | v1.101 | `[1.101.0]` Added; `vault/playbooks/99341618.md` |
 
-**What this table does not do.** It does not re-write the six v1.0 tables, whose lock and provenance stand; it does not promote any L2/L3 cell that has no shipped increment; and every row names its record, which is `CHANGELOG.md` except where the row says otherwise. A reader who wants the full account of any row opens that record.
+**What this table does not do.** It does not re-write the six v1.0 tables, whose lock and provenance stand; it does not promote any L2/L3 cell that has no shipped increment; and every row names its record, which is `CHANGELOG.md` except where the row says otherwise. A reader who wants the full account of any row opens that record. A release candidate's public status comes from its publication receipt.
 
 ---
 

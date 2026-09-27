@@ -272,6 +272,46 @@ Finding = typed_findings.Finding
 FindingTally = typed_findings.FindingTally
 Severity = typed_findings.Severity
 
+#: -v / --verbose: print every finding instead of the first N (dev-spec f0152564d217, which
+#: implements f01590d8c8de: the continuation lines promised a -v that did not exist). Set by
+#: main(); a module global so the check functions that truncate their own lists honor it too.
+VERBOSE = False
+
+
+def _cap(items, n):
+    """Every finding-list truncation goes through here: all of `items` under -v, else the first n."""
+    return items if VERBOSE else items[:n]
+
+
+def _cut(items, n):
+    """How many findings _cap(items, n) left out. A continuation (`... and N more`) prints only
+    when this is nonzero, so a -v run never claims a cut it did not make."""
+    return len(items) - len(_cap(items, n))
+
+
+def _debt_line(printed_lines, vault) -> str:
+    """The one line printed under the unchanged Summary (f0152564d217): durable, live, clock
+    and crashed counted apart over this run's own output, by the one home for class meaning
+    (tests/studio_debt_classes.py). The recorded ceiling applies only to the tree it was
+    recorded on, this validator's own Studio. It never raises and never changes the exit."""
+    here = Path(__file__).resolve().parent
+    try:
+        spec = _importlib_util.spec_from_file_location(
+            "_validator_debt_classes", here / "tests" / "studio_debt_classes.py")
+        classes = _importlib_util.module_from_spec(spec)
+        spec.loader.exec_module(classes)
+        baseline = None
+        if Path(vault).resolve() == here.parents[1]:
+            try:
+                baseline = json.loads((here / "tests" / "studio-validator-debt-baseline.json")
+                                      .read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                baseline = None
+        return classes.debt_line("\n".join(printed_lines), baseline, VERBOSE, root=vault)
+    except Exception as exc:  # noqa: BLE001 - a count that cannot be made says so in its own line
+        return f"Debt: not counted ({type(exc).__name__}: {exc})"
+
+
 
 def _load_public_snapshot_contract():
     """Load the co-located Phase 0.6 contract logic without ``lib`` ambiguity."""
@@ -1880,9 +1920,9 @@ def check_version_consistency(vault: Path) -> tuple[list[str], int, int]:
             f'[WARN] {len(actives_at_top)} state:active Tropo-OS releases at v{highest_version} '
             f'(violates v1.21.0.1 rolling-window — only the current release stays state:active):'
         )
-        for u, v in actives_at_top[:5]:
+        for u, v in _cap(actives_at_top, 5):
             findings.append(f'         • {u} (v{v})')
-        if len(actives_at_top) > 5:
+        if _cut(actives_at_top, 5):
             findings.append(f'         ... and {len(actives_at_top) - 5} more')
 
     # Compare declared vs highest shipped
@@ -1901,9 +1941,9 @@ def check_version_consistency(vault: Path) -> tuple[list[str], int, int]:
         findings.append(
             f'[WARN] {len(malformed)} Tropo-OS release entries have non-conforming release_version:'
         )
-        for m_line in malformed[:5]:
+        for m_line in _cap(malformed, 5):
             findings.append(f'         • {m_line}')
-        if len(malformed) > 5:
+        if _cut(malformed, 5):
             findings.append(f'         ... and {len(malformed) - 5} more')
 
     n_warns = len([f for f in findings if f.startswith('[WARN]')])
@@ -9645,9 +9685,9 @@ def check_undispositioned_backlog(vault: Path, stale_days: int = 45) -> tuple[li
             f'(modified < {CHECK_UDB_GRANDFATHER_DATE}; named exempt E5 per b4f80d10; '
             f'no action needed; going-forward ERROR branch active for post-cutoff):'
         )
-        for item in info_findings[:10]:
+        for item in _cap(info_findings, 10):
             findings.insert(len([x for x in findings if x.startswith('[INFO]')]), f'  {item}')
-        if len(info_findings) > 10:
+        if _cut(info_findings, 10):
             findings.append(f'  ... and {len(info_findings) - 10} more (all grandfathered E5)')
 
     return findings, total_checked, stale_count
@@ -9773,9 +9813,9 @@ def check_archived_forward_pointer(vault: Path) -> tuple[list[str], int, int]:
             f'(modified < {CHECK_AFP_LAYER2_GRANDFATHER_DATE}; named exempt E4 per b4f80d10; '
             f'no action needed; going-forward FAIL branch active for post-cutoff):'
         )
-        for item in info_findings[:5]:
+        for item in _cap(info_findings, 5):
             findings.insert(len([x for x in findings if x.startswith('[INFO]')]), f'  {item}')
-        if len(info_findings) > 5:
+        if _cut(info_findings, 5):
             findings.append(
                 f'  ... and {len(info_findings) - 5} more '
                 f'(all modified < {CHECK_AFP_LAYER2_GRANDFATHER_DATE}; same E4 class)'
@@ -14191,8 +14231,18 @@ def emit_validator_run_completed(
     meta_status_unresolved: int,
     provenance: dict[str, Any],
     exit_code: int,
+    emit: bool = True,
 ) -> int:
-    """Emit the compatible result payload without changing validator status."""
+    """Emit the compatible result payload without changing validator status.
+
+    ``emit=False`` (the ``--no-emit`` flag) skips only this one completion event;
+    every check has already run and printed, and the exit status is returned as
+    is. It exists for suites that run the real validator against their own
+    checkout, which otherwise post a real result, planted defects included, to
+    the bus every agent drains (f01511bac2fe).
+    """
+    if not emit:
+        return exit_code
     data = {
         "passed": passed,
         "failed": failed,
@@ -14243,8 +14293,10 @@ class _EnumerableTee:
         self.fail_lines = 0
         self.warn_lines = 0
         self.pass_lines = 0
+        self.lines = []  # the run's own output, which the Debt line counts (f0152564d217)
 
     def _consume(self, line):
+        self.lines.append(line)
         stripped = line.lstrip()
         if stripped.startswith("[ERROR]") or stripped.startswith("[FAIL]"):
             self.fail_lines += 1
@@ -14354,7 +14406,17 @@ def main() -> int:
                              'ONLY for a complete census with zero violations and an empty '
                              'baseline. Violations or stale baseline rows exit 1; malformed or '
                              'incomplete evaluation exits 2.')
+    parser.add_argument('--no-emit', action='store_true', dest='no_emit',
+                        help='f01511bac2fe: run every check and print exactly as usual, but '
+                             'skip the single tropo.validator.run.completed event. For test '
+                             'suites that validate their own checkout; default emission is '
+                             'unchanged.')
+    parser.add_argument('-v', '--verbose', action='store_true',
+                        help='f0152564d217: print every finding instead of the first N. '
+                             'Without it the output is exactly as before.')
     args = parser.parse_args()
+    global VERBOSE
+    VERBOSE = args.verbose
     _enum_tee = _EnumerableTee(sys.stdout)
     sys.stdout = _enum_tee
 
@@ -14651,13 +14713,13 @@ def main() -> int:
         print(f'[PASS] {checked} vault UIDs verified')
         total_passes += 1
     else:
-        for line in findings[:20]:
+        for line in _cap(findings, 20):
             print(line)
             if line.startswith('[FAIL]'):
                 total_fails += 1
             elif line.startswith('[WARN]'):
                 total_warnings += 1  # ratchet preserves count for display; FAIL counted by [FAIL] prefix
-        if len(findings) > 20:
+        if _cut(findings, 20):
             print(f'  ... and {len(findings) - 20} more')
 
     # --- W5 content classification: warn-safe origin coverage ---
@@ -14675,10 +14737,10 @@ def main() -> int:
                 f'[WARN] {occ_checked} origin-marked record(s) checked; '
                 f'{occ_missing} lack content_class'
             )
-            for line in occ_findings[:20]:
+            for line in _cap(occ_findings, 20):
                 print(f'  {line}')
                 total_warnings += 1
-            if len(occ_findings) > 20:
+            if _cut(occ_findings, 20):
                 remaining = len(occ_findings) - 20
                 print(f'  ... and {remaining} more')
                 total_warnings += remaining
@@ -14697,10 +14759,10 @@ def main() -> int:
             total_passes += 1
         else:
             print(f'[INFO] {urs_checked} entries checked; {urs_int_count} int-typed UID ref(s) found (WARN)')
-            for line in urs_findings[:20]:
+            for line in _cap(urs_findings, 20):
                 print(f'  {line}')
                 total_warnings += 1
-            if len(urs_findings) > 20:
+            if _cut(urs_findings, 20):
                 extra = len(urs_findings) - 20
                 print(f'  ... and {extra} more')
                 total_warnings += extra
@@ -14720,13 +14782,13 @@ def main() -> int:
             print('[PASS] No int-shaped UIDs; no index duplicate UIDs')
             total_passes += 1
         else:
-            for line in ucoll_findings[:20]:
+            for line in _cap(ucoll_findings, 20):
                 print(f'  {line}')
                 if line.startswith('[FAIL]'):
                     total_fails += 1
                 elif line.startswith('[WARN]'):
                     total_warnings += 1
-            if len(ucoll_findings) > 20:
+            if _cut(ucoll_findings, 20):
                 extra = len(ucoll_findings) - 20
                 print(f'  ... and {extra} more')
                 total_warnings += extra
@@ -14756,9 +14818,9 @@ def main() -> int:
                 f'[ERROR] {iui_checked} rows checked across current + archive '
                 f'union; {iui_defects} integrity violation(s)'
             )
-            for line in iui_findings[:25]:
+            for line in _cap(iui_findings, 25):
                 print(f'  {line}')
-            if len(iui_findings) > 25:
+            if _cut(iui_findings, 25):
                 print(f'  ... and {len(iui_findings) - 25} more')
             total_fails += iui_defects
     except Exception as e:
@@ -14790,15 +14852,18 @@ def main() -> int:
         # WARN-grade findings (section presence, per the capsule-declared grade)
         # print in both branches: they are advisory, so they must not gate the
         # exit code, but a warning nobody prints is a warning nobody fixes.
-        for line in [f for f in ltb_findings if not f.startswith('[WARN]')][:25]:
+        ltb_lines = [f for f in ltb_findings if not f.startswith('[WARN]')]
+        for line in _cap(ltb_lines, 25):
             print(f'  {line}')
-        if ltb_defects > 25:
+        # ltb_defects counts [FAIL]/[ERROR] lines only, a subset of ltb_lines, so without -v
+        # this guard is exactly `ltb_defects > 25`; under -v nothing was cut.
+        if ltb_defects > 25 and _cut(ltb_lines, 25):
             print(f'  ... and {ltb_defects - 25} more defect(s)')
         if ltb_warnings:
             print(f'  [WARN] {len(ltb_warnings)} advisory body-shape finding(s):')
-            for line in ltb_warnings[:10]:
+            for line in _cap(ltb_warnings, 10):
                 print(f'  {line}')
-            if len(ltb_warnings) > 10:
+            if _cut(ltb_warnings, 10):
                 print(f'  ... and {len(ltb_warnings) - 10} more warning(s)')
         total_fails += ltb_defects
         total_warnings += len(ltb_warnings)
@@ -14817,10 +14882,10 @@ def main() -> int:
             total_passes += 1
         else:
             print(f'[WARN] {mic_scanned} script(s) checked; {mic_violations} raw-mint bypass(es) found')
-            for line in mic_findings[:20]:
+            for line in _cap(mic_findings, 20):
                 print(f'  {line}')
                 total_warnings += 1
-            if len(mic_findings) > 20:
+            if _cut(mic_findings, 20):
                 extra = len(mic_findings) - 20
                 print(f'  ... and {extra} more')
                 total_warnings += extra
@@ -14840,9 +14905,9 @@ def main() -> int:
         # These are mostly WARN-level (legacy files); summarize
         total_warnings += len(orphan_findings)
         print(f'[INFO] {len(orphan_findings)} files in governed directories without uid:')
-        for line in orphan_findings[:5]:
+        for line in _cap(orphan_findings, 5):
             print(f'  {line}')
-        if len(orphan_findings) > 5:
+        if _cut(orphan_findings, 5):
             print(f'  ... and {len(orphan_findings) - 5} more (run with -v for full list)')
 
     # --- AGENTS.md Coverage ---
@@ -14943,18 +15008,18 @@ def main() -> int:
                 # Surface any [INFO] (index-stale) or [WARN] (frontmatter parse) lines
                 # so the operator sees them even when the check passes.
                 if xref_findings:
-                    for line in xref_findings[:10]:
+                    for line in _cap(xref_findings, 10):
                         print(f'  {line}')
-                    if len(xref_findings) > 10:
+                    if _cut(xref_findings, 10):
                         print(f'  ... and {len(xref_findings) - 10} more')
                     # [WARN] lines count toward warnings ratchet; [INFO] does not.
                     total_warnings += n_warn_lines
             else:
                 affected_files = len(set(line.split('vault/files/')[1].split(' ')[0] for line in xref_findings if 'vault/files/' in line))
                 print(f'[FAIL] {n_defects} unresolved UID cross-references across {affected_files} vault entries')
-                for line in xref_findings[:10]:
+                for line in _cap(xref_findings, 10):
                     print(f'  {line}')
-                if len(xref_findings) > 10:
+                if _cut(xref_findings, 10):
                     print(f'  ... and {len(xref_findings) - 10} more')
                 total_fails += n_defects
                 total_warnings += n_warn_lines
@@ -14969,9 +15034,9 @@ def main() -> int:
             else:
                 print(f'[FAIL] {aic_defects} agent-identity coherence defect(s) — phantom / multiplicity / divergence')
                 total_fails += aic_defects
-            for line in aic_findings[:25]:
+            for line in _cap(aic_findings, 25):
                 print(f'  {line}')
-            if len(aic_findings) > 25:
+            if _cut(aic_findings, 25):
                 print(f'  ... and {len(aic_findings) - 25} more')
             total_warnings += aic_warns
 
@@ -14985,9 +15050,9 @@ def main() -> int:
                 else:
                     print(f'[FAIL] {aiu_defects} agent-identity-unified defect(s) — see below')
                     total_fails += aiu_defects
-                for line in aiu_findings[:20]:
+                for line in _cap(aiu_findings, 20):
                     print(f'  {line}')
-                if len(aiu_findings) > 20:
+                if _cut(aiu_findings, 20):
                     print(f'  ... and {len(aiu_findings) - 20} more')
             except Exception as _e:
                 print(f'[FAIL] check_agent_identity_unified CRASHED: {_e}')
@@ -15009,9 +15074,9 @@ def main() -> int:
                     total_warnings += tbc_over
                     # Still counts as a pass at WARN severity
                     total_passes += 1
-                for line in tbc_findings[:15]:
+                for line in _cap(tbc_findings, 15):
                     print(f'  {line}')
-                if len(tbc_findings) > 15:
+                if _cut(tbc_findings, 15):
                     print(f'  ... and {len(tbc_findings) - 15} more')
             except Exception as _e:
                 print(f'[FAIL] check_token_budget_per_class CRASHED: {_e}')
@@ -15062,10 +15127,10 @@ def main() -> int:
         total_passes += 1
     else:
         print(f'[INFO] {kb_checked} kb-articles checked; {kb_untyped} untyped (WARN-severity during v1.18.0 grace period)')
-        for line in kb_findings[:10]:
+        for line in _cap(kb_findings, 10):
             print(f'  {line}')
             total_warnings += 1  # ratchet preserves count for display; FAIL counted by [FAIL] prefix
-        if len(kb_findings) > 10:
+        if _cut(kb_findings, 10):
             remaining = len(kb_findings) - 10
             total_warnings += remaining
             print(f'  ... and {remaining} more (run with -v for full list)')
@@ -15078,10 +15143,10 @@ def main() -> int:
         total_passes += 1
     else:
         print(f'[INFO] {gc_checked} governance-contracts checked; {gc_defects} defects (ERROR-severity at v1.22.0+ (ratcheted))')
-        for line in gc_findings[:10]:
+        for line in _cap(gc_findings, 10):
             print(f'  {line}')
             total_warnings += 1  # ratchet preserves count for display; FAIL counted by [FAIL] prefix
-        if len(gc_findings) > 10:
+        if _cut(gc_findings, 10):
             remaining = len(gc_findings) - 10
             total_warnings += remaining
             print(f'  ... and {remaining} more (run with -v for full list)')
@@ -15094,10 +15159,10 @@ def main() -> int:
         total_passes += 1
     else:
         print(f'[INFO] {rd_checked} active releases checked; {rd_defects} doc-deliverable gaps (WARN at v1.27.0 grace period; ERROR ratchet planned for v1.28.0+)')
-        for line in rd_findings[:10]:
+        for line in _cap(rd_findings, 10):
             print(f'  {line}')
             total_warnings += 1
-        if len(rd_findings) > 10:
+        if _cut(rd_findings, 10):
             remaining = len(rd_findings) - 10
             total_warnings += remaining
             print(f'  ... and {remaining} more')
@@ -15110,10 +15175,10 @@ def main() -> int:
         total_passes += 1
     else:
         print(f'[INFO] {mem_checked} memory entries checked; {mem_defects} defects (WARN-severity at v1.26.0 grace period; ERROR ratchet in later cycle)')
-        for line in mem_findings[:10]:
+        for line in _cap(mem_findings, 10):
             print(f'  {line}')
             total_warnings += 1
-        if len(mem_findings) > 10:
+        if _cut(mem_findings, 10):
             remaining = len(mem_findings) - 10
             total_warnings += remaining
             print(f'  ... and {remaining} more (run with -v for full list)')
@@ -15126,10 +15191,10 @@ def main() -> int:
         total_passes += 1
     else:
         print(f'[INFO] {art_checked} subtype:article entries checked; {art_defects} defects (WARN at v1.49.0.2 grace period; ERROR ratchet at v1.50+)')
-        for line in art_findings[:10]:
+        for line in _cap(art_findings, 10):
             print(f'  {line}')
             total_warnings += 1
-        if len(art_findings) > 10:
+        if _cut(art_findings, 10):
             remaining = len(art_findings) - 10
             total_warnings += remaining
             print(f'  ... and {remaining} more (run with -v for full list)')
@@ -15142,10 +15207,10 @@ def main() -> int:
         total_passes += 1
     else:
         print(f'[INFO] {sa_checked} ship-artifact wrappers checked; {sa_defects} defects (WARN at v1.49.0.2 grace period; ERROR ratchet at v1.50+)')
-        for line in sa_findings[:10]:
+        for line in _cap(sa_findings, 10):
             print(f'  {line}')
             total_warnings += 1
-        if len(sa_findings) > 10:
+        if _cut(sa_findings, 10):
             remaining = len(sa_findings) - 10
             total_warnings += remaining
             print(f'  ... and {remaining} more (run with -v for full list)')
@@ -15158,10 +15223,10 @@ def main() -> int:
         total_passes += 1
     else:
         print(f'[INFO] {pp_schema_checked} publish.pipeline.md definitions checked; {pp_schema_defects} defects (WARN at v1.49 grace period; ERROR ratchet at v1.50+)')
-        for line in pp_schema_findings[:10]:
+        for line in _cap(pp_schema_findings, 10):
             print(f'  {line}')
             total_warnings += 1
-        if len(pp_schema_findings) > 10:
+        if _cut(pp_schema_findings, 10):
             remaining = len(pp_schema_findings) - 10
             total_warnings += remaining
             print(f'  ... and {remaining} more (run with -v for full list)')
@@ -15174,10 +15239,10 @@ def main() -> int:
         total_passes += 1
     else:
         print(f'[INFO] {pp_target_checked} publish.pipeline.md target references checked; {pp_target_defects} missing modules (WARN at v1.49 grace period; ERROR ratchet at v1.50+)')
-        for line in pp_target_findings[:10]:
+        for line in _cap(pp_target_findings, 10):
             print(f'  {line}')
             total_warnings += 1
-        if len(pp_target_findings) > 10:
+        if _cut(pp_target_findings, 10):
             remaining = len(pp_target_findings) - 10
             total_warnings += remaining
             print(f'  ... and {remaining} more (run with -v for full list)')
@@ -15190,7 +15255,7 @@ def main() -> int:
         total_passes += 1
     else:
         print(f'[FAIL] {mono_chains} chains checked; {mono_violations} violations')
-        for line in mono_findings[:10]:
+        for line in _cap(mono_findings, 10):
             print(f'  {line}')
             total_fails += 1
 
@@ -15202,10 +15267,10 @@ def main() -> int:
         total_passes += 1
     else:
         print(f'[INFO] {stale_total} active activations checked; {stale_cnt} past stale threshold (WARN-severity; Vela Tier 1 sweep is authoritative writer)')
-        for line in stale_findings[:10]:
+        for line in _cap(stale_findings, 10):
             print(f'  {line}')
             total_warnings += 1
-        if len(stale_findings) > 10:
+        if _cut(stale_findings, 10):
             remaining = len(stale_findings) - 10
             total_warnings += remaining
             print(f'  ... and {remaining} more')
@@ -15220,10 +15285,10 @@ def main() -> int:
     else:
         print(f'[INFO] {prtc_roots} activation roots checked; {prtc_violations} shipped/completed but still state:active '
               f'(WARN-severity at v1.90; ratchets to ERROR later — the weld remediates forward, sweep is backstop)')
-        for line in prtc_findings[:10]:
+        for line in _cap(prtc_findings, 10):
             print(f'  {line}')
             total_warnings += 1
-        if len(prtc_findings) > 10:
+        if _cut(prtc_findings, 10):
             remaining = len(prtc_findings) - 10
             total_warnings += remaining
             print(f'  ... and {remaining} more')
@@ -15236,10 +15301,10 @@ def main() -> int:
         total_passes += 1
     else:
         print(f'[INFO] {act_checked} activations checked; {act_defects} defects (ERROR-severity at v1.22.0+ (ratcheted))')
-        for line in act_findings[:10]:
+        for line in _cap(act_findings, 10):
             print(f'  {line}')
             total_warnings += 1  # ratchet preserves count for display; FAIL counted by [FAIL] prefix
-        if len(act_findings) > 10:
+        if _cut(act_findings, 10):
             remaining = len(act_findings) - 10
             total_warnings += remaining
             print(f'  ... and {remaining} more (run with -v for full list)')
@@ -15252,10 +15317,10 @@ def main() -> int:
         total_passes += 1
     else:
         print(f'[INFO] {ch_checked} charters checked; {ch_defects} conformance gaps (WARN-severity at v1.37.0; ERROR ratchet at v2.0.0)')
-        for line in ch_findings[:10]:
+        for line in _cap(ch_findings, 10):
             print(f'  {line}')
             total_warnings += 1
-        if len(ch_findings) > 10:
+        if _cut(ch_findings, 10):
             remaining = len(ch_findings) - 10
             total_warnings += remaining
             # R3 P2-2 absorption: removed misleading "(run with -v for full list)" — tropo-validate.py has no -v flag.
@@ -15271,10 +15336,10 @@ def main() -> int:
         total_passes += 1
     else:
         print(f'[INFO] {cs_checked} cascade_spec(s) checked; {cs_defects} defects (WARN-severity at v1.35.0 honor-system)')
-        for line in cs_findings[:10]:
+        for line in _cap(cs_findings, 10):
             print(f'  {line}')
             total_warnings += 1
-        if len(cs_findings) > 10:
+        if _cut(cs_findings, 10):
             remaining = len(cs_findings) - 10
             total_warnings += remaining
             print(f'  ... and {remaining} more')
@@ -15287,10 +15352,10 @@ def main() -> int:
         total_passes += 1
     else:
         print(f'[INFO] {pap_checked} pipeline-class activations checked; {pap_defects} provenance defects (WARN at v1.35.0)')
-        for line in pap_findings[:10]:
+        for line in _cap(pap_findings, 10):
             print(f'  {line}')
             total_warnings += 1
-        if len(pap_findings) > 10:
+        if _cut(pap_findings, 10):
             remaining = len(pap_findings) - 10
             total_warnings += remaining
             print(f'  ... and {remaining} more')
@@ -15303,10 +15368,10 @@ def main() -> int:
         total_passes += 1
     else:
         print(f'[INFO] {svd_checked} v3.0-shaped step entries checked; {svd_defects} explicit-override discipline defects (ERROR severity at v1.46.0)')
-        for line in svd_findings[:10]:
+        for line in _cap(svd_findings, 10):
             print(f'  {line}')
             total_fails += 1
-        if len(svd_findings) > 10:
+        if _cut(svd_findings, 10):
             remaining = len(svd_findings) - 10
             total_fails += remaining
             print(f'  ... and {remaining} more')
@@ -15319,10 +15384,10 @@ def main() -> int:
         total_passes += 1
     else:
         print(f'[INFO] {sda_checked} v3.0-shaped step entries checked; {sda_defects} DAG-invariant defects (ERROR severity at v1.46.0)')
-        for line in sda_findings[:10]:
+        for line in _cap(sda_findings, 10):
             print(f'  {line}')
             total_fails += 1
-        if len(sda_findings) > 10:
+        if _cut(sda_findings, 10):
             remaining = len(sda_findings) - 10
             total_fails += remaining
             print(f'  ... and {remaining} more')
@@ -15337,9 +15402,9 @@ def main() -> int:
         # ERROR-ratchet live (v1.66 S1 ed04d931 Step 3): gated on live-zero — only fires if
         # step_2 closed all 21 holes; any new sourceless step immediately red-lights validate.
         print(f'[FAIL] {vch_checked} vc:true gate steps checked; {len(vch_findings)} have NO verdict source (Check 20 ERROR — ratcheted at v1.66)')
-        for line in vch_findings[:10]:
+        for line in _cap(vch_findings, 10):
             print(f'  {line}')
-        if len(vch_findings) > 10:
+        if _cut(vch_findings, 10):
             print(f'  ... and {len(vch_findings) - 10} more')
         total_fails += len(vch_findings)
 
@@ -15353,9 +15418,9 @@ def main() -> int:
             total_passes += 1
         else:
             print(f'[FAIL] {lrf_checked} registry-dispatched loop(s) checked; {len(lrf_findings)} registry-field defects (Check 8 ERROR)')
-            for line in lrf_findings[:10]:
+            for line in _cap(lrf_findings, 10):
                 print(f'  {line}')
-            if len(lrf_findings) > 10:
+            if _cut(lrf_findings, 10):
                 print(f'  ... and {len(lrf_findings) - 10} more')
             total_fails += len(lrf_findings)
     except Exception as e:
@@ -15375,14 +15440,14 @@ def main() -> int:
             warn_lines = [l for l in cd_findings if l.strip().startswith('[WARN]')]
             if info_lines:
                 print(f'[INFO] {len(info_lines)} pre-S5 grandfathered dev-spec(s) (no action needed):')
-                for line in info_lines[:5]:
+                for line in _cap(info_lines, 5):
                     print(f'  {line}')
             if warn_lines:
                 print(f'[WARN] {len(warn_lines)} v1.66+ done dev-spec(s) missing cascade_disposition (backfill query):')
-                for line in warn_lines[:10]:
+                for line in _cap(warn_lines, 10):
                     print(f'  {line}')
                     total_warnings += 1
-                if len(warn_lines) > 10:
+                if _cut(warn_lines, 10):
                     print(f'  ... and {len(warn_lines) - 10} more')
                     total_warnings += len(warn_lines) - 10
             if not warn_lines:
@@ -15399,10 +15464,10 @@ def main() -> int:
         total_passes += 1
     else:
         print(f'[INFO] {prj_checked} pipeline-run entries checked; {prj_defects} run.jsonl-missing defects (ERROR severity at v1.46.0)')
-        for line in prj_findings[:10]:
+        for line in _cap(prj_findings, 10):
             print(f'  {line}')
             total_fails += 1
-        if len(prj_findings) > 10:
+        if _cut(prj_findings, 10):
             remaining = len(prj_findings) - 10
             total_fails += remaining
             print(f'  ... and {remaining} more')
@@ -15415,10 +15480,10 @@ def main() -> int:
         total_passes += 1
     else:
         print(f'[INFO] {scv_checked} v2.0-shape pipeline-runs checked; {scv_defects} verification-receipt-missing defects (ERROR severity at v1.46.0)')
-        for line in scv_findings[:10]:
+        for line in _cap(scv_findings, 10):
             print(f'  {line}')
             total_fails += 1
-        if len(scv_findings) > 10:
+        if _cut(scv_findings, 10):
             remaining = len(scv_findings) - 10
             total_fails += remaining
             print(f'  ... and {remaining} more')
@@ -15431,10 +15496,10 @@ def main() -> int:
         total_passes += 1
     else:
         print(f'[INFO] {ea_checked} external-artifact entries checked; {ea_defects} defects (WARN-severity at v1.25.0 grace period; ERROR ratchet planned for v1.26.0+)')
-        for line in ea_findings[:10]:
+        for line in _cap(ea_findings, 10):
             print(f'  {line}')
             total_warnings += 1
-        if len(ea_findings) > 10:
+        if _cut(ea_findings, 10):
             remaining = len(ea_findings) - 10
             total_warnings += remaining
             print(f'  ... and {remaining} more (run with -v for full list)')
@@ -15447,10 +15512,10 @@ def main() -> int:
         total_passes += 1
     else:
         print(f'[INFO] {ss_checked} sidecars checked; {ss_defects} pairing defects (WARN-severity at v1.25.0 grace period; ERROR ratchet planned for v1.26.0+)')
-        for line in ss_findings[:10]:
+        for line in _cap(ss_findings, 10):
             print(f'  {line}')
             total_warnings += 1
-        if len(ss_findings) > 10:
+        if _cut(ss_findings, 10):
             remaining = len(ss_findings) - 10
             total_warnings += remaining
             print(f'  ... and {remaining} more')
@@ -15463,10 +15528,10 @@ def main() -> int:
         total_passes += 1
     else:
         print(f'[INFO] {us_checked} sidecars checked; {us_defects} UID-stability defects (WARN-severity at v1.25.0 grace period; ERROR ratchet planned for v1.26.0+)')
-        for line in us_findings[:10]:
+        for line in _cap(us_findings, 10):
             print(f'  {line}')
             total_warnings += 1
-        if len(us_findings) > 10:
+        if _cut(us_findings, 10):
             remaining = len(us_findings) - 10
             total_warnings += remaining
             print(f'  ... and {remaining} more')
@@ -15493,10 +15558,10 @@ def main() -> int:
                 print(f'  {line}')
         if es_other:
             print(f'[INFO] {es_checked} entries with extraction_scope checked; {len(es_other)} value defects (WARN-severity at v1.25.0 grace period; ERROR ratchet planned for v1.26.0+)')
-            for line in es_other[:10]:
+            for line in _cap(es_other, 10):
                 print(f'  {line}')
                 total_warnings += 1
-            if len(es_other) > 10:
+            if _cut(es_other, 10):
                 remaining = len(es_other) - 10
                 total_warnings += remaining
                 print(f'  ... and {remaining} more')
@@ -15509,11 +15574,11 @@ def main() -> int:
         total_passes += 1
     else:
         print(f'[FAIL] {wcs_checked} working-copies checked; {wcs_defects} schema defects')
-        for line in wcs_findings[:10]:
+        for line in _cap(wcs_findings, 10):
             print(f'  {line}')
             if line.startswith('  [FAIL]') or line.startswith('[FAIL]'):
                 total_fails += 1
-        if len(wcs_findings) > 10:
+        if _cut(wcs_findings, 10):
             print(f'  ... and {len(wcs_findings) - 10} more')
 
     # --- Working-Copy Lineage (v1.26.0 Stream D; spec 5a89297a §3.10 check 2) ---
@@ -15524,10 +15589,10 @@ def main() -> int:
         total_passes += 1
     else:
         print(f'[FAIL] {wcl_checked} working-copies checked; {wcl_defects} lineage defects')
-        for line in wcl_findings[:10]:
+        for line in _cap(wcl_findings, 10):
             print(f'  {line}')
             total_fails += 1
-        if len(wcl_findings) > 10:
+        if _cut(wcl_findings, 10):
             print(f'  ... and {len(wcl_findings) - 10} more')
 
     # --- Working-Copy Sidecar-Equivalence (Invariant #8; spec 5a89297a §2.6 + §3.10 check 3) ---
@@ -15538,10 +15603,10 @@ def main() -> int:
         total_passes += 1
     else:
         print(f'[FAIL] {wcse_checked} working-copies checked; {wcse_defects} sidecar-equivalence defects (Invariant #8 violations)')
-        for line in wcse_findings[:10]:
+        for line in _cap(wcse_findings, 10):
             print(f'  {line}')
             total_fails += 1
-        if len(wcse_findings) > 10:
+        if _cut(wcse_findings, 10):
             print(f'  ... and {len(wcse_findings) - 10} more')
 
     # --- Index Union Completeness (6c538b6a AC1 — the disk->union invariant, all types) ---
@@ -15552,9 +15617,9 @@ def main() -> int:
         total_passes += 1
     else:
         print(f'[WARN] {iuc_checked} governed files checked; {iuc_defects} absent from the union')
-        for line in iuc_findings[:10]:
+        for line in _cap(iuc_findings, 10):
             print(f'  {line}')
-        if len(iuc_findings) > 10:
+        if _cut(iuc_findings, 10):
             print(f'  ... and {len(iuc_findings) - 10} more')
 
     # --- Index Row Freshness (6c538b6a AC2 — a row's title tracks its file) ---
@@ -15565,9 +15630,9 @@ def main() -> int:
         total_passes += 1
     else:
         print(f'[WARN] {irf_checked} rows checked; {irf_defects} stale against their file')
-        for line in irf_findings[:10]:
+        for line in _cap(irf_findings, 10):
             print(f'  {line}')
-        if len(irf_findings) > 10:
+        if _cut(irf_findings, 10):
             print(f'  ... and {len(irf_findings) - 10} more')
 
     # --- Working-Copy Index-Sync (closes fa026415 family; spec 5a89297a §3.10 check 4) ---
@@ -15578,10 +15643,10 @@ def main() -> int:
         total_passes += 1
     else:
         print(f'[FAIL] {wci_checked} working-copies checked; {wci_defects} index-sync defects')
-        for line in wci_findings[:10]:
+        for line in _cap(wci_findings, 10):
             print(f'  {line}')
             total_fails += 1
-        if len(wci_findings) > 10:
+        if _cut(wci_findings, 10):
             print(f'  ... and {len(wci_findings) - 10} more')
 
     # --- Working-Copy Uniqueness (one-per-projection; spec 5a89297a §3.10 check 5) ---
@@ -15592,10 +15657,10 @@ def main() -> int:
         total_passes += 1
     else:
         print(f'[FAIL] {wcu_checked} projections checked; {wcu_defects} uniqueness violations')
-        for line in wcu_findings[:10]:
+        for line in _cap(wcu_findings, 10):
             print(f'  {line}')
             total_fails += 1
-        if len(wcu_findings) > 10:
+        if _cut(wcu_findings, 10):
             print(f'  ... and {len(wcu_findings) - 10} more')
 
     # --- v1.28.0 Stream D: docx-template + folder-mirror + projection extensions ---
@@ -15608,10 +15673,10 @@ def main() -> int:
         total_passes += 1
     else:
         print(f'[FAIL] {dts_checked} docx-templates checked; {dts_defects} schema defects')
-        for line in dts_findings[:10]:
+        for line in _cap(dts_findings, 10):
             print(f'  {line}')
             total_fails += 1
-        if len(dts_findings) > 10:
+        if _cut(dts_findings, 10):
             print(f'  ... and {len(dts_findings) - 10} more')
 
     # --- Docx-Template Slug Uniqueness (v1.28.0 Stream D; capsule Rule 2) ---
@@ -15622,10 +15687,10 @@ def main() -> int:
         total_passes += 1
     else:
         print(f'[FAIL] {dtsu_checked} slugs checked; {dtsu_defects} uniqueness violations')
-        for line in dtsu_findings[:10]:
+        for line in _cap(dtsu_findings, 10):
             print(f'  {line}')
             total_fails += 1
-        if len(dtsu_findings) > 10:
+        if _cut(dtsu_findings, 10):
             print(f'  ... and {len(dtsu_findings) - 10} more')
 
     # --- Original-Styles Structure (v1.28.0 Stream D; spec 5a89297a §3.10 check 7 NEW) ---
@@ -15637,10 +15702,10 @@ def main() -> int:
     else:
         # WARN-severity: opportunistic field; surface but don't fail the build
         print(f'[WARN] {oss_checked} entries checked; {oss_defects} original_styles structural concerns')
-        for line in oss_findings[:10]:
+        for line in _cap(oss_findings, 10):
             print(f'  {line}')
             total_warnings += 1
-        if len(oss_findings) > 10:
+        if _cut(oss_findings, 10):
             print(f'  ... and {len(oss_findings) - 10} more')
 
     # --- Folder-Mirror Integrity (v1.28.0 Stream D; spec 5a89297a §3.10 check 8 NEW) ---
@@ -15651,13 +15716,13 @@ def main() -> int:
         total_passes += 1
     else:
         print(f'[FAIL/WARN] {fmi_checked} folder-mirrors checked; {fmi_defects} integrity defects')
-        for line in fmi_findings[:10]:
+        for line in _cap(fmi_findings, 10):
             print(f'  {line}')
             if line.startswith('[FAIL]') or '[FAIL]' in line:
                 total_fails += 1
             else:
                 total_warnings += 1
-        if len(fmi_findings) > 10:
+        if _cut(fmi_findings, 10):
             print(f'  ... and {len(fmi_findings) - 10} more')
 
     # --- Projection Index-Sync (v1.28.0 Stream D; spec 5a89297a §3.10 check 4 v0.5.1 widening) ---
@@ -15668,10 +15733,10 @@ def main() -> int:
         total_passes += 1
     else:
         print(f'[FAIL] {pis_checked} projections checked; {pis_defects} index-sync defects')
-        for line in pis_findings[:10]:
+        for line in _cap(pis_findings, 10):
             print(f'  {line}')
             total_fails += 1
-        if len(pis_findings) > 10:
+        if _cut(pis_findings, 10):
             print(f'  ... and {len(pis_findings) - 10} more')
 
     # --- Folder-Mirror Index-Sync (v1.28.0 Stream D; spec 5a89297a §3.10 check 4 v0.5 widening) ---
@@ -15682,10 +15747,10 @@ def main() -> int:
         total_passes += 1
     else:
         print(f'[FAIL] {fmis_checked} folder-mirrors checked; {fmis_defects} index-sync defects')
-        for line in fmis_findings[:10]:
+        for line in _cap(fmis_findings, 10):
             print(f'  {line}')
             total_fails += 1
-        if len(fmis_findings) > 10:
+        if _cut(fmis_findings, 10):
             print(f'  ... and {len(fmis_findings) - 10} more')
 
     # --- Blocked-Task Parity (v1.5, re-pointed 2026-07-14 per 66b6f3e8) ---
@@ -15711,11 +15776,11 @@ def main() -> int:
         else:
             print(f'[FAIL] {cc_checked} surface(s) checked; {cc_defects} trigger '
                   f'defect(s) detected')
-        for line in cc_findings[:20]:
+        for line in _cap(cc_findings, 20):
             print(f'  {line}')
             if '[FAIL]' in line: total_fails += 1
             elif '[WARN]' in line: total_warnings += 1
-        if len(cc_findings) > 20:
+        if _cut(cc_findings, 20):
             print(f'  ... and {len(cc_findings)-20} more')
             for line in cc_findings[20:]:
                 if '[FAIL]' in line: total_fails += 1
@@ -15737,7 +15802,7 @@ def main() -> int:
         else:
             print(f'[FAIL] {pf_checked} ship-scoped tool(s) checked; {pf_defects} '
                   f'would not run on Python 3.9')
-        for line in pf_findings[:20]:
+        for line in _cap(pf_findings, 20):
             print(f'  {line}')
             if '[FAIL]' in line: total_fails += 1
             elif '[WARN]' in line: total_warnings += 1
@@ -15776,11 +15841,11 @@ def main() -> int:
         else:
             print(f'[FAIL] {bdf_checked} artifact(s) checked; {bdf_defects} drift defect(s) detected')
 
-        for line in bdf_findings[:20]:
+        for line in _cap(bdf_findings, 20):
             print(f'  {line}')
             if '[FAIL]' in line: total_fails += 1
             elif '[WARN]' in line: total_warnings += 1
-        if len(bdf_findings) > 20:
+        if _cut(bdf_findings, 20):
             print(f'  ... and {len(bdf_findings)-20} more')
             for line in bdf_findings[20:]:
                 if '[FAIL]' in line: total_fails += 1
@@ -15822,13 +15887,13 @@ def main() -> int:
         else:
             print(f'[FAIL] {scp_checked} test-spec(s) checked; {scp_defects} pairing defect(s) detected')
 
-        for line in scp_findings[:20]:
+        for line in _cap(scp_findings, 20):
             print(f'  {line}')
             if line.strip().startswith(('[FAIL]', '[ERROR]')):
                 total_fails += 1
             elif line.strip().startswith('[WARN]'):
                 total_warnings += 1
-        if len(scp_findings) > 20:
+        if _cut(scp_findings, 20):
             extra = len(scp_findings) - 20
             print(f'  ... and {extra} more')
             for line in scp_findings[20:]:
@@ -15856,9 +15921,9 @@ def main() -> int:
             print(f'[FAIL] {c31_checked} event(s) checked; {c31_defects} violation(s) detected')
         if c31_info:
             print(f'[INFO] {len(c31_info)} grandfathered legacy event(s) (id<={CHECK31_GRANDFATHER_MAX_EVENT_ID}; named exempt; no action needed):')
-            for line in c31_info[:5]:
+            for line in _cap(c31_info, 5):
                 print(f'  {line}')
-            if len(c31_info) > 5:
+            if _cut(c31_info, 5):
                 print(f'  ... and {len(c31_info) - 5} more (all id<={CHECK31_GRANDFATHER_MAX_EVENT_ID}; same class)')
         for line in c31_fail:
             print(f'  {line}')
@@ -15881,9 +15946,9 @@ def main() -> int:
             print(f'[FAIL] {c32_checked} item(s) checked; {c32_defects} recording defect(s) detected')
         if c32_info:
             print(f'[INFO] {len(c32_info)} grandfathered legacy item(s) (pre-{CHECK32_GRANDFATHER_MAX_RELEASE}/no-target_release; named exempt; no action needed):')
-            for line in c32_info[:5]:
+            for line in _cap(c32_info, 5):
                 print(f'  {line}')
-            if len(c32_info) > 5:
+            if _cut(c32_info, 5):
                 print(f'  ... and {len(c32_info) - 5} more (all pre-{CHECK32_GRANDFATHER_MAX_RELEASE}; same class)')
         for line in c32_fail:
             print(f'  {line}')
@@ -15904,11 +15969,11 @@ def main() -> int:
         else:
             print(f'[FAIL] {c35_checked} card(s) checked; {c35_defects} dangling reference(s) detected')
 
-        for line in c35_findings[:20]:
+        for line in _cap(c35_findings, 20):
             print(f'  {line}')
             if '[FAIL]' in line: total_fails += 1
             elif '[WARN]' in line: total_warnings += 1
-        if len(c35_findings) > 20:
+        if _cut(c35_findings, 20):
             extra = len(c35_findings) - 20
             print(f'  ... and {extra} more')
             for line in c35_findings[20:]:
@@ -15928,11 +15993,11 @@ def main() -> int:
         else:
             print(f'[FAIL] {c36_checked} artifact(s) scanned; {c36_defects} leak(s) detected')
 
-        for line in c36_findings[:20]:
+        for line in _cap(c36_findings, 20):
             print(f'  {line}')
             if '[FAIL]' in line: total_fails += 1
             elif '[WARN]' in line: total_warnings += 1
-        if len(c36_findings) > 20:
+        if _cut(c36_findings, 20):
             extra = len(c36_findings) - 20
             print(f'  ... and {extra} more')
             for line in c36_findings[20:]:
@@ -15951,10 +16016,10 @@ def main() -> int:
         total_passes += 1
     else:
         print(f'[WARN] {nav_checked} files checked; {nav_defects} with Navigation block render-safety defects (WARN at v1.X; ERROR ratchet planned post-migration)')
-        for line in nav_findings[:10]:
+        for line in _cap(nav_findings, 10):
             print(line)
             total_warnings += 1
-        if len(nav_findings) > 10:
+        if _cut(nav_findings, 10):
             print(f'  ... and {len(nav_findings) - 10} more')
             total_warnings += (len(nav_findings) - 10)
 
@@ -15981,10 +16046,10 @@ def main() -> int:
         total_passes += 1
     else:
         print(f'[FAIL] {dyk_checked} files checked; {dyk_defects} with duplicate top-level YAML keys')
-        for line in dyk_findings[:10]:
+        for line in _cap(dyk_findings, 10):
             print(f'  {line}')
             total_fails += 1
-        if len(dyk_findings) > 10:
+        if _cut(dyk_findings, 10):
             print(f'  ... and {len(dyk_findings) - 10} more')
 
     # --- Ship-Artifact Target Field (v1.42.0 Stream B; ship-artifact.capsule v1.3 Check 24 NEW) ---
@@ -15995,10 +16060,10 @@ def main() -> int:
         total_passes += 1
     else:
         print(f'[FAIL] {sat_checked} ship-artifact entries checked; {sat_defects} with target field defects')
-        for line in sat_findings[:10]:
+        for line in _cap(sat_findings, 10):
             print(f'  {line}')
             total_fails += 1
-        if len(sat_findings) > 10:
+        if _cut(sat_findings, 10):
             print(f'  ... and {len(sat_findings) - 10} more')
 
     # --- Ship Verdict Coherence (v1.94 Stream 5 / B-1; ship-artifact.capsule v1.5 Check 30 + core.capsule v2.2 Check 14) ---
@@ -16009,10 +16074,10 @@ def main() -> int:
         total_passes += 1
     else:
         print(f'[WARN] {svc_checked} checked; {svc_defects} verdict/designation defect(s) (WARN — the build census is the loud instrument)')
-        for line in svc_findings[:10]:
+        for line in _cap(svc_findings, 10):
             print(line)
             total_warnings += 1
-        if len(svc_findings) > 10:
+        if _cut(svc_findings, 10):
             print(f'  ... and {len(svc_findings) - 10} more')
             total_warnings += (len(svc_findings) - 10)
 
@@ -16024,10 +16089,10 @@ def main() -> int:
         total_passes += 1
     else:
         print(f'[WARN] {asm_checked} subtype:article entries checked; {asm_defects} with editorial-state defects (WARN at v1.4; ERROR ratchet planned at v1.5)')
-        for line in asm_findings[:10]:
+        for line in _cap(asm_findings, 10):
             print(line)
             total_warnings += 1
-        if len(asm_findings) > 10:
+        if _cut(asm_findings, 10):
             print(f'  ... and {len(asm_findings) - 10} more')
             total_warnings += (len(asm_findings) - 10)
 
@@ -16039,10 +16104,10 @@ def main() -> int:
         total_passes += 1
     else:
         print(f'[WARN] {wae_checked} wrappers checked; {wae_defects} with wrapper-article composition defects (WARN at v1.4; ERROR ratchet planned at v1.5)')
-        for line in wae_findings[:10]:
+        for line in _cap(wae_findings, 10):
             print(line)
             total_warnings += 1
-        if len(wae_findings) > 10:
+        if _cut(wae_findings, 10):
             print(f'  ... and {len(wae_findings) - 10} more')
             total_warnings += (len(wae_findings) - 10)
 
@@ -16054,10 +16119,10 @@ def main() -> int:
         total_passes += 1
     else:
         print(f'[WARN] {ps1_checked} entries checked; {ps1_defects} with publication_state shape/enum defects (WARN at v1.4; ERROR ratchet planned at v1.5)')
-        for line in ps1_findings[:10]:
+        for line in _cap(ps1_findings, 10):
             print(line)
             total_warnings += 1
-        if len(ps1_findings) > 10:
+        if _cut(ps1_findings, 10):
             print(f'  ... and {len(ps1_findings) - 10} more')
             total_warnings += (len(ps1_findings) - 10)
 
@@ -16069,10 +16134,10 @@ def main() -> int:
         total_passes += 1
     else:
         print(f'[WARN] {ps2_checked} entries checked; {ps2_defects} with target-coherence defects')
-        for line in ps2_findings[:10]:
+        for line in _cap(ps2_findings, 10):
             print(line)
             total_warnings += 1
-        if len(ps2_findings) > 10:
+        if _cut(ps2_findings, 10):
             print(f'  ... and {len(ps2_findings) - 10} more')
             total_warnings += (len(ps2_findings) - 10)
 
@@ -16098,10 +16163,10 @@ def main() -> int:
             total_passes += 1
         else:
             print(f'[WARN] {ds_total} dev-spec entries checked; {ds_defects} findings (WARN at v1.0)')
-            for line in ds_findings[:10]:
+            for line in _cap(ds_findings, 10):
                 print(f'  {line}')
                 total_warnings += 1
-            if len(ds_findings) > 10:
+            if _cut(ds_findings, 10):
                 print(f'  ... and {len(ds_findings) - 10} more')
                 total_warnings += (len(ds_findings) - 10)
     except ImportError as e:
@@ -16118,10 +16183,10 @@ def main() -> int:
             total_passes += 1
         else:
             print(f'[WARN] {dcs_total} doc-spec entries checked; {dcs_defects} findings (WARN at v1.0)')
-            for line in dcs_findings[:10]:
+            for line in _cap(dcs_findings, 10):
                 print(f'  {line}')
                 total_warnings += 1
-            if len(dcs_findings) > 10:
+            if _cut(dcs_findings, 10):
                 print(f'  ... and {len(dcs_findings) - 10} more')
                 total_warnings += (len(dcs_findings) - 10)
     except ImportError as e:
@@ -16154,13 +16219,13 @@ def main() -> int:
                 f'{rollup} {ts_total} test-spec entries checked; '
                 f'{strict_defects} strict defect(s), {warning_count} warning(s)'
             )
-            for line in ts_findings[:10]:
+            for line in _cap(ts_findings, 10):
                 print(f'  {line}')
                 if line.strip().startswith(('[FAIL]', '[ERROR]')):
                     total_fails += 1
                 elif line.strip().startswith('[WARN]'):
                     total_warnings += 1
-            if len(ts_findings) > 10:
+            if _cut(ts_findings, 10):
                 print(f'  ... and {len(ts_findings) - 10} more')
                 for line in ts_findings[10:]:
                     if line.strip().startswith(('[FAIL]', '[ERROR]')):
@@ -16181,10 +16246,10 @@ def main() -> int:
             total_passes += 1
         else:
             print(f'[WARN] {v14_total} migrated entries checked; {v14_defects} findings (WARN at v1.51)')
-            for line in v14_findings[:10]:
+            for line in _cap(v14_findings, 10):
                 print(f'  {line}')
                 total_warnings += 1
-            if len(v14_findings) > 10:
+            if _cut(v14_findings, 10):
                 print(f'  ... and {len(v14_findings) - 10} more')
                 total_warnings += (len(v14_findings) - 10)
     except ImportError as e:
@@ -16201,10 +16266,10 @@ def main() -> int:
             total_passes += 1
         else:
             print(f'[WARN] {nfp_total} numeric-prefix folders checked; {nfp_defects} findings (WARN at v1.0)')
-            for line in nfp_findings[:10]:
+            for line in _cap(nfp_findings, 10):
                 print(f'  {line}')
                 total_warnings += 1
-            if len(nfp_findings) > 10:
+            if _cut(nfp_findings, 10):
                 print(f'  ... and {len(nfp_findings) - 10} more')
                 total_warnings += (len(nfp_findings) - 10)
     except ImportError as e:
@@ -16263,10 +16328,10 @@ def main() -> int:
         total_passes += 1
     else:
         print(f'[WARN] {crs_checked} entries checked; {crs_defects} canonical-reference shape finding(s)')
-        for line in crs_findings[:10]:
+        for line in _cap(crs_findings, 10):
             print(line)
             total_warnings += 1
-        if len(crs_findings) > 10:
+        if _cut(crs_findings, 10):
             print(f'  ... and {len(crs_findings) - 10} more')
             total_warnings += (len(crs_findings) - 10)
 
@@ -16342,10 +16407,10 @@ def main() -> int:
             total_passes += 1
         else:
             print(f'[WARN] {av_checked} action(s) checked; {av_defects} finding(s)')
-            for line in av_findings[:10]:
+            for line in _cap(av_findings, 10):
                 print(line)
                 total_warnings += 1
-            if len(av_findings) > 10:
+            if _cut(av_findings, 10):
                 print(f'  ... and {len(av_findings) - 10} more')
                 total_warnings += (len(av_findings) - 10)
     except ImportError as e:
@@ -16364,10 +16429,10 @@ def main() -> int:
             total_passes += 1
         else:
             print(f'[WARN] {rv_checked} release entry(ies) checked; {rv_defects} required-field finding(s)')
-            for line in rv_findings[:10]:
+            for line in _cap(rv_findings, 10):
                 print(line)
                 total_warnings += 1
-            if len(rv_findings) > 10:
+            if _cut(rv_findings, 10):
                 print(f'  ... and {len(rv_findings) - 10} more')
                 total_warnings += (len(rv_findings) - 10)
     except ImportError as e:
@@ -16399,11 +16464,11 @@ def main() -> int:
             #: Every [FAIL] is printed — the exit code is derived from printed lines
             #: (sa.skeptic record 152, objection 8: the eleventh finding vanished) —
             #: and only the WARN and INFO tails are elided.
-            for line in fails + warns[:10] + infos[:5]:
+            for line in fails + _cap(warns, 10) + _cap(infos, 5):
                 print(line)
-            if len(warns) > 10:
+            if _cut(warns, 10):
                 print(f'  ... and {len(warns) - 10} more warning(s)')
-            if len(infos) > 5:
+            if _cut(infos, 5):
                 print(f'  ... and {len(infos) - 5} more pending line(s)')
             total_fails += len(fails)
             total_warnings += len(warns)
@@ -16427,12 +16492,12 @@ def main() -> int:
             warn_findings  = [f for f in l3_findings if '[WARN]' in f]
             if error_findings:
                 print(f'[FAIL] {l3_capsules} capsule(s) checked; {len(error_findings)} ERROR-class drift finding(s)')
-                for line in error_findings[:10]:
+                for line in _cap(error_findings, 10):
                     print(line)
                     total_fails += 1
             if warn_findings:
                 print(f'[WARN] {len(warn_findings)} WARN-class finding(s) (impl-not-detected; deferred to v1.61)')
-                for line in warn_findings[:10]:
+                for line in _cap(warn_findings, 10):
                     print(line)
                     total_warnings += 1
             if not error_findings and warn_findings:
@@ -16528,10 +16593,10 @@ def main() -> int:
             total_passes += 1
         else:
             print(f'[WARN] {tv_checked} tool(s) checked; {tv_defects} finding(s)')
-            for line in tv_findings[:20]:
+            for line in _cap(tv_findings, 20):
                 print(line)
                 total_warnings += 1
-            if len(tv_findings) > 20:
+            if _cut(tv_findings, 20):
                 print(f'  ... and {len(tv_findings) - 20} more')
                 total_warnings += (len(tv_findings) - 20)
     except ImportError as e:
@@ -16765,9 +16830,9 @@ def main() -> int:
         else:
             print(f'[FAIL] {c21_violations} narrow drain occurrence(s) across {c21_scanned} file(s) — '
                   f'replace with check-events (Check-21 ERROR; dabe7c64)')
-            for line in c21_findings[:10]:
+            for line in _cap(c21_findings, 10):
                 print(f'  {line}')
-            if len(c21_findings) > 10:
+            if _cut(c21_findings, 10):
                 print(f'  ... and {len(c21_findings) - 10} more')
             total_fails += c21_violations
     except Exception as _e:
@@ -16799,14 +16864,14 @@ def main() -> int:
             total_passes += 1
         else:
             print(f'[INFO] {ee_checked} entries checked; {ee_errors} ERROR (drift); {ee_warns} WARN (aliases)')
-            for line in ee_findings[:20]:
+            for line in _cap(ee_findings, 20):
                 print(line)
                 stripped = line.strip()
                 if stripped.startswith('[WARN]'):
                     total_warnings += 1
                 elif stripped.startswith('[ERROR]'):
                     total_fails += 1
-            if len(ee_findings) > 20:
+            if _cut(ee_findings, 20):
                 remainder = len(ee_findings) - 20
                 all_lines = ee_findings[20:]
                 extra_warn = sum(1 for l in all_lines if l.strip().startswith('[WARN]'))
@@ -16863,7 +16928,7 @@ def main() -> int:
             total_passes += 1
         else:
             print(f'[INFO] meta_status_coverage_gaps={ms_gaps} meta_status_unresolved={ms_unresolved}')
-            for line in ms_findings[:20]:
+            for line in _cap(ms_findings, 20):
                 print(line)
                 stripped = line.strip()
                 # [FAIL] counts as a fail — the v1.68 S1 ratchet flipped the M2
@@ -16875,7 +16940,7 @@ def main() -> int:
                     total_fails += 1
                 elif stripped.startswith('[WARN]'):
                     total_warnings += 1
-            if len(ms_findings) > 20:
+            if _cut(ms_findings, 20):
                 remainder = ms_findings[20:]
                 extra_warn = sum(1 for l in remainder if l.strip().startswith('[WARN]'))
                 extra_error = sum(1 for l in remainder if l.strip().startswith(('[ERROR]', '[FAIL]')))
@@ -16897,10 +16962,10 @@ def main() -> int:
             total_passes += 1
         else:
             print(f'[INFO] {pcp_checked} principal(s) checked; {pcp_defects} missing/invalid principal_class (WARN)')
-            for line in pcp_findings[:10]:
+            for line in _cap(pcp_findings, 10):
                 print(f'  {line}')
                 total_warnings += 1
-            if len(pcp_findings) > 10:
+            if _cut(pcp_findings, 10):
                 extra = len(pcp_findings) - 10
                 total_warnings += extra
                 print(f'  ... and {extra} more')
@@ -16917,10 +16982,10 @@ def main() -> int:
             total_passes += 1
         else:
             print(f'[INFO] {psu_checked} principal(s) checked; {psu_defects} slug collision(s) (WARN)')
-            for line in psu_findings[:10]:
+            for line in _cap(psu_findings, 10):
                 print(f'  {line}')
                 total_warnings += 1
-            if len(psu_findings) > 10:
+            if _cut(psu_findings, 10):
                 extra = len(psu_findings) - 10
                 total_warnings += extra
                 print(f'  ... and {extra} more')
@@ -16937,10 +17002,10 @@ def main() -> int:
             total_passes += 1
         else:
             print(f'[INFO] {tad_checked} task(s) checked; {len(tad_findings)} approver-independence finding(s) (WARN)')
-            for line in tad_findings[:10]:
+            for line in _cap(tad_findings, 10):
                 print(f'  {line}')
                 total_warnings += 1
-            if len(tad_findings) > 10:
+            if _cut(tad_findings, 10):
                 extra = len(tad_findings) - 10
                 total_warnings += extra
                 print(f'  ... and {extra} more')
@@ -16956,11 +17021,11 @@ def main() -> int:
             print(f'[PASS] {itp_checked} inbox members checked — no transition violations')
             total_passes += 1
         else:
-            for line in itp_findings[:25]:
+            for line in _cap(itp_findings, 25):
                 print(f'  {line}')
                 if line.strip().startswith('[WARN]'):
                     total_warnings += 1
-            if len(itp_findings) > 25:
+            if _cut(itp_findings, 25):
                 extra = len(itp_findings) - 25
                 print(f'  ... and {extra} more')
                 total_warnings += extra
@@ -17014,9 +17079,9 @@ def main() -> int:
         else:
             print(f'[ERROR] {udb_checked} owned work-item(s) checked; {udb_stale} post-{CHECK_UDB_GRANDFATHER_DATE} undispositioned-stale (>45 days)')
             total_fails += 1
-        for line in udb_findings[:25]:
+        for line in _cap(udb_findings, 25):
             print(f'  {line}')
-        if len(udb_findings) > 25:
+        if _cut(udb_findings, 25):
             print(f'  ... and {len(udb_findings) - 25} more')
     except Exception as e:
         print(f'[FAIL] undispositioned-backlog check CRASHED: {e}')
@@ -17032,9 +17097,9 @@ def main() -> int:
         else:
             print(f'[ERROR] {afp_checked} archived/superseded entry(ies) checked; {afp_defects} missing/broken forward-pointer(s)')
             total_fails += 1
-        for line in afp_findings[:25]:
+        for line in _cap(afp_findings, 25):
             print(f'  {line}')
-        if len(afp_findings) > 25:
+        if _cut(afp_findings, 25):
             print(f'  ... and {len(afp_findings) - 25} more')
     except Exception as e:
         print(f'[FAIL] archived-forward-pointer check CRASHED: {e}')
@@ -17050,9 +17115,9 @@ def main() -> int:
         else:
             print(f'[ERROR] {nth_violations} two-home violation(s) found — same UID in both vault/ and .tropo/')
             total_fails += nth_violations
-            for line in nth_findings[:20]:
+            for line in _cap(nth_findings, 20):
                 print(f'  {line}')
-            if len(nth_findings) > 20:
+            if _cut(nth_findings, 20):
                 print(f'  ... and {len(nth_findings) - 20} more')
     except Exception as e:
         print(f'[FAIL] no-two-homes check CRASHED: {e}')
@@ -17217,9 +17282,9 @@ def main() -> int:
         else:
             print(f'[ERROR] {vct_checked} instance(s) checked; {vct_violations} violation(s)')
             total_fails += vct_violations
-        for line in vct_findings[:25]:
+        for line in _cap(vct_findings, 25):
             print(f'  {line}')
-        if len(vct_findings) > 25:
+        if _cut(vct_findings, 25):
             print(f'  ... and {len(vct_findings) - 25} more')
     except Exception as e:
         import traceback as _tb
@@ -17237,9 +17302,9 @@ def main() -> int:
         else:
             print(f'[ERROR] {vmgw_checked} record(s) checked; {vmgw_violations} violation(s)')
             total_fails += vmgw_violations
-        for line in vmgw_findings[:25]:
+        for line in _cap(vmgw_findings, 25):
             print(f'  {line}')
-        if len(vmgw_findings) > 25:
+        if _cut(vmgw_findings, 25):
             print(f'  ... and {len(vmgw_findings) - 25} more')
     except Exception as e:
         import traceback as _tb
@@ -17257,9 +17322,9 @@ def main() -> int:
         else:
             print(f'[ERROR] {cvmo_checked} work-item(s) checked; {cvmo_violations} violation(s)')
             total_fails += cvmo_violations
-        for line in cvmo_findings[:25]:
+        for line in _cap(cvmo_findings, 25):
             print(f'  {line}')
-        if len(cvmo_findings) > 25:
+        if _cut(cvmo_findings, 25):
             print(f'  ... and {len(cvmo_findings) - 25} more')
     except Exception as e:
         import traceback as _tb
@@ -17277,9 +17342,9 @@ def main() -> int:
         else:
             print(f'[WARN] {sic_checked} shard(s) checked; {sic_violations} cannot-compose (fail-closed exclusion, not a data-corruption ERROR)')
             total_warnings += sic_violations
-        for line in sic_findings[:25]:
+        for line in _cap(sic_findings, 25):
             print(f'  {line}')
-        if len(sic_findings) > 25:
+        if _cut(sic_findings, 25):
             print(f'  ... and {len(sic_findings) - 25} more')
     except Exception as e:
         import traceback as _tb
@@ -17297,13 +17362,13 @@ def main() -> int:
         else:
             severity_seen = 'ERROR' if any('[ERROR]' in l for l in pb_findings) else 'WARN'
             print(f'[{severity_seen}] {pb_checked} tip(s) checked; {pb_violations} violation(s)')
-            for line in pb_findings[:25]:
+            for line in _cap(pb_findings, 25):
                 print(f'  {line}')
                 if line.startswith('[ERROR]'):
                     total_fails += 1
                 else:
                     total_warnings += 1
-            if len(pb_findings) > 25:
+            if _cut(pb_findings, 25):
                 extra = len(pb_findings) - 25
                 print(f'  ... and {extra} more')
                 if severity_seen == 'ERROR':
@@ -17332,13 +17397,13 @@ def main() -> int:
         else:
             severity_seen = 'ERROR' if any('[ERROR]' in l for l in dsac_findings) else 'WARN'
             print(f'[{severity_seen}] {dsac_checked} locked/terminal-build-status dev-spec(s) checked; {dsac_violations} off-pipeline (no correlated activation)')
-            for line in dsac_findings[:25]:
+            for line in _cap(dsac_findings, 25):
                 print(f'  {line}')
                 if line.startswith('[ERROR]'):
                     total_fails += 1
                 else:
                     total_warnings += 1
-            if len(dsac_findings) > 25:
+            if _cut(dsac_findings, 25):
                 extra = len(dsac_findings) - 25
                 print(f'  ... and {extra} more')
                 if severity_seen == 'ERROR':
@@ -17360,10 +17425,10 @@ def main() -> int:
             total_passes += 1
         else:
             print(f'[WARN] {pmd_checked} locked/done dev-spec(s) checked; {pmd_warns} plan-membership drift finding(s)')
-            for line in pmd_findings[:25]:
+            for line in _cap(pmd_findings, 25):
                 print(f'  {line}')
             total_warnings += pmd_warns
-            if len(pmd_findings) > 25:
+            if _cut(pmd_findings, 25):
                 print(f'  ... and {len(pmd_findings) - 25} more')
     except Exception as e:
         import traceback as _tb
@@ -17387,13 +17452,13 @@ def main() -> int:
         else:
             severity_seen = 'ERROR' if any('[ERROR]' in l for l in dscp_findings) else 'WARN'
             print(f'[{severity_seen}] {dscp_checked} non-terminal dev-spec(s) touching a shared lifecycle surface checked; {dscp_violations} without a composed_path AC')
-            for line in dscp_findings[:25]:
+            for line in _cap(dscp_findings, 25):
                 print(f'  {line}')
                 if line.startswith('[ERROR]'):
                     total_fails += 1
                 else:
                     total_warnings += 1
-            if len(dscp_findings) > 25:
+            if _cut(dscp_findings, 25):
                 extra = len(dscp_findings) - 25
                 print(f'  ... and {extra} more')
                 if severity_seen == 'ERROR':
@@ -17418,13 +17483,13 @@ def main() -> int:
         else:
             severity_seen = 'ERROR' if csr_errors else 'WARN'
             print(f'[{severity_seen}] {csr_checked} done dev-spec(s) checked; {len(csr_findings)} finding(s), {csr_errors} at ERROR')
-            for line in csr_findings[:25]:
+            for line in _cap(csr_findings, 25):
                 print(f'  {line}')
                 if line.startswith('[ERROR]'):
                     total_fails += 1
                 else:
                     total_warnings += 1
-            if len(csr_findings) > 25:
+            if _cut(csr_findings, 25):
                 extra = len(csr_findings) - 25
                 print(f'  ... and {extra} more')
                 # Findings beyond the print cap still count toward the same
@@ -17457,9 +17522,9 @@ def main() -> int:
             print(f'[WARN] {rc_checked} retired generation(s) checked; practice '
                   f'debt on some (never a close gate):')
             total_warnings += len(rc_findings)
-            for line in rc_findings[:25]:
+            for line in _cap(rc_findings, 25):
                 print(f'  {line}')
-            if len(rc_findings) > 25:
+            if _cut(rc_findings, 25):
                 print(f'  ... and {len(rc_findings) - 25} more')
     except Exception as e:
         print(f'[WARN] retirement-practice check CRASHED: {e} (warn-only; not a fail)')
@@ -17481,7 +17546,7 @@ def main() -> int:
             print(f'[WARN] {ps_checked} identity file(s) checked; {len(ps_findings)} '
                   f'recite a procedure instead of pointing at it:')
             total_warnings += len(ps_findings)
-            for line in ps_findings[:25]:
+            for line in _cap(ps_findings, 25):
                 print(f'  {line}')
     except Exception as e:
         print(f'[WARN] procedure-summary check CRASHED: {e} (warn-only; not a fail)')
@@ -17491,7 +17556,7 @@ def main() -> int:
             print(f'[WARN] lifecycle card drift on {len(cd_findings)} entry(ies); '
                   f'lineage is the record:')
             total_warnings += len(cd_findings)
-            for line in cd_findings[:25]:
+            for line in _cap(cd_findings, 25):
                 print(f'  {line}')
         elif cd_checked:
             print(f'[PASS] {cd_checked} unified entry(ies) agree with lineage')
@@ -17512,17 +17577,17 @@ def main() -> int:
             print(f'[PASS] {fb_checked} lineage(s) checked — every one can still '
                   'produce a successor')
             total_passes += 1
-            for line in fb_findings[:25]:
+            for line in _cap(fb_findings, 25):
                 print(f'  [INFO] {line}')
-            if len(fb_findings) > 25:
+            if _cut(fb_findings, 25):
                 print(f'  [INFO] ... and {len(fb_findings) - 25} more note(s)')
         else:
             print(f'[ERROR] {fb_checked} lineage(s) checked; {fb_blocked} cannot '
                   'produce a successor')
             total_fails += fb_blocked
-            for line in fb_findings[:25]:
+            for line in _cap(fb_findings, 25):
                 print(f'  {line}')
-            if len(fb_findings) > 25:
+            if _cut(fb_findings, 25):
                 print(f'  ... and {len(fb_findings) - 25} more')
     except Exception as e:
         print(f'[FAIL] fleet-boot-health check CRASHED: {e}')
@@ -17540,9 +17605,9 @@ def main() -> int:
         else:
             print(f'[ERROR] {ks_checked} boot-surface file(s) checked; '
                   f'{ks_defects} single-source defect(s)')
-            for line in ks_findings[:25]:
+            for line in _cap(ks_findings, 25):
                 print(f'  {line}')
-            if len(ks_findings) > 25:
+            if _cut(ks_findings, 25):
                 print(f'  ... and {len(ks_findings) - 25} more')
             total_fails += ks_defects
     except Exception as e:
@@ -17561,9 +17626,9 @@ def main() -> int:
         else:
             print(f'[ERROR] {mp_checked} mint-governed entry(ies) checked; {mp_violations} invisible to the index')
             total_fails += mp_violations
-            for line in mp_findings[:25]:
+            for line in _cap(mp_findings, 25):
                 print(f'  {line}')
-            if len(mp_findings) > 25:
+            if _cut(mp_findings, 25):
                 print(f'  ... and {len(mp_findings) - 25} more')
     except Exception as e:
         import traceback as _tb
@@ -17643,7 +17708,7 @@ def main() -> int:
                 total_passes += 1
             else:
                 print(f'[WARN] {len(_ident_rows)} identifier(s) name nothing in any namespace')
-                for _row in _ident_rows[:10]:
+                for _row in _cap(_ident_rows, 10):
                     print(f'  [{_row["where"]}] {_row["token"]} — {_row["context"][:110]}')
                 print('  Cure: correct the text, or file the record it claims exists. '
                       'Nothing is blocked.')
@@ -17703,6 +17768,7 @@ def main() -> int:
     print('=' * 70)
     print(f'Summary: {d_pass} passed, {d_fail} failed, {d_warn} warnings '
           f'(enumerable: counts derived from printed finding lines)')
+    print(_debt_line(_enum_tee.lines, vault))
     print('=' * 70)
 
     validator_status = 0 if d_fail == 0 else 1
@@ -17715,8 +17781,16 @@ def main() -> int:
         meta_status_unresolved=ms_unresolved,
         provenance=run_provenance,
         exit_code=validator_status,
+        emit=not args.no_emit,
     )
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    try:
+        from lib import tool_run  # invocation telemetry, f015cb578f43 (exit unchanged)
+    except ImportError:  # no Studio lib/ beside this copy: run as before the wrap
+        tool_run = None
+    if tool_run:
+        tool_run.run(main, __file__)
+    else:
+        sys.exit(main())

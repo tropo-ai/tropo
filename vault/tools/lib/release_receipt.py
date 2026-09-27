@@ -857,6 +857,22 @@ def assert_v2_authority(receipt: Any, *, purpose: str) -> dict[str, Any]:
     )
 
 
+def assert_closure_authority(receipt: Any, *, purpose: str) -> dict[str, Any]:
+    """The receipts that can authorise closing a release: v2 and v3, each in full.
+
+    dev-spec f015a38bde4e. validate_any_release_receipt already accepts v3, but the
+    closure's reader was assert_v2_authority, which refuses '3.0.0', so every v3
+    release (v1.100.1 first) could publish and never close: one fact, two readers,
+    one of them updated. This is the closure's reader. A v3 receipt is validated in
+    full here; everything else goes through assert_v2_authority unchanged, so v1
+    stays history and never authority, and an unknown schema is refused by name, each
+    with its one existing message. assert_v2_authority keeps its other readers.
+    """
+    if isinstance(receipt, dict) and receipt.get("schema_version") == SCHEMA_VERSION_V3:
+        return validate_release_receipt_v3(receipt)
+    return assert_v2_authority(receipt, purpose=purpose)
+
+
 # Short aliases keep call sites readable without weakening the explicit API.
 load_receipts = load_release_receipts
 write_receipt = write_release_receipt

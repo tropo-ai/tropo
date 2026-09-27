@@ -29,6 +29,21 @@ import tempfile
 import unittest
 from pathlib import Path
 
+TESTS = Path(__file__).resolve().parent
+TOOLS = TESTS.parent
+# Loaded standalone by path (test_precompact_snapshot, test_same_generation_recovery), this
+# module has no package, so the git_env fallback below needs this folder on sys.path. In a
+# box, under pytest with no PYTHONPATH, nothing else puts it there, and both shipped
+# dependants failed step_10b's collect (f015e6c8c9f0; the import came with c7c6fa9b6).
+for _p in (str(TOOLS), str(TESTS)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+try:
+    from .git_env import child_env_keeping_telemetry, without_observational
+except ImportError:
+    from git_env import child_env_keeping_telemetry, without_observational
+
 ROOT = Path(__file__).resolve().parents[3]
 TOOLS = ROOT / "vault" / "tools"
 TOOL = TOOLS / "tropo-compact-continue.py"
@@ -44,8 +59,21 @@ GEN = "T41"
 
 
 def fixture_env():
+    """No GIT_*, no TROPO_*, no CLAUDE_ENV_FILE. For a fixture's own COPY of a tool: with no
+    telemetry root it logs into the fixture's tree, which this suite asserts, and which
+    test_tool_run_telemetry's _fixture_env relies on. Never for the real tree's tool
+    against a fixture --root: use real_tool_env."""
     return {k: v for k, v in os.environ.items()
             if not k.startswith(('GIT_', 'TROPO_')) and k != 'CLAUDE_ENV_FILE'}
+
+
+def real_tool_env():
+    """fixture_env's strips, for a child that runs the REAL tree's tool against a fixture
+    --root. That tool logs into the Studio its FILE lives in, the real tree, whatever
+    --root says; under fixture_env it wrote the fixture's calls into the real tree's tool
+    log as origin interactive. So this keeps the telemetry pair, through the one helper
+    (f015a5837208, Argus A195 evt 1450 ruling 4)."""
+    return child_env_keeping_telemetry(strip=('GIT_', 'TROPO_'), drop=('CLAUDE_ENV_FILE',))
 
 
 def git(args: list, cwd: Path) -> subprocess.CompletedProcess:
@@ -64,7 +92,8 @@ def tree_fingerprint(root: Path, *, skip: tuple = ()) -> dict:
         if rel.startswith(".git/") or any(rel.startswith(s) for s in skip):
             continue
         out[rel] = hashlib.sha256(path.read_bytes()).hexdigest()
-    return out
+    # Every wrapped call appends one observational line (events capsule Rule 16, tool-call log).
+    return without_observational(out)
 
 
 class ContinueFixture:
@@ -327,6 +356,31 @@ class IdentityAndSessionTests(ContinueCase):
         self.assertEqual(proc.returncode, 2)
         self.assertEqual(json.loads(proc.stdout)["status"], "refused")
         self.assertEqual(tree_fingerprint(fx.root), before)
+
+    def test_the_observational_exclusion_still_catches_a_real_write(self):
+        """Negative case for the Rule 16 reconciliation in tree_fingerprint: a write
+        planted into the SAME refused call (via sitecustomize) still changes the tree;
+        only the tool-call log's own two observational paths are excluded."""
+        fx = self.fixture()
+        (fx.root / "agents" / SLUG / "lineage.jsonl").write_text("", encoding="utf-8")
+        before = tree_fingerprint(fx.root)
+        plant = fx.tmp / "plant"
+        plant.mkdir()
+        (plant / "sitecustomize.py").write_text(
+            "from pathlib import Path\n"
+            "Path('vault/files').mkdir(parents=True, exist_ok=True)\n"
+            "Path('vault/files/planted-f0159d2e3913.md').write_text('planted\\n')\n")
+        proc = subprocess.run(
+            [sys.executable, str(fx.root / "vault" / "tools" / "tropo-compact-continue.py"),
+             "--agent", SLUG, "--json", "--generation", fx.gen],
+            cwd=str(fx.root), env=dict(fixture_env(), PYTHONPATH=str(plant)),
+            capture_output=True, text=True, check=False)
+        self.assertEqual(proc.returncode, 2, proc.stderr)
+        after = tree_fingerprint(fx.root)
+        self.assertEqual({p for p in set(before) | set(after) if before.get(p) != after.get(p)},
+                         {"vault/files/planted-f0159d2e3913.md"})
+        self.assertTrue(list((fx.root / ".tropo-studio" / "tool-log").glob("*/*.jsonl")),
+                        "the call must have logged, or the exclusion was not exercised")
 
     def test_the_tool_has_no_path_to_born(self):
         """P0 mechanism check: not one call site, import, or string.

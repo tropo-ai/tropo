@@ -54,6 +54,7 @@ def _assert_semantics(paths, expected_studio: Path) -> None:
         "DEV_HOME",
         "RELEASES_DIR",
         "STAGED_CLONE_DIR",
+        "CANDIDATES_DIR",
     )
     for name in names:
         value = getattr(paths, name)
@@ -75,6 +76,9 @@ def _assert_semantics(paths, expected_studio: Path) -> None:
         "STUDIOS_HOME": studios_home,
         "RELEASES_DIR": paths.DEV_HOME / "tropo-releases",
         "STAGED_CLONE_DIR": paths.DEV_HOME / "tropo-staged-clone",
+        # Beside the Studios, where hand and agent builds keep their boxes; not
+        # under DEV_HOME (Argus A195 on f015e6c8c9f0).
+        "CANDIDATES_DIR": studios_home / "tropo-candidates",
     }
     # DEV_HOME is only the structural hop when nothing declared it. An env var
     # or a per-machine dev-home.json legitimately overrides it, so asserting

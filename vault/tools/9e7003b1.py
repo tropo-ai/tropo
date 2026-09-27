@@ -1266,21 +1266,64 @@ def derive_state(events: list[dict]) -> dict:
 
 
 def _release_close_evidence(events: list[dict], state: dict):
-    from lib.release_close_recognition import closed_evidence
+    from lib import release_close_recognition as _rcr
     from lib.release_bindings import declarations_in_source
 
     publisher = "tropo-publish-release.py"
-    if not any((ev.get("event") or ev.get("type")) == "tropo.release.closed" for ev in events):
+    closes = [ev for ev in events if (ev.get("event") or ev.get("type")) == "tropo.release.closed"]
+    if not closes:
         return None, "no release closure event"
-    try:
-        declarations = declarations_in_source(_TOOLS_DIR / publisher)
-        steps = [str(row["step_uid"]) for row in declarations
-                 if row.get("kind") == "tool"
-                 and row.get("entry") == publisher + ":cmd_fire"]
-        return closed_evidence(events, state, publish_steps=steps,
-                               publisher=publisher, pipeline_uid=RELEASE_PIPELINE_ROOT_UID)
-    except (OSError, ValueError, KeyError, RuntimeError) as exc:
-        return None, "cannot resolve publish binding: " + str(exc)
+    steps: list = []
+    if any((ev.get("event") or ev.get("type")) == "step_declared" for ev in events):
+        # Only a run that declares steps binds its close to the publish step; a seed-only
+        # run (f015bdbc89e3) has no binding to resolve, so this read cannot block it.
+        try:
+            declarations = declarations_in_source(_TOOLS_DIR / publisher)
+            steps = [str(row["step_uid"]) for row in declarations
+                     if row.get("kind") == "tool"
+                     and row.get("entry") == publisher + ":cmd_fire"]
+        except (OSError, ValueError, KeyError, RuntimeError) as exc:
+            return None, "cannot resolve publish binding: " + str(exc)
+    # f015bdbc89e3: a v3 release's close is read from committed evidence alone, so it
+    # replays the same on any clone. The run seed names who opened the release run
+    # (authorized_by); a v3 receipt's publication is on the bus. Neither consults the
+    # machine-local closure journal.
+    seeds = [ev.get("data") or {} for ev in events
+             if (ev.get("event") or ev.get("type")) == "run_created"]
+    authorizer, bus_events, receipt_gap, verified_v3 = None, [], "", False
+    if len(closes) == 1 and len(seeds) == 1:
+        data = closes[0].get("data") or {}
+        sha = str(data.get("receipt_sha256") or "")
+        from lib import release_receipt as _rr
+        try:
+            receipt = _rr.load_release_receipts(VAULT_ROOT).get(sha) or {}
+            if not receipt:
+                receipt_gap = f"its receipt {sha[:12]} is not in the receipt store"
+        except Exception as exc:  # noqa: BLE001 -- unreadable store: not KNOWN v3; v2 replays as before
+            receipt, receipt_gap = {}, f"the receipt store is unreadable ({type(exc).__name__}: {exc})"
+        if receipt.get("schema_version") == _rr.SCHEMA_VERSION_V3:
+            # The v3 path, and the only one the seed's authorizer may close: the portable
+            # receipt binds run, identities and transaction in the replay itself (Metis
+            # G146, evt 724); a missing, tampered or foreign receipt refuses here.
+            try:
+                _closure_binds_receipt(data, str(seeds[0].get("activation_uid") or ""),
+                                       str(seeds[0].get("pipeline_run_uid") or ""))
+                bus_events = _rcr.bus_publications(sha, vault_root=VAULT_ROOT,
+                                                   tools_dir=_TOOLS_DIR)
+            except Exception as exc:  # noqa: BLE001 -- replay never raises; it names the gap
+                return None, (f"the v3 closure for receipt {sha[:12]} does not bind: "
+                              f"{type(exc).__name__}: {exc}")
+            authorizer = _rcr.party_uid_for_agent(VAULT_ROOT, seeds[0].get("authorized_by"))
+            verified_v3 = True
+    evidence, diagnostic = _rcr.closed_evidence(
+        events, state, publish_steps=steps, publisher=publisher,
+        pipeline_uid=RELEASE_PIPELINE_ROOT_UID, bus_events=bus_events, authorizer=authorizer,
+        verified_v3=verified_v3)
+    if evidence is None and receipt_gap:
+        # A refusal whose real cause is the receipt says so: no v3 or owner path can
+        # apply without it. A v2 close never needed the receipt here, and still does not.
+        diagnostic = f"{diagnostic}; {receipt_gap}"
+    return evidence, diagnostic
 
 
 def recognize_release_close(run_folder: Path, *, dry_run: bool = False) -> dict:
@@ -1289,16 +1332,21 @@ def recognize_release_close(run_folder: Path, *, dry_run: bool = False) -> dict:
     No journal or governed record is authored here. A contradiction leaves all
     bytes untouched and returns a diagnostic; publication has already happened.
     """
-    from lib.release_close_recognition import IDENTITY_FIELDS, apply_closed_evidence
+    from lib.release_close_recognition import apply_closed_evidence
 
     path = Path(run_folder) / "run.state.json"
     result = {"recognized": False, "changed": False, "diagnostic": ""}
     try:
+        events = read_events(Path(run_folder))
+        if not path.exists():
+            # A run that was never bootstrapped (a v3 release run: seed plus closure)
+            # has no state projection to catch up. Its replay IS the projection, so it
+            # is verified the same way and nothing is written (f015bdbc89e3 item 4).
+            return _recognize_from_replay(events, result)
         before = path.read_text(encoding="utf-8")
         current = json.loads(before)
         if not isinstance(current, dict) or not isinstance(current.get("step_status"), dict):
             raise ValueError("run state is not a bootstrapped mapping")
-        events = read_events(Path(run_folder))
         evidence, diagnostic = _release_close_evidence(events, current)
         if not evidence:
             result["diagnostic"] = diagnostic
@@ -1311,14 +1359,7 @@ def recognize_release_close(run_folder: Path, *, dry_run: bool = False) -> dict:
         if current.get("pipeline_uid") != RELEASE_PIPELINE_ROOT_UID:
             raise ValueError("state belongs to an unrelated pipeline")
         run_uid, activation_uid = current["pipeline_run_uid"], current["activation_uid"]
-        pr = read_vault_entry(run_uid) or {}
-        fm = pr.get("frontmatter") or {}
-        if fm.get("status") != "done" or fm.get("pipeline") != current["pipeline_uid"]:
-            raise ValueError("pipeline-run entry does not agree with publisher closure")
-        receipt = _load_and_bind_receipt(data["receipt_sha256"], activation_uid, run_uid)
-        if any(str(receipt.get(field) or "") != str(data[field])
-               for field in (*IDENTITY_FIELDS, "transaction_id")):
-            raise ValueError("publication receipt disagrees with closure identity")
+        _require_closure_agrees(data, run_uid, activation_uid, current["pipeline_uid"])
         updated = json.loads(before)
         apply_closed_evidence(updated, evidence)
         updated["eligible_steps"] = []
@@ -1338,6 +1379,70 @@ def recognize_release_close(run_folder: Path, *, dry_run: bool = False) -> dict:
                       would_change=changed, diagnostic=diagnostic, step=evidence["step"])
     except (OSError, ValueError, KeyError, TypeError, AttributeError, ContractError) as exc:
         result["diagnostic"] = "release closure not projected: " + str(exc)
+    return result
+
+
+#: The pipeline-run record's close. `complete` is the capsule's terminal; `done` is what
+#: close-release stamped before f015bdbc89e3 and is still read, never written.
+_RUN_RECORD_CLOSED = ("complete", "done")
+
+
+def _require_closure_agrees(data: dict, run_uid: str, activation_uid: str,
+                            pipeline_uid: str) -> None:
+    """The pipeline-run record and the receipt on disk agree with the closure event.
+    Raises ValueError/ContractError naming the disagreement; shared by the persisted
+    and the replay-only recognition so the two cannot verify differently."""
+    from lib.release_close_recognition import IDENTITY_FIELDS
+    fm = (read_vault_entry(run_uid) or {}).get("frontmatter") or {}
+    if (str(fm.get("status") or "").lower() not in _RUN_RECORD_CLOSED
+            or fm.get("pipeline") != pipeline_uid):
+        raise ValueError("pipeline-run entry does not agree with publisher closure")
+    _closure_binds_receipt(data, activation_uid, run_uid)
+
+
+def _closure_binds_receipt(data: dict, activation_uid: str, run_uid: str) -> bool:
+    """The portable receipt on disk binds this closure; returns whether it is v3.
+
+    Shared by the replay and the persisted projection (Metis G146, evt 724: validate
+    and bind in replay AND projection), so the two cannot verify differently. The
+    receipt is loaded, digest-checked, validated as closure authority and bound to the
+    run by _load_and_bind_receipt (a v3 receipt through its release entry). The
+    closure's five identities must equal the receipt's. A v2 receipt carries the
+    close's transaction id, which must match. A v3 receipt carries the publisher's
+    own, so a v3 close's transaction must be the one derived from exactly this run
+    and this receipt, as the publisher's close and AC8 both issue it. Raises
+    ValueError or ContractError naming the disagreement."""
+    from lib.release_close_recognition import IDENTITY_FIELDS
+    from lib import release_receipt as _rr
+    sha = str(data.get("receipt_sha256") or "")
+    receipt = _load_and_bind_receipt(sha, activation_uid, run_uid)
+    v3 = receipt.get("schema_version") == _rr.SCHEMA_VERSION_V3
+    fields = tuple(IDENTITY_FIELDS) + (() if v3 else ("transaction_id",))
+    if any(str(receipt.get(field) or "") != str(data.get(field) or "") for field in fields):
+        raise ValueError("publication receipt disagrees with closure identity")
+    if v3 and str(data.get("transaction_id") or "") != f"close-release-{run_uid}-{sha[:12]}":
+        raise ValueError("closure transaction does not bind this run and receipt")
+    return v3
+
+
+def _recognize_from_replay(events: list[dict], result: dict) -> dict:
+    """Recognition for a run with no state file: the replay's projection, verified by
+    the same agreement checks as the persisted path, and nothing written."""
+    state = derive_state(events)
+    evidence = state.get("release_close")
+    if not evidence:
+        result["diagnostic"] = state.get("release_close_diagnostic") or "no release closure event"
+        return result
+    seeds = [ev.get("data") or {} for ev in events
+             if (ev.get("event") or ev.get("type")) == "run_created"]
+    seed = seeds[0] if len(seeds) == 1 else {}
+    data = evidence["event"]["data"]
+    _require_closure_agrees(data, str(seed.get("pipeline_run_uid") or ""),
+                            str(seed.get("activation_uid") or ""),
+                            str(seed.get("pipeline_uid") or seed.get("pipeline") or ""))
+    result.update(recognized=True, changed=False, would_change=False,
+                  diagnostic="publisher closure recognized from the replay (no state file)",
+                  step=evidence["step"])
     return result
 
 
@@ -8476,7 +8581,8 @@ def action_close_out(activation_uid: str, actor: str, final_commit: str | None =
 
 
 #: What each record type reads as once a release has closed over it.
-_TERMINAL_STATUSES = ("done", "closed", "archived", "retired", "shipped", "cancelled")
+_TERMINAL_STATUSES = ("done", "closed", "archived", "retired", "shipped", "cancelled",
+                      "complete")   # the pipeline-run capsule's own terminal (f015bdbc89e3)
 
 
 def _reads_terminal(uid: str) -> bool:
@@ -8552,9 +8658,14 @@ def _load_and_bind_receipt(receipt_sha256: str, activation_uid: str,
         )
 
     try:
-        receipt = _rr.assert_v2_authority(receipt, purpose="release closure")
+        receipt = _rr.assert_closure_authority(receipt, purpose="release closure")
     except _rr.ReleaseReceiptError as exc:
         raise ContractError(str(exc)) from exc
+
+    # v3 moved four of the five identities off the receipt and onto the release entry
+    # it names (f015a38bde4e): bind through the entry, then check the same five below.
+    if receipt.get("schema_version") == _rr.SCHEMA_VERSION_V3:
+        receipt = _bind_v3_receipt_to_entry(receipt, activation_uid, run_uid)
 
     required = ("release_plan_uid", "release_entry_uid",
                 "release_activation_uid", "release_pipeline_run_uid",
@@ -8577,6 +8688,57 @@ def _load_and_bind_receipt(receipt_sha256: str, activation_uid: str,
                 f"receipt from another release does not close this one."
             )
     return receipt
+
+
+def _require_equal(field: str, expected, actual) -> None:
+    """One equality in a v3 closure binding. A mismatch, or a value the release entry
+    does not record, refuses naming the field (f015a38bde4e), so nothing closes."""
+    if expected in (None, "") or str(expected) != str(actual):
+        raise ContractError(
+            f"the v3 receipt does not bind to this release: {field} is {actual!r} but "
+            f"the release records {expected!r}. A closure binds to exactly one release; "
+            f"nothing was closed."
+        )
+
+
+def _bind_v3_receipt_to_entry(receipt: dict, activation_uid: str, run_uid: str) -> dict:
+    """A v3 receipt's five closure identities, derived from the release entry it names.
+
+    v3 carries only release_entry_uid of the five; the plan (shipped_release_plan),
+    activation, run and root live on that entry, beside its release_proof and
+    release_confirmation. The receipt must agree with the entry on version,
+    release_commit, zip_sha256 and content_sha256 (release_proof) and zip_sha256
+    (release_confirmation); the entry must name this closure's activation and run; and
+    the run's run_created must name this entry. Every check goes through
+    _require_equal. Returned in the v2 shape the rest of the closure consumes."""
+    entry_uid = str(receipt.get("release_entry_uid") or "")
+    entry = read_vault_entry(entry_uid) if entry_uid else None
+    if entry is None:
+        raise ContractError(
+            f"the v3 receipt names release entry {entry_uid or '(none)'}, which does not "
+            f"exist; a closure cannot bind to a release it cannot read")
+    fm = entry.get("frontmatter") or {}
+    proof = fm.get("release_proof") if isinstance(fm.get("release_proof"), dict) else {}
+    confirmation = (fm.get("release_confirmation")
+                    if isinstance(fm.get("release_confirmation"), dict) else {})
+    _require_equal("version", proof.get("version"), receipt.get("version"))
+    _require_equal("release_commit", proof.get("release_commit"), receipt.get("release_commit"))
+    _require_equal("zip_sha256", proof.get("zip_sha256"), receipt.get("zip_sha256"))
+    _require_equal("content_sha256", proof.get("content_sha256"), receipt.get("content_sha256"))
+    _require_equal("release_confirmation.zip_sha256", confirmation.get("zip_sha256"),
+                   receipt.get("zip_sha256"))
+    _require_equal("release_activation_uid", fm.get("release_activation_uid"), activation_uid)
+    _require_equal("release_pipeline_run_uid", fm.get("release_pipeline_run_uid"), run_uid)
+    run_entry = read_vault_entry(run_uid) or {}
+    created = next((ev for ev in read_events(run_folder_for(run_entry.get("frontmatter") or {}))
+                    if str(ev.get("event") or ev.get("type") or "") == "run_created"), {})
+    _require_equal("run_created.release_entry_uid",
+                   (created.get("data") or {}).get("release_entry_uid"), entry_uid)
+    return dict(receipt,
+                release_plan_uid=str(fm.get("shipped_release_plan") or ""),
+                release_activation_uid=str(fm.get("release_activation_uid") or ""),
+                release_pipeline_run_uid=str(fm.get("release_pipeline_run_uid") or ""),
+                activation_root_uid=str(fm.get("activation_root_uid") or ""))
 
 
 def _all_release_plan_entries() -> list:
@@ -8614,6 +8776,38 @@ def _closure_event_exists(run_folder, receipt_sha256: str) -> bool:
     return len(matches) == 1
 
 
+def _published_events_for_close(run_folder, receipt_sha256: str, *, v3: bool) -> list:
+    """The events the closure's published_event_verified step reads: the run folder's,
+    and, for a v3 receipt only, the bus's tropo.release.published events for this
+    receipt, one copy per id.
+
+    The v3 publisher emits the published event to the bus only (its run-journal
+    mirror is a stub), and v1.100.1's run holds only run_created (skeptic 181 B1), so a
+    run-folder-only read refuses every v3 close. The bus is read through the existing
+    reader, tropo-query-events.py's query_jsonl over this engine's VAULT_ROOT. An event
+    present in both places counts once (deduplicated by event id); two distinct
+    published events for one receipt are still two, and the one-event check refuses.
+    An unreadable bus refuses a v3 close by name rather than reading as no event
+    (f015a38bde4e).
+
+    A v2 receipt reads the run folder exactly as before: its published event is in
+    the run journal, so a v2 close never needed the bus reader, and a Studio that
+    carries none (the companions suite's fixture) still closes (Argus A195 evt 1455)."""
+    from lib import release_close_recognition as _rcr
+    events = list(read_events(run_folder))
+    if not v3:
+        return events
+    try:
+        bus = _rcr.bus_publications(receipt_sha256, vault_root=VAULT_ROOT,
+                                    tools_dir=Path(__file__).resolve().parent)
+    except Exception as exc:  # noqa: BLE001 -- named, then refused; never a silent miss
+        raise ContractError(
+            f"the event bus could not be read for the published event of receipt "
+            f"{receipt_sha256[:12]}: {type(exc).__name__}: {exc}") from exc
+    # One reader, one union rule (f015bdbc89e3): the replay's recognizer calls the same two.
+    return _rcr.union_by_id(events, bus)
+
+
 def action_close_release(activation_uid: str, actor: str, receipt_sha256: str,
                           transaction_id: str, dry_run: bool = False) -> dict:
     """AC8: close a release from its public receipt, recoverably.
@@ -8629,7 +8823,7 @@ def action_close_release(activation_uid: str, actor: str, receipt_sha256: str,
     a failed close — it is records that say a release closed cleanly when
     nobody verified the bytes it shipped.
     """
-    from lib import fan_in as _fan_in, release_closure as _closure
+    from lib import fan_in as _fan_in, release_closure as _closure, release_receipt as _rr
 
     activation, pr, run_folder, events, state = load_run(
         activation_uid, dry_run=dry_run, recovery=True)
@@ -8693,8 +8887,10 @@ def action_close_release(activation_uid: str, actor: str, receipt_sha256: str,
         # non-blocking (the stamp already succeeded; a failed emit is logged, and the
         # sweep backstop covers it). Both properties are what make it safe to call
         # per-record on a path that runs after a release is already public.
+        # The run's terminal is the pipeline-run capsule's `complete` (its enforced enum is
+        # active/paused/complete/cancelled; `done` is only a rollup name), f015bdbc89e3.
         for uid, terminal in ((plan_uid, "done"), (entry_uid, "done"),
-                              (root_uid, "archived"), (run_uid, "done"),
+                              (root_uid, "archived"), (run_uid, "complete"),
                               (activation_uid, "retired")):
             if _stamp_terminal_status(uid, terminal, actor):
                 closed.append(uid)
@@ -8731,7 +8927,11 @@ def action_close_release(activation_uid: str, actor: str, receipt_sha256: str,
         ("receipt_verified", lambda: bool(receipt), lambda: None),
         ("published_event_verified",
          lambda: bool(_closure.assert_one_published_event(
-             read_events(run_folder), receipt_sha256)), lambda: None),
+             _published_events_for_close(
+                 run_folder, receipt_sha256,
+                 v3=receipt.get("schema_version") == _rr.SCHEMA_VERSION_V3),
+             receipt_sha256)),
+         lambda: None),
         ("substrate_closed", _substrate_is_closed, _close_substrate),
         ("reservations_released", _every_member_free, lambda: None),
         ("closure_event_emitted",
@@ -8759,12 +8959,57 @@ def action_close_release(activation_uid: str, actor: str, receipt_sha256: str,
         perform()
         journal = _closure.record_step(VAULT_ROOT, journal, name, verify=verify)
 
+    completion = _reconcile_run_completion(run_uid, run_folder, receipt_sha256)
     runner_close = recognize_release_close(run_folder)
     if not runner_close["recognized"]:
         print("[WARN] " + runner_close["diagnostic"], file=sys.stderr)
     return {"run": run_uid, "closed": closed, "receipt_sha256": receipt_sha256,
             "transaction_id": transaction_id, "journal_state": journal.state,
-            "runner_close": runner_close}
+            "run_completion": completion, "runner_close": runner_close}
+
+
+def _reconcile_run_completion(run_uid: str, run_folder: Path, receipt_sha256: str) -> dict:
+    """The pipeline-run record agrees with its closure event: `status: complete` and
+    `completed_at` taken from that event's own timestamp (f015bdbc89e3).
+
+    Runs after the saga, so the closure event exists. Idempotent: a record already
+    complete with that completed_at is untouched. A record stamped `done` by an earlier
+    close (not in the capsule's enum) is moved to `complete`; this is how an idempotent
+    re-run of the same close reconciles a release closed before this fix, with no new
+    run event. Only the status and completed_at lines change; the closure event, the
+    actor and the journal are read, never written."""
+    closes = [ev for ev in read_events(run_folder)
+              if (ev.get("event") or ev.get("type")) == "tropo.release.closed"
+              and str((ev.get("data") or {}).get("receipt_sha256") or "") == receipt_sha256]
+    if len(closes) != 1:
+        return {"reconciled": False, "reason": f"{len(closes)} closure events for the receipt"}
+    completed_at = str(closes[0].get("ts") or closes[0].get("time") or "")
+    if not completed_at:
+        return {"reconciled": False, "reason": "the closure event carries no timestamp"}
+    entry = read_vault_entry(run_uid) or {}
+    fm, path = entry.get("frontmatter") or {}, entry.get("path")
+    if not path:
+        return {"reconciled": False, "reason": "no pipeline-run record"}
+    current = str(fm.get("status") or "").lower()
+    if current not in ("done", "complete"):
+        return {"reconciled": False, "reason": f"pipeline-run status {current!r} is not a close"}
+    if current == "complete" and str(fm.get("completed_at") or "") == completed_at:
+        return {"reconciled": True, "changed": False, "completed_at": completed_at}
+    text = Path(path).read_text(encoding="utf-8")
+    end = text.find("\n---", 3)
+    if not text.startswith("---") or end < 0:
+        return {"reconciled": False, "reason": "pipeline-run record has no front matter"}
+    head, tail = text[:end], text[end:]
+    head, n = re.subn(r"^status:[^\n]*$", "status: complete", head, count=1, flags=re.M)
+    if n != 1:
+        return {"reconciled": False, "reason": "pipeline-run record has no status line"}
+    line = f"completed_at: '{completed_at}'"
+    head, n = re.subn(r"^completed_at:[^\n]*$", line, head, count=1, flags=re.M)
+    if n == 0:
+        head += "\n" + line
+    Path(path).write_text(head + tail, encoding="utf-8")
+    return {"reconciled": True, "changed": True, "completed_at": completed_at,
+            "from_status": current}
 
 
 def _terminal_event_for_kind(events: list[dict]) -> dict | None:
@@ -10213,4 +10458,11 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        from lib import tool_run  # invocation telemetry, f015cb578f43 (exit unchanged)
+    except ImportError:  # no Studio lib/ beside this copy: run as before the wrap
+        tool_run = None
+    if tool_run:
+        tool_run.run(main, __file__)
+    else:
+        sys.exit(main())

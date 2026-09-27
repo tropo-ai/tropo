@@ -122,6 +122,39 @@ def _agent_slugs(studio: Path) -> set[str]:
     return {str(_frontmatter(path).get("agent") or "") for path in home.glob("*.md")}
 
 
+def _identity_coherence_fails(studio: Path) -> list[str]:
+    """The Studio's OWN validator check, run the way tropo-validate runs it.
+
+    ``check_agent_identity_coherence`` resolves each registry ``party_uid`` against the
+    current+archive index union, so this reads what a customer's
+    ``tropo-validate.py --customer`` reports for identity (task f01586e8cc5b). A probe
+    that cannot run is an error, never an empty list."""
+    probe = (
+        "import importlib.util, json, sys\n"
+        "from pathlib import Path\n"
+        "root = Path(sys.argv[1])\n"
+        "sys.path.insert(0, str(root / 'vault' / 'tools'))\n"
+        "spec = importlib.util.spec_from_file_location(\n"
+        "    'studio_validate', root / 'vault' / 'tools' / 'tropo-validate.py')\n"
+        "tv = importlib.util.module_from_spec(spec)\n"
+        "sys.argv = ['tropo-validate.py']\n"
+        "spec.loader.exec_module(tv)\n"
+        "uids = {row.get('uid') for row in tv._index_union(root)\n"
+        "        if isinstance(row.get('uid'), str) and tv.UID_RE.match(row['uid'])}\n"
+        "findings, checked, _ = tv.check_agent_identity_coherence(root, uids)\n"
+        "print(json.dumps({'checked': checked,\n"
+        "                  'fails': [f for f in findings if f.lstrip().startswith('[FAIL]')]}))\n"
+    )
+    proc = subprocess.run([sys.executable, "-c", probe, str(studio)], cwd=str(studio),
+                          capture_output=True, text=True, timeout=300)
+    if proc.returncode != 0:
+        raise AssertionError(f"identity-coherence probe could not run: {proc.stderr[-1200:]}")
+    result = json.loads(proc.stdout.strip().splitlines()[-1])
+    if not result["checked"]:
+        raise AssertionError("identity-coherence probe checked no agent: nothing was measured")
+    return result["fails"]
+
+
 def _package_identity_violations(template_root: Path) -> list[str]:
     violations: list[str] = []
     token = re.compile(r"\b[0-9a-f]{8}(?:[0-9a-f]{4})?\b")
@@ -1144,6 +1177,46 @@ class BuiltW6Package(unittest.TestCase):
         self.assertEqual(len(offers), 1)
         self.assertEqual(offers[0]["source_uid"], po_party)
         self.assertEqual(offers[0]["subject"], founder)
+
+    def test_documented_setup_leaves_po_identity_coherent(self) -> None:
+        """First-use walk 007 (f01586e8cc5b): step 0b's documented setup, the index
+        rebuild then `--po`, must end with the validator's identity check passing. Before
+        the cure, Po's party read as a phantom: genesis wrote it after the index was
+        built and never indexed it, and the check resolves parties through the index.
+
+        Three states in one test. The shipped tool passes. The same setup with the
+        tool's refresh suppressed, in THIS fixture's copy only, reproduces the phantom.
+        The same incremental writer run for that one uid restores the pass."""
+        good = self.fixture_studio("coherent-after-setup", po_fixture=False)
+        self.first_boot(good)
+        proc = subprocess.run(self.genesis_command(good, "--po"), cwd=str(good),
+                              capture_output=True, text=True, timeout=300)
+        self.assertEqual(proc.returncode, 0, proc.stderr[-1200:])
+        payload = json.loads(proc.stdout)
+        party = payload["companions"]["po"]["party_uid"]
+        self.assertEqual(payload["index_refresh"].get(party), "indexed", payload["index_refresh"])
+        self.assertEqual(_identity_coherence_fails(good), [])
+
+        stale = self.fixture_studio("stale-without-refresh", po_fixture=False)
+        tool = stale / "vault" / "tools" / "tropo-genesis-companions.py"
+        text = tool.read_text(encoding="utf-8")
+        anchor = "    index_refresh = _refresh_index(root, ["
+        self.assertEqual(text.count(anchor), 1, "the suppression control must apply exactly once")
+        tool.write_text(text.replace(anchor, "    index_refresh = (lambda *_: {})(root, ["),
+                        encoding="utf-8")
+        self.first_boot(stale)
+        proc = subprocess.run(self.genesis_command(stale, "--po"), cwd=str(stale),
+                              capture_output=True, text=True, timeout=300)
+        self.assertEqual(proc.returncode, 0, proc.stderr[-1200:])
+        stale_party = json.loads(proc.stdout)["companions"]["po"]["party_uid"]
+        fails = _identity_coherence_fails(stale)
+        self.assertTrue(any(stale_party in f and "phantom" in f for f in fails), fails)
+
+        subprocess.run(
+            [sys.executable, str(stale / "vault" / "tools" / "tropo-rebuild-index.py"),
+             "--only", stale_party, "--apply", "--vault-path", "."],
+            cwd=str(stale), check=True, capture_output=True, text=True, timeout=300)
+        self.assertEqual(_identity_coherence_fails(stale), [])
 
     def test_accept_cal_alone_is_owned_by_the_founder_and_born_on_the_bus(self) -> None:
         """D3: --accept cal materialises Cal only, owned by the founder

@@ -1,0 +1,487 @@
+======================================================================
+tropo-validate.py — vault structural validator
+Vault root: <surrogate>
+======================================================================
+
+--- UID Consistency ---
+[PASS] 13 vault UIDs verified
+
+--- Origin-Marked Content Classification (W5; WARN-safe) ---
+[PASS] 0 origin-marked record(s) checked — all carry content_class
+
+--- UID-Reference Fields Are Strings (d3a58cdf; int refs in children/member_of/etc → WARN) ---
+[PASS] 13 vault entries checked — all UID-reference fields are string-typed
+
+--- UID Collision + Int-Shape Check (f9751636; int-uid=WARN→ERROR ratchet; index-dup=WARN) ---
+[FAIL] uid-collision check CRASHED: REFUSAL: UID collision union requires <surrogate>/vault/00-archive-index.jsonl
+
+--- Index Union Integrity (CURRENT + ARCHIVE; row resolution + UID uniqueness are ERROR invariants) ---
+[ERROR] 1 rows checked across current + archive union; 1 integrity violation(s)
+  [ERROR] INDEX-UNION (current + archive): required surface 00-archive-index.jsonl is missing
+
+--- Live Template + Body Shape (CURRENT surface only; archived history explicitly excluded) ---
+[PASS] 0 current template-governed entries checked — archived/superseded entries excluded
+
+--- Identity Minting Chokepoint (796d9330/ADR-050; WARN now, ERROR ratchet after first clean pass) ---
+[PASS] 0 vault/tools/*.py script(s) checked — no raw token_hex(4) bypass
+
+--- Orphan Detection (UID coverage in governed dirs) ---
+[PASS] All governed files have uid: in frontmatter
+
+--- AGENTS.md Coverage ---
+[FAIL] vault/AGENTS.md — missing
+[FAIL] channels/AGENTS.md — missing
+[FAIL] agents/AGENTS.md — missing
+[FAIL] context/AGENTS.md — missing
+[FAIL] operating-agreement/AGENTS.md — missing
+
+--- UID Cross-References (v1.33.0 Stream H §3.1; pattern-scan; supersedes legacy check_cross_refs) ---
+[FAIL] 1 unresolved UID cross-references across 1 vault entries
+  [FAIL] vault/files/aaaa0001.md — field `member_of[0]` references dead0000 (not in index)
+
+--- Agent Identity Coherence (party_uid = single canonical messaging identity) ---
+[PASS] 0 messaging agents — party_uid coherence OK (0 establishment-grace warning(s))
+  [INFO] .tropo-studio/registries/agent-registry.yaml — not found; SKIP identity-coherence check
+
+--- Agent Identity Unified (AC1; agent.capsule v2.0; one-entry-per-slug; ERROR) ---
+[PASS] 0 agent slug(s) — identity unified (one vault/agents/ entry each; tombstones resolve)
+  [INFO] vault/00-index.sqlite absent — SKIP check_agent_identity_unified
+
+--- Token Budget Per Class (S3; v1.69; WARN; ERROR ratchet v1.70) ---
+[PASS] token budget table absent — SKIP (measure script populates)
+  [INFO] token-budget-table.yaml absent — SKIP check_token_budget_per_class (run the S3 measure script to generate the table: vault/tools/s3-measure-token-budget.py --output agents/dev-pipeline/activations/b7649a1c/token-budget-table.yaml)
+
+--- Version Consistency (v1.33.0 Stream H §3.2; substrate-honesty) ---
+[INFO] .tropo/version.md — not found; SKIP version-consistency check
+
+--- Self-Healing Drift Detection (v1.15.4; primitive db0fd9b1) ---
+[PASS] 1 substrate-class kernel files — no recent edits without open activation reference
+
+--- KB-Article Typing (v1.18.0 Stream A; capsule 4cb20382) ---
+[PASS] 0 kb-articles in .tropo/kb/ verified typed
+
+--- Governance-Contract Typing (v1.20.0 Stream A; capsule 7901662b) ---
+[PASS] 0 governance-contract instances in vault/files/ verified well-formed
+
+--- Release Documentation Deliverables (v1.27.0 Stream C) ---
+[PASS] 0 active release(s) have full documentation deliverables (hub Change Log + RELEASE-NOTES + channels/releases.md)
+
+--- Memory Typing (Engine Phase 1 reconciliation + v1.6 reinforcement fields; capsule a5b3c891 v1.6) ---
+[PASS] 0 memory entries verified well-formed per memory.capsule v1.6
+
+--- Article Source Required Fields (v1.49.0.2; c5a7e391 §13.3 P1 — slug + published_at) ---
+[PASS] 0 subtype:article entries verified — all have slug + published_at
+
+--- Ship-Artifact Required Fields (v1.49.0.2; c5a7e391 §13.3 P2 — kind + target + canonical_source + parent) ---
+[PASS] 0 ship-artifact wrappers verified — all have kind + target + canonical_source + parent
+
+--- publish.pipeline.md Schema (v1.49.0; capsule 7e3a91c8 §3) ---
+[PASS] 0 publish.pipeline.md definitions verified per publish.pipeline.capsule v1.0 §3
+
+--- publish.pipeline Target Module Presence (v1.49.0; capsule 7e3a91c8 §5) ---
+[PASS] 0 publish.pipeline.md target modules verified present at .tropo/scripts/publish_targets/
+
+--- ADR-028 Generation Monotonicity (v1.22.0.3 scan-time; capsule 4e8b21f0 §4 Rule 2) ---
+[PASS] 0 agent chains verified monotonic (ADR-028 substrate enforcement)
+
+--- Activation Stale-Sweep (v1.22.0 Stream 4; capsule 4e8b21f0 §2 stale_threshold_hours) ---
+[PASS] 0 active activations checked; 0 past stale threshold
+
+--- Pipeline Root Terminal Closure (pipeline.capsule v3.4 Rule 12; dev-spec c392d833) ---
+[PASS] 0 activation root(s) checked; 0 shipped/completed cycle left state:active (Rule 12 terminal-closure holds; weld = run_close_out_hook on build-release ship path, backstop = tropo-sweep-stale-roots.py)
+
+--- Activation Typing (v1.21.0 Stream 5; capsule 4e8b21f0) ---
+[PASS] 0 activation entries in vault/files/ verified well-formed (ADR-016 + ADR-028 substrate invariants hold)
+
+--- Charter Conformance (v1.37.0 Stream A; capsule 8f3c9e1a) ---
+[PASS] 0 charter(s) verified well-formed (WARN-severity at v1.37.0 honor-system; ERROR ratchet planned for v2.0.0 public ship per Q2 Option B Mike-A69 lock)
+
+--- Cascade Spec Validity (v1.35.0; spec d2f8c194 §11.4) ---
+[PASS] 0 pipeline cascade_spec(s) verified well-formed (WARN-severity at v1.35.0 honor-system; ERROR ratchet planned for v1.36.0+)
+
+--- Pipeline Activation Provenance (v1.35.0 §Rule 10; spec d2f8c194 §4.11) ---
+[PASS] 0 pipeline-class activation(s) verified authored by pipeline-activate.py (WARN-severity at v1.35.0 honor-system; mechanical-fail at v1.36.0+)
+
+--- Step Verifier Distinct From Owner When Overridden (v1.46.0; pipeline.capsule v3.0 §Check 17) ---
+[PASS] 0 v3.0-shaped step entries with explicit verifier override verified distinct from owner
+
+--- Step Depends-On Acyclic (v1.46.0; pipeline.capsule v3.0 §Check 18) ---
+[PASS] 0 v3.0-shaped step entries with depends_on_steps verified acyclic
+
+--- VC:true Gate Steps Have verification_command (v1.66 S1; pipeline.capsule v3.3 §Check 20; ERROR ratchet live) ---
+[PASS] 0 vc:true gate steps verified to have a verdict source (verification_command / approval-required / human: / aggregate:)
+
+--- Loop Maintenance-Registry Fields (loop.capsule v1.3 §7 Check 8; ERROR ratchet — S11 hook landed) ---
+[PASS] 0 registry-dispatched loop(s) verified — consent_mode/runner present, last_run date-or-bare-null, last_run_cost null-honest
+
+--- v1.66 S5 cascade_disposition (e26935da; done v1.66+ dev-spec + empty triggers -> WARN) ---
+[PASS] 0 done dev-spec(s) checked — all have cascade_disposition or are pre-S5 grandfathered
+
+--- Pipeline-Run Has run.jsonl (v1.46.0; pipeline-run.capsule v2.0 §Check 13) ---
+[PASS] 0 pipeline-run / pipeline-class activation entries verified with run.jsonl at declared run_folder
+
+--- Step Completion Has Verification (v1.46.0; pipeline-run.capsule v2.0 §Check 14) ---
+[PASS] 0 v2.0-shape pipeline-runs verified — every step_completed has matching verification_receipt:verdict:pass (or step is verification-class)
+
+--- External-Artifact Typing (v1.25.0 Stream E; capsule eedd7034) ---
+[PASS] 0 external-artifact entries verified well-formed per external-artifact.capsule v1.0
+
+--- Sidecar↔Source Pairing (v1.25.0 Stream E; spec 2b49ba79) ---
+[PASS] 0 sidecars verified paired with their source files (forward + reverse)
+
+--- UID Stability Across Tier (v1.25.0 Stream E; spec 2b49ba79) ---
+[PASS] 0 sidecars verified UID-stable with their vault projections (Tier 1/Tier 2 path-by-governance enforced)
+
+--- Extraction-Scope Values (v1.25.0 Stream E EXTENSION; spec 2b49ba79) ---
+[PASS] 0 entries with extraction_scope verified in allowed enum; external reserved for external-artifact type
+
+--- Working-Copy Schema (v1.26.0 Stream D; spec 5a89297a §3.10 check 1) ---
+[PASS] 0 type:working-copy entries verified against required schema + enums
+
+--- Working-Copy Lineage (v1.26.0 Stream D; spec 5a89297a §3.10 check 2) ---
+[PASS] 0 working-copies verified to chain to type:external-artifact projections
+
+--- Working-Copy Sidecar-Equivalence (Invariant #8; spec 5a89297a §3.10 check 3) ---
+[PASS] 0 working-copies verified — projection UID = sidecar UID (Invariant #8 holds)
+
+--- Index Union Completeness (6c538b6a AC1 — every on-disk governed file has a row) ---
+[WARN] 13 governed files checked; 12 absent from the union
+  [WARN] vault/files/bbbb0000.md — uid='bbbb0000' is on disk but absent from the current+archive index union. Every consumer that asks "what exists?" reads the union, so this entry is invisible to all of them. Cure: python3 vault/tools/tropo-rebuild-index.py --only bbbb0000
+  [WARN] vault/files/bbbb0001.md — uid='bbbb0001' is on disk but absent from the current+archive index union. Every consumer that asks "what exists?" reads the union, so this entry is invisible to all of them. Cure: python3 vault/tools/tropo-rebuild-index.py --only bbbb0001
+  [WARN] vault/files/bbbb0002.md — uid='bbbb0002' is on disk but absent from the current+archive index union. Every consumer that asks "what exists?" reads the union, so this entry is invisible to all of them. Cure: python3 vault/tools/tropo-rebuild-index.py --only bbbb0002
+  [WARN] vault/files/bbbb0003.md — uid='bbbb0003' is on disk but absent from the current+archive index union. Every consumer that asks "what exists?" reads the union, so this entry is invisible to all of them. Cure: python3 vault/tools/tropo-rebuild-index.py --only bbbb0003
+  [WARN] vault/files/bbbb0004.md — uid='bbbb0004' is on disk but absent from the current+archive index union. Every consumer that asks "what exists?" reads the union, so this entry is invisible to all of them. Cure: python3 vault/tools/tropo-rebuild-index.py --only bbbb0004
+  [WARN] vault/files/bbbb0005.md — uid='bbbb0005' is on disk but absent from the current+archive index union. Every consumer that asks "what exists?" reads the union, so this entry is invisible to all of them. Cure: python3 vault/tools/tropo-rebuild-index.py --only bbbb0005
+  [WARN] vault/files/bbbb0006.md — uid='bbbb0006' is on disk but absent from the current+archive index union. Every consumer that asks "what exists?" reads the union, so this entry is invisible to all of them. Cure: python3 vault/tools/tropo-rebuild-index.py --only bbbb0006
+  [WARN] vault/files/bbbb0007.md — uid='bbbb0007' is on disk but absent from the current+archive index union. Every consumer that asks "what exists?" reads the union, so this entry is invisible to all of them. Cure: python3 vault/tools/tropo-rebuild-index.py --only bbbb0007
+  [WARN] vault/files/bbbb0008.md — uid='bbbb0008' is on disk but absent from the current+archive index union. Every consumer that asks "what exists?" reads the union, so this entry is invisible to all of them. Cure: python3 vault/tools/tropo-rebuild-index.py --only bbbb0008
+  [WARN] vault/files/bbbb0009.md — uid='bbbb0009' is on disk but absent from the current+archive index union. Every consumer that asks "what exists?" reads the union, so this entry is invisible to all of them. Cure: python3 vault/tools/tropo-rebuild-index.py --only bbbb0009
+  ... and 2 more
+
+--- Index Row Freshness (6c538b6a AC2 — row identity agrees with frontmatter) ---
+[WARN] 1 rows checked; 1 stale against their file
+  [WARN] vault/files/aaaa0001.md — index row is stale: row title 't' but frontmatter says 'one'. Cure: python3 vault/tools/tropo-rebuild-index.py --only aaaa0001
+
+--- Working-Copy Index-Sync (closes fa026415 family; spec 5a89297a §3.10 check 4) ---
+[PASS] 0 working-copies present in vault/00-index.jsonl (inline sync honored)
+
+--- Working-Copy Uniqueness (one-per-projection; spec 5a89297a §3.10 check 5) ---
+[PASS] 0 projections verified at most one active working-copy each (capsule rule 2)
+
+--- Docx-Template Schema (v1.28.0 Stream D; spec 5a89297a §3.10 check 2 extended) ---
+[PASS] 0 type:docx-template entries verified against required schema + slug regex + binary-path resolves
+
+--- Docx-Template Slug Uniqueness (v1.28.0 Stream D; docx-template capsule Rule 2) ---
+[PASS] 0 active slugs verified unique across docx-template entries
+
+--- Original-Styles Structure (v1.28.0 Stream D; spec 5a89297a §3.10 check 7 NEW) ---
+[PASS] 0 type:external-artifact entries with original_styles: verified against §3.4 schema
+
+--- Folder-Mirror Integrity (v1.28.0 Stream D; spec 5a89297a §3.10 check 8 NEW; closes sa.skeptic-008 P0-2) ---
+[PASS] 0 type:project folder-mirror entries verified — sanctioned dual-residence pattern integrity holds
+
+--- Projection Index-Sync (v1.28.0 Stream D; spec 5a89297a §3.10 check 4 v0.5.1 widening) ---
+[PASS] 0 type:external-artifact projections present in vault/00-index.jsonl (inline sync honored)
+
+--- Folder-Mirror Index-Sync (v1.28.0 Stream D; spec 5a89297a §3.10 check 4 v0.5 widening) ---
+[PASS] 0 type:project folder-mirrors present in vault/00-index.jsonl (inline sync honored)
+
+--- Blocked-Task Parity (v1.5 inbox 656c26d0; re-pointed 66b6f3e8, was 00-integrity.json) ---
+[INFO] vault/00-index.sqlite — not present (skip blocked-task parity check)
+
+--- Compact-Continue Trigger Copy (d5f8fe55 §1/§7; ERROR) ---
+[FAIL] 0 surface(s) checked; 1 trigger defect(s) detected
+  [FAIL] Compact-Continue trigger contract unreadable: vault/tools/tropo-compact-continue.py not found
+
+--- Ship Python Interpreter Floor (PEP-604 vs py3.9 Studios; ERROR) ---
+[PASS] 0 ship-scoped tool(s) run on the oldest supported interpreter
+
+--- Release-Event Writer Floor (v1.91 S2 AC2; spec 3fb41c99; ERROR) ---
+[PASS] 0 declared release event(s) all have writer references
+[UNKNOWN] release-event writer check cannot load the declared vocabulary: [Errno 2] No such file or directory: '<surrogate>/vault/tools/lib/release_events.py'
+
+--- Boot-Derivation Freshness (Check 34; spec 5e12ab9c; ERROR) ---
+[PASS] No active boot-derivation artifacts found to verify
+
+--- Po Map Render Freshness (Check 37; spec f01564310146 AC5; ERROR) ---
+[PASS] no rendered map yet — nothing to check
+
+--- Spec Coverage Pairing (Check 33; dev-spec AC <-> test-spec behavior; ERROR) ---
+[PASS] 0 test-spec(s) verified — all ACs from triggered dev-specs covered
+
+--- Agent Emit Axis Check (Check 31; must use party UID; ERROR) ---
+[PASS] 0 event(s) checked — zero going-forward emits from root UID
+
+--- Completion Recording Enforcement (Check 32; terminal state needs event; ERROR) ---
+[PASS] 0 terminal work-item(s) verified — completion events present or grandfathered
+
+--- Identity Reference Resolution (Check 35; unified card refs; ERROR) ---
+[PASS] 0 unified agent card(s) verified — all UID refs resolve
+
+--- Node Private-by-Construction Backstop (node.capsule §9; ERROR) ---
+[PASS] 0 public projection artifact(s) scanned — ZERO private nodes leaked
+
+--- Navigation Block Render Safety (v1.X; HUMAN-NAVIGATION 57a9c11f + core.capsule v1.2 §Check 9 NEW) ---
+[PASS] 0 vault/files/*.md verified — `title:` present and Navigation block rendered
+
+--- Nav-Block Git Filter Installed (dev-spec 6ec30708 AC5; I5 dd16c90c, Option A NEW) ---
+[SKIP] no .git/ at this vault root — nothing to install the filter into yet (pre-Git-Beat-1).
+
+--- Duplicate Top-Level YAML Keys (v1.29.0 Stream A; spec 81555e45 v0.4 §3.2 NEW) ---
+[FAIL] 13 files checked; 12 with duplicate top-level YAML keys
+  [FAIL] vault/files/bbbb0000.md — duplicate top-level YAML key(s): title (2x); recovery: python3 vault/tools/34fb726c.py --apply
+  [FAIL] vault/files/bbbb0001.md — duplicate top-level YAML key(s): title (2x); recovery: python3 vault/tools/34fb726c.py --apply
+  [FAIL] vault/files/bbbb0002.md — duplicate top-level YAML key(s): title (2x); recovery: python3 vault/tools/34fb726c.py --apply
+  [FAIL] vault/files/bbbb0003.md — duplicate top-level YAML key(s): title (2x); recovery: python3 vault/tools/34fb726c.py --apply
+  [FAIL] vault/files/bbbb0004.md — duplicate top-level YAML key(s): title (2x); recovery: python3 vault/tools/34fb726c.py --apply
+  [FAIL] vault/files/bbbb0005.md — duplicate top-level YAML key(s): title (2x); recovery: python3 vault/tools/34fb726c.py --apply
+  [FAIL] vault/files/bbbb0006.md — duplicate top-level YAML key(s): title (2x); recovery: python3 vault/tools/34fb726c.py --apply
+  [FAIL] vault/files/bbbb0007.md — duplicate top-level YAML key(s): title (2x); recovery: python3 vault/tools/34fb726c.py --apply
+  [FAIL] vault/files/bbbb0008.md — duplicate top-level YAML key(s): title (2x); recovery: python3 vault/tools/34fb726c.py --apply
+  [FAIL] vault/files/bbbb0009.md — duplicate top-level YAML key(s): title (2x); recovery: python3 vault/tools/34fb726c.py --apply
+  ... and 2 more
+
+--- Ship-Artifact Target Field (v1.42.0 Stream B; ship-artifact.capsule v1.3 §Validation Checks Check 24 NEW) ---
+[PASS] 0 type:ship-artifact entries verified — target field shape + enum valid (or absent = implicit [release])
+
+--- Ship Verdict Coherence (B-1 91d951f4; ship-artifact v1.5 Check 30 + core v2.2 Check 14; WARN) ---
+[PASS] 0 ship-artifact(s) + shadow designation(s) verified — every path carries a ruled verdict
+
+--- Article State Machine Invariants (v1.48.0 Stream A; ship-artifact.capsule v1.4 Check 25 NEW; WARN at v1.4 / ERROR ratchet at v1.5) ---
+[PASS] 0 subtype:article entries verified — editorial state machine clean
+
+--- Wrapper-Article Editorial Lock (v1.48.0 Stream A; ship-artifact.capsule v1.4 Check 26 NEW; WARN at v1.4 / ERROR ratchet at v1.5) ---
+[PASS] 0 ship-artifact wrappers with article sources verified — editorial-lock composition clean
+
+--- Publication State Pipeline-Write Discipline (v1.48.0 Stream A; ship-artifact.capsule v1.4 Check 27 NEW; WARN at v1.4 / ERROR ratchet at v1.5) ---
+[PASS] 0 ship-artifact entries with publication_state field verified — shape + enum valid
+
+--- Publication State Target Coherence (v1.48.0 Stream A; ship-artifact.capsule v1.4 Check 28 NEW; WARN at v1.4) ---
+[PASS] 0 ship-artifact entries with publication_state verified — keys ⊆ target array
+
+--- External-Work Gitignore (v1.48.0 Stream A; ship-artifact.capsule v1.4 Check 29 NEW; WARN at v1.4) ---
+[WARN] external-work/ gitignore audit: 1 defect(s)
+[WARN] argo-os/external-work/ not declared in .gitignore (checked ['<surrogate>/.gitignore', '<surrogate-parent>/.gitignore']); staging surface should not be tracked in git (per capsule v1.4 Check 29 + §External-Work Staging Architecture)
+
+--- dev-spec.capsule v1.0 §Validation Checks (v1.51 Phase A; 9 checks; WARN at v1.0 / ERROR ratchet at v1.51.1) ---
+[PASS] 0 dev-spec entries verified clean — 9-check family green
+
+--- doc-spec.capsule v1.0 §Validation Checks (v1.51 Phase B; 13 checks; WARN at v1.0 / ERROR ratchet v1.51.1+) ---
+[PASS] 0 doc-spec entries verified clean — 13-check family green
+
+--- test-spec.capsule v1.2 §Validation Checks (bounded legacy WARN / v1.2+ ERROR) ---
+[PASS] 0 test-spec entries verified clean — 14-check family green
+
+--- v1.14 schema split §Validation Checks (project.capsule v2.5 Checks 10-11; 2 checks; WARN at v1.51 / ERROR ratchet v1.52+) ---
+[PASS] 13 migrated entries verified clean — subsystem_hub schema-split discipline green
+
+--- numeric-folder-prefix.capsule v1.0 §Validation Checks (v1.52 P-lane P3; 4 checks; WARN at v1.0 / ERROR ratchet v1.1) ---
+[PASS] 0 numeric-prefix folders verified clean — 4-check family green
+
+--- Event Log Integrity Checks 1-10 (v1.55 Stream A.8; WARN / ERROR ratchet v1.56) ---
+[INFO] vault/events/00-events.jsonl not present — skipping (no events yet)
+
+--- Typed-Finding Tally Gauntlet (Engine Phase 1; severity drives tally) ---
+[PASS] 4 planted findings — mis-prefixed ERROR/WARN + prefixless INFO tally and render from typed severity
+
+--- V1 Canonical Reference Shape (v1.54; WARN ratchet / ERROR v1.55) ---
+[PASS] 13 vault entries checked — canonical references well-formed
+
+--- Spec LOCK-signoff Required Fields (v1.53 Lane E E3; ERROR ratchet) ---
+[PASS] 0 locked *-spec entries verified — required fields complete at LOCK
+
+--- Preservation Discipline: engine direct-vault-unlink audit (ERROR) ---
+[PASS] 0 engine scripts checked — no direct vault/files/ unlink calls
+
+--- Cycle 4 publish-pipeline: kb-content slug collision audit (ERROR) ---
+[PASS] 0 kb-content files checked — no slug collisions
+
+--- channel_render_safety (v1.57 Stream B.5; WARN / ERROR ratchet v1.58) ---
+[INFO] No channels with rendered_from_events:true found — skipping
+
+--- vault/actions/ action.capsule checks (v1.60 Lane A-migrate; WARN) ---
+[INFO] vault/actions/ not present or empty — skipping
+
+--- release.capsule required_at_activation + required_at_ship field checks (v1.59 Lane B A1; WARN / ERROR ratchet v1.60) ---
+[INFO] No release entries found — skipping
+
+--- release.capsule Rule 10a: the selected instruments' receipts over the frozen package (F1 step 7) ---
+[INFO] No fan-in-era release entries found — skipping
+
+--- Lane V Layer 3 meta-validator (v1.58 M.1; schema-to-implementation coherence; WARN / ERROR ratchet v1.59) ---
+[INFO] No onboarded capsules found — skipping Layer 3
+
+--- check_pruning_contract (core v1.7; shared writer/validator/check-one rules) ---
+[INFO] No pruning blocks in eligible governed Markdown — silent PASS
+
+--- check_tool_telemetry_declared_refs (f01504196f3c; WARN) ---
+[WARN] 3 of 4 declared producer reference(s) do not resolve
+  [WARN] producers.pilot: vault/tools/tropo-build-release.py — absent
+  [WARN] producers.pilot: vault/tools/tropo-publish-release.py — absent
+  [WARN] producers.segment_floor: None — vault/tools is not present, so uid-shaped declarations cannot be resolved here
+
+--- tool.capsule v1.7 §4 Validation Checks (v1.56 Lane E + v1.64 tool-discovery; WARN / ERROR ratchet at v1.65) ---
+[INFO] vault/tools/ not present or empty — skipping
+
+--- fleet_ops_schedule declared on chief-of-staff Tier 3 (v1.61 Lane F; WARN → ERROR at v1.62) ---
+[INFO] No chief-of-staff Tier 3 boot extensions found — skipping
+
+--- v1.62 AC2: --verification-data-stdin removed from pipeline-runtime (WARN) ---
+[INFO] pipeline-runtime 9e7003b1.py not found; skipping AC2 check
+
+--- v1.62 AC7: v1.60/v1.61 cascade cleanup (WARN) ---
+  [WARN] waiver 62f1ac90 not found in vault/files/
+
+--- v1.62 AC8: self-dogfood gate (Rule 17 in release.capsule b19e8d43) (WARN) ---
+[WARN] check_v162_self_dogfood: release.capsule (b19e8d43) not found at vault/capsules/tropo-release.capsule.md
+
+--- c4512bdc Piece 1 inline fixtures (list/dict/malformed/state-alias/case-fold) ---
+[PASS] 18 fixture assertions pass — alias-map loader + three-way classify verified
+
+--- R1 checks-fail-loud regression (v1.69; no swallow-own-crash in execution handlers) ---
+[PASS] 1 assertion(s) pass — zero execution handlers swallow crashes as WARN
+
+--- AC5 curator-dispatch fixtures (agent-activation.playbook v2.17 §2.5) ---
+[PASS] 8 fixture assertion(s) — healthy-lineage boot dispatches none; migrate/F5/citation paths still dispatch
+
+--- Check-21: no bare query-events --party drain in boot/listen flows (dabe7c64 §S2.5; ERROR) ---
+[PASS] 0 boot-path file(s) scanned — no narrow event drain detected
+
+--- Enforced-Enum Coverage (v1.89 271d28d7 AC2; anti-vacuous; ERROR) ---
+[PASS] 0 declared type(s) — compliance check examined its corpus
+
+--- Enforced-Enum Compliance (v1.72 Move 7; three-way PASS/WARN/ERROR) ---
+[INFO] 0 entries checked; 0 ERROR (drift); 0 WARN (aliases)
+[WARN] No type capsules with enforced_enums found — check skipped
+
+--- Enforced-Enum Coherence (v1.65 enforce-first; addc4490 v0.5; backtick-colon anchor; WARN) ---
+[PASS] 0 enforced_enums field(s) checked — block matches canonical prose line
+
+--- meta_status_rollup inline fixtures (3783a7cb Piece B; loader-first; 6 assertions) ---
+[PASS] 6 fixture assertions pass — meta_status_rollup loader verified
+
+--- meta_status M1/M2 (3783a7cb Piece E; capsule-driven rollup coverage + ELSE-leak; WARN) ---
+[PASS] meta_status M1/M2: no coverage gaps + no unresolved entries (or no rollups declared yet)
+
+--- Principal-Class Present (d996b941 L0a; every active type:principal carries principal_class; WARN) ---
+[PASS] 0 active principal(s) — all carry valid principal_class
+
+--- Principal Slug Uniqueness (d996b941 L0b; no two active principals share slug/alias; WARN) ---
+[PASS] 0 active principal(s) — all slugs/aliases unique
+
+--- Task Approver Distinct From Executor (d996b941 L1; task.capsule v4.3 Check 22; WARN) ---
+[PASS] 0 approval_required+closed+done task(s) checked — all have independent approver
+
+--- Inbox Transition Protocol (v1.68 S2; 344607e4; HARD=terminal ERROR post-drain; SOFT=active-work WARN) ---
+[PASS] 0 inbox members checked — no transition violations
+
+--- Loop Primitive checks (v1.71 S1; ERROR) ---
+[WARN] 0 loop items checked; 1 finding(s), 0 defect(s)
+  [WARN] <global> — no active gardener-body-judge loop; production pruning stamps remain fail-closed
+
+--- Undispositioned-Stale Backlog (ADR-047 C2; dev-spec 8dce9aec; ERROR ratchet v1.75; E5 grandfather) ---
+[PASS] 0 owned work-item(s) checked — no post-2026-06-28 undispositioned-stale (>45 days)
+
+--- Archived/Superseded Forward-Pointer Invariant (ADR-047 C3; dev-spec 8dce9aec; ERROR ratchet v1.75; E4 grandfather) ---
+[PASS] 0 archived/superseded entry(ies) checked — all have resolvable forward-pointer
+
+--- One Home — No Two-Homes Invariant (ADR-045; ERROR since v1.76 (e8d49d3a) migration complete) ---
+[PASS] 13 entries checked — zero two-home duplicates (ADR-045 One Home)
+
+--- Calls: Pointer Resolution (release smoke-test; PC-1 class; WARN on dead targets) ---
+[INFO] No calls: entries found in index — skipping
+
+--- Entrypoint Pointer Resolution (v1.80 S5b; package.json scripts + skill/playbook steps; PC-1 extended; ERROR on dead) ---
+[INFO] No entrypoint script commands found — skipping
+
+--- Agent-Memory Surface Bound Gate (v1.79 S1; >15 §Top-of-Mind = ERROR; >16KB WARN; >32KB ERROR) ---
+[INFO] No v3 agent-memory surfaces found — skipping
+
+--- Pinned cutover evidence (f015007cf0c6; every emit verifies these bytes; drift stops the bus) ---
+[INFO] no event cutover marker in this Studio; no record is pinned
+
+--- Records with no state (f0154d5d9753; read as not-archived by lib/open_work; WARN-only, never a gate) ---
+[WARN] 13 of 13 governed records carry no state (a filing gap, watched so it can shrink; commonest: note 13)
+
+--- Agent-Memory Bound Gauntlet (v1.79 S1; inline plant — gate must fire on over-bound surface) ---
+[PASS] 5 fixture assertion(s) — memory-bound gate fires on 16-entry surface, passes on 14-entry; size gates fire correctly
+
+--- Boot-Budget Tally Gate (v1.79 S5; most-recent agent-activation run; WARN if >10min or incomplete) ---
+[INFO] No agent-activation runs found — skipping
+
+--- Boot-Budget Tally Gauntlet (v1.79 S5; inline plant — gate must fire on slow/incomplete run) ---
+[PASS] 4 fixture assertion(s) — boot-budget gate fires on >10min run and incomplete run; bare-date timestamps degrade gracefully
+
+--- Vault Capsule Types (943bb220/ADR-051 Fork 1; vault manifest + vault-entity rename) ---
+[PASS] 0 vault/vault-entity instance(s) checked — 0 violations
+
+--- Vault-Manifest Governed-Write Gate (409ef1cc/ADR-051 Fork 2; compose.lock cross-validation) ---
+[PASS] 0 compose.lock vault-mount record(s) checked — 0 violations
+
+--- Cross-Vault member_of Primitive (4275b01c/ADR-051; per-vault D7 + up-lattice boundary) ---
+[PASS] 0 work-item(s) checked — 0 D7-per-vault / illegal-edge violations
+  [INFO] D7-per-vault check SUSPENDED — 0 live `type: vault` manifests exist, so there is no second vault-node to ground against and the rule cannot be satisfied (the documented orphan-catchers 2d5f9b04 / 46dfbb0a are themselves os-segment: obeying D7 would guarantee violating it). Mike-ruled 2026-08-28 (Option G). REVIVES BY CONSTRUCTION: the first `type: vault` manifest in the index re-arms this check automatically — nothing to re-enable by hand. Grounding hygiene is tracked at task 13c1755e; the shared classification authority and the composed-index edge exclusion are UNCHANGED.
+
+--- Shard-Index Consistency (c6f6bea4/ADR-051 Fork 4; incremental composed-index staleness guard) ---
+[PASS] 0 compose.lock-pinned shard(s) checked — 0 cannot-compose findings
+
+--- Publish Boundary (44badb55/ADR-051; independent re-check of every published team-vault tip) ---
+[PASS] 0 published team-vault tip(s) checked — 0 covenant violations
+
+--- Pipeline-Activation Coupling Gate (8f15f08d; ERROR-ratchet live — allowlist emptied 2026-07-08) ---
+[PASS] 0 locked/terminal-build-status dev-spec(s) checked — all have a correlated pipeline activation
+
+--- Plan-Membership Drift (f01592dca86d AC5; WARN — the spec lock appends, this is the second reader) ---
+[PASS] 0 locked/done dev-spec(s) with a target_release checked — every one bound to a live plan is listed by it
+
+--- Composed-Path AC for Shared-Lifecycle Surfaces (f5790777, dev-spec.capsule Rule 10; WARN — seed allowlist non-empty) ---
+[ERROR] 0 non-terminal dev-spec(s) touching a shared lifecycle surface checked; 1 without a composed_path AC
+  [ERROR] vault/capsules/tropo-dev-spec.capsule.md — composed-path AC gate CANNOT RUN: the shared-lifecycle-surface enumeration could not be read (vault/capsules/tropo-dev-spec.capsule.md does not exist). This check REFUSES rather than reporting green, because a gate that silently passes when it cannot see its own subject is the blind mechanism f5790777 exists to prevent. Cure: restore the <!-- SHARED-LIFECYCLE-SURFACES:BEGIN --> / <!-- SHARED-LIFECYCLE-SURFACES:END --> block, one Studio-relative path per line, in vault/capsules/tropo-dev-spec.capsule.md.
+
+--- Committed-Substrate Resolution at Close (b1e78abb; capsule_version >= 1.5 ERROR, pre-1.5 debt-baseline WARN) ---
+[PASS] 0 done dev-spec(s) checked — every committed_substrate target resolves
+
+--- Retirement Practice (v1.89 5fffbbe9; WARN-only — observed, never enforced) ---
+[INFO] No retired generations found — nothing to observe
+
+--- Procedure Summaries in Identity Files (S4 AC4a 29506520; WARN-only) ---
+[INFO] No identity entries found — nothing to observe
+
+--- Fleet Boot Health (a gate on BIRTH fails when nobody is home) ---
+[INFO] No agent lineages found — skipping
+
+--- Kernel Pointer Stub (S4 22289459; two procedure surfaces, stubs stay stubs; ERROR) ---
+[ERROR] 0 boot-surface file(s) checked; 2 single-source defect(s)
+  [ERROR] .tropo/boot-fast-path.md: is a SANCTIONED boot-procedure surface and does not carry the procedure. Fewer copies is not the goal — one of the two surfaces every agent boots from is empty or gone.
+  [ERROR] vault/playbooks/99341618.md: is a SANCTIONED boot-procedure surface and does not carry the procedure. Fewer copies is not the goal — one of the two surfaces every agent boots from is empty or gone.
+
+--- Mint Provenance Fail-Loud Floor (bba40cd7; ERROR on index-invisible mint-governed files) ---
+[ERROR] 13 mint-governed entry(ies) checked; 12 invisible to the index
+  [ERROR] bbbb0000 (note): mint-governed type has NO row in the current/archive index union -- invisible to every index-driven surface. Cure: python3 vault/tools/tropo-rebuild-index.py --only bbbb0000 (hand-authored bypass of `mint file` -- the fail-loud floor per bba40cd7).
+  [ERROR] bbbb0001 (note): mint-governed type has NO row in the current/archive index union -- invisible to every index-driven surface. Cure: python3 vault/tools/tropo-rebuild-index.py --only bbbb0001 (hand-authored bypass of `mint file` -- the fail-loud floor per bba40cd7).
+  [ERROR] bbbb0002 (note): mint-governed type has NO row in the current/archive index union -- invisible to every index-driven surface. Cure: python3 vault/tools/tropo-rebuild-index.py --only bbbb0002 (hand-authored bypass of `mint file` -- the fail-loud floor per bba40cd7).
+  [ERROR] bbbb0003 (note): mint-governed type has NO row in the current/archive index union -- invisible to every index-driven surface. Cure: python3 vault/tools/tropo-rebuild-index.py --only bbbb0003 (hand-authored bypass of `mint file` -- the fail-loud floor per bba40cd7).
+  [ERROR] bbbb0004 (note): mint-governed type has NO row in the current/archive index union -- invisible to every index-driven surface. Cure: python3 vault/tools/tropo-rebuild-index.py --only bbbb0004 (hand-authored bypass of `mint file` -- the fail-loud floor per bba40cd7).
+  [ERROR] bbbb0005 (note): mint-governed type has NO row in the current/archive index union -- invisible to every index-driven surface. Cure: python3 vault/tools/tropo-rebuild-index.py --only bbbb0005 (hand-authored bypass of `mint file` -- the fail-loud floor per bba40cd7).
+  [ERROR] bbbb0006 (note): mint-governed type has NO row in the current/archive index union -- invisible to every index-driven surface. Cure: python3 vault/tools/tropo-rebuild-index.py --only bbbb0006 (hand-authored bypass of `mint file` -- the fail-loud floor per bba40cd7).
+  [ERROR] bbbb0007 (note): mint-governed type has NO row in the current/archive index union -- invisible to every index-driven surface. Cure: python3 vault/tools/tropo-rebuild-index.py --only bbbb0007 (hand-authored bypass of `mint file` -- the fail-loud floor per bba40cd7).
+  [ERROR] bbbb0008 (note): mint-governed type has NO row in the current/archive index union -- invisible to every index-driven surface. Cure: python3 vault/tools/tropo-rebuild-index.py --only bbbb0008 (hand-authored bypass of `mint file` -- the fail-loud floor per bba40cd7).
+  [ERROR] bbbb0009 (note): mint-governed type has NO row in the current/archive index union -- invisible to every index-driven surface. Cure: python3 vault/tools/tropo-rebuild-index.py --only bbbb0009 (hand-authored bypass of `mint file` -- the fail-loud floor per bba40cd7).
+  [ERROR] bbbb0010 (note): mint-governed type has NO row in the current/archive index union -- invisible to every index-driven surface. Cure: python3 vault/tools/tropo-rebuild-index.py --only bbbb0010 (hand-authored bypass of `mint file` -- the fail-loud floor per bba40cd7).
+  [ERROR] bbbb0011 (note): mint-governed type has NO row in the current/archive index union -- invisible to every index-driven surface. Cure: python3 vault/tools/tropo-rebuild-index.py --only bbbb0011 (hand-authored bypass of `mint file` -- the fail-loud floor per bba40cd7).
+
+--- Event Ledger v2 Cutover Evidence Pins (fail loud at validate, not at every emit) ---
+[INFO] No cutover marker — pre-cutover studio; evidence-pin check skipped
+
+--- Identifiers that name nothing (f0154c56c8fa; WARN-only, recent commits) ---
+[INFO] no Git history to read — identifier check skipped (a plain-files Studio is a real shipped shape, not a fault)
+
+--- Pipeline Event Fixture-Pollution Floor (7627b589; ERROR on new fixture-shaped pipeline events) ---
+[PASS] 0 fixture-shaped pipeline event(s) found in the production log
+
+--- Public Snapshot Contract v1 (web-v4 Phase 0.6; fail-loud when sample exists) ---
+[INFO] 02-outbox/web-v4/public-snapshot-v1 absent — skipping
+
+======================================================================
+Summary: 99 passed, 41 failed, 25 warnings (enumerable: counts derived from printed finding lines)
+======================================================================

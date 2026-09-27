@@ -312,6 +312,18 @@ def _read_capture(stream) -> str:
     return stream.read()
 
 
+_SUITE_TELEMETRY_ROOT: list = []
+
+
+def _telemetry_root_for_suites() -> str:
+    """One fresh temp directory per runner process, outside the Studio, that
+    receives every telemetry write a suite makes (dev-spec f0159d2e3913 AC4).
+    Deliberately not cleaned up here: the runner does not own the reader."""
+    if not _SUITE_TELEMETRY_ROOT:
+        _SUITE_TELEMETRY_ROOT.append(tempfile.mkdtemp(prefix="tropo-suite-telemetry-"))
+    return _SUITE_TELEMETRY_ROOT[0]
+
+
 def _suite_env() -> dict:
     """Put the studio root and vault/tools on PYTHONPATH for every suite.
 
@@ -327,6 +339,11 @@ def _suite_env() -> dict:
     roots = [str(STUDIO_ROOT), str(STUDIO_ROOT / "vault" / "tools")]
     existing = env.get("PYTHONPATH")
     env["PYTHONPATH"] = os.pathsep.join(roots + ([existing] if existing else []))
+    # A suite's tool calls must never reach this Studio's tool-call log. Both
+    # values REPLACE whatever was inherited. The TELEMETRY_ROOT assignment is one
+    # line by contract: the log-runner-isolation control deletes it (T4).
+    env["TROPO_TELEMETRY_ROOT"] = _telemetry_root_for_suites()
+    env["TROPO_ORIGIN"] = "test"
     return env
 
 
@@ -540,4 +557,11 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        from lib import tool_run  # invocation telemetry, f015cb578f43 (exit unchanged)
+    except ImportError:  # no Studio lib/ beside this copy: run as before the wrap
+        tool_run = None
+    if tool_run:
+        tool_run.run(main, __file__)
+    else:
+        sys.exit(main())

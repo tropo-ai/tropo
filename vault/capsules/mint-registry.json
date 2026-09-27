@@ -196,8 +196,8 @@
     },
     {
       "capsule_path": "vault/capsules/tropo-events.capsule.md",
-      "capsule_sha256": "df0fa9d3e47311df5379acf94e105314aa762a9a61109f276da5373d043f0157",
-      "capsule_version": "1.14",
+      "capsule_sha256": "023dd21f390b6973dbd4f2e9d9c89dffdb04010d2cc3a4fa730c5d268766a2b6",
+      "capsule_version": "1.15",
       "mint_mode": "disabled",
       "type": "events"
     },
@@ -387,8 +387,8 @@
     },
     {
       "capsule_path": "vault/capsules/tropo-release.capsule.md",
-      "capsule_sha256": "85e64cfb8a5bb6d030d5a3248c671fed4ee0046b63c2821f3a01d261f4d7bb14",
-      "capsule_version": "3.14",
+      "capsule_sha256": "6a30a7a428e68599723c1db7161d1318a0a6003ccd483c1c4d3248e114cba641",
+      "capsule_version": "3.15",
       "mint_mode": "disabled",
       "type": "release"
     },

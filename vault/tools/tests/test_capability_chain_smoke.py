@@ -291,7 +291,7 @@ def check_no_two_homes_gate() -> list[str]:
     shutil.copy2(victim, planted)
     try:
         result = subprocess.run(
-            [sys.executable, str(VALIDATE)],
+            [sys.executable, str(VALIDATE), "--no-emit"],
             capture_output=True, text=True, cwd=str(ROOT),
         )
         combined = result.stdout + result.stderr
@@ -306,7 +306,7 @@ def check_no_two_homes_gate() -> list[str]:
 
     # Verify clean after removal
     result = subprocess.run(
-        [sys.executable, str(VALIDATE)],
+        [sys.executable, str(VALIDATE), "--no-emit"],
         capture_output=True, text=True, cwd=str(ROOT),
     )
     combined = result.stdout + result.stderr
@@ -344,7 +344,7 @@ def check_mint_id_chokepoint_gate() -> list[str]:
     fixture.write_text(fixture_body, encoding="utf-8")
     try:
         result = subprocess.run(
-            [sys.executable, str(VALIDATE)],
+            [sys.executable, str(VALIDATE), "--no-emit"],
             capture_output=True, text=True, cwd=str(ROOT),
         )
         combined = result.stdout + result.stderr
@@ -368,7 +368,7 @@ def check_mint_id_chokepoint_gate() -> list[str]:
     # does not own and cannot fix, which is how a real gate ends up ignored.
     # The standing bypasses are reported below rather than absorbed.
     result = subprocess.run(
-        [sys.executable, str(VALIDATE)],
+        [sys.executable, str(VALIDATE), "--no-emit"],
         capture_output=True, text=True, cwd=str(ROOT),
     )
     combined = result.stdout + result.stderr
@@ -458,7 +458,7 @@ def check_dev_spec_activation_coupling_gate() -> list[str]:
     plant_path.write_text(plant_body, encoding="utf-8")
     try:
         result = subprocess.run(
-            [sys.executable, str(VALIDATE)],
+            [sys.executable, str(VALIDATE), "--no-emit"],
             capture_output=True, text=True, cwd=str(ROOT),
         )
         combined = result.stdout + result.stderr
@@ -473,7 +473,7 @@ def check_dev_spec_activation_coupling_gate() -> list[str]:
 
     # Verify the plant's specific finding is gone after removal.
     result = subprocess.run(
-        [sys.executable, str(VALIDATE)],
+        [sys.executable, str(VALIDATE), "--no-emit"],
         capture_output=True, text=True, cwd=str(ROOT),
     )
     combined = result.stdout + result.stderr

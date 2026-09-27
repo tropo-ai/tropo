@@ -1150,6 +1150,19 @@ class TheUnindexedSourceDiagnosticNamesItsSubject(BootFixture):
         self.assertIn('not the cure', blob,
                       'the message still asserts a remedy with no escape hatch')
 
+    def test_the_message_names_the_measured_cure_for_that_record(self):
+        """argus-a195, 2026-09-26: on the primary tree a full --apply left this
+        condition in place and `--only <uid>` cleared it. The message must name
+        that command for the record it just found, not a cure that can fail.
+
+        Turns red if the message goes back to prescribing a plain --apply first,
+        or stops naming the record's own uid.
+        """
+        self.plant_unindexed_work()
+        blob = json.dumps(self.boot())
+        self.assertIn(f'tropo-rebuild-index.py --only {self.UID}', blob,
+                      'the message does not name the command that cures this record')
+
 
 if __name__ == '__main__':
     unittest.main()

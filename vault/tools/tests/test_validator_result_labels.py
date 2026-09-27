@@ -379,6 +379,43 @@ class ValidatorResultLabelsTest(unittest.TestCase):
                 self.assertEqual(status, expected_status)
                 self.assertIn("event emission failed", stderr.getvalue())
 
+    def test_no_emit_skips_only_the_event_and_keeps_each_exit_status(self):
+        """f01511bac2fe: --no-emit writes nothing to the bus and changes no verdict."""
+        from lib import event_emitter
+
+        provenance = validator._empty_validator_provenance(
+            validator.validator_invocation_scope()
+        )
+        for expected_status in (0, 1):
+            with self.subTest(exit_code=expected_status):
+                with mock.patch.object(event_emitter, "auto_emit") as auto_emit:
+                    status = validator.emit_validator_run_completed(
+                        passed=1, failed=expected_status, warnings=0, normalizable=0,
+                        meta_status_coverage_gaps=0, meta_status_unresolved=0,
+                        provenance=provenance, exit_code=expected_status, emit=False,
+                    )
+                self.assertEqual(status, expected_status)
+                auto_emit.assert_not_called()
+
+    def test_main_passes_the_no_emit_flag_to_its_only_completion_emit(self):
+        """The wiring, read from the caller: a helper that honours emit=False proves
+        nothing if main() never passes it. There is exactly one completion emit and
+        it takes its emit argument from --no-emit."""
+        import ast
+
+        tree = ast.parse(VALIDATOR_PATH.read_text(encoding="utf-8"))
+        calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)
+                 and getattr(n.func, "id", None) == "emit_validator_run_completed"]
+        self.assertEqual(len(calls), 1, "expected exactly one completion emit site")
+        emit_kw = [k.value for k in calls[0].keywords if k.arg == "emit"]
+        self.assertEqual(len(emit_kw), 1, "the completion emit does not receive --no-emit")
+        value = emit_kw[0]
+        self.assertTrue(
+            isinstance(value, ast.UnaryOp) and isinstance(value.op, ast.Not)
+            and isinstance(value.operand, ast.Attribute) and value.operand.attr == "no_emit",
+            "the completion emit's emit= must be `not args.no_emit`",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

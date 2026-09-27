@@ -854,27 +854,40 @@ def commit_and_push(root, paths, message):
     try:
         if git("rev-parse", "--is-inside-work-tree").stdout.strip() != "true":
             return _report("commit", "absent", "not a git work tree — a plain Studio is a real shape")
+        # This machine's changed tool-call log files ride along, so a retiring
+        # machine leaves nothing unsynced (f0159d2e3913). Outside-repo files are
+        # skipped by carry_paths, never refused. Every skip is named on this step,
+        # and a missing log module or a git that cannot answer never decides the
+        # close (Argus A195's rulings, evt 1413).
+        try:
+            from lib import tool_log
+        except ImportError as exc:
+            carried, skipped = [], [f"tool_log unavailable: {type(exc).__name__}: {exc}"]
+        else:
+            carried, skipped = tool_log.carry_paths(root, root)
+        noted = "".join(f"; tool-log: skipped ({reason})" for reason in skipped)
+        paths = list(paths) + carried
         existing = [p for p in paths if (root / p).exists()]
         if not existing:
-            return _report("commit", "nothing", "no paths to commit")
+            return _report("commit", "nothing", "no paths to commit" + noted)
         from lib import scoped_commit
         done = scoped_commit.commit_paths(root, existing, message)
         if done.status == scoped_commit.NOTHING:
-            return _report("commit", "nothing", "paths already committed")
+            return _report("commit", "nothing", "paths already committed" + noted)
         if done.status != scoped_commit.COMMITTED:
-            return _report("commit", "failed", f"{done.status}: {done.detail}"[-200:])
+            return _report("commit", "failed", f"{done.status}: {done.detail}"[-200:] + noted)
         head = done.sha[:9]
         git("fetch", "origin", "--quiet")
         behind = git("rev-list", "--count", "HEAD..origin/main").stdout.strip()
         if behind and behind != "0":
             return _report("commit", "committed-not-pushed",
                            f"{head} committed; origin/main is {behind} ahead — NOT a fast-forward. "
-                           f"Nothing rebased, merged or forced. Integrate and push by hand.")
+                           f"Nothing rebased, merged or forced. Integrate and push by hand." + noted)
         pushed = git("push", "origin", "HEAD:main")
         if pushed.returncode != 0:
             return _report("commit", "committed-not-pushed",
-                           f"{head} committed; push failed: {(pushed.stderr or '')[-140:].strip()}")
-        return _report("commit", "pushed", f"{head} committed by pathspec and pushed")
+                           f"{head} committed; push failed: {(pushed.stderr or '')[-140:].strip()}" + noted)
+        return _report("commit", "pushed", f"{head} committed by pathspec and pushed" + noted)
     except Exception as error:  # noqa: BLE001 — a close is never blocked by git
         return _report("commit", "failed", str(error)[:200])
 
@@ -1199,4 +1212,11 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        from lib import tool_run  # invocation telemetry, f015cb578f43 (exit unchanged)
+    except ImportError:  # no Studio lib/ beside this copy: run as before the wrap
+        tool_run = None
+    if tool_run:
+        tool_run.run(main, __file__)
+    else:
+        sys.exit(main())

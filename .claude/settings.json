@@ -16,7 +16,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PROJECT_DIR}/vault/tools/tropo-boot-read-observe.py\" session-start",
+            "command": "TROPO_ORIGIN=hook python3 \"${CLAUDE_PROJECT_DIR}/vault/tools/tropo-boot-read-observe.py\" session-start",
             "timeout": 10
           }
         ]
@@ -28,7 +28,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PROJECT_DIR}/vault/tools/tropo-boot-read-observe.py\" post-read",
+            "command": "TROPO_ORIGIN=hook python3 \"${CLAUDE_PROJECT_DIR}/vault/tools/tropo-boot-read-observe.py\" post-read",
             "timeout": 10
           }
         ]

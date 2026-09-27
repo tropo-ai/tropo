@@ -60,20 +60,59 @@ import studio_debt_classes  # noqa: E402
 VALIDATOR_TIMEOUT_S = 900
 
 
-def run_validate() -> tuple[int, int, str]:
-    """Run tropo-validate against the STUDIO ROOT and return (passed, failed, output)."""
+def run_validate(verbose: bool = False) -> tuple[int, int, str]:
+    """Run tropo-validate against the STUDIO ROOT and return (passed, failed, output).
+
+    `verbose` adds -v (f0152564d217): a durable count must see every finding, not the
+    first N of each class. A -v run's Summary counts every printed line, so its
+    `failed` is larger than a plain run's; the durable gate never reads it.
+    """
     result = subprocess.run(
-        [sys.executable, str(VALIDATOR)],
+        [sys.executable, str(VALIDATOR), "--no-emit"] + (["-v"] if verbose else []),
         cwd=str(ROOT),
         capture_output=True,
         text=True,
         timeout=VALIDATOR_TIMEOUT_S,
     )
     output = result.stdout + result.stderr
+    passed, failed = summary_counts(output)
+    return passed, failed, output
+
+
+def summary_counts(output: str) -> tuple[int, int]:
+    """(passed, failed) from a validator run's Summary line, (0, 0) when it has none."""
     m = re.search(r"Summary[:\s]+(\d+) passed.*?(\d+) failed", output)
-    if m:
-        return int(m.group(1)), int(m.group(2)), output
-    return 0, 0, output
+    return (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+
+
+def _durable_for_verdict(output: str, failed: int) -> int:
+    """The number every debt_verdict( call on the durable path receives: the durable
+    total of this run's own output (f0152564d217). Never Summary `failed`, which counts
+    live and clock findings too, so noise could move the gate; `failed` stays in the
+    signature so a reader sees what it replaced."""
+    return studio_debt_classes.durable_total(output)
+
+
+def _measurement_incomplete(output: str, baseline: dict) -> list[str]:
+    """Every class the baseline records as durable that this run did not measure, each
+    named with why: its section CRASHED, or its heading is absent (the check did not run).
+
+    Such a run is never a cure (Metis evt 698). A class present with zero failure lines
+    IS a cure and is not listed. A class since declared live or clock is no longer
+    durable and is not listed either.
+    """
+    recorded = baseline.get("durable_classes") or {}
+    seen = studio_debt_classes.sections_seen(output)
+    crashed = studio_debt_classes.crashed_sections(output)
+    missing = []
+    for name in sorted(recorded):
+        if name in studio_debt_classes.LIVE_CLASSES or name in studio_debt_classes.CLOCK_CLASSES:
+            continue
+        if name in crashed:
+            missing.append(f"{name}: its section CRASHED in this run, so its findings were not counted")
+        elif name not in seen:
+            missing.append(f"{name}: its heading is absent from this run, so the check did not run")
+    return missing
 
 
 def load_baseline() -> tuple[int, str]:
@@ -147,7 +186,7 @@ def load_class_baseline() -> tuple[dict, list, dict, bool]:
 
 
 def report_itemized_delta(output: str, baseline_classes: dict, non_gating: list,
-                          gating: dict) -> int:
+                          gating: dict, durable_mode: bool = False) -> int:
     """Print what moved, per class, and the actual lines for anything that grew.
 
     Returns the number of GATING findings added. This is the half of item 3 that
@@ -159,8 +198,18 @@ def report_itemized_delta(output: str, baseline_classes: dict, non_gating: list,
     prevents. Everything else reports. When `gating_classes` is absent the legacy
     behaviour is preserved exactly, so a studio that has not re-recorded keeps
     the gate it had.
+
+    `durable_mode` (f0152564d217): the counts come from the one counting rule over a
+    -v run (class_counts), against the baseline's per-class durable, live and clock
+    records, instead of printed lines against `classes`. Either way a live or clock
+    class never gates: `_gates` refuses them in both list modes, and their growth is
+    printed under its own heading.
     """
-    current = studio_debt_classes.classify(output)
+    if durable_mode:
+        current = {name: n for name, n in studio_debt_classes.class_counts(output).items()
+                   if name != studio_debt_classes.CRASHED}
+    else:
+        current = studio_debt_classes.classify(output)
     moved = studio_debt_classes.delta(baseline_classes, current)
     if not moved:
         print("Per-class delta: no class moved.")
@@ -170,16 +219,27 @@ def report_itemized_delta(output: str, baseline_classes: dict, non_gating: list,
     excused = set(non_gating)
 
     def _gates(name: str) -> bool:
+        if name in studio_debt_classes.LIVE_CLASSES or name in studio_debt_classes.CLOCK_CLASSES:
+            return False  # live and clock describe this machine or the calendar (Metis evt 701)
         if curated:
             return name in gating
         return name not in excused
 
     grew_gating: list[str] = []
     untriaged_growth: list[str] = []
+    live_moves: list[str] = []
     print("\nPer-class delta (against the recorded per-class baseline):")
     for name, (was, now) in moved.items():
         grew = now > was
         gates = _gates(name)
+        # The live/clock branch comes AFTER the gate decision on purpose: _gates is the one
+        # place a live class is refused, so a live class that _gates admitted would gate.
+        # Only the durable path prints them apart; the legacy report keeps its labels.
+        if durable_mode and not (grew and gates) and (name in studio_debt_classes.LIVE_CLASSES
+                                                      or name in studio_debt_classes.CLOCK_CLASSES):
+            kind = "live" if name in studio_debt_classes.LIVE_CLASSES else "clock"
+            live_moves.append(f"    {'~' if grew else ' '} {name}: {was} -> {now}  [{kind} — never gates]")
+            continue
         mark = " " if not grew else ("!" if gates else "~")
         note = ""
         if grew and gates:
@@ -196,6 +256,12 @@ def report_itemized_delta(output: str, baseline_classes: dict, non_gating: list,
             grew_gating.append(name)
         elif grew and curated:
             untriaged_growth.append(name)
+
+    if live_moves:
+        print("\nLive and clock classes that moved (they describe this machine, an "
+              "in-flight write or the calendar; printed, never gating):")
+        for line in live_moves:
+            print(line)
 
     if untriaged_growth:
         # The whole objection to an opt-in gate list was that new checks would
@@ -219,11 +285,77 @@ def report_itemized_delta(output: str, baseline_classes: dict, non_gating: list,
     )
 
 
+def load_baseline_doc() -> dict:
+    """The whole baseline record, {} when absent or unreadable."""
+    try:
+        data = json.loads(BASELINE_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _per_class_record(baseline: dict) -> dict:
+    """The baseline's per-class counts for the durable-mode delta: durable, live and clock."""
+    merged: dict = {}
+    for field in ("durable_classes", "live", "clock"):
+        value = baseline.get(field)
+        if isinstance(value, dict):
+            merged.update({str(k): int(v) for k, v in value.items()})
+    return merged
+
+
+def durable_gate(output: str, failed: int, baseline: dict) -> int:
+    """Step 0a once a durable ceiling is recorded (f0152564d217): debt_verdict over the
+    durable total of a -v run, with a gating growth from the one counting rule in which
+    live and clock classes never gate. Prints its work; returns the exit status."""
+    ceiling = int(baseline["durable"])
+    passed = summary_counts(output)[0]
+    # The build's Step 0a (tropo-build-release.py _run_post_rebuild_validation) parses
+    # `Result: N passed, M failed` from this output, and a build receipt without it is not
+    # clear: the build refuses. Same line, same meaning (the validator's own Summary).
+    print(f"Result: {passed} passed, {failed} failed (the -v Summary: every printed line; "
+          f"this gate reads the durable total below)")
+    print(f"Durable debt: {_durable_for_verdict(output, failed)} (recorded durable ceiling "
+          f"{ceiling}, from {baseline.get('recorded_at', 'unknown')}). The -v Summary's "
+          f"{failed} failed counts every printed line and is not this gate's number.")
+    for warning in _measurement_incomplete(output, baseline):
+        print(f"WARNING — incomplete measurement, not a cure: {warning}")
+    non_gating = [str(x) for x in baseline.get("non_gating_classes") or []]
+    gating = {str(k): str(v) for k, v in (baseline.get("gating_classes") or {}).items()}
+    gating_growth = report_itemized_delta(output, _per_class_record(baseline), non_gating,
+                                          gating, durable_mode=True)
+    if gating_growth > 0:
+        _v = debt_verdict(_durable_for_verdict(output, failed), ceiling, gating_growth)
+        print(f"\nFAIL — {_v.reason}.")
+        print("       The classes and the lines are printed above. Every class that gates")
+        print(f"       is named in `gating_classes` in {BASELINE_PATH.name} with the harm")
+        print("       it prevents; a live or clock class never gates.")
+        return 1
+    verdict = debt_verdict(current_failed=_durable_for_verdict(output, failed), ceiling=ceiling,
+                           gating_growth=gating_growth)
+    print(f"{'PASS' if verdict.ok else 'FAIL'} — {verdict.reason}.")
+    return 0 if verdict.ok else 1
+
+
 def main() -> int:
     if not VALIDATOR.exists():
         print(f"FAIL — validator not found at {VALIDATOR.relative_to(ROOT)}")
         return 1
 
+    baseline = load_baseline_doc()
+    if baseline.get("durable") is not None:
+        print("Scope: the STUDIO ROOT, not a release surface.")
+        print("Running tropo-validate -v (this may take ~3-4 min)...")
+        try:
+            _passed, failed, output = run_validate(verbose=True)
+        except subprocess.TimeoutExpired:
+            print(f"FAIL — tropo-validate timed out after {VALIDATOR_TIMEOUT_S}s")
+            return 1
+        return durable_gate(output, failed, baseline)
+
+    print(f"INFO — {BASELINE_PATH.name} records no durable ceiling, so this is the "
+          "printed-line ratchet it always was. Record one from a complete -v run with "
+          "`--record --reason \"<why>\" --by <who>`.")
     ceiling, recorded_at = load_baseline()
     if ceiling < 0:
         print(f"FAIL — no recorded baseline at {BASELINE_PATH.name}.")
@@ -282,32 +414,102 @@ def main() -> int:
     return 0 if verdict.ok else 1
 
 
-def record_baseline() -> int:
-    """Re-record the baseline, totals AND per-class, from one live run.
+def _flag(argv: list, name: str):
+    """The value after `name` in argv, or None."""
+    if name in argv:
+        at = argv.index(name)
+        if at + 1 < len(argv):
+            return argv[at + 1]
+    return None
 
-    Deliberately a flag on this file rather than a separate tool: the numbers
-    must come from the same parse the gate uses, or the recorded baseline and
-    the thing measured against it can disagree about what a class even is.
+
+def record_baseline(argv=None, output=None, path=None) -> int:
+    """Re-record the baseline from ONE complete -v run, by the rules (f0152564d217).
+
+    Deliberately a flag on this file rather than a separate tool: the numbers must come
+    from the same parse the gate uses, or the recorded baseline and the thing measured
+    against it can disagree about what a class even is. None of these rules is a build
+    refusal; the build gate is debt_verdict alone.
+
+      1. Incomplete (a durable class of the baseline crashed or did not run): keep the
+         last valid `durable` and `durable_classes`, append {at, warnings} to `attempts`,
+         warn loudly per class, exit 0. A crash or a vanished class is never progress.
+      2. Complete, at or below the ceiling: write, and require --reason (recorded_by
+         from --by). Without --reason, write nothing and print the command.
+      3. Complete, above the ceiling (a raise): write only with --reason AND --by, the
+         reason naming every grown class. Otherwise write nothing and print the command.
+      4. A baseline with no `durable` yet: the first complete run initializes it under 2.
+
+    `output` and `path` let a test supply a surrogate run and baseline; without them the
+    validator runs with -v against the Studio root and the tracked baseline is written.
+    Exit 2 when nothing was written for want of --reason or --by (a usage error, not a
+    refusal); 0 otherwise.
     """
-    print("Recording a fresh studio debt baseline from a live validator run...")
-    passed, failed, output = run_validate()
-    classes = studio_debt_classes.classify(output)
+    argv = list(sys.argv[1:] if argv is None else argv)
+    path = BASELINE_PATH if path is None else Path(path)
+    reason, by = _flag(argv, "--reason"), _flag(argv, "--by")
     try:
-        data = json.loads(BASELINE_PATH.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         data = {}
-    data["passed"] = passed
-    data["failed"] = failed
-    data["classes"] = dict(sorted(classes.items()))
+    if output is None:
+        print("Recording from a live validator run with -v...")
+        passed, failed, output = run_validate(verbose=True)
+    else:
+        passed, failed = summary_counts(output)
+    now = _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def _write() -> None:
+        path.write_text(json.dumps(data, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    incomplete = _measurement_incomplete(output, data)
+    if incomplete:
+        for warning in incomplete:
+            print(f"WARNING — incomplete measurement, NOT recorded as progress: {warning}")
+        data.setdefault("attempts", []).append({"at": now, "warnings": incomplete})
+        _write()
+        print(f"Kept the last valid durable ceiling ({data.get('durable', 'none recorded')}); "
+              f"the attempt is appended to `attempts` in {path.name}.")
+        return 0
+
+    durable_classes = dict(sorted(studio_debt_classes.durable_counts(output).items()))
+    total = sum(durable_classes.values())
+    ceiling = data.get("durable")
+    was = data.get("durable_classes") or {}
+    grown = sorted(k for k, n in durable_classes.items() if n > int(was.get(k, 0)))
+    raising = ceiling is not None and total > int(ceiling)
+    command = (f'python3 {Path(__file__).name} --record --reason "<why>" --by <who>'
+               + (f"  (a raise: the reason must name {', '.join(grown)})" if raising else ""))
+    if not reason or (raising and not by):
+        print(f"Recorded NOTHING: a {'raise' if raising else 'record'} needs "
+              f"{'--reason and --by' if raising else '--reason'}. Durable {total} "
+              f"(ceiling {ceiling if ceiling is not None else 'none yet'}). Run:\n    {command}")
+        return 2
+    if raising and not all(name in reason for name in grown):
+        print(f"Recorded NOTHING: a raise's --reason must name every grown class "
+              f"({', '.join(grown)}). Run:\n    {command}")
+        return 2
+
+    counts = studio_debt_classes.class_counts(output)
+    data.update({
+        "durable": total,
+        "durable_classes": durable_classes,
+        "durable_findings": studio_debt_classes.durable_findings(output, ROOT),
+        "live": {k: n for k, n in sorted(counts.items()) if k in studio_debt_classes.LIVE_CLASSES},
+        "clock": {k: n for k, n in sorted(counts.items()) if k in studio_debt_classes.CLOCK_CLASSES},
+        "passed": passed,
+        "failed": failed,
+        "classes": dict(sorted(studio_debt_classes.classify(output).items())),
+        "recorded_at": now,
+        "recorded_by": by or "unknown",
+        "reason": reason,
+    })
     data.setdefault("non_gating_classes", [])
-    data["recorded_at"] = _dt.date.today().isoformat()
-    BASELINE_PATH.write_text(
-        json.dumps(data, indent=1, ensure_ascii=False) + "\n", encoding="utf-8"
-    )
-    print(f"Recorded {failed} failed across {len(classes)} class(es) "
-          f"into {BASELINE_PATH.name}.")
-    print("Set `recorded_by` and `reason` by hand — a baseline with no reason is "
-          "the ceiling that rises quietly.")
+    _write()
+    with_findings = sum(1 for n in durable_classes.values() if n)
+    print(f"Recorded durable {total} in {with_findings} class(es) with findings "
+          f"({len(durable_classes)} durable sections, zeros included; was "
+          f"{ceiling if ceiling is not None else 'none'}) into {path.name}.")
     return 0
 
 

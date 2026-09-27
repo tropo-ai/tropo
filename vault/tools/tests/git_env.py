@@ -64,7 +64,79 @@ def scrubbed_env(env: dict | None = None) -> dict:
             continue  # never, not even explicitly — this is the incident
         if key.startswith("GIT_") or key not in source:
             scrubbed[key] = value
+    # The tool-call log (f0159d2e3913 AC4): a fixture that runs a Studio tool must
+    # never append to the working Studio's log. Carry the caller's values, or a
+    # fresh temp root and origin `test` when there are none.
+    if not scrubbed.get("TROPO_TELEMETRY_ROOT"):
+        scrubbed["TROPO_TELEMETRY_ROOT"] = _telemetry_root()
+    if not scrubbed.get("TROPO_ORIGIN"):
+        scrubbed["TROPO_ORIGIN"] = "test"
     return scrubbed
+
+
+def _tool_log():
+    """lib/tool_log.py, the one home of Rule 16's paths (f015a5837208). Every importer of
+    this module already has vault/tools on sys.path; a standalone import adds this
+    Studio's own, and only then."""
+    try:
+        from lib import tool_log
+    except ImportError:
+        import sys
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        from lib import tool_log
+    return tool_log
+
+
+#: What every wrapped tool call may write in a Studio (events capsule Rule 16, the
+#: tool-call log): the log's subtree, and the machine id it is named by. READ from its
+#: one home, lib/tool_log.py, never retyped (Argus A195 evt 1450). A fixture's "the tool
+#: changed nothing" invariant excludes exactly these two, through without_observational,
+#: and nothing else.
+OBSERVATIONAL_PATHS = _tool_log().OBSERVATIONAL_PATHS
+
+
+def _observational(rel: str) -> bool:
+    return _tool_log().is_observational(rel)
+
+
+def without_observational(paths_or_mapping):
+    """The same mapping (path -> anything) or list of paths, minus the tool-call log's
+    observational paths. Paths are Studio-relative and POSIX."""
+    if isinstance(paths_or_mapping, dict):
+        return {k: v for k, v in paths_or_mapping.items() if not _observational(k)}
+    return [p for p in paths_or_mapping if not _observational(p)]
+
+
+_TELEMETRY_ROOT: list = []
+
+
+def _telemetry_root() -> str:
+    """One fresh temp directory per process."""
+    if not _TELEMETRY_ROOT:
+        import tempfile
+        _TELEMETRY_ROOT.append(tempfile.mkdtemp(prefix="tropo-git-env-telemetry-"))
+    return _TELEMETRY_ROOT[0]
+
+
+def child_env_keeping_telemetry(strip=("GIT_",), drop=(), base=None) -> dict:
+    """A fixture's child environment: `base` (the process environment by default) minus
+    every key starting with a prefix in `strip` and every key in `drop`, with the tool-call
+    log's telemetry pair ALWAYS carried, or supplied as scrubbed_env() supplies it.
+    (Not test_tool_run_telemetry's module-local child_env, which strips the pair on
+    purpose: those tests exercise the log's writer and name its root themselves.)
+
+    A fixture strips TROPO_* to hide the harness's session binding from the tool under
+    test. Before this helper that also stripped TROPO_TELEMETRY_ROOT and TROPO_ORIGIN, and
+    a real tool, which logs into the Studio its FILE lives in whatever --root it is given,
+    wrote the fixture's calls into the real tree's tool log as origin `interactive`: a
+    capture read them as unknown writes, and on the primary tree the telemetry
+    observation week would count them as real use (f015a5837208, Argus A195 evt 1450
+    ruling 4). The one helper for every such site, not one comprehension per site."""
+    source = os.environ if base is None else base
+    env = {k: v for k, v in source.items() if not k.startswith(tuple(strip)) and k not in drop}
+    env["TROPO_TELEMETRY_ROOT"] = source.get("TROPO_TELEMETRY_ROOT") or _telemetry_root()
+    env["TROPO_ORIGIN"] = source.get("TROPO_ORIGIN") or "test"
+    return env
 
 
 def git_run(

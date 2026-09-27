@@ -1169,4 +1169,13 @@ if __name__ == "__main__":
     soft_mode = "--soft" in sys.argv
     # Backward-compat: --strict was the v1.8-v1.9 way to opt INTO strict; now no-op (default).
     json_mode = "--json" in sys.argv
-    sys.exit(main(strict=not soft_mode, json_output=json_mode))
+    # Multi-statement guard, wrapped by hand (f015cb578f43): the flag reads stay module
+    # globals; run() exits with main()'s return exactly as sys.exit(main(...)) did.
+    try:
+        from lib import tool_run  # invocation telemetry, f015cb578f43 (exit unchanged)
+    except ImportError:  # no Studio lib/ beside this copy: run as before the wrap
+        tool_run = None
+    if tool_run:
+        tool_run.run(lambda: main(strict=not soft_mode, json_output=json_mode), __file__)
+    else:
+        sys.exit(main(strict=not soft_mode, json_output=json_mode))

@@ -9,7 +9,7 @@ owner: talos
 domain: "Release Coupling (fbe50871) — the publish continuation: STAGE (private) -> --fire (the one public act) -> verify-live."
 transport: cli
 implementation_kind: python-script
-cli_command: "python3 vault/tools/tropo-publish-release.py promote --version <X.Y.Z> --activation-uid <uid>"
+cli_command: "python3 vault/tools/tropo-publish-release.py {stage|promote|fire} --version <X.Y.Z>"
 script_path: vault/tools/tropo-publish-release.py
 spawnable_by:
   - all-executives
@@ -1449,6 +1449,17 @@ def _complete_verified_publication(
         release_observation=release_observation,
         ac7_context=ac7_context,
     )
+    return _complete_private_writes(version, state, candidate, ac7_context)
+
+
+def _complete_private_writes(version: str, state: dict, candidate: dict,
+                             ac7_context: dict | None = None) -> tuple[dict, str, str]:
+    """The private writes after a verified publication, in order, under the version
+    lock: the receipt (this version's stored one is reused), exactly one published
+    event, private state, the LIVE version stamp, and the release-entry stamp with
+    release_proof and release_confirmation. Each step is idempotent, so the fire and
+    a close-only recovery of a publication killed part-way (_recover_close_only,
+    f015a38bde4e) share this one path instead of two copies of it."""
     with _finalization_lock(version):
         receipt, receipt_sha256, fired_by = (
             _finalize_verified_publication_locked(version, state, candidate, ac7_context)
@@ -1484,6 +1495,222 @@ def _complete_verified_publication(
                 "event exists but the private LIVE release-entry stamp failed"
             )
         return receipt, receipt_sha256, fired_by
+
+
+# ── CLOSE (dev-spec f015a38bde4e) ──────────────────────────────────────────────
+
+_ENGINE = []
+
+
+def _engine_module():
+    """The pipeline engine, loaded IN PROCESS from this Studio's tools, once: a close
+    failure must be an exception the caller can hold, never a subprocess's exit code.
+    Its VAULT_ROOT derives from its own file, so it closes this Studio's records."""
+    if not _ENGINE:
+        import importlib.util as _ilu
+        path = tropo_roots.VAULT_DIR / "tools" / "9e7003b1.py"
+        spec = _ilu.spec_from_file_location("tropo_publish_release_engine", str(path))
+        if spec is None or spec.loader is None:
+            raise PublishError(f"could not load the pipeline engine at {path}")
+        engine = _ilu.module_from_spec(spec)
+        spec.loader.exec_module(engine)
+        _ENGINE.append(engine)
+    return _ENGINE[0]
+
+
+def _close_target(version: str) -> tuple[str, str]:
+    """(activation, run) the release entry names: the close binds to exactly these."""
+    _path, fm = _find_release_entry(version)
+    activation = str((fm or {}).get("release_activation_uid") or "")
+    run = str((fm or {}).get("release_pipeline_run_uid") or "")
+    if not activation or not run:
+        raise PublishError(
+            f"the v{version} release entry names no release_activation_uid and "
+            f"release_pipeline_run_uid, so nothing identifies the run to close")
+    return activation, run
+
+
+def _post_publish_close(version: str, receipt_sha256: str, journal=None):
+    """After live verification: close the release's pipeline run from its receipt.
+
+    f015a38bde4e item 3. Not a new gesture: the fire has verified the live assets and
+    written the receipt, the event and the entry stamps; this records the publication
+    on the pipeline, in process, with the stable transaction id
+    close-release-<run>-<receipt[:12]>, then derives the release's metrics. A close
+    failure never un-publishes and never changes the publish verdict: the one handler
+    below prints and journals the recovery command, which is `promote` (close only,
+    _recover_close_only). Returns the engine's close result, or None when it failed."""
+    recovery = f"python3 vault/tools/tropo-publish-release.py promote --version {version}"
+    try:
+        activation, run = _close_target(version)
+        result = _engine_module().action_close_release(
+            activation, "tropo-publish-release.py", receipt_sha256=receipt_sha256,
+            transaction_id=f"close-release-{run}-{receipt_sha256[:12]}")
+    except Exception:
+        exc = sys.exc_info()[1]
+        print(f"  ! RELEASE NOT CLOSED ({type(exc).__name__}: {exc}). The publication "
+              f"stands; nothing was undone. Close it with: {recovery}", file=sys.stderr)
+        _journal_close_recovery(journal, version, receipt_sha256, exc, recovery)
+        return None
+    print(f"  ✓ release closed: run {result.get('run')} ({result.get('journal_state')}), "
+          f"transaction {result.get('transaction_id')}")
+    _derive_release_metrics(version, receipt_sha256)
+    return result
+
+
+def _journal_close_recovery(journal, version, receipt_sha256, exc, recovery) -> None:
+    """The failed close's recovery command, on the release's saga journal. Best effort:
+    the publish verdict must not depend on a journal write either."""
+    try:
+        if journal is None:
+            journal = _fire_journal(version, _require_proof(version, for_publication=False)["zip_sha256"])
+        journal.append("release_close_failed", "release_close", receipt_sha256=receipt_sha256,
+                       error=f"{type(exc).__name__}: {exc}"[:300], recovery_command=recovery)
+    except Exception as journal_exc:  # noqa: BLE001 -- printed; the verdict never moves
+        print(f"  ! the recovery command could not be journaled ({journal_exc}); run: "
+              f"{recovery}", file=sys.stderr)
+
+
+#: The confirmation that ships on the release entry: these four keys, and suite_state
+#: when the journaled yes carries it. suite_counts and suite_reason are journaled, never shipped.
+_SHIPPED_CONFIRMATION_KEYS = ("version", "zip_sha256", "confirmed_at", "tty")
+
+
+def _shipped_confirmation(entry: dict) -> dict:
+    """The ONE projection of a journaled operator_confirmed entry onto the confirmation
+    that ships (Argus A195 evt 1456, from Metis G146 evt 719). The writer
+    (_record_operator_confirmed) and the recovery reader (_recorded_confirmation) both
+    call it; before, the reader kept its own four-key list, and a close-only recovery
+    re-stamped release_confirmation without the suite_state the fire had shipped.
+    suite_counts and suite_reason are never copied, so free text never ships; a legacy
+    entry with no suite_state yields no suite_state key."""
+    shipped = {key: entry[key] for key in _SHIPPED_CONFIRMATION_KEYS}
+    if "suite_state" in entry:
+        shipped["suite_state"] = entry["suite_state"]
+    return shipped
+
+
+def _recorded_confirmation(journal, version: str, zip_sha256: str) -> dict:
+    """The terminal yes this publication recorded (the last operator_confirmed entry of
+    its saga), through the same projection _record_operator_confirmed ships. Never guessed."""
+    found = None
+    if journal.path.is_file():
+        for line in journal.path.read_text(encoding="utf-8").splitlines():
+            entry = json.loads(line) if line.strip() else {}
+            if (entry.get("event") == "operator_confirmed" and entry.get("saga_id") == journal.saga_id
+                    and entry.get("version") == version and entry.get("zip_sha256") == zip_sha256):
+                found = entry
+    if found is None:
+        raise PublishError(
+            f"no recorded operator confirmation for v{version} in its saga journal, so the "
+            f"entry's release_confirmation cannot be written (it is never guessed)")
+    return _shipped_confirmation(found)
+
+
+def _recover_close_only(version: str, state: dict):
+    """promote on a version published but not closed: close only, never publish again.
+
+    f015a38bde4e item 4. Checked before any republication warning, when a receipt for
+    the version exists and the CLOSURE JOURNAL of its run is not complete (never judged
+    by run status, which reads terminal mid-saga). It finishes whatever private writes
+    a worker killed part-way left undone, through the fire's own
+    _complete_private_writes, then closes from the same receipt with the same
+    transaction id. No outward act and no confirmation: the TTY confirm guards only the
+    public act, which does not recur. Returns None when there is nothing to recover (no
+    receipt, no run to close, or already closed), else the exit code."""
+    try:
+        receipts = release_receipt.load_release_receipts(tropo_roots.STUDIO_ROOT)
+        _activation, run = _close_target(version)
+    except (release_receipt.ReleaseReceiptError, PublishError):
+        return None   # the ordinary path names an unreadable receipt set or a bare entry
+    found = sorted((digest, receipt) for digest, receipt in receipts.items()
+                   if receipt.get("version") == version)
+    if not found:
+        return None
+    receipt_sha256, receipt = found[0]
+    from lib import release_closure
+    closure = release_closure.read_journal(tropo_roots.STUDIO_ROOT, run)
+    if closure is not None and closure.state == "complete":
+        return None
+    print(f"=== RECOVER v{version}: published (receipt {receipt_sha256[:12]}) but not closed. "
+          f"Close only; nothing will be published. ===\n")
+    try:
+        proof = _require_proof(version, for_publication=False)
+        journal = _fire_journal(version, proof["zip_sha256"])
+        confirmation = _recorded_confirmation(journal, version, proof["zip_sha256"])
+        _complete_private_writes(version, state, receipt,
+                                 {"proof": proof, "confirmation": confirmation})
+    except (PublishError, release_receipt.ReleaseReceiptError) as exc:
+        print(f"  ✗ RECOVERY INCOMPLETE: {exc}. Nothing was published.", file=sys.stderr)
+        return 14
+    if _post_publish_close(version, receipt_sha256, journal) is None:
+        return 16
+    print(f"\n=== CLOSED v{version} from receipt {receipt_sha256[:12]}. "
+          f"Nothing was published. ===")
+    return 0
+
+
+def _parse_utc(stamp: str) -> datetime:
+    return datetime.fromisoformat(str(stamp).replace("Z", "+00:00"))
+
+
+def _derive_release_metrics(version: str, receipt_sha256: str) -> dict:
+    """lock_to_live_seconds and terminal_confirmations, derived after close and stamped
+    on the release entry with one provenance line each (f015a38bde4e item 5).
+
+    lock_to_live_seconds runs from the release run's run_created to the receipt's
+    published_at; terminal_confirmations counts the operator_confirmed entries of this
+    publication's saga. A missing input writes 'unknown' and its provenance names the
+    missing source, never a guess. Provenance carries no path, host or user (the entry
+    ships). Outside the publish verdict: it never raises."""
+    try:
+        receipt = release_receipt.load_release_receipts(tropo_roots.STUDIO_ROOT).get(receipt_sha256) or {}
+        fields, provenance = {}, {}
+        published_at = str(receipt.get("published_at") or "")
+        created, source = None, "run_created of the release run"
+        try:
+            _activation, run = _close_target(version)
+            source = f"run_created of release run {run}"
+            engine = _engine_module()
+            run_entry = engine.read_vault_entry(run) or {}
+            events = engine.read_events(engine.run_folder_for(run_entry.get("frontmatter") or {}))
+            created = next((str(e.get("ts") or "") for e in events
+                            if str(e.get("event") or e.get("type") or "") == "run_created"), None)
+        except Exception as exc:  # noqa: BLE001 -- named as the missing source below
+            source = f"{source} ({type(exc).__name__})"
+        if created and published_at:
+            fields["lock_to_live_seconds"] = int(
+                (_parse_utc(published_at) - _parse_utc(created)).total_seconds())
+            provenance["lock_to_live_seconds"] = (
+                f"{source} at {created} to receipt {receipt_sha256[:12]} published_at {published_at}")
+        else:
+            fields["lock_to_live_seconds"] = "unknown"
+            provenance["lock_to_live_seconds"] = (
+                f"missing: {source}" if not created
+                else f"missing: published_at on receipt {receipt_sha256[:12]}")
+        zip_sha256 = str(receipt.get("zip_sha256") or "")
+        saga_path = _state_path(version).parent / "release-saga.jsonl"
+        if zip_sha256 and saga_path.is_file():
+            saga_id = _saga().saga_id_for(zip_sha256[:12])
+            count = 0
+            for line in saga_path.read_text(encoding="utf-8").splitlines():
+                entry = json.loads(line) if line.strip() else {}
+                count += (entry.get("event") == "operator_confirmed" and entry.get("saga_id") == saga_id)
+            fields["terminal_confirmations"] = count
+            provenance["terminal_confirmations"] = (
+                f"operator_confirmed entries of saga {saga_id} in the v{version} release folder's "
+                f"release-saga.jsonl")
+        else:
+            fields["terminal_confirmations"] = "unknown"
+            provenance["terminal_confirmations"] = (
+                f"missing: release-saga.jsonl in the v{version} release folder" if zip_sha256
+                else f"missing: zip_sha256 on receipt {receipt_sha256[:12]}")
+        fields["release_metrics_provenance"] = provenance
+        _stamp_release_entry(version, **fields)
+        return fields
+    except Exception as exc:  # noqa: BLE001 -- outside the verdict; printed, never raised
+        print(f"  ! release metrics not derived ({type(exc).__name__}: {exc})", file=sys.stderr)
+        return {}
 
 
 # ── STAGE ──────────────────────────────────────────────────────────────────────
@@ -1746,13 +1973,72 @@ def _fire_journal(version: str, zip_sha256: str):
     return _saga().SagaJournal.open(journal_path, _saga().saga_id_for(zip_sha256[:12]))
 
 
-def _record_operator_confirmed(journal, version: str, zip_sha256: str) -> dict:
+def _record_operator_confirmed(journal, version: str, zip_sha256: str, *, suite_state=None,
+                               suite_counts=None, suite_reason=None) -> dict:
     """The terminal yes, on the record (Argus A183, ruling 971): one entry per yes, in the
     folder's saga journal, carrying no username, hostname or path, because the release
-    entry it is copied onto can ship."""
+    entry it is copied onto can ship.
+
+    The suite evidence the operator saw (f015188cef9c) is journaled here with the yes:
+    state, counts and any reason. The returned dict, which ships on the release entry,
+    gains ONLY suite_state, so free text never ships."""
+    suite = {} if suite_state is None else {"suite_state": suite_state,
+                                            "suite_counts": suite_counts or {},
+                                            "suite_reason": suite_reason}
     entry = journal.append("operator_confirmed", "operator_confirmation", version=version,
-                           zip_sha256=zip_sha256, confirmed_at=_utc_timestamp(), tty=True)
-    return {key: entry[key] for key in ("version", "zip_sha256", "confirmed_at", "tty")}
+                           zip_sha256=zip_sha256, confirmed_at=_utc_timestamp(), tty=True, **suite)
+    return _shipped_confirmation(entry)
+
+
+def _suite_capture():
+    """lib/suite_capture.py, through the tropo_roots seam like the saga library."""
+    name = "suite_capture_f015188cef9c"
+    if name not in sys.modules:
+        spec = importlib.util.spec_from_file_location(
+            name, tropo_roots.VAULT_DIR / "tools" / "lib" / "suite_capture.py")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
+        try:
+            spec.loader.exec_module(module)
+        except BaseException:
+            # Never leave a half-built module cached: every later call would get it.
+            del sys.modules[name]
+            raise
+    return sys.modules[name]
+
+
+def _suite_result(version: str) -> tuple:
+    """(result, line): the one classifier's verdict on this release folder and the one
+    renderer's line, identical to what tropo-release-folder.py --verify prints."""
+    suite_capture = _suite_capture()
+    folder = _release_folder(version)
+    try:
+        proof = json.loads((folder / PROOF_FILE_NAME).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        proof = {}
+    result = suite_capture.classify(folder, proof)
+    return result, suite_capture.render_line(result)
+
+
+def _suite_reason_needed(result) -> bool:
+    """A reason is asked for anything but COMPLETE with no new or unknown red.
+    Pre-existing reds are shown and need none."""
+    return bool(result.needs_reason)
+
+
+def _ask_suite_reason():
+    """`Reason to publish with this suite state:` under _confirm_tty's rules: TTY only;
+    EOF, interrupt or an empty answer means NO (returns None)."""
+    prompt = "Reason to publish with this suite state:"
+    if not sys.stdin.isatty():
+        print(f"  ✗ {prompt} refused — not a TTY (default NO).", file=sys.stderr)
+        return None
+    try:
+        answer = input(f"{prompt} ").strip()
+    except (EOFError, KeyboardInterrupt):
+        print("\n  ✗ Refused — EOF/interrupt (default NO).", file=sys.stderr)
+        return None
+    return answer or None
 
 
 def _site_endpoint_url(state: dict) -> str | None:
@@ -2497,6 +2783,11 @@ def run_fire_preflight(version: str, state: dict) -> int:
     print(f"--- preflight v{version}: pre-outward-fire ({len(outcomes)} gate(s)) ---")
     for outcome in outcomes:
         print(f"  [{outcome.verdict.upper():<17}] {outcome.gate_id:<26} {outcome.detail}")
+    # The suites line (f015188cef9c): shown, never a gate; the fire asks for a reason.
+    try:
+        print(f"  {_suite_result(version)[1]}")
+    except Exception as exc:
+        print(f"  suites: unreadable ({type(exc).__name__}: {exc})")
     try:
         evidence = preflight.write_evidence(
             _state_path(version).parent, "pre-outward-fire", outcomes, registry)
@@ -2539,6 +2830,10 @@ def cmd_promote(args) -> int:
     version = getattr(args, "version", None)
     _refuse_old_signature(args)
     state = _require_named_record(version)
+    # Published but not closed: close only, before any republication warning.
+    recovered = _recover_close_only(version, state)
+    if recovered is not None:
+        return recovered
     _refuse_if_published(version, state)
     preflight_rc = run_fire_preflight(version, state)
     return cmd_fire(args, preflight_rc=preflight_rc, prepared_state=state)
@@ -2585,11 +2880,25 @@ def cmd_fire(args, preflight_rc=None, prepared_state=None) -> int:
     print(f"  · release folder {_release_folder(version)}: zip {proof['zip_sha256'][:12]}, "
           f"commit {proof['release_commit'][:12]}, {len(proof.get('checks') or [])} checks proven",
           flush=True)
+    suite_result, suite_line = _suite_result(version)
+    print(f"  · {suite_line}", flush=True)
     journal = _fire_journal(version, proof["zip_sha256"])
     if not _confirm_tty(f"Fire v{version} to GitHub + Supabase? This is the one public act."):
         print("  ✗ Refused (default NO / not confirmed).", file=sys.stderr)
         return 6
-    _ac7["confirmation"] = _record_operator_confirmed(journal, version, proof["zip_sha256"])
+    # Both answers are collected before the one journal write: a NO here writes nothing.
+    suite_reason = None
+    if _suite_reason_needed(suite_result):
+        suite_reason = _ask_suite_reason()
+        if not suite_reason:
+            print("  ✗ Refused — no reason given for this suite state (default NO).",
+                  file=sys.stderr)
+            return 6
+    suite_counts = dict(suite_result.counts,
+                        **{f"{k}_reds": len(v) for k, v in suite_result.classes.items()})
+    _ac7["confirmation"] = _record_operator_confirmed(
+        journal, version, proof["zip_sha256"], suite_state=suite_result.state,
+        suite_counts=suite_counts, suite_reason=suite_reason)
 
     clone_dir = Path(state["clone_dir"])
     try:
@@ -2787,10 +3096,11 @@ def cmd_fire(args, preflight_rc=None, prepared_state=None) -> int:
         return 14
     print(f"  ✓ verify-live receipt {receipt_sha256}")
     print(f"  ✓ .tropo/version.md stamped to v{version}")
-    # f01509d2252a: the pipeline records a release and never drives one, so fire closes
-    # no pipeline record (Argus A183, ruling 3); the scorecard left with the run (ruling 4).
-    print("  · closure: not performed by fire; the release entry carries release_proof, "
-          "release_confirmation and the receipt for the pipeline to record")
+    # f015a38bde4e item 3 (supersedes A183 ruling 3's "fire closes no pipeline record"):
+    # after live verification the fire closes the release's run from its receipt, in
+    # process. A failure there prints and journals the recovery command (promote) and
+    # never changes this fire's verdict.
+    _post_publish_close(version, receipt_sha256, journal)
 
     # The success gate (AC1's real-path enforcement): a fire whose journal
     # cannot describe every wired act site is not a successful fire — it is
@@ -3180,4 +3490,11 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        from lib import tool_run  # invocation telemetry, f015cb578f43 (exit unchanged)
+    except ImportError:  # no Studio lib/ beside this copy: run as before the wrap
+        tool_run = None
+    if tool_run:
+        tool_run.run(main, __file__)
+    else:
+        sys.exit(main())

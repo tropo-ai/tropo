@@ -247,5 +247,65 @@ class UncontainedPopulationRatchet(unittest.TestCase):
         )
 
 
+class ChildEnvKeepsTheTelemetryPair(unittest.TestCase):
+    """f015a5837208, Argus A195 evt 1450 ruling 4: a fixture may strip TROPO_* from a
+    child's environment, but never the pair that keeps the child's tool calls out of the
+    tool-call log of the Studio the tool's FILE lives in."""
+
+    def test_strips_what_it_is_asked_and_carries_the_pair(self):
+        base = {"PATH": "/bin", "GIT_DIR": "/decoy", "TROPO_BOOT_READ_SESSION_ID": "s",
+                "CLAUDE_ENV_FILE": "f", "TROPO_TELEMETRY_ROOT": "/tmp/t", "TROPO_ORIGIN": "test"}
+        env = git_env.child_env_keeping_telemetry(strip=("GIT_", "TROPO_"), drop=("CLAUDE_ENV_FILE",),
+                                                  base=base)
+        self.assertEqual(env, {"PATH": "/bin", "TROPO_TELEMETRY_ROOT": "/tmp/t", "TROPO_ORIGIN": "test"})
+
+    def test_supplies_the_pair_when_the_base_has_none(self):
+        env = git_env.child_env_keeping_telemetry(strip=("TROPO_",), base={"PATH": "/bin"})
+        self.assertEqual(env["TROPO_ORIGIN"], "test")
+        self.assertTrue(Path(env["TROPO_TELEMETRY_ROOT"]).is_dir())
+
+    def test_a_real_tool_logs_into_its_own_studio_unless_the_child_keeps_the_pair(self):
+        """The behaviour, not the dict. A wrapped tool logs into the Studio its FILE lives in,
+        whatever root it is handed, unless its environment carries the pair. With the
+        helper's environment: no shard in that Studio, one under the telemetry root. The
+        control: the same call with the pair stripped, as the five leaking suites stripped
+        it, writes a shard into the Studio (so the positive is not blind)."""
+        import shutil
+        tools_dir = TESTS_DIR.parent
+        sys.path.insert(0, str(tools_dir))
+        from lib import clone_instance
+        with tempfile.TemporaryDirectory(prefix="child-env-telemetry-") as tmp:
+            studio = Path(tmp) / "studio"
+            (studio / "vault" / "tools").mkdir(parents=True)
+            log = studio / ".tropo-studio" / "tool-log"
+            log.mkdir(parents=True)                         # opted in, as every real Studio is
+            clone_instance.load_or_create_clone_instance_uid(studio)
+            (studio / "vault" / "schema").mkdir(parents=True)
+            shutil.copy2(tools_dir.parents[1] / "vault" / "schema" / "tool-telemetry-registry.json",
+                         studio / "vault" / "schema" / "tool-telemetry-registry.json")
+            tool = studio / "vault" / "tools" / "tropo-probe-tool.py"
+            tool.write_text(f"import sys\nsys.path.insert(0, {str(tools_dir)!r})\n\n"
+                            "def main():\n    return 0\n\n"
+                            "if __name__ == '__main__':\n    from lib import tool_run\n"
+                            "    tool_run.run(main, __file__)\n", encoding="utf-8")
+            telemetry = Path(tmp) / "telemetry"
+            base = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+            base.update(TROPO_TELEMETRY_ROOT=str(telemetry), TROPO_ORIGIN="test")
+
+            kept = git_env.child_env_keeping_telemetry(strip=("GIT_", "TROPO_"), base=base)
+            subprocess.run([sys.executable, "-B", str(tool)], env=kept, check=True,
+                           capture_output=True, timeout=60)
+            self.assertEqual(sorted(log.rglob("*.jsonl")), [],
+                             "the helper's child logged into the tool's own Studio")
+            self.assertTrue(sorted(telemetry.rglob("*.jsonl")),
+                            "the helper's child logged nowhere: the positive could not see a write")
+
+            stripped = {k: v for k, v in base.items() if not k.startswith(("GIT_", "TROPO_"))}
+            subprocess.run([sys.executable, "-B", str(tool)], env=stripped, check=True,
+                           capture_output=True, timeout=60)
+            self.assertTrue(sorted(log.rglob("*.jsonl")),
+                            "the control: with the pair stripped the tool must log into its Studio")
+
+
 if __name__ == "__main__":
     unittest.main()

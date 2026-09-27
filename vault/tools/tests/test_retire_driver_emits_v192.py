@@ -33,7 +33,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import git_env  # noqa: E402  (contained git for the one-commit fixture)
-from test_compact_continue import fixture_env  # noqa: E402
+from test_compact_continue import real_tool_env  # noqa: E402
 
 TOOLS = Path(__file__).resolve().parents[1]
 if str(TOOLS) not in sys.path:
@@ -109,7 +109,7 @@ class DriverIsAReaderNotAWriterOfStep8(unittest.TestCase):
     def _run_lineage(self, *args):
         p = subprocess.run(
             [sys.executable, str(LINEAGE_TOOL), "--root", str(self.root), *args],
-            capture_output=True, text=True, timeout=30, env=fixture_env())
+            capture_output=True, text=True, timeout=30, env=real_tool_env())
         return p.returncode, p.stdout, p.stderr
 
     def _broadcast_count(self) -> int:

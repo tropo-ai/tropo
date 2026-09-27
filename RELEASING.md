@@ -1,6 +1,6 @@
 # Releasing Tropo
 
-*One commit in, one folder out, then two human gestures. Nothing goes public until a human fires it; nothing claims LIVE until the remote confirms it; nothing stays silently unpublished.*
+*One commit in, one folder out, then one human publication decision. Nothing goes public until a human fires it; nothing claims LIVE until the remote confirms it; nothing stays silently unpublished.*
 
 This procedure covers `tropo-release-folder.py`, which builds the release, and `tropo-publish-release.py`, which publishes it. It does not cover `tropo-publish.py`, the federation team-vault publisher.
 
@@ -18,7 +18,7 @@ That single fact sets the order, and getting it wrong is the failure this sectio
 2. **Commit that stamp.**
 3. **Name THAT commit in the release plan** as `release_commit`, a full 40-hex sha. Not a short sha, not a branch, not `HEAD`.
 4. **Push the plan**, so the commit the plan names is reachable by whatever builds it.
-5. Then, and only then: **build → verify → promote → stage → fire.**
+5. Then, and only then: **build → verify → stage → promote** (or `fire` directly after staging). `promote` performs the fire path; it is not followed by a second fire.
 
 > **The trap:** the program never stamps, so the stamp must ALREADY be in the commit the plan names. Stamp after you name the commit and the box carries the old version while `version.md` in your tree carries the new one — and a zero-change rebuild cannot see the difference, because for it old and new are the same.
 
@@ -32,9 +32,15 @@ That single fact sets the order, and getting it wrong is the failure this sectio
 python3 vault/tools/tropo-release-folder.py --plan <plan-uid> --built-by <who>
 ```
 
-It produces one folder holding exactly three artifacts — `tropo-os-vX.Y.Z.zip`, `packing-list.jsonl`, and `release-proof.json` — and prints `stops: N`. **`stops: 0` is the pass.** Any other number means it refused, and it names the check, the file and the cure on the way out.
+It produces one folder holding the release — `tropo-os-vX.Y.Z.zip`, `packing-list.jsonl`, and `release-proof.json` — and prints `stops: N`. **`stops: 0` is the pass.** Any other number means it refused, and it names the check, the file and the cure on the way out.
 
 Pass `--built-by` with a real label. It is a declared value, never guessed from the machine's user, so omitting it records `built_by: unrecorded`.
+
+**Suite evidence is part of the build.** Once the proof is written, the same command runs the full test suite once for the release commit, in a fresh clone, and leaves `suite-evidence.json` and `suite-evidence.tar` beside the proof. It prints one `suites:` line. It is elapsed machine time (hours, for a large suite), not an extra step. Name the last verified release to compare against with `--baseline-release X.Y.Z`; without it every failure reads as unknown. An intermediate rebuild can skip the run with `--no-suite-evidence --reason "<why>"`, and the reason is shown at the decision. An interrupted run is retried without a rebuild:
+
+```bash
+python3 vault/tools/tropo-release-folder.py --suite-evidence <path-to-folder> --baseline-release X.Y.Z
+```
 
 **Verify a folder — including one you did not build:**
 
@@ -42,7 +48,7 @@ Pass `--built-by` with a real label. It is a declared value, never guessed from 
 python3 vault/tools/tropo-release-folder.py --verify <path-to-folder> --repo <repo>
 ```
 
-Verify re-exports the proof's own `release_commit`, re-runs every check against the zip on disk, and refuses a folder whose zip or packing list is not the one the proof was written for.
+Verify re-exports the proof's own `release_commit`, re-runs every check against the zip on disk, and refuses a folder whose zip or packing list is not the one the proof was written for. It prints the folder's `suites:` line first; that line never changes verify's result.
 
 *(`--last-shipped` builds the last shipped plan instead of a named one — that is the nightly lane's zero-change rebuild, not a step in this procedure.)*
 
@@ -84,17 +90,9 @@ Verifying a build, especially one you did not produce:
 
 There is one, and it is the typed confirmation at `fire`. The prompt defaults to **No**, piped input is refused, and the answer is recorded as `operator_confirmed` in the run journal alongside the version, the zip digest and the time.
 
-Nothing upstream of that asks a person anything. Building a release folder, verifying it, and promoting it are machine steps that either pass or refuse with a named cure; there is no separate signoff to collect and no approval a builder could grant itself. If you are looking for the place a human takes responsibility for a release going public, it is the `fire` prompt and nowhere else.
+Above that prompt, `fire` shows the same `suites:` line that `--verify` prints, for example `suites: COMPLETE vs v1.100.1 — 432 files, 381 green, 42 red (40 pre-existing, 1 new: <ids>, 1 unknown), 9 empty, 0 timeout, 12 skipped in 3 suites; probes ok; writes: 2 generated`. Skipped tests are counted on the line, so a skip never reads as clean, and `suite-evidence.json` lists each suite that skipped with the first reason it printed. A suite whose every test was skipped counts as empty, not green, and the state reads `INCOMPLETE` naming it. Counts come only from each test framework's own final summary line. When that state is anything but `COMPLETE`, or any failure is new or unknown, the same moment also asks `Reason to publish with this suite state:`. An empty answer is a No. The state, the counts and the reason are journaled with the yes. Failures that already failed in the named baseline are shown and need no reason. Nothing here refuses: the suites are information for the one decision, not a new gate.
 
-## Promote, when the candidate is already green
-
-```bash
-python3 vault/tools/tropo-publish-release.py promote --version X.Y.Z
-```
-
-`promote` resolves the release FOLDER for that version, refuses if that version is already published, runs the fire preflight once, and then fires: it reads the folder's `release-proof.json` as the one judgment, prints what it is about to publish (the folder, the zip's hash, the release commit, and how many checks the proof carries), and asks once. A red preflight refuses before anything is asked, and nothing is published.
-
-**`promote` and `stage` take no `--activation-uid`.** The publisher's input contract is version → release folder → proof: it resolves no pipeline run and takes no activation. If you are working from an older note that passes one, the tool refuses and prints the current form.
+Building, verifying and staging a release folder are machine steps that either pass or refuse with a named cure. The one human decision is the typed confirmation that `fire` asks; `promote` reaches the same prompt after its preflight. There is no separate upstream signoff.
 
 ## Stage — still private
 
@@ -104,7 +102,17 @@ python3 vault/tools/tropo-publish-release.py stage --version X.Y.Z
 
 Stage synchronizes the release into the publish clone, preserves repository-community files, prints and validates every would-delete path, requires the extract and source `CHANGELOG.md` to match, commits and tags locally, disables the clone's push URL as a physical guard, and records the staged commit, tag and version. **Nothing is public after staging.**
 
-## Fire — Mike's second gesture
+## Promote, when the candidate is already green
+
+```bash
+python3 vault/tools/tropo-publish-release.py promote --version X.Y.Z
+```
+
+Run `stage` first. `promote` requires that private staged state, resolves the release FOLDER for that version, refuses if that version is already published, runs the fire preflight once, and then fires: it reads the folder's `release-proof.json` as the one judgment, prints what it is about to publish (the folder, the zip's hash, the release commit, and how many checks the proof carries), and asks once. A red preflight refuses before anything is asked, and nothing is published. If a release was published but its administrative close was interrupted, re-running `promote` closes from the existing receipt without publishing again.
+
+**`promote` and `stage` take no `--activation-uid`.** The publisher's input contract is version → release folder → proof: it resolves no pipeline run and takes no activation. If you are working from an older note that passes one, the tool refuses and prints the current form.
+
+## Fire — the publication decision
 
 ```bash
 python3 vault/tools/tropo-publish-release.py fire --version X.Y.Z
@@ -127,7 +135,7 @@ Same interactive discipline. It records who deferred, when, and why. A deferred 
 | State | Meaning | Cure |
 |---|---|---|
 | `stops: 0` | The folder built and every check passed | Proceed to verify |
-| `STAGED` | Committed and tagged locally; push disabled; nothing public | Fire or defer |
+| `STAGED` | Committed and tagged locally; push disabled; nothing public | Promote or fire, or defer |
 | `STALE-STAGE` | Publish clone moved after staging | Re-stage |
 | `PUSHED-NO-RELEASE` | Push landed but GitHub Release creation failed | Re-fire; the operation is idempotent |
 | `POSTED-UNVERIFIED` | Public action occurred but remote proof was unavailable | Re-fire through the verify-only path |

@@ -167,9 +167,36 @@ def main():
         stamp('SKIP: previous night run still holds the lock (' + LOCK + ')')
         return 0
     with open(LOCK, 'w') as f:
-        f.write(str(os.getpid()))
+        f.write(str(os.pathpid()))
     try:
         notes = []
+
+        # Leg 0 — the low-disk alarm (maintenance plan 2026-09-25, Mike-ratified
+        # "I agree. proceed"): the 09-25 incident had a crash and no alarm; now the
+        # disk phones home BEFORE it fails a session. Free GB parsed from df; a crew
+        # flash event fires below the threshold. Emits nothing above it.
+        LOW_DISK_GB = 20.0
+        try:
+            df_out = subprocess.run(['df', '-g', '/System/Volumes/Data'],
+                                    capture_output=True, text=True, timeout=15).stdout.splitlines()
+            free_gb = float(df_out[1].split()[3]) if len(df_out) > 1 else None
+        except Exception:
+            free_gb = None
+        if free_gb is not None and free_gb < LOW_DISK_GB:
+            notes.append('LOW DISK ALARM: %.1f GB free (< %.0f) — crew flash emitted' % (free_gb, LOW_DISK_GB))
+            sh([sys.executable, os.path.join(STUDIO, 'vault', 'tools', 'tropo-emit-event.py'),
+                '--type', 'tropo.broadcast.crew', '--as', 'vela', '--source', '/agents/vela',
+                '--lifecycle', 'evergreen',
+                '--data', json.dumps({
+                    'headline': 'LOW DISK: %.1f GB free — sweeps ran; person call may be needed' % free_gb,
+                    'severity': 'flash',
+                    'body': 'fleet-ops-night low-disk alarm (maintenance plan 2026-09-25). The nightly retention '
+                            'sweeps have already run. If free space is still below threshold, the remaining bulk is '
+                            'person-gated: see the census rows (claude-501 live sessions, live-generation worktrees, '
+                            'vm_bundles while the app runs).',
+                })])
+        elif free_gb is not None:
+            notes.append('disk: %.1f GB free (alarm threshold %.0f) — quiet' % (free_gb, LOW_DISK_GB))
 
         # Leg 1 — census (read-only, safe under any state)
         rc, out = sh([sys.executable, os.path.join(STUDIO, 'vault', 'tools', 'tropo-disk-census.py'),
@@ -245,4 +272,11 @@ def main():
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    try:
+        from lib import tool_run  # invocation telemetry, f015cb578f43 (exit unchanged)
+    except ImportError:  # no Studio lib/ beside this copy: run as before the wrap
+        tool_run = None
+    if tool_run:
+        tool_run.run(main, __file__)
+    else:
+        sys.exit(main())

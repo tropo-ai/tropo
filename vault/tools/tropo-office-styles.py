@@ -441,21 +441,33 @@ if __name__ == '__main__':
     import json
     import sys
 
-    parser = argparse.ArgumentParser(
-        description="Smoke-test extract_office_styles() against a .docx file. "
-                    "Production use: import this module from other scripts."
-    )
-    parser.add_argument('path', help="Absolute path to a .docx file")
-    args = parser.parse_args()
+    def _cli():
+        parser = argparse.ArgumentParser(
+            description="Smoke-test extract_office_styles() against a .docx file. "
+                        "Production use: import this module from other scripts."
+        )
+        parser.add_argument('path', help="Absolute path to a .docx file")
+        args = parser.parse_args()
 
-    p = Path(args.path).resolve()
-    if not p.exists():
-        print(f"ERROR: file does not exist: {p}", file=sys.stderr)
-        sys.exit(1)
+        p = Path(args.path).resolve()
+        if not p.exists():
+            print(f"ERROR: file does not exist: {p}", file=sys.stderr)
+            sys.exit(1)
 
-    result = extract_office_styles(p)
-    if result is None:
-        print(f"NULL — file is not a recognized .docx or extraction failed: {p}", file=sys.stderr)
-        sys.exit(2)
+        result = extract_office_styles(p)
+        if result is None:
+            print(f"NULL — file is not a recognized .docx or extraction failed: {p}", file=sys.stderr)
+            sys.exit(2)
 
-    print(json.dumps(result, indent=2, default=str))
+        print(json.dumps(result, indent=2, default=str))
+
+    # Multi-statement guard, wrapped by hand (f015cb578f43): the CLI body moved into
+    # _cli() unchanged; run_bare keeps the no-return, exit-0-unless-sys.exit semantics.
+    try:
+        from lib import tool_run  # invocation telemetry, f015cb578f43 (exit unchanged)
+    except ImportError:  # no Studio lib/ beside this copy: run as before the wrap
+        tool_run = None
+    if tool_run:
+        tool_run.run_bare(_cli, __file__)
+    else:
+        _cli()

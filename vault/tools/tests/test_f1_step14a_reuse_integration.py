@@ -48,6 +48,41 @@ def _load(name: str, path: Path):
     return module
 
 
+def dirt_this_fixture_may_clear(root: Path) -> list:
+    """(rel, what) for each UNTRACKED path the clean-tree predicate may have set aside,
+    each named; anything else dirty stays, and the reuse case skips naming it.
+      * an event stream holding only `lifecycle: ephemeral` tool events (the validator
+        and the index rebuild each leave one in whatever checkout runs them);
+      * a Rule-16 write, what every wrapped tool call may write in a Studio (the
+        tool-call log's folder and its machine id), read from the one home,
+        lib/tool_log.py OBSERVATIONAL_PATHS (f015a5837208). An earlier suite's tool call,
+        or a capture's own index preparation, leaves one; before this, it skipped the
+        release gates exactly as the crew-brief leak did.
+    MUTATION NOTE: without the Rule-16 branch, TheSetAsideNamesItsDirt goes red and, in a
+    capture root, RealReuse skips again on `.tropo-studio/tool-log/<id>/`."""
+    from lib import tool_log
+    found = []
+    status = subprocess.run(["git", "status", "--porcelain", "--untracked-files=all"],
+                            cwd=str(root), capture_output=True, text=True).stdout
+    for line in status.splitlines():
+        if not line.startswith("?? "):
+            continue
+        rel = line[3:].strip()
+        if tool_log.is_observational(rel):
+            found.append((rel, "an untracked Rule-16 tool-log write"))
+            continue
+        if not (rel.startswith("vault/events/streams/") and rel.endswith(".jsonl")):
+            continue
+        try:
+            rows = [json.loads(r) for r in (root / rel).read_text(encoding="utf-8").splitlines() if r.strip()]
+        except ValueError:
+            continue
+        if rows and all(r.get("lifecycle") == "ephemeral" and str(r.get("source", "")).startswith("/tools/")
+                        for r in rows):
+            found.append((rel, "an untracked ephemeral tool stream"))
+    return found
+
+
 class RealReuse(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -74,34 +109,18 @@ class RealReuse(unittest.TestCase):
 
     @classmethod
     def _set_aside_ephemeral_streams(cls) -> list:
-        """The one kind of dirt this fixture may clear, named: an UNTRACKED event stream
-        holding only `lifecycle: ephemeral` tool events (the validator and the index
-        rebuild each leave one in whatever checkout runs them). The tree predicate
-        refuses any dirty tree by design; a real operator commits or clears before a
-        reuse. Here the files are moved into the fixture's temp dir and restored after,
-        and every one is named in the log. Anything else dirty stays, and the reuse case
-        skips naming it."""
+        """The kinds of dirt this fixture may clear, named in dirt_this_fixture_may_clear.
+        The tree predicate refuses any dirty tree by design; a real operator commits or
+        clears before a reuse. Here the files are moved into the fixture's temp dir and
+        restored after, and every one is named in the log."""
         moved = []
-        status = subprocess.run(["git", "status", "--porcelain", "--untracked-files=all"],
-                                cwd=str(STUDIO), capture_output=True, text=True).stdout
-        for line in status.splitlines():
-            if not line.startswith("?? "):
-                continue
-            rel = line[3:].strip()
-            if not (rel.startswith("vault/events/streams/") and rel.endswith(".jsonl")):
-                continue
+        for rel, what in dirt_this_fixture_may_clear(STUDIO):
             path = STUDIO / rel
-            try:
-                rows = [json.loads(r) for r in path.read_text(encoding="utf-8").splitlines() if r.strip()]
-            except ValueError:
-                continue
-            if rows and all(r.get("lifecycle") == "ephemeral" and str(r.get("source", "")).startswith("/tools/")
-                            for r in rows):
-                aside = cls.tmp / "set-aside" / rel
-                aside.parent.mkdir(parents=True, exist_ok=True)
-                shutil.move(str(path), str(aside))
-                moved.append((path, aside))
-                print(f"  · set aside an untracked ephemeral tool stream for the clean-tree predicate: {rel}")
+            aside = cls.tmp / "set-aside" / rel
+            aside.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(path), str(aside))
+            moved.append((path, aside))
+            print(f"  · set aside {what} for the clean-tree predicate: {rel}")
         return moved
 
     @classmethod
@@ -195,6 +214,43 @@ class RealReuse(unittest.TestCase):
             self.assertGreater(claims["gates_expected"], 5, "the real registry, not an empty phase")
             self.assertEqual(sorted({o["verdict"] for o in claims["outcomes"]}), ["pass"],
                              [o for o in claims["outcomes"] if o["verdict"] != "pass"])
+
+
+class TheSetAsideNamesItsDirt(unittest.TestCase):
+    """What RealReuse's clean-tree set-aside may clear, over a fixture repository and never
+    the real tree: exactly the two named kinds, and nothing else dirty (f015a5837208,
+    Argus A195 evt 1450 ruling 2). Runs without building a box."""
+
+    def test_rule16_writes_and_ephemeral_streams_are_named_and_nothing_else(self):
+        import os
+        with tempfile.TemporaryDirectory(prefix="f1-s14a-dirt-") as tmp:
+            root = Path(tmp)
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+
+            def git(*args):
+                subprocess.run(["git", "-C", str(root), "-c", "user.name=fixture",
+                                "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false",
+                                *args], env=env, check=True, capture_output=True, text=True)
+            git("init", "-q")
+            (root / "tracked.txt").write_text("a\n")
+            git("add", "tracked.txt")
+            git("commit", "-q", "-m", "fixture")
+            (root / "tracked.txt").write_text("b\n")             # a tracked edit: stays
+            (root / "notes.txt").write_text("x\n")               # untracked, unnamed: stays
+            shard = root / ".tropo-studio" / "tool-log" / "abc123" / "unbound-2026-09.jsonl"
+            shard.parent.mkdir(parents=True)
+            shard.write_text('{"k": "begin"}\n')
+            (root / ".tropo-studio" / "event-writer-instance.json").write_text("{}\n")
+            streams = root / "vault" / "events" / "streams"
+            streams.mkdir(parents=True)
+            (streams / "0123abcd.jsonl").write_text(
+                json.dumps({"lifecycle": "ephemeral", "source": "/tools/validate"}) + "\n")
+            (streams / "4567cdef.jsonl").write_text(         # a real stream: stays
+                json.dumps({"lifecycle": "evergreen", "source": "/agents/x"}) + "\n")
+            self.assertEqual(dict(dirt_this_fixture_may_clear(root)), {
+                ".tropo-studio/tool-log/abc123/unbound-2026-09.jsonl": "an untracked Rule-16 tool-log write",
+                ".tropo-studio/event-writer-instance.json": "an untracked Rule-16 tool-log write",
+                "vault/events/streams/0123abcd.jsonl": "an untracked ephemeral tool stream"})
 
 
 if __name__ == "__main__":

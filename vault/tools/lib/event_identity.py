@@ -39,7 +39,9 @@ AUTOHEAL_LOCK_TTL_SECONDS = AUTOHEAL_TIMEOUT_SECONDS + 60
 AUTOHEAL_ACTIVE_ENV = "TROPO_SQLITE_AUTOHEAL_ACTIVE"
 # Operator escape hatch for a read with provably zero side effects.
 AUTOHEAL_DISABLE_ENV = "TROPO_NO_SQLITE_AUTOHEAL"
-WRITER_INSTANCE_REL = Path(".tropo-studio") / "event-writer-instance.json"
+# WRITER_INSTANCE_REL and load_or_create_clone_instance_uid live in
+# lib/clone_instance.py (dev-spec f0159d2e3913) and are re-exported below by
+# __getattr__, loaded by file for the same reason as _governed_path.
 CUTOVER_MARKER_REL = Path(".tropo") / "event-streams-v2.enabled"
 CUTOVER_SCHEMA_ID = "tropo.event-streams-v2-cutover/v1"
 CUTOVER_MAIN_REFS = (
@@ -845,21 +847,31 @@ def mint_cutover_marker(
     return marker
 
 
-def load_or_create_clone_instance_uid(vault_root: Path) -> str:
-    """Return a machine-local clone nonce; never committed or synced."""
-    path = vault_root / WRITER_INSTANCE_REL
-    for _ in range(4):
-        if path.is_file():
-            try:
-                value = str(json.loads(path.read_text()).get("writer_instance_seed", ""))
-                if LOCAL_INSTANCE_RE.fullmatch(value):
-                    return value
-            except Exception:
-                pass
-        candidate = secrets.token_hex(8)
-        if _write_json_exclusive(path, {"writer_instance_seed": candidate}):
-            return candidate
-    raise RuntimeError(f"could not establish clone-local writer identity at {path}")
+_CLONE_INSTANCE = None
+_CLONE_INSTANCE_NAMES = ("WRITER_INSTANCE_REL", "load_or_create_clone_instance_uid")
+
+
+def _clone_instance():
+    """lib/clone_instance.py, the machine id's only home, loaded by file."""
+    global _CLONE_INSTANCE
+    if _CLONE_INSTANCE is None:
+        import importlib.util
+
+        path = Path(__file__).resolve().parent / "clone_instance.py"
+        spec = importlib.util.spec_from_file_location(
+            "tropo_event_identity_clone_instance", path
+        )
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _CLONE_INSTANCE = module
+    return _CLONE_INSTANCE
+
+
+def __getattr__(name: str):
+    """Re-export WRITER_INSTANCE_REL and load_or_create_clone_instance_uid unchanged."""
+    if name in _CLONE_INSTANCE_NAMES:
+        return getattr(_clone_instance(), name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def current_activation_for_source(vault_root: Path, source_uid: str) -> str:
@@ -887,7 +899,7 @@ def derive_writer_instance_uid(
     *,
     activation_uid: str = "",
 ) -> str:
-    clone_uid = load_or_create_clone_instance_uid(vault_root)
+    clone_uid = _clone_instance().load_or_create_clone_instance_uid(vault_root)
     activation_uid = activation_uid or current_activation_for_source(vault_root, source_uid)
     material = f"{clone_uid}:{source_uid}:{activation_uid or 'no-activation'}"
     return hashlib.sha256(material.encode("utf-8")).hexdigest()[:16]

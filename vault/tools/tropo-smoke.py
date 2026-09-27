@@ -4148,6 +4148,17 @@ def main(argv: Optional[list[str]] = None) -> int:
 
 if __name__ == "__main__":
     try:
-        sys.exit(main())
+        # run() records `interrupted` and RE-RAISES KeyboardInterrupt, so the
+        # existing 130 exit below stays reachable and unchanged (T10). This tool is
+        # standard-library only (its AC3) so it runs in a broken Studio: the wrapper
+        # is loaded by name and is optional, and without lib/ it runs as before.
+        try:
+            tool_run = __import__("lib.tool_run", fromlist=["tool_run"])
+        except ImportError:  # no Studio lib/ beside this copy: run as before the wrap
+            tool_run = None
+        if tool_run:
+            tool_run.run(main, __file__)
+        else:
+            sys.exit(main())
     except KeyboardInterrupt:
         sys.exit(130)

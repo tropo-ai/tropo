@@ -64,9 +64,9 @@ import unittest
 from pathlib import Path
 
 if __package__:
-    from .test_compact_continue import fixture_env
+    from .test_compact_continue import real_tool_env
 else:
-    from test_compact_continue import fixture_env
+    from test_compact_continue import real_tool_env
 
 ROOT = Path(__file__).resolve().parents[3]
 TOOLS = ROOT / "vault" / "tools"
@@ -167,7 +167,7 @@ class LifecycleEndToEnd(unittest.TestCase):
             [sys.executable, str(LINEAGE), "--root", str(self.root),
              "born", "--agent", self.AGENT, "--by", by,
              "--prefix", self.PREFIX],
-            capture_output=True, text=True, timeout=60, env=fixture_env(),
+            capture_output=True, text=True, timeout=60, env=real_tool_env(),
         )
         self.assertEqual(
             proc.returncode, 0,
@@ -181,7 +181,7 @@ class LifecycleEndToEnd(unittest.TestCase):
                "retire", "--agent", self.AGENT, "--generation", generation]
         if letter is not None:
             cmd += ["--letter", str(letter)]
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=60, env=fixture_env())
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=60, env=real_tool_env())
 
     def _lineage_lines(self) -> list[dict]:
         path = self.root / "agents" / self.AGENT / "lineage.jsonl"

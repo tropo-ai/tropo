@@ -34,6 +34,30 @@ REGISTRY_PATH = STUDIO / "vault" / "schema" / "tool-telemetry-registry.json"
 from lib import tool_telemetry  # noqa: E402
 
 
+class _IsolatedStore(unittest.TestCase):
+    """E4 (f015cb578f43): every test in this file runs with its OWN temporary
+    TROPO_TELEMETRY_ROOT, so running the file directly never writes the working
+    Studio's default `.tropo-studio/telemetry`.
+
+    Before this, the release pilots drove tropo-build-release.py and
+    tropo-publish-release.py, whose refusals drain into the store the drainer
+    resolves, and with no root set that was the Studio's own. The variable is set in
+    THIS process, so the drainer here and every subprocess launched without an
+    explicit env inherit the same per-test root. Tests that pass a `root` to the
+    drainer are redirected with it: seeding and reading resolve the same base, and
+    no test can see another test's shards. patch.dict restores the environment."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        store = tempfile.TemporaryDirectory(prefix="telemetry_v189_store_")
+        self.addCleanup(store.cleanup)
+        self.telemetry_root = Path(store.name).resolve()
+        patcher = mock.patch.dict(os.environ,
+                                  {"TROPO_TELEMETRY_ROOT": str(self.telemetry_root)})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+
 def _sample_refused(**overrides):
     record = dict(
         tool_uid="123abcd9",
@@ -51,7 +75,7 @@ def _sample_refused(**overrides):
     return record
 
 
-class HotPathTests(unittest.TestCase):
+class HotPathTests(_IsolatedStore):
     """AC1 — ≤5ms submit, zero blocking operations on the observed thread."""
 
     def test_submit_touches_no_disk_sqlite_network_or_emitter(self) -> None:
@@ -108,7 +132,7 @@ class HotPathTests(unittest.TestCase):
                 "suite exists to catch)")
 
 
-class OutcomeSemanticsTests(unittest.TestCase):
+class OutcomeSemanticsTests(_IsolatedStore):
     """AC2 — refused vs failed is the caller's phase fact, never inferred."""
 
     def test_refused_and_failed_are_distinct_entry_points(self) -> None:
@@ -152,7 +176,7 @@ class OutcomeSemanticsTests(unittest.TestCase):
         self.assertRegex(record["event_time_utc"], r"^\d{4}-\d{2}-\d{2}T")
 
 
-class PrivacyTests(unittest.TestCase):
+class PrivacyTests(_IsolatedStore):
     """AC3 — the registry is the only legal shape; nothing else records."""
 
     def test_unknown_and_forbidden_keys_reject_the_whole_record(self) -> None:
@@ -271,8 +295,9 @@ class PrivacyTests(unittest.TestCase):
             self.assertEqual(rec.drain(), [])
 
 
-class SegmentTests(unittest.TestCase):
+class SegmentTests(_IsolatedStore):
     def setUp(self) -> None:
+        super().setUp()
         self.drainer_mod = _load_drainer()
 
     """AC4 (producer half) — most-restrictive derivation, never caller
@@ -418,7 +443,7 @@ def _seed_shards(drainer_mod, root, segments_records):
     return drainer.seal_all()
 
 
-class RecursionTests(unittest.TestCase):
+class RecursionTests(_IsolatedStore):
     """AC5 — recorder recursion is impossible, not merely discouraged."""
 
     def test_guard_context_suppresses_recording(self) -> None:
@@ -445,7 +470,7 @@ class RecursionTests(unittest.TestCase):
         self.assertEqual(rec.drain(), [], "drain re-recorded itself")
 
 
-class LossAndBackpressureTests(unittest.TestCase):
+class LossAndBackpressureTests(_IsolatedStore):
     """AC6 — bounded queue, refusal outranks failure, counters off the bus."""
 
     def test_overflow_drops_lowest_priority_first(self) -> None:
@@ -555,7 +580,7 @@ class LossAndBackpressureTests(unittest.TestCase):
             self.assertEqual(
                 tool_telemetry.counters()["sampled_out"], 0)
 
-class SchemaRegistryTests(unittest.TestCase):
+class SchemaRegistryTests(_IsolatedStore):
     """AC8 — one strict versioned registry generates every consumer."""
 
     def test_registry_exists_and_carries_the_contract(self) -> None:
@@ -743,11 +768,12 @@ def _record(invocation: str, segment: str = "argo-private") -> dict:
     }
 
 
-class ShardRetentionTests(unittest.TestCase):
+class ShardRetentionTests(_IsolatedStore):
     """AC7 — sealed local telemetry-only shards, hash-bound manifests,
     snapshot-safe mining, bounded retention, canonical streams untouched."""
 
     def setUp(self) -> None:
+        super().setUp()
         self.temp = tempfile.TemporaryDirectory(prefix="telemetry_shards_")
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name).resolve()
@@ -872,7 +898,7 @@ class ShardRetentionTests(unittest.TestCase):
             "state must never enter history (spec committed substrate)")
 
 
-class ReleasePilotTests(unittest.TestCase):
+class ReleasePilotTests(_IsolatedStore):
     """AC9 — release-orchestrator pilot: telemetry reconciles to the run
     journal's outcome by run/tool/invocation, is downstream evidence only,
     and its loss never moves a verdict."""
@@ -1005,7 +1031,7 @@ def _coverage_valid(counters: dict, result) -> bool:
     return counters.get("attempted", 0) > 0
 
 
-class LoadQualificationSmokeTests(unittest.TestCase):
+class LoadQualificationSmokeTests(_IsolatedStore):
     """10k smoke of the load-qualification harness (the full 10^6 battery is
     on-demand via tropo-telemetry-load-qual.py — a million submissions does
     not belong in every board run). Pins: p99 inside budget at volume, the

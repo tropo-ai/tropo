@@ -76,6 +76,9 @@ from pathlib import Path
 
 _TOOLS = Path(__file__).resolve().parent
 _LIB = _TOOLS / "lib"
+if str(_TOOLS) not in sys.path:
+    sys.path.insert(0, str(_TOOLS))
+from lib import suite_capture  # noqa: E402  (f015188cef9c: suite evidence beside the proof)
 
 #: studio-relative path -> sha256 of the bytes each tool file had when this run loaded it.
 #: The proof's tool_version carries it, so a reader can tell which code produced a box
@@ -567,6 +570,12 @@ def assemble(repo: str | Path, commit: str, work: Path, box_name: str = "box") -
         release_version=commit_version,
     )
     report = run_shipped_harness(box, commit_date)
+    # THE HARNESS IS THE LATE TOOL RUN. It executes the box's own wrapped tools, so it
+    # re-mints the writer seed and re-writes the tool-call log inside the box after emit_box
+    # purged them (first-use 007, f01586e8cc5b). The SAME purge runs again here, one list,
+    # before the manifests are re-stamped, so they describe the tree that ships. A caller's
+    # own log is never under the box; only the box is touched.
+    builder.step_10_2_purge_run_local_artifacts(str(box))
     # The manifests must describe every shipped file, and the report is written after
     # emit_box stamped them: measured on a v1.98.0 rebuild, test-report.md was absent from
     # both while the shipped release's manifests list it, so an update would neither
@@ -663,8 +672,10 @@ def packing_list_from_box(box: Path, export: Path, ship_rows: list, ledger: dict
     return rows
 
 
-#: Everything this program writes into <releases>/v<version>/, besides the zip itself.
-FOLDER_OUTPUTS = ("packing-list.jsonl", "release-proof.json", "release-stop.json")
+#: Everything this program writes into <releases>/v<version>/, besides the zip itself. The
+#: two suite-evidence files come last, in that order (f015188cef9c).
+FOLDER_OUTPUTS = ("packing-list.jsonl", "release-proof.json", "release-stop.json",
+                  "suite-evidence.json", "suite-evidence.tar")
 
 
 def release_folder(releases: Path, version: str) -> Path:
@@ -1086,6 +1097,36 @@ def check_harness_agrees(unzipped: Path, zip_path: Path, commit_date: str) -> st
     return "the shipped harness re-run on the unzipped copy wrote the shipped report"
 
 
+#: What the build's own tool runs write into a box and the purge removes (first-use 007,
+#: f01586e8cc5b). Checked on the BOX right after assembly, which is the last step that
+#: writes into it, and before the packing list and zip are derived from it. It is not a
+#: step-5 check on purpose: --verify compares a proof's check ids exactly, so a new check
+#: there would fail every folder built before it, and the unzipped copy step 5 reads
+#: legitimately picks up the re-run harness's own traces.
+BUILD_TELEMETRY_MEMBERS = (".tropo-studio/event-writer-instance.json",)
+BUILD_TELEMETRY_PREFIXES = (".tropo-studio/tool-log/",)
+
+
+def check_box_carries_no_build_telemetry(box: Path) -> int:
+    """Refuse to seal a box that carries a writer seed or tool-call log building wrote.
+
+    Fail-closed, and the irreversible harm is named: a published box that carries the
+    builder's writer seed makes every recipient mint event ids under one shared writer
+    instance, colliding across Studios and with the builder's own machine, and a box in
+    the wild cannot be recalled. It would also ship the builder's tool-call log."""
+    members = [p.relative_to(box).as_posix() for p in box.rglob("*") if p.is_file()]
+    leaked = sorted(m for m in members
+                    if m in BUILD_TELEMETRY_MEMBERS or m.startswith(BUILD_TELEMETRY_PREFIXES))
+    if leaked:
+        raise Stop("no-build-telemetry", leaked[0],
+                   f"{len(leaked)} build-telemetry member(s) in the box "
+                   f"({', '.join(leaked[:3])}); a tool run inside the box wrote them after "
+                   f"the purge. Run step_10_2_purge_run_local_artifacts after the LAST tool "
+                   f"run in the box, before the manifests are stamped.")
+    print(f"  box carries no build telemetry: {len(members)} member(s) scanned")
+    return len(members)
+
+
 def run_checks(zip_path: Path, unzipped: Path, export: Path, rows: list,
                content_sha256: str, version: str, commit: str, commit_date: str,
                governed_uids=None) -> list:
@@ -1116,8 +1157,12 @@ def run_checks(zip_path: Path, unzipped: Path, export: Path, rows: list,
 
 
 def verify(folder: Path, repo: str) -> int:
-    """--verify: re-export release_commit from the proof, re-run step 5, match the proof."""
+    """--verify: re-export release_commit from the proof, re-run step 5, match the proof.
+
+    The suites line prints first, from the one classifier (hashing and re-derivation,
+    seconds). It never changes this command's exit code, which stays the byte proof's."""
     proof = json.loads((folder / "release-proof.json").read_text(encoding="utf-8"))
+    print(suite_capture.render_line(suite_capture.classify(folder, proof)))
     version, commit = proof["version"], proof["release_commit"]
     zip_path = folder / f"tropo-os-v{version}.zip"
     packing_list = folder / "packing-list.jsonl"
@@ -1156,6 +1201,55 @@ def verify(folder: Path, repo: str) -> int:
     return 0
 
 
+def suite_evidence(folder: Path, proof: dict, repo: str, baseline, skip_reason=None) -> None:
+    """Step 6b (f015188cef9c): suite evidence beside a written proof. It is reached only
+    after the proof exists and outside the build's Stop handling, and nothing here can
+    unlink the proof or change the build's exit code: a capture that raises is recorded
+    as complete false with the reason, which reads INCOMPLETE."""
+    try:
+        if skip_reason is not None:
+            suite_capture.write_marker(folder, proof, state=suite_capture.SKIPPED, reason=skip_reason)
+        else:
+            try:
+                suite_capture.capture(folder, proof, repo=repo, baseline=baseline)
+            except Exception as exc:
+                suite_capture.write_marker(folder, proof, state=suite_capture.INCOMPLETE,
+                                           reason=f"capture raised: {type(exc).__name__}: {exc}")
+        print(suite_capture.render_line(suite_capture.classify(folder, proof)))
+    except Exception as exc:   # evidence must never cost the build its result
+        print(f"WARN: suite evidence could not be recorded: {type(exc).__name__}: {exc}",
+              file=sys.stderr)
+
+
+def _baseline_for(parser, args, version: str, folder: Path, releases: Path):
+    try:
+        return suite_capture.resolve_baseline(
+            args.baseline_release, candidate_version=version, candidate_folder=folder,
+            releases_dir=releases, bootstrap_path=_TOOLS.parent.parent / suite_capture.BOOTSTRAP_REL)
+    except (suite_capture.UsageError, OSError, ValueError) as exc:
+        parser.error(f"--baseline-release: {exc}")
+
+
+def recapture(parser, args, folder: Path, repo: str) -> int:
+    """--suite-evidence <folder>: re-capture into a folder whose proof still matches its
+    bytes, without a rebuild. The retry for an interrupted capture."""
+    proof_path = folder / "release-proof.json"
+    try:
+        proof = json.loads(proof_path.read_text(encoding="utf-8"))
+        zip_path = folder / f"tropo-os-v{proof['version']}.zip"
+        valid = (hashlib.sha256(zip_path.read_bytes()).hexdigest() == proof["zip_sha256"]
+                 and hashlib.sha256((folder / "packing-list.jsonl").read_bytes()).hexdigest()
+                 == proof["packing_list_sha256"])
+    except (OSError, ValueError, KeyError) as exc:
+        parser.error(f"--suite-evidence {folder}: no valid release-proof.json ({type(exc).__name__})")
+    if not valid:
+        parser.error(f"--suite-evidence {folder}: the zip or packing list no longer matches the proof")
+    releases = folder.resolve().parent
+    baseline = _baseline_for(parser, args, proof["version"], folder, releases)
+    suite_evidence(folder, proof, repo, baseline)
+    return 0
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(
         description="One command from a locked commit to a self-proving release folder.")
@@ -1177,12 +1271,26 @@ def main(argv=None) -> int:
     parser.add_argument("--verify", help="verify an existing release folder")
     parser.add_argument("--resolve-only", action="store_true",
                         help="resolve the plan, print it, and stop (steps 1 only)")
+    parser.add_argument("--no-suite-evidence", action="store_true",
+                        help="write suite-evidence.json as SKIPPED instead of capturing the "
+                             "full suite; requires --reason, which the publication decision shows")
+    parser.add_argument("--reason", help="why suite evidence is skipped (with --no-suite-evidence)")
+    parser.add_argument("--suite-evidence", metavar="FOLDER",
+                        help="re-capture suite evidence into an existing release folder whose "
+                             "proof still matches its bytes, without a rebuild")
+    parser.add_argument("--baseline-release", metavar="X.Y.Z",
+                        help="the verified prior publication the suites are compared with; "
+                             "without it every red reads unknown ('baseline: not pinned')")
     args = parser.parse_args(argv)
+    if args.no_suite_evidence and not args.reason:
+        parser.error("--no-suite-evidence requires --reason <text>")
 
     repo = args.repo or str(_TOOLS.parent.parent / ".git")
 
     if args.verify:
         return verify(Path(args.verify), repo)
+    if args.suite_evidence:
+        return recapture(parser, args, Path(args.suite_evidence), repo)
 
     if args.plan or args.last_shipped:
         plan = (resolve_plan(repo, args.plan, args.plan_ref) if args.plan
@@ -1204,6 +1312,9 @@ def main(argv=None) -> int:
     tropo_roots = _load("_rf_roots", _LIB / "tropo_roots.py")
     releases = Path(args.releases) if args.releases else Path(tropo_roots.RELEASES_DIR)
     folder = release_folder(releases, version)   # before any work: never clobber a release
+    # Before any work too: a baseline pin that can only be a mistake is a usage error now,
+    # not after a build and a two-hour capture.
+    baseline = None if args.no_suite_evidence else _baseline_for(parser, args, version, folder, releases)
 
     # RESOLVED, and the resolve is load-bearing on macOS. `mkdtemp` returns
     # /var/folders/..., while /var is a symlink to /private/var, so anything that
@@ -1217,6 +1328,7 @@ def main(argv=None) -> int:
     work = Path(tempfile.mkdtemp(prefix=f"tropo-release-{version}-")).resolve()
     try:
         built = assemble(repo, commit, work, box_name=f"tropo-os-v{version}")
+        check_box_carries_no_build_telemetry(built["box"])   # before anything is sealed
         check_version_is_stamped(built["export"], version)   # step 3
 
         # Step 4, written straight into the release folder.
@@ -1259,6 +1371,10 @@ def main(argv=None) -> int:
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
+    # Step 6b: suite evidence, after the proof and outside the Stop handling above.
+    suite_evidence(folder, proof, repo, baseline,
+                   skip_reason=args.reason if args.no_suite_evidence else None)
+
     # Step 7.
     print(f"release folder: {folder}")
     for name in sorted(p.name for p in folder.iterdir()):
@@ -1268,4 +1384,11 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        from lib import tool_run  # invocation telemetry, f015cb578f43 (exit unchanged)
+    except ImportError:  # no Studio lib/ beside this copy: run as before the wrap
+        tool_run = None
+    if tool_run:
+        tool_run.run(main, __file__)
+    else:
+        raise SystemExit(main())

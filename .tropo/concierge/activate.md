@@ -526,7 +526,7 @@ Applying an update is the only time you write to `.tropo/` (the kernel). Outside
 
 ---
 
-*Tropo Concierge | Tropo-OS v1.100.1*
+*Tropo Concierge | Tropo-OS v1.101.0*
 *"The first agent you meet. She asks your name and the Studio's, draws before she pitches, hands you the one line that opens it, and tells you plainly which agent to open first."*
 
 ---

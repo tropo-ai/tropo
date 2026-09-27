@@ -117,6 +117,48 @@ def _set_front_matter(path: Path, **fields) -> None:
     path.write_text("---\n" + "\n".join(out) + body, encoding="utf-8")
 
 
+def _working_purpose(agent: str) -> str:
+    """The Purpose a working list has by construction: whose it is and who reads it."""
+    return (f"{agent}'s working to-do: the work {agent} has taken on, one row per next "
+            f"action, in priority order. {agent} reads it at every boot and after "
+            f"compaction (activation Step 3.0a), and so does every later generation of "
+            f"{agent}; finished rows stay as the history of that work.")
+
+
+def _fill_working_purpose(path: Path, agent: str) -> bool:
+    """Fill the template's REQUIRED placeholder under `## Purpose`, for a working list.
+
+    FOUND BY A STRANGER, NOT BY THIS SUITE (first-use walk 012, f01586e8cc5b): the
+    boot's own `new --kind working` left `<!-- REQUIRED: what this list is for, and
+    who reads it -->` in the body, and the customer validator the README prescribes
+    then failed the first agent's first list. For an ordinary list only its author
+    knows the purpose, so the placeholder stays and the validator is right to ask.
+    For a working list the tool already knows both halves of the answer.
+
+    The placeholder is found with the VALIDATOR'S OWN pattern, never a copy of the
+    template's words: a second spelling of that text here is the one fact, two
+    readers family. Exactly one match inside the Purpose section, or nothing is
+    written and the caller warns; the heading the validator requires is kept.
+    """
+    from lib.template_leg import REQUIRED_PLACEHOLDER_RE, SECTION_HEADING_RE
+
+    text = path.read_text(encoding="utf-8")
+    headings = list(SECTION_HEADING_RE.finditer(text))
+    for i, heading in enumerate(headings):
+        if heading.group(2).strip() != "Purpose":
+            continue
+        start = heading.end()
+        end = headings[i + 1].start() if i + 1 < len(headings) else len(text)
+        found = list(REQUIRED_PLACEHOLDER_RE.finditer(text, start, end))
+        if len(found) != 1:
+            return False
+        match = found[0]
+        path.write_text(text[:match.start()] + _working_purpose(agent)
+                        + text[match.end():], encoding="utf-8")
+        return True
+    return False
+
+
 def action_new(args) -> int:
     minter = _load_minter()
     # OWNER AND AUTHOR ARE TWO FACTS AND `--as` WAS SUPPLYING BOTH. AC1 binds
@@ -150,6 +192,11 @@ def action_new(args) -> int:
                       f"lookup has to choose, and the one holding real work is "
                       f"usually the older. Merge or retire one.", file=sys.stderr)
     _set_front_matter(wrapper, **stamp)
+    if args.kind == "working" and not _fill_working_purpose(wrapper, args.as_agent):
+        print(f"[WARN] {wrapper.relative_to(STUDIO)}: the template's Purpose "
+              f"placeholder was not found exactly once, so it was not filled. Write "
+              f"the list's purpose under '## Purpose' before relying on it; the "
+              f"validator will report it until then.", file=sys.stderr)
 
     # Create the data file EMPTY. An absent file and an empty list are the same
     # thing to the reader, but an existing empty file is what makes `data_path`
@@ -496,4 +543,11 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        from lib import tool_run  # invocation telemetry, f015cb578f43 (exit unchanged)
+    except ImportError:  # no Studio lib/ beside this copy: run as before the wrap
+        tool_run = None
+    if tool_run:
+        tool_run.run(main, __file__)
+    else:
+        raise SystemExit(main())

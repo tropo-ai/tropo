@@ -11,8 +11,8 @@ member_of:
   - "8dd772a0"
 created: '2026-08-27'
 created_by: metis-g113
-modified: '2026-09-10'
-modified_by: metis-g130   # two moment-index rows added (the roadmap record; the three doors for bringing knowledge in) and §6 names the roadmap as the source of placements, after the A2 whiteboard; rows not re-verified, as_of unchanged. Prior: metis-g127 2026-09-09 repointed the four Architecture Review links v4 → v5
+modified: '2026-09-26'
+modified_by: argus-a196   # first-use walk 008 repair (f01586e8cc5b): a "See which tools are used" row names the usage reader's report invocation; before that, walk 007 (Metis scope option 3): all 13 links that were dead inside a shipped Studio now resolve there or name a portable route; before that, metis-g146 added the shared working-list route; other rows not re-verified, as_of unchanged
 as_of: '2026-09-05'   # the date every hand-written row below was last verified against the tree; the render prints it (v1.95 A5 accuracy plan)
 as_of_release: '1.95.0'
 schema_version: 2
@@ -57,33 +57,35 @@ is machine-guaranteed and the human verifies results at defined gates. Full stat
 
 | You are about to… | Reach for |
 |---|---|
-| Boot | The mechanism, not this Map: [fast-path](../.tropo/boot-fast-path.md) + [digest](../.tropo/boot-digest.md). First generation: the [canonical playbook](../vault/playbooks/99341618.md) |
+| Boot | The mechanism, not this Map: the fast-path and digest (`.tropo/boot-fast-path.md`, `.tropo/boot-digest.md`), which each Studio generates for itself and a shipped Studio does not carry. Without them, and for a first generation, the [canonical playbook](../vault/playbooks/99341618.md) |
 | Scope, design, or rule on a governed domain | `python3 vault/tools/tropo-orient.py --task <uid> --as <you>` — read the whole neighbourhood; an honest empty answer is a feed-gap finding to file, never a reason to skip |
 | Send substantive work to Mike | Dispatch an adversarial reviewer first ([commission-quickref](../agents/sa/commission-quickref.md)); never co-sign a subagent report you did not verify first-hand |
 | Verify another agent's claim | Run its locked command **verbatim**, as a non-author; receipts, not reading |
 | Build something new | Scan first: governing briefs/specs in the index, existing implementations in the code, the type's [capsule](../vault/capsules/) — capsules have the truth; a divergence is a finding |
 | Use a capability | The catalogs: [tools](../.tropo/tool-catalog.md) · [skills](../.tropo/skill-catalog.md) · [session agents](../.tropo/sa-agent-catalog.md) · [toolbelt](../.tropo/toolbelt.md). The rule: if it exists, use it |
+| See which tools are used | `python3 vault/tools/tropo-drain-tool-telemetry.py report` reads the tool-call log (`.tropo-studio/tool-log/`): which tools were called in the last 7 days, how each call ended, by whom and on which machines, and what it could not attribute. Add `--json`, or `--since`/`--until` for a window |
 | Find anything | `python3 vault/tools/tropo-vault-search.py "<query>"` (add `--include-archive` for history) · SQLite edges+FTS at `vault/00-index.sqlite` · project tree `vault/00-project-tree.jsonl` |
 | Create a governed file | `python3 vault/tools/tropo-mint-id.py` for the uid · the folder's CAPSULE for the rules · `tropo-rebuild-index.py --only <uid>` to register |
-| Place, move or size work on a release | The roadmap record ([`f0150d09d5a7`](../vault/files/tropo-roadmap-v197-v198-and-later-f0150d09d5a7.md), one living map per Studio): a row moves with one edit and the record's label follows; `python3 vault/tools/tropo-roadmap.py {add\|move\|set\|remove\|horizon\|show\|board}` does the moving, and the [generated release board](../boards/roadmap.html) is its picture — rendered from the roadmap after every write, so a hand edit to the record leaves it stale until `tropo-roadmap.py board` runs. The [v1.97 release board](../boards/metis/v197-release-board.md) is Metis's authored narrative, which the generated one does not replace. The five stages of the work model: [How Tropo Work Works](../vault/files/2d4f8c91.md) |
-| Bring knowledge into a Studio | Three doors, never a fourth: mount a published knowledgebase pinned and read-only (`python3 vault/tools/tropo-mount.py`), ingest an ungoverned corpus as drafts through the [import walker](../vault/playbooks/4a2f6dbd.md) under an intake policy, or reach an external store at query time without writing. The brain's design: [the A2 brief](../vault/files/studios-curate-the-company-composes-the-mindbridge-company-f015ad935473.md) |
+| Place, move or size work on a release | The Studio's roadmap record (one living map per Studio: `python3 vault/tools/tropo-roadmap.py show` prints it, or says none exists yet; in the source Studio it is `f0150d09d5a7`): a row moves with one edit and the record's label follows; `python3 vault/tools/tropo-roadmap.py {add\|move\|set\|remove\|horizon\|show\|board}` does the moving, and the [generated release board](../boards/roadmap.html) is its picture — rendered from the roadmap after every write, so a hand edit to the record leaves it stale until `tropo-roadmap.py board` runs. In the source Studio, Metis's authored v1.97 narrative (`boards/metis/v197-release-board.md`) sits beside it, and the generated board does not replace it. The five stages of the work model: [How Tropo Work Works](../vault/files/2d4f8c91.md) |
+| Bring knowledge into a Studio | Three doors, never a fourth: mount a published knowledgebase pinned and read-only (`python3 vault/tools/tropo-mount.py`), ingest an ungoverned corpus as drafts through the [import walker](../vault/playbooks/4a2f6dbd.md) under an intake policy, or reach an external store at query time without writing. The brain's design: the A2 brief (`f015ad935473`, in the source Studio) |
 | Delete anything governed | `python3 vault/tools/tropo-recycle.py <uid> --reason "…"` — never `rm` |
 | Message another agent | `tropo-emit-event.py` at their **party UID** — and land the assignment on the governing record in the same gesture; an agent's queue is built from records, not messages |
 | Collaborate live this session | Arm an origin watch per the [wake discipline](../.tropo/WAKE-DISCIPLINE.md): fetch before you listen; a wake is never authority |
 | Resume after compaction | `python3 vault/tools/tropo-compact-continue.py --agent <slug>` — never `born` |
+| Take over work at boot/recovery, or change what happens next | [Persistent working-list protocol](../vault/playbooks/99341618.md#working-list-protocol): one list per agent across generations; read unfinished rows, orient on the selected work, update at meaningful changes, retain completed history |
 | Retire | Only when Mike signals. [The playbook](../vault/playbooks/e2c7d185.md), all eight steps; the driver verifies them on the world |
 | Act on a defect you noticed | [Self-Healing](../.tropo/SELF-HEALING.md): trivial → fix in place; substantive → file in the relevant inbox; never read past it |
 | Keep a learning | Tropo memory, never the harness store: append to your `agent-memories.jsonl` in-session; crew-class goes to [studio memory](../.tropo-studio/memory/memory-current.md) |
 | Render for Mike | `boards/<agent>/`, readable names first, links clickable; questions in the [walk format](../.tropo-studio/memory/entries/54f514e8.md), one per turn, your lean stated |
 | Add a gate, check, or process | Answer first: what is the irreversible harm, in one sentence, and what does Mike lose without it? Warn-safe is the default (`deb77758`); the default is cut |
-| Ship | [How We Build Software](how-we-build-software.html) — the process canon: two locks and a fire; then [RELEASING.md](../vault/templates/root-docs/RELEASING.md), the release procedure as it ships |
+| Ship | [RELEASING.md](../RELEASING.md), the release procedure at the Studio root. In the source Studio that builds releases it is authored at `vault/templates/root-docs/RELEASING.md`, and the build places it at the root; its process canon, *How We Build Software* (`docs/how-we-build-software.html`: two locks and a fire), stays in that source Studio |
 | Change any output format | Ask "who else reads this?" and visit every reader — the studio's costliest defect family is one fact, two readers, one updated |
 | Get lost | This Map §5, then the [Architecture Review](architecture-review-v5/tropo-l1-architecture-review.md) |
 
 ## 3 · The rules that bind
 
 One line each; the link is the law. [The 15 Operating Principles](../.tropo-studio/operating-principles.md)
-(read the [digest](../.tropo/boot-digest.md) at boot; the full file when a rule is in play) ·
+(read the boot digest, `.tropo/boot-digest.md`, at boot where this Studio has generated one; the full file when a rule is in play) ·
 [Self-Healing](../.tropo/SELF-HEALING.md) (P0: see it, act now) ·
 [Wake Discipline](../.tropo/WAKE-DISCIPLINE.md) (fetch before you listen) ·
 [Human Navigation](../.tropo/HUMAN-NAVIGATION.md) (the rendered surface is a deliverable) ·
@@ -91,7 +93,7 @@ One line each; the link is the law. [The 15 Operating Principles](../.tropo-stud
 encounter) · [Deletion Discipline](../vault/files/0aefe71d.md) (soft-delete only) ·
 warn-safe default ([deb77758](../.tropo-studio/memory/entries/deb77758.md)) · before architectural
 calls, verify against canon: [STUDIO.md](../STUDIO.md), the
-[L0 registry](../.tropo-studio/registries/canonical-l0-projects.yaml), the type's capsule (OP-11).
+L0 registry (`.tropo-studio/registries/canonical-l0-projects.yaml`, where this Studio keeps one), the type's capsule (OP-11).
 
 ## 4 · The capability surfaces
 
@@ -118,13 +120,15 @@ any sa.*: [commission-quickref](../agents/sa/commission-quickref.md).
 
 ## 6 · Where the work is
 
-Current cycle and crew: [00-crew-brief](../00-crew-brief.md) (auto-rendered from lineage) ·
-the roadmap record ([`f0150d09d5a7`](../vault/files/tropo-roadmap-v197-v198-and-later-f0150d09d5a7.md)),
+Current cycle and crew: `python3 vault/tools/tropo-studio-status.py --as <you>` (its crew-on-deck
+section); the source Studio also keeps `00-crew-brief.md`, auto-rendered from lineage ·
+the roadmap record (`python3 vault/tools/tropo-roadmap.py show`; `f0150d09d5a7` in the source Studio),
 the source every placement is read from, with boards at `boards/` as its picture · a project's
 `01-inbox`, where it keeps one, walks up to the
-[studio inbox](../vault/files/2d5f9b04.md) · pipelines and runs in the index
+Studio inbox that genesis mints (`2d5f9b04` in the source Studio) · pipelines and runs in the index
 (`type: pipeline`, `type: pipeline-run`) · the release process:
-[How We Build Software](how-we-build-software.html).
+[RELEASING.md](../RELEASING.md) at the Studio root, and in the source Studio its process canon,
+*How We Build Software* (`docs/how-we-build-software.html`).
 
 ## 7 · Reading order
 

@@ -2826,7 +2826,21 @@ PORTABLE_PURGE_EXACT_RELATIVE = (
     # for the index and its shard.
     '.tropo-studio/dirty-counter.json',
     '.tropo-studio/gardener-wall-clock.json',
+    # THE WRITER SEED A TOOL RUN MINTS. v1.101's tool-call log (f0159d2e3913) wraps every
+    # tool, and the first wrapped call inside a Studio with no clone id MINTS one here
+    # (lib/tool_log.machine_id -> clone_instance.load_or_create). Step 9b's in-box rebuild
+    # and the shipped harness are such calls, so every build without test-telemetry
+    # overrides sealed the builder's seed into the box. Every recipient would then mint
+    # event ids under ONE shared writer instance (first-use 007, f01586e8cc5b).
+    '.tropo-studio/event-writer-instance.json',
 )
+
+#: WHAT BUILDING WRITES UNDER A FOLDER, purged whole. The same wrapped calls log each
+#: invocation to .tropo-studio/tool-log/<clone id>/<session or unbound>.jsonl INSIDE the
+#: box. lib/package_state_exclusions.py keeps the folder out at copy time; the build's own
+#: tool runs put it back afterwards. Only the box is touched: a caller's own log, in its
+#: own Studio or under TROPO_TELEMETRY_ROOT, is never under build_dir.
+PORTABLE_PURGE_TREES = ('.tropo-studio/tool-log',)
 
 
 def step_10_2_purge_run_local_artifacts(build_dir):
@@ -2843,6 +2857,11 @@ def step_10_2_purge_run_local_artifacts(build_dir):
     holds regardless of which future step runs code in the box.
     """
     removed = 0
+    for tree in PORTABLE_PURGE_TREES:
+        path = os.path.join(build_dir, *tree.split('/'))
+        if os.path.isdir(path):
+            removed += sum(len(files) for _, _, files in os.walk(path))
+            shutil.rmtree(path, ignore_errors=True)
     for root, dirs, files in os.walk(build_dir, topdown=False):
         for name in list(dirs):
             if name in ('__pycache__',):
@@ -6518,9 +6537,30 @@ def main():
     # missing, the missing thing belongs in the lane or in RELEASING.md.
 
 
-if __name__ == '__main__':
+def _cli_entry():
+    """The whole command line as one callable, so the invocation record sees every path.
+
+    The stamp dispatch sat in the __main__ guard ahead of the wrapped main() call until
+    Metis G146's review of 4259336f4: a successful stamp exited before tool_run and left
+    no record while coverage called this tool wrapped. It lives here now, unchanged and
+    at this indentation, because test_release_moved_checks anchors on its three lines.
+    """
     # Stamp-only gestures first, and NOT via main(): see stamp_only_dispatch.
     _stamp_rc = stamp_only_dispatch(sys.argv)
     if _stamp_rc is not None:
         raise SystemExit(_stamp_rc)
     main()
+
+
+if __name__ == '__main__':
+    # Multi-statement guard, wrapped by hand (f015cb578f43): the stamp dispatch and the
+    # main() call are wrapped together in _cli_entry. run_bare keeps the bare call's
+    # semantics: main()'s return is discarded; a stamp's SystemExit passes through as is.
+    try:
+        from lib import tool_run  # invocation telemetry, f015cb578f43 (exit unchanged)
+    except ImportError:  # no Studio lib/ beside this copy: run as before the wrap
+        tool_run = None
+    if tool_run:
+        tool_run.run_bare(_cli_entry, __file__)
+    else:
+        _cli_entry()

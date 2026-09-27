@@ -28,9 +28,10 @@ _spec = importlib.util.spec_from_file_location("_publish_reads_folder", TOOLS / 
 pub = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(pub)
 receipts = pub.release_receipt
-# _saga() resolves its lib through tropo_roots.VAULT_DIR, which the tests patch to a
-# scratch root; load it once against the real tree first.
+# _saga() and _suite_capture() resolve their libs through tropo_roots.VAULT_DIR, which
+# the tests patch to a scratch root; load them once against the real tree first.
 pub._saga()
+pub._suite_capture()
 
 VERSION = "9.9.1"
 WORLD_GATES = {"fire-staged-state", "fire-remote-identity", "fire-transport", "fire-package-asset",
@@ -245,11 +246,21 @@ class ReleaseFolder(unittest.TestCase):
 
     # ── fire records the terminal yes ──────────────────────────────────────────
 
-    def fire(self, answer):
+    #: This folder has no suite evidence, so it reads MISSING and the fire asks for a
+    #: reason (f015188cef9c); the tests of the yes answer it.
+    SUITE_REASON = "fixture: this folder carries no suite evidence"
+
+    def fire(self, answer, suite_reason=SUITE_REASON):
         state = self.staged()
         with patch.object(pub, "_confirm_tty", return_value=answer), \
+             patch.object(pub, "_ask_suite_reason", return_value=suite_reason), \
              patch.object(pub, "_require_clone_origin", side_effect=pub.PublishError("stop after the yes")):
             return pub.cmd_fire(self.args(), preflight_rc=0, prepared_state=state)
+
+    #: The saga entry's closed key set. The suite keys are journaled with the yes
+    #: (f015188cef9c); the entry copied onto the release carries only suite_state.
+    CONFIRMED_KEYS = {"event", "saga_id", "checkpoint", "timestamp", "version", "zip_sha256",
+                      "confirmed_at", "tty", "suite_state", "suite_counts", "suite_reason"}
 
     def test_a_no_at_the_terminal_records_nothing_and_publishes_nothing(self):
         self.assertEqual(self.fire(False), 6)
@@ -264,10 +275,47 @@ class ReleaseFolder(unittest.TestCase):
         # Metis G136's catch on the first AC9 pass: asserting the fields are RIGHT left a
         # username added to the entry green. The key set is closed — the entry is copied
         # onto a release entry that ships, so a new key is a leak until someone rules on it.
-        self.assertEqual(set(confirmed[0]), {"event", "saga_id", "checkpoint", "timestamp",
-                                             "version", "zip_sha256", "confirmed_at", "tty"})
+        self.assertEqual(set(confirmed[0]), self.CONFIRMED_KEYS)
+        self.assertEqual((confirmed[0]["suite_state"], confirmed[0]["suite_reason"]),
+                         ("MISSING", self.SUITE_REASON))
         for value in confirmed[0].values():
             self.assertNotIn(getpass.getuser(), str(value))
+
+    # Negative cases for the f015188cef9c reconciliation: each edit above must still let
+    # a real regression through to red.
+
+    def test_the_preload_is_what_resolves_the_lib_and_a_missing_one_fails_loudly(self):
+        """Edit 1. Without the preload, the patched VAULT_DIR holds no lib: the load
+        raises, and a failed load leaves nothing half-built cached for the next call."""
+        cached = sys.modules.pop("suite_capture_f015188cef9c")
+        try:
+            with self.assertRaises(FileNotFoundError):
+                pub._suite_capture()
+            self.assertNotIn("suite_capture_f015188cef9c", sys.modules)
+        finally:
+            sys.modules["suite_capture_f015188cef9c"] = cached
+
+    def test_a_yes_without_a_suite_reason_records_nothing(self):
+        """Edit 2. The patched reason does not mask the path: with no reason, the yes is
+        a NO and no confirmation is written."""
+        self.assertEqual(self.fire(True, suite_reason=None), 6)
+        self.assertEqual([r for r in self.journal_rows() if r["event"] == "operator_confirmed"], [])
+
+    def test_the_widened_key_set_still_refuses_an_unruled_key(self):
+        """Edit 3. The closed set gained exactly the three suite keys; a recorder adding
+        anything else still turns the yes test red."""
+        real = pub._record_operator_confirmed
+
+        def leaky(journal, version, zip_sha256, **suite):
+            journal.append("operator_confirmed", "operator_confirmation", version=version,
+                           zip_sha256=zip_sha256, confirmed_at="t", tty=True, host="leak", **suite)
+            return {}
+        with patch.object(pub, "_record_operator_confirmed", side_effect=leaky):
+            self.assertEqual(self.fire(True), 7)
+        confirmed = [r for r in self.journal_rows() if r["event"] == "operator_confirmed"]
+        self.assertNotEqual(set(confirmed[0]), self.CONFIRMED_KEYS)
+        self.assertIn("host", set(confirmed[0]) - self.CONFIRMED_KEYS)
+        self.assertIs(pub._record_operator_confirmed, real)
 
     def test_the_confirmation_copied_onto_the_entry_carries_only_the_four_fields(self):
         """The negative Metis named: a recorder that adds anything must turn this red."""

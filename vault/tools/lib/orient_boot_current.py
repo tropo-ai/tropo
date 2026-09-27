@@ -214,14 +214,21 @@ def _scope_records(root, agent, principal, projection, viewer, include_uids=(), 
                 # replication that — measured on the primary tree, deliberately
                 # broadened past this check's own narrowing — finds ZERO
                 # candidates and cannot reproduce the raise at all.
+                # THE CURE, MEASURED (argus-a195, 2026-09-26): on the primary tree a
+                # full `--apply` left this exact condition in place, and
+                # `--only <that uid>` cleared it at once. So the message leads
+                # with the command that worked, for the record it just named.
+                uid = fm.get('uid')
+                cure = (f'python3 vault/tools/tropo-rebuild-index.py --only {uid}'
+                        if uid else 'tropo-rebuild-index.py --only <its uid>')
                 raise ValueError(
                     f'new owned source is not indexed: {relative} '
-                    f'(owner {fm.get("owner")!r}, type {fm.get("type")!r}, '
+                    f'(uid {uid!r}, owner {fm.get("owner")!r}, type {fm.get("type")!r}, '
                     f'audience {audience!r}). It is on disk and absent from the '
                     f'trusted derivation manifest ({len(known_paths)} source '
-                    f'entries). Run tropo-rebuild-index.py --apply; if that does '
-                    f'not clear it, the rebuild is not the cure — report the '
-                    f'path above (f015c532bd56).')
+                    f'entries). Run `{cure}`: a plain --apply is not the cure '
+                    f'(measured, it can skip this file). If --only does not clear '
+                    f'it, report the path above (f015c532bd56).')
     # Ownership/state are current source facts, not a stale index assignment.
     pointers = StudioBodyReader(root, root/'vault/files', rows)
     diagnostics = []

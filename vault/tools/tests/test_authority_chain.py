@@ -641,6 +641,39 @@ class TestCriterion1ActivationMint(_ActivationMintFixture):
             regular_runtime_files[0].read_bytes(),
         )
 
+    def test_open_runs_no_crew_brief_renderer_outside_the_root_it_was_given(self):
+        """f015a458205b. op_open's crew-brief render built the renderer's path from the
+        tool's own file, not from the VAULT_ROOT this fixture patches, so every open here
+        ran the REAL tree's 6510afc7.py, which rewrote the real 00-crew-brief.md. The
+        2026-09-26 AC10 capture saw it as an unknown write, and the dirty tree made two
+        release-gate tests in another suite skip.
+
+        The spy answers any renderer call without running it, so this holds whether or
+        not the real brief is already current (the renderer writes only on a change).
+
+        MUTATION NOTE: restoring `Path(__file__).resolve().parents[2]` as the renderer's
+        root at 40b2f455.py's activation-open render turns this red: the spy records the
+        real tree's renderer."""
+        run_folder = self.root / "playbook-runs" / "demo-D1"
+        run_folder.mkdir(parents=True)
+        renders, real_run = [], subprocess.run
+
+        def spy(cmd, *args, **kwargs):
+            parts = [str(part) for part in cmd] if isinstance(cmd, (list, tuple)) else [str(cmd)]
+            scripts = [part for part in parts if part.endswith("6510afc7.py")]
+            if scripts:
+                renders.extend(scripts)
+                return subprocess.CompletedProcess(cmd, 0, "", "")
+            return real_run(cmd, *args, **kwargs)
+
+        with patch("subprocess.run", spy):
+            result = self._run_patched(lambda: ACTIVATION_TOOL.op_open(self._open_args()))
+        self.minted_uids.add("feed0001")
+        self.assertEqual(result, 0)
+        root = self.git.repo.resolve()
+        outside = [script for script in renders if not Path(script).resolve().is_relative_to(root)]
+        self.assertEqual(outside, [], "op_open ran a crew-brief renderer outside the root it was given")
+
     def test_open_cli_has_no_caller_held_public_key_option(self):
         result = subprocess.run(
             [

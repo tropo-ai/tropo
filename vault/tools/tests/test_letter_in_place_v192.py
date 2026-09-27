@@ -34,9 +34,9 @@ import tempfile
 import unittest
 
 if __package__:
-    from .test_compact_continue import fixture_env
+    from .test_compact_continue import real_tool_env
 else:
-    from test_compact_continue import fixture_env
+    from test_compact_continue import real_tool_env
 
 TOOL = pathlib.Path(__file__).resolve().parents[1] / "tropo-lineage.py"
 
@@ -50,7 +50,7 @@ class LetterInPlace(unittest.TestCase):
     def run_tool(self, *args):
         p = subprocess.run(
             [sys.executable, str(TOOL), "--root", str(self.root), *args],
-            capture_output=True, text=True, timeout=30, env=fixture_env())
+            capture_output=True, text=True, timeout=30, env=real_tool_env())
         return p.returncode, p.stdout, p.stderr
 
     def born(self, agent="metis", by="mike"):

@@ -37,9 +37,9 @@ import tempfile
 import unittest
 
 if __package__:
-    from .test_compact_continue import fixture_env
+    from .test_compact_continue import real_tool_env
 else:
-    from test_compact_continue import fixture_env
+    from test_compact_continue import real_tool_env
 
 REPO = pathlib.Path(__file__).resolve().parents[3]
 LINEAGE = REPO / "vault" / "tools" / "tropo-lineage.py"
@@ -112,7 +112,7 @@ class TempStudio(unittest.TestCase):
 
     def lineage(self, *args, expect_ok=True):
         cmd = [sys.executable, str(LINEAGE), "--root", str(self.studio), *args]
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=90, env=fixture_env())
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=90, env=real_tool_env())
         if expect_ok:
             self.assertEqual(
                 p.returncode, 0,

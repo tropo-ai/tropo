@@ -88,6 +88,17 @@ def _release_observation(**overrides) -> dict:
     return value
 
 
+def _complete_suite_result() -> tuple:
+    """cmd_fire reads suite evidence before anything else since f015188cef9c. It loads
+    lib/suite_capture.py through tropo_roots.VAULT_DIR, which a fixture's temporary Studio
+    does not carry, so the fire died there and never reached the receipt path under test.
+    This is a COMPLETE result in the classifier's own type: it needs no reason and is
+    rendered by the one renderer, so the fire goes straight on to the receipt."""
+    from lib import suite_capture
+    result = suite_capture.SuiteResult(state=suite_capture.COMPLETE)
+    return result, suite_capture.render_line(result)
+
+
 def _append_mock_event(root: Path, data: dict, *, event_id: int = 1, **overrides) -> None:
     event = {
         "id": f"{event_id:08d}",
@@ -1133,6 +1144,7 @@ class PublisherReceiptTests(unittest.TestCase):
                     root / "private-releases",
                 ),
                 patch.object(publisher, "_confirm_tty", return_value=True),
+                patch.object(publisher, "_suite_result", return_value=_complete_suite_result()),
                 patch.object(
                     publisher,
                     "_require_cold_walk_clearance",

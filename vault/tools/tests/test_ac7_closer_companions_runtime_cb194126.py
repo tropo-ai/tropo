@@ -187,7 +187,9 @@ class CloserCompanionsRuntimeTests(unittest.TestCase):
         terminal = {uid: self._status(uid) for uid in CLOSED_RECORDS}
         for uid, status in terminal.items():
             self.assertIn(
-                status, ("done", "closed", "archived", "retired", "shipped"),
+                # `complete` is the pipeline-run capsule's terminal, which the close now
+                # stamps on the run instead of `done` (f015bdbc89e3).
+                status, ("done", "closed", "archived", "retired", "shipped", "complete"),
                 f"{uid} did not reach a terminal status: {terminal}",
             )
 

@@ -165,9 +165,14 @@ STUDIOS_HOME = resolve_studios_home(STUDIO_ROOT)
 DEV_HOME, DEV_HOME_SOURCE = resolve_dev_home(STUDIO_ROOT)
 RELEASES_DIR = DEV_HOME / "tropo-releases"
 STAGED_CLONE_DIR = DEV_HOME / "tropo-staged-clone"
+#: Where candidate boxes are kept: hand or agent builds with
+#: ``tropo-build-candidate-box.py --out`` (nothing builds them on a schedule).
+#: Declared once so the disk census reads it, not our layout (f015e6c8c9f0).
+CANDIDATES_DIR = STUDIOS_HOME / "tropo-candidates"
 
 
 __all__ = [
+    "CANDIDATES_DIR",
     "CREW_CLONE_DIR_NAME",
     "DEV_HOME",
     "DEV_HOME_DECLARATION",

@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.101.0] - 2026-09-26
+
+### Added
+- Supported Studio tools record correlated begin/end calls in append-only writer shards. The usage reader combines shared source records, reports tool frequency and outcomes, and keeps missing coverage and unknown attribution explicit. Existing command results and exit behavior are preserved. Read it with `python3 vault/tools/tropo-drain-tool-telemetry.py report` (add `--json`, or `--since`/`--until` for a window); the reader is listed in the tool catalog and found by searching "tool usage" or "telemetry".
+- Release-folder builds automatically capture the full behavioral suite once for the exact release commit. The archive, summary and baseline comparison travel with the package; verification and publication read the same evidence without rerunning the suite.
+- The shared activation and recovery protocol directs each agent to its persistent working list, preserving unfinished work, notes, dependencies and completed history across generations.
+
+### Changed
+- Validator reports separate durable findings from live machine/agent state and calendar effects. `-v` prints complete finding lists; summary-only classes retain their actual counts, and same-count defect replacements remain visible.
+- Both inputs of the existing debt gate use durable findings. An incomplete measurement preserves the last valid baseline instead of claiming a cure.
+- Publication closes release records from the verified receipt, supports idempotent recovery without another publication, and derives elapsed lock-to-live time and confirmation counts with provenance. Completed releases replay consistently from portable evidence.
+
+### Fixed
+- Test tooling isolates event and tool-log writes while retaining test attribution. Previously skipped package checks now execute, and recovery tests import correctly inside the built package.
+- Disk-census locations derive from the installed Studio and running user, including the macOS temporary directory used by the night shift; absent locations remain explicit.
+- The Studio Map's routes resolve inside an installed Studio. The release procedure opens at the root `RELEASING.md`, and Studio-specific records are reached through commands that work in any Studio.
+- Po's identity passes the customer validator directly after the documented first-boot setup, because genesis now indexes the records it writes.
+- Release builds no longer seal the builder's event-writer seed or tool-call log into the package.
+- The publisher's catalog entry lists its supported forms: `stage`, `promote` and `fire`, each with `--version`.
+
+### Verification and limits
+- The four core implementations and their required repairs have retained independent execution and fault-control evidence. Final package identity, suite outcomes and publication status come from the candidate evidence and release receipt.
+- Failed, skipped, empty, timed-out and unknown suite outcomes stay visible. The usage-led code review follows the qualified telemetry week as separate work; it does not delay this release.
+
 ## [1.100.1] - 2026-09-24
 
 ### Fixed
@@ -852,7 +876,9 @@ live dashboard: boards/v1.91-release-dashboard.html).
 
 Versions prior to 1.69.0 shipped before Tropo's public release; their detailed history is preserved in the project's internal records.
 
-[Unreleased]: https://github.com/tropo-ai/tropo/compare/v1.100.0...HEAD
+[Unreleased]: https://github.com/tropo-ai/tropo/compare/v1.101.0...HEAD
+[1.101.0]: https://github.com/tropo-ai/tropo/compare/v1.100.1...v1.101.0
+[1.100.1]: https://github.com/tropo-ai/tropo/compare/v1.100.0...v1.100.1
 [1.100.0]: https://github.com/tropo-ai/tropo/compare/v1.99.0...v1.100.0
 [1.99.0]: https://github.com/tropo-ai/tropo/compare/v1.98.0...v1.99.0
 [1.98.0]: https://github.com/tropo-ai/tropo/compare/v1.97.0...v1.98.0

@@ -92,6 +92,31 @@ def fm(text: str) -> dict:
     return yaml.safe_load(m.group(1))
 
 
+# ONE FACT, THREE SPELLINGS (argus-a195, 2026-09-26). The lock tool writes the anchor's
+# digest YAML-quoted (`acceptance_criteria_sha256: 'fa8b…'`), and this guard matched
+# only the bare form, so it refused every anchor the lock tool itself wrote: count=0,
+# found by trying the real amendment of f0159d2e3913. The match accepts bare, single-
+# and double-quoted forms, still requires EXACTLY ONE across all three, and the new
+# digest is written back in whichever quoting the anchor already used.
+_ANCHOR_KEY = "acceptance_criteria_sha256: "
+_ANCHOR_QUOTES = ("", "'", '"')
+
+
+def anchor_line(text: str, digest: str):
+    """(the one matching line's text, total matches across bare/quoted forms)."""
+    found = [f"{_ANCHOR_KEY}{q}{digest}{q}" for q in _ANCHOR_QUOTES
+             for _ in range(sum(1 for line in text.splitlines()
+                                if line.rstrip() == f"{_ANCHOR_KEY}{q}{digest}{q}"))]
+    return (found[0] if len(found) == 1 else None), len(found)
+
+
+def new_anchor_line(old_line: str, new_digest: str) -> str:
+    """The replacement line, in the same quoting as the line it replaces."""
+    value = old_line[len(_ANCHOR_KEY):]
+    quote = value[0] if value[:1] in ("'", '"') else ""
+    return f"{_ANCHOR_KEY}{quote}{new_digest}{quote}"
+
+
 def note_key(touched, now=None) -> str:
     """The amendment note key: UTC MINUTE plus the touched criteria.
 
@@ -208,10 +233,11 @@ def main() -> int:
 
     anchor = Path(args.anchor)
     rt = anchor.read_text(encoding="utf-8")
-    old_line = f"acceptance_criteria_sha256: {db['acceptance_criteria_sha256']}"
-    n = rt.count(old_line)
+    old_line, n = anchor_line(rt, db['acceptance_criteria_sha256'])
     if n != 1:
-        print(f"REFUSED: anchor record does not carry exactly one '{old_line}' (count={n})")
+        print(f"REFUSED: anchor record does not carry exactly one "
+              f"'acceptance_criteria_sha256: {db['acceptance_criteria_sha256']}' "
+              f"(bare, single- or double-quoted; count={n})")
         return 3
 
     # A KEY-ONLY AMENDMENT DOES NOT MOVE THE CRITERIA DIGEST, so the "exactly one
@@ -254,11 +280,18 @@ def main() -> int:
         print("DRY RUN: all checks passed; anchor NOT written")
         return 0
     rt = rt.replace(old_line,
-                    f"acceptance_criteria_sha256: {da['acceptance_criteria_sha256']}\n{note}", 1)
+                    f"{new_anchor_line(old_line, da['acceptance_criteria_sha256'])}\n{note}", 1)
     anchor.write_text(rt, encoding="utf-8")
     print(f"re-anchored: {anchor}")
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        from lib import tool_run  # invocation telemetry, f015cb578f43 (exit unchanged)
+    except ImportError:  # no Studio lib/ beside this copy: run as before the wrap
+        tool_run = None
+    if tool_run:
+        tool_run.run(main, __file__)
+    else:
+        sys.exit(main())

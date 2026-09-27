@@ -199,5 +199,41 @@ class BoundedAmendGuard(unittest.TestCase):
         self.assertNotIn(': "Mike ruled "1"', note)
 
 
+class AnchorQuoting(unittest.TestCase):
+    """argus-a195, 2026-09-26: the lock tool writes the anchor digest YAML-quoted, and
+    the guard matched only the bare form, so it refused every lock-written anchor.
+
+    Turns red if anchor_line() goes back to matching the bare form only (the quoted
+    cases find 0), or if new_anchor_line() stops preserving the anchor's quoting."""
+
+    D, N = "a" * 64, "b" * 64
+
+    def _roundtrip(self, quote):
+        text = f"uid: 'x'\nacceptance_criteria_sha256: {quote}{self.D}{quote}\nstatus: locked\n"
+        line, n = _mod.anchor_line(text, self.D)
+        self.assertEqual(1, n)
+        new = _mod.new_anchor_line(line, self.N)
+        self.assertEqual(f"acceptance_criteria_sha256: {quote}{self.N}{quote}", new)
+        import yaml as _y
+        after = _y.safe_load(text.replace(line, new, 1))
+        self.assertEqual(self.N, after["acceptance_criteria_sha256"])
+
+    def test_single_quoted_anchor_as_the_lock_tool_writes_it(self):
+        self._roundtrip("'")
+
+    def test_double_quoted_anchor(self):
+        self._roundtrip('"')
+
+    def test_bare_anchor_still_works(self):
+        self._roundtrip("")
+
+    def test_two_anchor_lines_in_different_quoting_still_refuse(self):
+        text = (f"acceptance_criteria_sha256: {self.D}\n"
+                f"acceptance_criteria_sha256: '{self.D}'\n")
+        line, n = _mod.anchor_line(text, self.D)
+        self.assertEqual(2, n)
+        self.assertIsNone(line)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -912,6 +912,12 @@ def genesis(
 
     births = [spec["slug"] for spec in specs if _ensure_lineage(root, spec)]
     validate_crew_resolution(root)
+    index_refresh = _refresh_index(root, [
+        identities[spec["slug"]][key]
+        for spec in specs
+        for key in ("party_uid", "uid", "agent_root_uid")
+        if identities[spec["slug"]].get(key)
+    ])
     # D3: the birth on the bus IS the acceptance record — one
     # tropo.agent.activated per companion born THIS run (never Po, never twice).
     activated = {
@@ -932,7 +938,51 @@ def genesis(
         "founder_principal_uid": founder_uid,
         "activated": activated,
         "companions": identities,
+        "index_refresh": index_refresh,
     }
+
+
+def _refresh_index(root: Path, uids: list[str]) -> dict[str, str]:
+    """Index the governed records genesis wrote, with the existing incremental writer.
+
+    First-use walk 007 (task f01586e8cc5b) found Po's party reading as a phantom
+    identity after the documented setup. Step 0b builds the index BEFORE genesis mints
+    Po's party record and unified entry, and the validator resolves ``party_uid``
+    through the index, so a party that exists on disk but was never indexed reads as
+    no vault entry. The gesture that writes a record indexes it.
+
+    ``--only`` selects ONE uid per invocation; repeating the flag is not a batch, so
+    each uid is its own call. A record whose file is absent is skipped. The refresh is
+    warn-safe: the identity is already written and registered, so a failed refresh is
+    reported in the result and on stderr, and never undoes or refuses the genesis. The
+    next full rebuild indexes the record either way.
+    """
+    tool = root / "vault" / "tools" / "tropo-rebuild-index.py"
+    homes = (root / "vault" / "files", root / "vault" / "agents")
+    outcome: dict[str, str] = {}
+    for uid in dict.fromkeys(uids):
+        if not any((home / f"{uid}.md").is_file() for home in homes):
+            outcome[uid] = "skipped: no governed file for this uid"
+            continue
+        if not tool.is_file():
+            outcome[uid] = "skipped: no tropo-rebuild-index.py beside this tool"
+            continue
+        try:
+            proc = subprocess.run(
+                [sys.executable, str(tool), "--only", uid, "--apply", "--vault-path", str(root)],
+                cwd=str(root), capture_output=True, text=True, timeout=300,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            outcome[uid] = f"failed: {exc}"
+        else:
+            detail = (proc.stderr or proc.stdout).strip().splitlines()
+            outcome[uid] = ("indexed" if proc.returncode == 0 else
+                            f"failed (exit {proc.returncode}): {detail[-1] if detail else 'no output'}")
+        if outcome[uid] != "indexed":
+            print(f"WARNING: genesis could not index {uid} ({outcome[uid]}); run "
+                  "`python3 vault/tools/tropo-rebuild-index.py --apply --vault-path .` "
+                  "before validating", file=sys.stderr)
+    return outcome
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -987,4 +1037,11 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        from lib import tool_run  # invocation telemetry, f015cb578f43 (exit unchanged)
+    except ImportError:  # no Studio lib/ beside this copy: run as before the wrap
+        tool_run = None
+    if tool_run:
+        tool_run.run(main, __file__)
+    else:
+        raise SystemExit(main())

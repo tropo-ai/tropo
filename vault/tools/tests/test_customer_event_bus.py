@@ -30,6 +30,11 @@ import time
 import unittest
 from pathlib import Path
 
+try:
+    from .git_env import without_observational
+except ImportError:
+    from git_env import without_observational
+
 ROOT = Path(__file__).resolve().parents[3]
 TOOLS = ROOT / "vault" / "tools"
 # An exec-loaded tool resolves its own `from lib import ...` against sys.path.
@@ -203,7 +208,8 @@ def tree_bytes(root: Path) -> dict[str, bytes]:
         if rel.startswith("vault/tools/") or not path.is_file():
             continue
         snapshot[rel] = path.read_bytes()
-    return snapshot
+    # Every wrapped call appends one observational line (events capsule Rule 16, tool-call log).
+    return without_observational(snapshot)
 
 
 def changed_paths(before: dict[str, bytes], after: dict[str, bytes]) -> list[str]:
@@ -770,15 +776,19 @@ class CustomerCutover(unittest.TestCase):
         original = {path: path.read_bytes() for path in self.evidence}
         command = [sys.executable, "-B", str(TOOLS / "tropo-generate-relations-header.py"),
                    "--vault-root", str(self.root), "--write", str(self.root / "vault/files")]
+        # This runs the WORKING Studio's own tool, so its tool-call log line must go to a
+        # temp root, never the live log (events capsule Rule 16; f0159d2e3913 residual).
+        live_env = _clean_env(TROPO_TELEMETRY_ROOT=str(self.root.parent / "telemetry-root"),
+                              TROPO_ORIGIN="test")
         # The renderer really writes these inputs without a marker.
-        ordinary = subprocess.run(command, env=_clean_env(), capture_output=True, text=True)
+        ordinary = subprocess.run(command, env=live_env, capture_output=True, text=True)
         self.assertEqual(ordinary.returncode, 0, ordinary.stderr)
         self.assertTrue(all(path.read_bytes() != raw for path, raw in original.items()))
         for path, raw in original.items():
             path.write_bytes(raw)
         marker = event_identity.mint_cutover_marker(self.root,
             evidence_uids=EVIDENCE_UIDS, enabled_by="fixture")
-        frozen = subprocess.run(command, env=_clean_env(), capture_output=True, text=True)
+        frozen = subprocess.run(command, env=live_env, capture_output=True, text=True)
         self.assertEqual(frozen.returncode, 0, frozen.stderr)
         self.assertEqual(frozen.stderr.count("SKIP (cutover-pinned evidence"), 3)
         self.assertEqual({path: path.read_bytes() for path in self.evidence}, original)
@@ -786,12 +796,12 @@ class CustomerCutover(unittest.TestCase):
         # A readable/bare ambiguity must stop the writer, not remove the pin.
         twin = self.root / "vault/files" / (EVIDENCE_UIDS[0] + ".md")
         twin.write_bytes(self.evidence[0].read_bytes())
-        ambiguous = subprocess.run(command, env=_clean_env(), capture_output=True, text=True)
+        ambiguous = subprocess.run(command, env=live_env, capture_output=True, text=True)
         self.assertEqual(ambiguous.returncode, 1)
         self.assertIn("cannot resolve cutover-pinned evidence", ambiguous.stderr)
         self.assertEqual({path: path.read_bytes() for path in self.evidence}, original)
         twin.unlink()
-        restored = subprocess.run(command, env=_clean_env(), capture_output=True, text=True)
+        restored = subprocess.run(command, env=live_env, capture_output=True, text=True)
         self.assertEqual(restored.returncode, 0, restored.stderr)
         self.assertEqual(event_identity.load_cutover_marker(self.root), marker)
 
@@ -1151,6 +1161,27 @@ class ComposedPath(unittest.TestCase):
     def tearDown(self) -> None:
         for rel, content in self.production.items():
             self.assertEqual((ROOT / rel).read_bytes(), content, f"production {rel} touched")
+
+    def test_the_observational_exclusion_still_catches_a_real_write(self) -> None:
+        """Negative case for the Rule 16 reconciliation in tree_bytes: a write planted
+        into the SAME read-only call (via sitecustomize) is still a changed path; only
+        the tool-call log's own two observational paths are excluded."""
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            root = make_studio(base)
+            plant = base / "plant"
+            plant.mkdir()
+            (plant / "sitecustomize.py").write_text(
+                "from pathlib import Path\n"
+                "Path('vault/files').mkdir(parents=True, exist_ok=True)\n"
+                "Path('vault/files/planted-f0159d2e3913.md').write_text('planted\\n')\n")
+            before = tree_bytes(root)
+            run_tool(root, "tropo-check-events.py", "--as", "alice", "--sent", "--json",
+                     env=_clean_env(PYTHONPATH=str(plant)), check=False)
+            self.assertEqual(changed_paths(before, tree_bytes(root)),
+                             ["vault/files/planted-f0159d2e3913.md"])
+            self.assertTrue(list((root / ".tropo-studio/tool-log").glob("*/*.jsonl")),
+                            "the call must have logged, or the exclusion was not exercised")
 
     def _walk(self, shape: str) -> None:
         with tempfile.TemporaryDirectory() as tmp:

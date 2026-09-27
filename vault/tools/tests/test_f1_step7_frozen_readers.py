@@ -498,8 +498,10 @@ class RuleTenAHasACaller(unittest.TestCase):
         self.assertIn("from lib.release_capsule_contract import run_all_release_checks", source)
         self.assertIn("run_all_release_checks(vault)", source)
         # sa.skeptic record 152 (8): every [FAIL] printed, only the WARN and INFO tails elided;
-        # a pending [INFO] line is neither a failure nor a warning.
-        self.assertIn("for line in fails + warns[:10] + infos[:5]:", source)
+        # a pending [INFO] line is neither a failure nor a warning. The tails are capped
+        # through the validator's one _cap since f0152564d217 (-v prints them whole);
+        # `fails` stays uncapped, which is what this line pins.
+        self.assertIn("for line in fails + _cap(warns, 10) + _cap(infos, 5):", source)
         self.assertIn("total_fails += len(fails)", source)
         self.assertIn("total_warnings += len(warns)", source)
 

@@ -206,7 +206,9 @@ class RetireDriverFixture(unittest.TestCase):
         card = self.root / 'vault/agents/fixture-uid.md'
         card.write_text('---\ngeneration: F2\nstatus: active\n---\n# Successor\n')
         before = card.read_bytes()
-        env = {k:v for k,v in git_env.scrubbed_env().items() if not k.startswith('TROPO_')}
+        # The REAL tree's driver against a fixture --root: strip TROPO_*, keep the telemetry
+        # pair, or its tool call logs into the real tree (f015a5837208 ruling 4).
+        env = git_env.child_env_keeping_telemetry(strip=('TROPO_',), base=git_env.scrubbed_env())
         proc = subprocess.run([sys.executable, '-B', str(TOOLS / 'tropo-retire-driver.py'),
             '--root', str(self.root), '--agent', AGENT, '--generation', GEN,
             '--unified-entry-uid', 'fixture-uid', '--no-act', '--json'],
@@ -407,8 +409,11 @@ class TheDeclaredCommandsActuallyRun(unittest.TestCase):
         self.fail(f"{field} is not declared in the tool's frontmatter")
 
     def _run(self, argv):
+        # --no-act is the driver's own observe-only mode. This class runs against the
+        # REAL studio root, and the driver's one act, the crew-brief re-render, rewrote
+        # the real 00-crew-brief.md on every suite run (f015a458205b).
         import subprocess as sp
-        return sp.run([sys.executable, str(self.TOOL), *argv],
+        return sp.run([sys.executable, str(self.TOOL), *argv, "--no-act"],
                       capture_output=True, text=True,
                       cwd=str(self.ROOT), timeout=120)
 
@@ -438,6 +443,24 @@ class TheDeclaredCommandsActuallyRun(unittest.TestCase):
                             "--root", str(self.ROOT)])
         self.assertIn(result.returncode, (0, 1),
                       f"unexpected exit {result.returncode}: {result.stderr[-300:]}")
+
+    def test_a_run_against_the_real_root_never_acts_on_it(self) -> None:
+        """f015a458205b. This class runs the real CLI against the REAL studio root, and the
+        driver's one act, the crew-brief re-render (step 7), rewrote the real
+        00-crew-brief.md on every run of this suite: a 2026-09-26 walk of the AC10
+        capture's order found it second, after test_authority_chain. _run passes the
+        driver's own observe-only flag, --no-act, so its report must say the re-render
+        was skipped. That holds whether or not the brief is current; a before/after diff
+        of the brief sees nothing when it is, because the renderer writes only on a change.
+
+        MUTATION NOTE: without --no-act in _run, the Crew surfaces evidence carries the
+        renderer's own output instead of 'skipped (--no-act)', and the real brief is
+        rewritten whenever it is stale."""
+        result = self._run(["--agent", "argus", "--generation", "A156",
+                            "--root", str(self.ROOT), "--json"])
+        self.assertIn(result.returncode, (0, 1), result.stderr[-300:])
+        evidence = json.loads(result.stdout)["steps"]["Crew surfaces"]["evidence"]
+        self.assertTrue(evidence.startswith("re-render: skipped (--no-act)"), evidence)
 
 
 

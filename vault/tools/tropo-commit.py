@@ -124,7 +124,21 @@ def main(argv=None) -> int:
         print(f'REFUSED: cannot read the message file: {error}', file=sys.stderr)
         return EXIT[sc.REFUSED]
 
-    result = sc.commit_paths(root, paths, message, lock_wait=args.lock_wait, dry_run=args.dry_run)
+    # The tool-call log travels with ordinary commits (f0159d2e3913): when at least
+    # one named path is being committed, this machine's changed log files ride
+    # along. With nothing named to commit, nothing is carried and NOTHING stands.
+    # A missing log module skips the carry by name and leaves the commit unchanged.
+    carried, skipped = [], []
+    if sc.commit_paths(root, paths, message, lock_wait=args.lock_wait,
+                       dry_run=True).status == sc.PLANNED:
+        try:
+            from lib import tool_log
+        except ImportError as exc:
+            skipped = [f"tool_log unavailable: {type(exc).__name__}: {exc}"]
+        else:
+            carried, skipped = tool_log.carry_paths(root)
+    result = sc.commit_paths(root, paths + carried, message, lock_wait=args.lock_wait,
+                             dry_run=args.dry_run)
     code = EXIT.get(result.status, EXIT[sc.FAILED])
 
     head = HEADLINE.get(result.status, result.status.upper())
@@ -137,6 +151,10 @@ def main(argv=None) -> int:
         print(f'  ({len(result.marked_new)} new file(s) were marked intent-to-add, which stages no content)')
     for note in result.notes:
         print(f'  NOTE: {note}')
+    for path in carried:
+        print(f'  CARRIED tool-call log: {path}')
+    for reason in skipped:
+        print(f'  tool-log: skipped ({reason})')
     if result.others_staged:
         shown = ', '.join(result.others_staged[:8])
         more = f' and {len(result.others_staged) - 8} more' if len(result.others_staged) > 8 else ''
@@ -154,4 +172,11 @@ def main(argv=None) -> int:
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    try:
+        from lib import tool_run  # invocation telemetry, f015cb578f43 (exit unchanged)
+    except ImportError:  # no Studio lib/ beside this copy: run as before the wrap
+        tool_run = None
+    if tool_run:
+        tool_run.run(main, __file__)
+    else:
+        sys.exit(main())

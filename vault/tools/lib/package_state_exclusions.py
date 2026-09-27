@@ -47,9 +47,15 @@ from __future__ import annotations
 
 from pathlib import PurePosixPath
 
+#: Per-studio state directories that carry their OWN reason, prefix -> why.
+#: why_excluded reads these first; STATE_DIR_PREFIXES includes them below.
+STATE_DIR_REASONS: dict[str, str] = {
+    ".tropo-studio/tool-log/": "tool-call log (dev-spec f0159d2e3913): this studio's own record of which tools its agents called on which machines; tracked in git so its machines share it, and never shipped, because another studio's calls are not the customer's",
+}
+
 #: Directory prefixes, relative to the studio root, that are wholly per-studio
 #: runtime state.
-STATE_DIR_PREFIXES: tuple[str, ...] = (
+STATE_DIR_PREFIXES: tuple[str, ...] = tuple(STATE_DIR_REASONS) + (
     ".tropo/flags/",
     # F7 (5f75c7f3), vela-v73's classification 2026-08-24: 198 DERIVED
     # navigation files. Regenerable by nature and already gitignored as such in
@@ -321,6 +327,9 @@ def why_excluded(relative_path: str) -> str:
     f7 = F7_STATE_REASONS.get(normalised)
     if f7:
         return "customer state (F7, vela-v73 verified against shipped bytes): %s" % f7
+    for prefix, reason in STATE_DIR_REASONS.items():
+        if normalised.startswith(prefix):
+            return "per-studio state: %s" % reason
     if normalised.startswith("00-tropo-nav/"):
         return (
             "derived navigation, regenerable by nature and gitignored as such "

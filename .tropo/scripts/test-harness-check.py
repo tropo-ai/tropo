@@ -213,8 +213,11 @@ def run_checks(root: Path):
         try:
             _ap = subprocess.run([sys.executable, str(abs_tool), str(root)],
                                  capture_output=True, text=True, timeout=180)
-            _hits = [ln.strip() for ln in (_ap.stdout or "").splitlines()
-                     if ln.startswith("  ") and "/Users/" in ln]
+            # Count the validator's own hit lines ("    L<n>  [<pattern>]  <excerpt>"),
+            # never one path shape: keyed on "/Users/", a FAIL made only of
+            # home-anchored hits reported "0 hit(s)" (v1.101 step_10_9, f015e6c8c9f0).
+            _hits = [ln for ln in (_ap.stdout or "").splitlines()
+                     if re.match(r"\s+L\d+\s+\[", ln)]
             # The detail string lands in test-report.md, which ships. Echoing a
             # hit verbatim would reprint the very path we are refusing to ship,
             # and would make this check permanently unclean by its own output.

@@ -165,3 +165,59 @@ def test_catalog_pin_is_a_noop_when_the_dates_already_agree(builder, tmp_path, c
 
     assert pinned == 0
     assert "already equal the commit date" in capsys.readouterr().out
+
+
+# ---- first-use 007 (f01586e8cc5b): what the build's own tool runs write into a box ----
+
+def _plant(path: Path, text: str = "x\n") -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def test_the_purge_removes_build_telemetry_and_nothing_the_box_ships(builder, tmp_path):
+    """The v1.101 tool-call log wraps every tool, so a wrapped run INSIDE the box mints
+    .tropo-studio/event-writer-instance.json and writes .tropo-studio/tool-log/. Both must
+    leave; the box's own files and a CALLER's log outside the box must stay."""
+    box = tmp_path / "box"
+    seed = _plant(box / ".tropo-studio" / "event-writer-instance.json",
+                  '{"writer_instance_seed":"3fcabb61ed9dc604"}\n')
+    shard = _plant(box / ".tropo-studio" / "tool-log" / "3fcabb61ed9dc604" / "claude-s.jsonl")
+    unbound = _plant(box / ".tropo-studio" / "tool-log" / "3fcabb61ed9dc604" / "unbound-2026-09.jsonl")
+    report = _plant(box / "test-report.md", "# report\n")
+    capsule = _plant(box / ".tropo-studio" / "CAPSULE.md", "# capsule\n")
+    caller_log = _plant(tmp_path / "caller" / ".tropo-studio" / "tool-log" / "m" / "claude-s.jsonl")
+
+    builder.step_10_2_purge_run_local_artifacts(str(box))
+
+    assert not seed.exists(), "the writer seed a tool run minted would ship to every recipient"
+    assert not shard.exists() and not unbound.exists(), "the build's tool-call log would ship"
+    assert not (box / ".tropo-studio" / "tool-log").exists(), "the empty log tree would remain"
+    assert report.exists() and capsule.exists(), "the purge removed a file the box ships"
+    assert caller_log.exists(), "the purge reached outside the box, into a caller's own log"
+
+
+@pytest.fixture(scope="module")
+def release_folder():
+    return _load("_clocks_release_folder", "tropo-release-folder.py")
+
+
+def test_a_box_carrying_build_telemetry_is_not_sealed(release_folder, tmp_path):
+    """The guard runs on the box after assembly, before the packing list and the zip. The
+    pair: a clean box passes and reports its count; a planted seed stops the build, and so
+    does a lone tool-log shard."""
+    clean = tmp_path / "clean"
+    _plant(clean / "test-report.md")
+    _plant(clean / ".tropo-studio" / "CAPSULE.md")
+    assert release_folder.check_box_carries_no_build_telemetry(clean) == 2
+
+    seeded = tmp_path / "seeded"
+    _plant(seeded / "test-report.md")
+    _plant(seeded / ".tropo-studio" / "event-writer-instance.json")
+    with pytest.raises(SystemExit):
+        release_folder.check_box_carries_no_build_telemetry(seeded)
+
+    logged = tmp_path / "logged"
+    _plant(logged / ".tropo-studio" / "tool-log" / "m" / "unbound-2026-09.jsonl")
+    with pytest.raises(SystemExit):
+        release_folder.check_box_carries_no_build_telemetry(logged)

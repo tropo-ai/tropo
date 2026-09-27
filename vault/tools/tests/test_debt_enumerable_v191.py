@@ -34,7 +34,7 @@ _SUMMARY = re.compile(
 
 def _validator_output() -> str:
     proc = subprocess.run(
-        [sys.executable, str(VALIDATOR)],
+        [sys.executable, str(VALIDATOR), "--no-emit"],
         cwd=str(STUDIO), capture_output=True, text=True, timeout=1800)
     return (proc.stdout or "") + (proc.stderr or "")
 

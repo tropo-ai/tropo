@@ -2196,6 +2196,18 @@ def main(argv: Optional[list] = None) -> int:
         root = resolve_studio_root(args.studio)
         if args.bind_session:
             result = targets.bind(root, args.agent, args.generation, args.activation_run)
+            # The durable half of the binding (f0159d2e3913): one session line in the
+            # bound Studio's tool-call log, so any machine can attribute this
+            # session's calls at read time. A write failure never fails the bind, and
+            # neither does a missing log module (Argus A195's ruling, evt 1413).
+            try:
+                from lib import tool_log
+            except ImportError as exc:
+                result["tool_log_session_line"] = (
+                    f"skipped: tool_log unavailable: {type(exc).__name__}: {exc}")
+            else:
+                result["tool_log_session_line"] = tool_log.write_session(
+                    root, result.get("agent"), result.get("generation"))
             print(json.dumps(result))
             return 0
         packet = (
@@ -2237,4 +2249,11 @@ def main(argv: Optional[list] = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        from lib import tool_run  # invocation telemetry, f015cb578f43 (exit unchanged)
+    except ImportError:  # no Studio lib/ beside this copy: run as before the wrap
+        tool_run = None
+    if tool_run:
+        tool_run.run(main, __file__)
+    else:
+        raise SystemExit(main())
