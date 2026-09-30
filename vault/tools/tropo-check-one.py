@@ -519,14 +519,14 @@ def main() -> int:
     parser = argparse.ArgumentParser(
         description="check-one — targeted single-entry validator (exit 0=PASS, 1=FAIL, 2=error)"
     )
-    parser.add_argument("uid", help="8-hex UID of the vault entry to check")
+    parser.add_argument("uid", help="UID of the vault entry to check (8-hex legacy or 12-hex composite)")
     parser.add_argument("--capsule", help="Force check-family (test-spec / dev-spec / ...)")
     parser.add_argument("--vault-path", help="Path to studio root (default: auto-resolve)")
     parser.add_argument("--quiet", action="store_true", help="Suppress per-finding output")
     args = parser.parse_args()
 
     if not re.fullmatch(r"[0-9a-f]{8}(?:[0-9a-f]{4})?", args.uid):  # accepts-both (3d430852)
-        print(f"check-one: uid must be 8-hex; got {args.uid!r}", file=sys.stderr)
+        print(f"check-one: uid must be 8-hex (legacy) or 12-hex (composite), not a path; got {args.uid!r}", file=sys.stderr)
         return 2
 
     vault = Path(args.vault_path) if args.vault_path else VAULT_ROOT

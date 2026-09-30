@@ -80,6 +80,27 @@ def retirement_section(text: str) -> str:
     return m.group(1) if m else ""
 
 
+#: A gate phrase preceded by one of these, within three words and in the same clause,
+#: denies the gate rather than stating it.
+NEGATIONS = ("never", "not", "no", "cannot", "don't", "doesn't", "won't", "nothing")
+
+
+def gate_statements(text: str, phrase: str) -> list:
+    """Each occurrence of `phrase` in `text` that states a gate, with its context.
+
+    A plain substring check read the canonical's "capture failure ... never blocks
+    retirement/birth" (added 2026-09-18, the boot-baseline section) as the gate it
+    denies, and stayed red on a correct playbook (f015a9101b87). A false red gets
+    waved through, and a check that is always waved through protects nothing.
+    """
+    found = []
+    for m in re.finditer(re.escape(phrase), text):
+        clause = re.split(r"[.;:!?\n—]", text[:m.start()])[-1]
+        if not any(w in NEGATIONS for w in re.findall(r"[a-z']+", clause)[-3:]):
+            found.append(text[max(0, m.start() - 60):m.end() + 20])
+    return found
+
+
 class TempStudio(unittest.TestCase):
     """An isolated studio with a real lineage file and a real unified entry."""
 
@@ -317,10 +338,20 @@ class RequiredPracticeTests(unittest.TestCase):
         window = self.lower
         for phrase in ("cannot retire until", "must complete before retiring",
                        "blocks retirement", "retirement is blocked"):
-            self.assertNotIn(
-                phrase, window,
+            self.assertEqual(
+                gate_statements(window, phrase), [],
                 f"canonical says '{phrase}' — that is a gate wearing the word "
                 "practice, and it recreates blocked retirement")
+
+    def test_the_gate_phrase_check_catches_a_gate_and_not_its_denial(self):
+        """The pair for the check above (f015a9101b87): a stated gate is caught, a denied
+        one is not, and a negation in an EARLIER clause excuses nothing."""
+        self.assertTrue(gate_statements("skipping the letter blocks retirement.", "blocks retirement"))
+        self.assertEqual(gate_statements("capture failure never blocks retirement/birth.",
+                                          "blocks retirement"), [])
+        # The negation is within three words, but in the clause before: it negates that one.
+        self.assertTrue(gate_statements("a letter is not optional; it blocks retirement.",
+                                        "blocks retirement"))
 
     def test_the_layered_truth_is_stated_not_implied(self):
         self.assertTrue(

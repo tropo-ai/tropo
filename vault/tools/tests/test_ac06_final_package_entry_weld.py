@@ -119,8 +119,15 @@ class ThePackagePathConsultsTheFreezeGate(unittest.TestCase):
 
     def test_a_refusal_exits_nonzero_rather_than_warning(self):
         source = _source()
+        # The window ends at the next gate. It was the activation-key call
+        # `_key = require_release_authorization(...)` until v1.95 Spine B made that a
+        # registered gate run by step_0_4_lock_static_gates (f015997f8d8e AC1); the
+        # stale anchor made this test error from then on (found by talos-t96 on
+        # f015dbf0551c's census). The window must still hold the gate call, so an
+        # anchor that lands anywhere else fails here instead of passing vacuously.
         window = source[source.index("_stage6_identity = None"):
-                        source.index("_key = require_release_authorization")]
+                        source.index("    if not DRY_RUN:\n        step_0_4_lock_static_gates(")]
+        self.assertIn("stage6_package_authority(activation_uid)", window)
         self.assertIn("sys.exit(1)", window)
         self.assertNotIn(
             "continue", window,

@@ -135,7 +135,7 @@ Fallback: if that file does not exist, read the Handoff section of `agents/[agen
 
 Read `agents/[agent-name]/.tropo-capsule/memory/agent-memory.md` — your active memory surface (v3; spec_version: "3.0").
 Append mid-session observations to `agents/[agent-name]/.tropo-capsule/memory/agent-memories.jsonl` (one entry per line).
-At retire, dispatch `sa.memory-curator trigger=retire` to fold JSONL → entries/ + rescore + write new `agent-memory.md`.
+After your retirement broadcast, fold your own surface: read `agent-memories.jsonl` up to its end, fold what should last into `agent-memory.md` (one lesson per pin, concise), and record the fold in `last_curated_generation` and `last_curated_boundary`. The weekly curator sweep is only the backstop for a surface its agent did not fold.
 
 *(Memory v3.0 shipped at v1.67. The v2 protocol used `short-term-memory.jsonl` + rolling-window compaction into `memory-current.md` — that surface is retired for new agents.)*
 

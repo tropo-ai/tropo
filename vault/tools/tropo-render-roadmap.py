@@ -12,7 +12,7 @@ spawnable_by:
 - all-executives
 transport: cli
 implementation_kind: python-script
-cli_command: "python3 vault/tools/tropo-render-roadmap.py [--studio-root PATH]"
+cli_command: "python3 vault/tools/tropo-render-roadmap.py [--studio-root PATH] [--definition release-board|work-view] [--as AGENT] [--release-plan UID] [--days N] [--out PATH]"
 script_path: vault/tools/tropo-render-roadmap.py
 input:
   type: object
@@ -29,6 +29,8 @@ trigger_description: "Reach for this to re-render boards/roadmap.html when the r
 governance_category: read
 writes_scope:
 - boards/roadmap.html
+- boards/local/work.html
+- boards/local/.gitignore
 governed_by: 8dd772a0
 schema_version: 2
 refs:
@@ -74,6 +76,7 @@ if str(_TOOLS) not in sys.path:
     sys.path.insert(0, str(_TOOLS))
 
 from lib import roadmap as R  # noqa: E402
+from lib import work_view  # noqa: E402  (v1.102 C5 f01537d0e510: direction/coverage/history joins)
 
 STYLESHEET_HREF = "_shared/board.css"
 FOOTER_MARKER = "data-render-clock"
@@ -135,10 +138,63 @@ DEFAULT_DEFINITION = {
     ],
 }
 
+#: v1.102 slice f015ead18727, contract item 10: the work view. Rendered ON READ into
+#: an untracked page, from records, lists and events every clone shares after a fetch,
+#: so no gesture rewrites a tracked file and every clone renders what it has fetched.
+#:
+#: v1.102 C5 f01537d0e510 (first delivery): two more sections beside What's next —
+#: the selected release's authored DIRECTION (Thesis, Streams, members with live
+#: status) and RECENT WORK (work-linked activity on the committed bus). Both say
+#: an explicit "no release selected" when no --release-plan resolves; neither ever
+#: guesses a version or takes the last index row. The joins live in lib/work_view.
+WORKING_QUERY = "working lists of active agents"
+DIRECTION_QUERY = "authored direction of the selected release plan"
+RECENT_WORK_QUERY = "work-linked activity about the selected release members"
+WORK_VIEW_DEFINITION = {
+    "name": "work-view",
+    "title": "What's next",
+    "intent": "custom",
+    "scope": "query",
+    "sections": [
+        {
+            "title": "Where we're headed",
+            "query": DIRECTION_QUERY,
+            "render": "sections",
+            "columns": ["thesis", "streams"],
+            "null_result": "— No release selected. —",
+        },
+        {
+            "title": "What's next",
+            "query": WORKING_QUERY,
+            "render": "table",
+            "columns": ["next", "basis", "provenance"],
+            "null_result": "— No active agent has a working list. —",
+        },
+        {
+            "title": "What happened",
+            "query": RECENT_WORK_QUERY,
+            "render": "timeline",
+            "columns": ["author", "time", "work"],
+            "null_result": "— No release selected. —",
+        },
+    ],
+}
+
+#: name -> (shipped default definition, default output under the Studio root).
+DEFINITIONS = {
+    "release-board": (DEFAULT_DEFINITION, Path("boards") / "roadmap.html"),
+    "work-view": (WORK_VIEW_DEFINITION, Path("boards") / "local" / "work.html"),
+}
+#: The on-read page's folder: git ignores everything in it but this file.
+LOCAL_GITIGNORE = "*\n!.gitignore\n"
+
 ROLE_HORIZON = "horizon"
 ROLE_PLACED = "placed"
 ROLE_UNGROOMED = "ungroomed"
 ROLE_OFFROAD = "offroad"
+ROLE_WHATS_NEXT = "whats-next"
+ROLE_DIRECTION = "direction"
+ROLE_RECENT_WORK = "recent-work"
 ROLE_UNKNOWN = "unknown"
 
 
@@ -152,6 +208,9 @@ ROLE_TUPLES = {
     (_normalize(ROADMAP_QUERY), "table", ("rows",)): ROLE_PLACED,
     (_normalize(WORK_QUERY), "list-with-links", ()): ROLE_UNGROOMED,
     (_normalize(WORK_QUERY), "list", ()): ROLE_OFFROAD,
+    (_normalize(WORKING_QUERY), "table", ("next", "basis", "provenance")): ROLE_WHATS_NEXT,
+    (_normalize(DIRECTION_QUERY), "sections", ("thesis", "streams")): ROLE_DIRECTION,
+    (_normalize(RECENT_WORK_QUERY), "timeline", ("author", "time", "work")): ROLE_RECENT_WORK,
 }
 
 
@@ -338,6 +397,210 @@ def render_offroad(roadmap, section, studio_root, out_dir) -> str:
     return f"<ul>{''.join(items)}</ul>"
 
 
+class ViewerContext:
+    """Who the page is rendered FOR, and which of the uids it names they may see.
+
+    The page reads records through the viewer projection as the principal who asked
+    (Metis 789): a record the viewer may not see never reaches the page. It FAILS
+    CLOSED: with no caller named, or visibility unresolvable, record facts are
+    withheld and the page says why — never shown on the chance they were allowed.
+    """
+
+    def __init__(self, studio_root: Path, as_agent: str | None):
+        self.as_agent = as_agent
+        self.why_unresolved = None
+        self._projection = self._viewer = None
+        self.contributors = set()
+        self.failed_sources = False
+        if not as_agent:
+            self.why_unresolved = "no viewer named (pass --as, or set TROPO_AGENT)"
+            return
+        try:
+            from lib import orient_boot_current, viewer_projection as vp
+            principal = orient_boot_current.principal_for(studio_root, as_agent)
+            self._projection = vp.ViewerProjection.from_repo_root(studio_root)
+            self._viewer = vp.Viewer(principal_uid=principal)
+        except Exception as error:  # noqa: BLE001 — fail closed, and say why
+            self.why_unresolved = f"visibility unresolved for {as_agent}: {type(error).__name__}: {error}"[:240]
+
+    def visible(self, uids) -> set | None:
+        """The subset of `uids` this viewer may see, or None when that cannot be known."""
+        if self._projection is None:
+            return None
+        result = self._projection.filter_visible_uids(sorted(set(uids)), self._viewer)
+        if not result.ok:
+            self.why_unresolved = f"visibility unresolved: {result.error}"[:240]
+            return None
+        self.contributors.update(result.value)
+        return set(result.value)
+
+
+def active_agents(studio_root: Path) -> list[str]:
+    """Agents whose lineage's live generation is born and not retired, by the one
+    lineage rule (`tropo-lineage.py current()`), never a second copy of it."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("_page_lineage", _TOOLS / "tropo-lineage.py")
+    lineage = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(lineage)
+    agents = []
+    for path in sorted((studio_root / "agents").glob("*/lineage.jsonl")):
+        live = lineage.current(lineage.read_lines(path))
+        if live and not live.get("retired"):
+            agents.append(path.parent.name)
+    return agents
+
+
+_BASIS_CLASS = {"current": "closed", "stale": "warn", "unconfirmed": "dim", "none": "dim"}
+
+
+def _provenance_text(prov: dict) -> str:
+    state = prov.get("state")
+    if state == "recorded":
+        text = (f"{html.escape(str(prov.get('author')))} at {html.escape(str(prov.get('time')))}<br>"
+                f"<code class='dim'>{html.escape(str(prov.get('event')))}</code>")
+        # A row decision riding its change (f0151830c105 item 8a; C5 AC2): the
+        # call, reason and maker are shown under the SAME visibility boundary as
+        # the provenance that carries them — a decision must not disappear while
+        # its author and time remain visible.
+        decision = prov.get("decision")
+        if isinstance(decision, dict):
+            text += ("<br><span class='closed'>decision</span> "
+                     f"{html.escape(str(decision.get('call') or ''))}"
+                     + (f" — {html.escape(str(decision.get('reason') or ''))}"
+                        if str(decision.get('reason') or '').strip() else "")
+                     + (f" <span class='dim'>(by {html.escape(str(decision.get('made_by') or ''))})</span>"
+                        if str(decision.get('made_by') or '').strip() else ""))
+        return text
+    if state == "unrecorded change":
+        return (f"<span class='warn'>unrecorded change</span> "
+                f"<code class='dim'>{html.escape(str(prov.get('change_id')))}</code>")
+    if state == "unavailable":
+        return f"<span class='warn'>unavailable</span> {html.escape(str(prov.get('why') or ''))}"
+    return "<span class='dim'>none recorded</span>"
+
+
+def render_whats_next(section, studio_root, out_dir, viewer: ViewerContext,
+                      selection: dict | None = None) -> str:
+    """Each active agent's unfinished working-list rows, from the ONE position reader.
+
+    Every row is listed (no silent cap). An unreadable list is UNAVAILABLE and a missing
+    one is ABSENT — two different sentences, because an empty section is what both
+    "nothing open" and "could not be read" would otherwise print.
+
+    With a selected release (C5 f01537d0e510), the section also carries the release
+    COVERAGE rows: every visible member, and an explicit no-working-position row for
+    each one no visible unfinished position points at — computed by lib/work_view
+    over these same open_position results, never a second position reader."""
+    from lib import list_rows
+    parts = []
+    source_note = ("<p class='meta'>Sources: rows from each agent's list file under "
+                   "<code>vault/lists/</code>; records from their source front matter, through the "
+                   f"viewer projection as <code>{html.escape(viewer.as_agent or 'nobody')}</code>; "
+                   "judgments and provenance from the committed stream files under "
+                   "<code>vault/events/streams/</code>.</p>")
+    positions = {agent: list_rows.open_position(studio_root, agent) for agent in active_agents(studio_root)}
+    loaded_events = getattr(viewer, 'events', None)
+    recorded_events = (loaded_events if loaded_events is not None else work_view.load_events(studio_root)).get('events', [])
+    names = set()
+    basis_sources = {}
+    records = list_rows._Records(studio_root)
+    inbox = list_rows.inbox_project_uid(studio_root)
+    for position in positions.values():
+        if position.get("uid"):
+            names.add(position["uid"])
+        for row in position["rows"]:
+            record_uid = row.get("item_record")
+            sources = ({record_uid, *list_rows.judgment_scope(
+                studio_root, record_uid, row.get("item_depends_on"), records=records, exclude=inbox)}
+                if record_uid else set())
+            if record_uid:
+                # A dependency's facts still contribute even when its UID is
+                # excluded from judgment scope (for example the inbox project).
+                sources.update(list_rows.dependency_uids(row.get("item_depends_on"))[0])
+            basis_sources[id(row)] = sources
+            names.update(sources)
+    visible = viewer.visible(names)
+    if visible is None:
+        # Lists are governed records too. Without a resolved caller there is
+        # no permission to show their words, counts or read-failure metadata.
+        return ("<p class='warn'>Working-list contents and record facts withheld: "
+                "viewer visibility is unavailable. Render with an authorized viewer.</p>" + source_note)
+    for agent, position in positions.items():
+        outcome = position["outcome"]
+        head = f"<h3 class='grouph'>{html.escape(agent)}"
+        if outcome == "absent":
+            parts.append(head + " <span class='dim'>— no working list</span></h3>")
+            continue
+        if not position.get("uid") or position["uid"] not in visible:
+            parts.append(head + " <span class='dim'>— working list not visible to this viewer</span></h3>")
+            continue
+        if outcome == "unreadable":
+            viewer.failed_sources = True
+            parts.append(head + f" <span class='warn'>— working list {html.escape(str(position.get('uid')))} "
+                                f"UNAVAILABLE: it exists and could not be read "
+                                f"({html.escape(str(position.get('reason') or ''))})</span></h3>")
+            continue
+        parts.append(head + f" <span class='dim'>({position['open_count']} open · list "
+                            f"<code>{html.escape(str(position['uid']))}</code>)</span></h3>")
+        if not position["rows"]:
+            parts.append("<p class='dim'>— nothing open on this list; its finished rows are its history —</p>")
+            continue
+        parts.append("<table><tr><th>Row</th><th>Next</th><th>Why</th><th>Record (live)</th>"
+                     "<th>Basis</th><th>Provenance</th></tr>")
+        for row in position["rows"]:
+            record_uid = row.get("item_record")
+            if not record_uid:
+                record_cell = "<span class='dim'>no record</span>"
+            elif visible is None or record_uid not in visible:
+                record_cell = (f"<span class='dim'>"
+                               f"{'facts withheld' if visible is None else 'not visible to this viewer'}</span>")
+            else:
+                if records.front(record_uid).get('_read') == 'unreadable':
+                    viewer.failed_sources = True
+                live = live_record(record_uid, studio_root)
+                closed = " <span class='closed'>record closed; row still open</span>" if row.get("record_closed") else ""
+                record_cell = (f"{_link(live, out_dir)} <span class='dim'>{html.escape(live.status or '')}</span>"
+                               + closed)
+            if basis_sources[id(row)].issubset(visible):
+                state = row.get("basis_state") or "none"
+                basis = f"<span class='{_BASIS_CLASS.get(state, 'dim')}'>{html.escape(state)}</span>"
+                if state in ("stale", "unconfirmed") and row.get("basis_changes"):
+                    basis += "<br><span class='dim'>" + "<br>".join(
+                        html.escape(str(c)) for c in row["basis_changes"]) + "</span>"
+            else:
+                basis = "<span class='dim'>basis withheld: contributing records are not visible</span>"
+            provenance = (_provenance_text(row.get("provenance") or {})
+                          if not record_uid or record_uid in visible else
+                          "<span class='dim'>provenance withheld: record is not visible</span>")
+            if not record_uid or record_uid in visible:
+                event_uid = (row.get('provenance') or {}).get('event')
+                provenance += work_view.event_source_link(studio_root, event_uid, out_dir, recorded_events)
+            parts.append(
+                f"<tr {work_view.row_attributes(agent, row.get('item_status'), record_uid if record_uid in visible and record_uid in (selection or {}).get('members', []) else '')}><td><code>{html.escape(str(row.get('item_id')))}</code></td>"
+                f"<td>{html.escape(str(row.get('item_text') or ''))}</td>"
+                f"<td class='dim'>{html.escape(str(row.get('item_why') or ''))}</td>"
+                f"<td>{record_cell}</td><td>{basis}</td>"
+                f"<td><details><summary>Evidence</summary>{provenance}</details></td></tr>")
+        parts.append("</table>")
+    if selection is not None and selection.get("state") == "selected":
+        # C5 first delivery: release coverage joins THESE positions (open_position
+        # per active agent, already computed above) to the selected population.
+        parts.append(work_view.coverage_block(studio_root, positions, selection,
+                                              viewer, out_dir))
+    if not positions:
+        return f"<p class='dim'>{html.escape(section.get('null_result', '—'))}</p>" + source_note
+    parts.append(source_note)
+    backlog = list(work_population(studio_root))
+    allowed_backlog = viewer.visible([uid for uid, _fm, _path in backlog])
+    if allowed_backlog is not None:
+        links = [f"<li>{_link(LiveRecord(uid, title=str(fm.get('title') or uid), path=path), out_dir)}</li>"
+                 for uid, fm, path in backlog if uid in allowed_backlog]
+        parts.append("<details><summary>Whole-Studio backlog — drill-down</summary>"
+                     "<p class='dim'>Open source records; the working positions above remain the next-action view.</p><ul>"
+                     + ''.join(links) + '</ul></details>')
+    return "".join(parts)
+
+
 def render_unknown(section, out_dir) -> str:
     """A tuple this renderer does not know. Warn, and show it plainly.
 
@@ -355,8 +618,10 @@ def render_unknown(section, out_dir) -> str:
         f"columns: <code>{html.escape(str(section.get('columns', [])))}</code></p>")
 
 
-def load_definition(studio_root: Path) -> tuple[dict, str]:
-    """The governed `release-board` definition, else the shipped default."""
+def load_definition(studio_root: Path, name: str = "release-board", viewer=None) -> tuple[dict, str]:
+    """The governed board definition called `name`, else its shipped default."""
+    if name not in DEFINITIONS:
+        raise SystemExit(f"ERROR: no board definition {name!r}; known: {', '.join(sorted(DEFINITIONS))}")
     files = studio_root / "vault" / "files"
     if files.is_dir():
         for path in sorted(files.glob("*.md")):
@@ -364,14 +629,19 @@ def load_definition(studio_root: Path) -> tuple[dict, str]:
                 head = path.read_text(encoding="utf-8", errors="replace")[:2048]
             except OSError:
                 continue
-            if "type: board-definition" not in head or "release-board" not in head:
+            if "type: board-definition" not in head or name not in head:
                 continue
             try:
                 fm = R._split_frontmatter(
                     path.read_text(encoding="utf-8", errors="replace"))
             except R.UnreadableRoadmap:
                 continue
-            if str(fm.get("name", "")).strip() == "release-board" and fm.get("sections"):
+            if str(fm.get("name", "")).strip() == name and fm.get("sections"):
+                if viewer is not None:
+                    uid = fm.get('uid')
+                    allowed = viewer.visible([uid]) if uid else None
+                    if allowed is None or uid not in allowed:
+                        continue
                 #: Studio-relative, never absolute. This string is rendered into the
                 #: board's provenance footer, and the board is rendered INSIDE the box
                 #: at build time — an absolute path here stamps the build machine's
@@ -387,30 +657,61 @@ def load_definition(studio_root: Path) -> tuple[dict, str]:
                     return fm, str(path.relative_to(studio_root))
                 except ValueError:
                     return fm, str(path)
-    return DEFAULT_DEFINITION, "shipped default (no governed release-board found)"
+    return DEFINITIONS[name][0], f"shipped default (no governed {name} found)"
 
 
-def render(studio_root: Path | str = None, out_path: Path | str = None) -> Path:
+def _ensure_local_folder(out_dir: Path) -> None:
+    """`boards/local/` holds pages rendered on read: git ignores all of it but its
+    own .gitignore, which IS tracked, so no clone ever commits one viewer's page."""
+    gitignore = out_dir / ".gitignore"
+    if not gitignore.is_file() or gitignore.read_text(encoding="utf-8") != LOCAL_GITIGNORE:
+        work_view.atomic_text(gitignore, LOCAL_GITIGNORE)
+
+
+def _render_document(studio_root: Path | str = None, out_path: Path | str = None, *,
+           definition_name: str = "release-board", as_agent: str | None = None,
+           release_plan: str | None = None, days: int = work_view.DEFAULT_DAYS,
+           work_viewer=None, prepared_definition=None):
     studio_root = Path(studio_root) if studio_root else Path(__file__).resolve().parents[2]
-    out_path = Path(out_path) if out_path else studio_root / "boards" / "roadmap.html"
+    out_path = Path(out_path) if out_path else studio_root / DEFINITIONS.get(
+        definition_name, DEFINITIONS["release-board"])[1]
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_dir = out_path.parent
+    if definition_name == "work-view" and work_view.managed_path(studio_root, out_path):
+        _ensure_local_folder(studio_root / 'boards/local')
 
-    definition, definition_origin = load_definition(studio_root)
-    selection = R.select_active_roadmap(studio_root)
-    roadmap = selection.roadmap
+    definition, definition_origin = (prepared_definition or
+                                    load_definition(studio_root, definition_name, work_viewer))
+    roles = [role_of(section) for section in definition.get("sections") or []]
+    needs_roadmap = any(role in (ROLE_HORIZON, ROLE_PLACED, ROLE_UNGROOMED, ROLE_OFFROAD, ROLE_UNKNOWN)
+                        for role in roles)
+    # The work view names no roadmap section, so it never selects (or warns about) one.
+    selection = R.select_active_roadmap(studio_root) if needs_roadmap else None
+    roadmap = selection.roadmap if selection else None
+    work_roles = (ROLE_WHATS_NEXT, ROLE_DIRECTION, ROLE_RECENT_WORK)
+    viewer = (work_viewer or ViewerContext(studio_root, as_agent or os.environ.get("TROPO_AGENT"))
+              if any(role in work_roles for role in roles) else None)
+    # C5 f01537d0e510: the selected release backs direction, coverage and history.
+    # It is resolved ONCE (live front matter, the viewer projection) and a missing,
+    # unreadable or invisible plan becomes an explicit no-release-selected state —
+    # never an empty successful release, and never a guessed version.
+    release_selection = (work_view.selected_release(studio_root, release_plan,
+                                                    viewer.visible if viewer else None)
+                         if viewer is not None else None)
 
     page = [
         "<!doctype html><html lang='en'><head><meta charset='utf-8'>",
         f"<title>{html.escape(str(definition.get('title') or 'The release board'))}</title>",
-        f"<link rel='stylesheet' href='{STYLESHEET_HREF}'>",
+        work_view.WORK_STYLE if definition_name == 'work-view' else f"<link rel='stylesheet' href='{STYLESHEET_HREF}'>",
         "</head><body>",
         f"<h1>{html.escape(str(definition.get('title') or 'The release board'))}</h1>",
     ]
+    if definition_name == 'work-view':
+        page.append(work_view.filter_controls())
     if roadmap is not None:
         page.append(f"<p class='meta'>{html.escape(roadmap.title)} · "
                     f"<code>{html.escape(roadmap.uid)}</code></p>")
-    for warning in selection.warnings:
+    for warning in (selection.warnings if selection else []):
         page.append(f"<p class='warn'>⚠ {html.escape(warning)}</p>")
 
     seen_roles: dict[str, int] = {}
@@ -430,19 +731,155 @@ def render(studio_root: Path | str = None, out_path: Path | str = None) -> Path:
             body = render_ungroomed(roadmap, section, studio_root, out_dir)
         elif role == ROLE_OFFROAD:
             body = render_offroad(roadmap, section, studio_root, out_dir)
+        elif role == ROLE_WHATS_NEXT:
+            body = render_whats_next(section, studio_root, out_dir, viewer, release_selection)
+        elif role == ROLE_DIRECTION:
+            body = work_view.render_direction(section, studio_root, out_dir,
+                                              release_selection or {"state": "none"}, viewer)
+        elif role == ROLE_RECENT_WORK:
+            body = work_view.render_recent_work(section, studio_root, out_dir,
+                                                release_selection or {"state": "none"},
+                                                viewer, days)
         else:
             body = render_unknown(section, out_dir)
         page.append(_section(title, body, note=note))
 
     stamp = _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%SZ")
+    if definition_name == 'work-view':
+        page.append(work_view.freshness(studio_root, stamp))
+        page.append('<script>' + work_view.FILTER_SCRIPT + '</script>')
     page.append(
         f"<p class='meta' {FOOTER_MARKER}='utc'>Rendered {stamp} by "
         f"<code>tropo-render-roadmap.py</code> from "
         f"{html.escape(definition_origin)}. This board is RENDERED — rerun to "
         f"refresh.</p></body></html>")
 
+    if definition_name == 'work-view':
+        return '\n'.join(page)
     out_path.write_text("\n".join(page), encoding="utf-8")
     return out_path
+
+
+def render(studio_root=None, out_path=None, *, definition_name='release-board',
+           as_agent=None, release_plan=None, days=work_view.DEFAULT_DAYS, not_integrated=False,
+           request_context=None):
+    root = (Path(studio_root) if studio_root else Path(__file__).resolve().parents[2]).resolve()
+    if definition_name != 'work-view':
+        return _render_document(root, out_path, definition_name=definition_name,
+                                as_agent=as_agent, release_plan=release_plan, days=days)
+    out = (Path(out_path) if out_path else root / 'boards/local/work.html').absolute()
+    lexical = root / 'boards/local'
+    if out.is_relative_to(lexical) and not work_view.managed_path(root, out):
+        raise ValueError('managed output symlink escapes boards/local')
+    out = out.resolve()
+    viewer = ViewerContext(root, as_agent or os.environ.get('TROPO_AGENT'))
+    saved = request_context if request_context is not None else work_view.read_json(root / 'boards/local/work-request.json')
+    identity = dict(principal=getattr(viewer._viewer, 'principal_uid', None),
+                    release=release_plan, days=days, output=str(out),
+                    definition='work-view', schema=work_view.SCHEMA,
+                    definition_source='shipped:work-view')
+    prior = saved.get('identity')
+    if isinstance(prior, dict) and all(prior.get(k) == v for k, v in identity.items() if k != 'definition_source'):
+        identity['definition_source'] = prior.get('definition_source')
+    def build():
+        # Recheck a selected source on refresh; a broken source is not a new
+        # successful page. Initial unavailable selections remain readable.
+        prepared = load_definition(root, 'work-view', viewer)
+        identity['definition_source'] = prepared[0].get('uid') or 'shipped:work-view'
+        same_request = saved.get('identity') == identity
+        if not_integrated:
+            raise work_view.RefreshNotIntegrated('fetch succeeded; local checkout not integrated')
+        selection = work_view.selected_release(root, release_plan, viewer.visible)
+        if same_request and release_plan in saved.get('sources', []) and selection['state'] != 'selected':
+            raise ValueError('selected release unavailable for current viewer')
+        viewer.events = work_view.load_events(root)
+        if same_request and viewer.events['status'] != 'ok':
+            raise ValueError('event recording unavailable')
+        document = _render_document(root, out, definition_name=definition_name,
+                                    as_agent=as_agent, release_plan=release_plan, days=days,
+                                    work_viewer=viewer, prepared_definition=prepared)
+        if same_request and viewer.failed_sources:
+            raise ValueError('a contributing source could not be read')
+        return document
+    return work_view.publish(root, out, identity, viewer, build, expected=saved)
+
+
+def refresh_work_view(root, fetched=False, not_integrated=False):
+    root = Path(root).resolve()
+    # Validate the boundary before every branch, including corrupt/missing
+    # context without a fetch. Failure handling must not follow an escaped link.
+    if (root / 'boards/local').resolve() != root / 'boards/local':
+        raise ValueError('managed context symlink escape')
+    path = root / 'boards/local/work-request.json'
+    saved = work_view.read_json(path)
+    if saved == {'unconfigured': True}:
+        print('work-view: no view configured')
+        return None
+    if not saved:
+        if path.exists() or (root / 'boards/local/work.html').exists():
+            # Never leave an unbound body displayed as current after corruption.
+            with work_view.publication_guard(root, saved):
+                work_view.atomic_text(root / 'boards/local/work.html', '<h1>Work view unavailable</h1><p>Saved request is corrupt; prior content withheld.</p>')
+            raise ValueError('saved work-view request unavailable')
+        print('work-view: no view configured')
+        return None
+    identity = saved.get('identity')
+    identity = identity if isinstance(identity, dict) else {}
+    output = identity.get('output')
+    out = Path(output) if isinstance(output, str) and output else root / 'boards/local/work.html'
+    digest = saved.get('digest')
+    sources = saved.get('sources')
+    valid = (identity.get('schema') == work_view.SCHEMA
+             and identity.get('definition') == 'work-view'
+             and isinstance(identity.get('principal'), str) and bool(identity['principal'])
+             and isinstance(identity.get('definition_source'), str) and bool(identity['definition_source'])
+             and 'release' in identity and (identity['release'] is None or
+                 isinstance(identity['release'], str) and bool(identity['release']))
+             and type(identity.get('days')) is int and identity['days'] > 0
+             and isinstance(saved.get('as_agent'), str) and bool(saved['as_agent'])
+             and isinstance(output, str) and out.is_absolute() and out == out.resolve()
+             and work_view.managed_path(root, out)
+             and isinstance(sources, list) and all(isinstance(uid, str) and uid for uid in sources)
+             and isinstance(digest, str) and len(digest) == 64
+             and all(character in '0123456789abcdef' for character in digest))
+    if not valid:
+        with work_view.publication_guard(root, saved):
+            for candidate in {out, root / 'boards/local/work.html'}:
+                if work_view.managed_path(root, candidate):
+                    work_view.atomic_text(candidate, '<h1>Work view unavailable</h1><p>Saved request is invalid; prior content withheld.</p>')
+        raise ValueError('saved work-view request invalid')
+    if fetched:
+        work_view.atomic_text(root / 'boards/local/work-fetch.json', __import__('json').dumps({
+            'at': _dt.datetime.now(_dt.timezone.utc).isoformat(),
+            'tip': work_view.git_fact(root, 'rev-parse', 'refs/remotes/origin/main')}))
+    return render(root, out, definition_name='work-view', as_agent=saved.get('as_agent'),
+                  release_plan=identity.get('release'), days=identity['days'], not_integrated=not_integrated,
+                  request_context=saved)
+
+
+def detach_refresh(root, fetched=False, not_integrated=False):
+    import subprocess
+    root = Path(root).resolve()
+    local = root / 'boards/local'
+    if local.resolve() != local:
+        raise ValueError('managed context symlink escape')
+    saved = work_view.read_json(local / 'work-request.json')
+    if not (local / 'work-request.json').exists() or saved == {'unconfigured': True}:
+        print('work-view: no view configured')
+        return None
+    command = [sys.executable, '-B', str(Path(__file__).resolve()), '--studio-root', str(root),
+               '--refresh-work-view', '--background-worker']
+    if fetched:
+        command.append('--fetch-succeeded')
+    if not_integrated:
+        command.append('--not-integrated')
+    log_path = local / 'work-refresh.log'
+    fd = os.open(log_path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, 'O_NOFOLLOW', 0), 0o600)
+    with os.fdopen(fd, 'a') as log:
+        child = subprocess.Popen(command, cwd=root, stdin=subprocess.DEVNULL, stdout=log,
+                                 stderr=log, start_new_session=True, close_fds=True)
+    print(f'work-view: refresh scheduled (pid {child.pid}); outcome in boards/local/work-refresh-status.json and page')
+    return None
 
 
 def strip_render_clock(document: str) -> str:
@@ -456,13 +893,54 @@ def strip_render_clock(document: str) -> str:
                      if FOOTER_MARKER not in line)
 
 
+def _positive_days(value: str) -> int:
+    """--days N: a positive integer (AC1). Zero or negative is refused, not clamped."""
+    try:
+        days = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{value!r} is not an integer")
+    if days < 1:
+        raise argparse.ArgumentTypeError(f"{days} is not a positive number of days")
+    return days
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="tropo-render-roadmap.py")
     parser.add_argument("--studio-root", default=None)
     parser.add_argument("--out", default=None)
+    parser.add_argument('--refresh-work-view', action='store_true')
+    parser.add_argument('--fetch-succeeded', action='store_true', help=argparse.SUPPRESS)
+    parser.add_argument('--detach-refresh', action='store_true', help=argparse.SUPPRESS)
+    parser.add_argument('--background-worker', action='store_true', help=argparse.SUPPRESS)
+    parser.add_argument('--not-integrated', action='store_true', help=argparse.SUPPRESS)
+    parser.add_argument("--definition", default="release-board", choices=sorted(DEFINITIONS),
+                        help="which board: release-board (boards/roadmap.html, the default) or "
+                             "work-view (boards/local/work.html, rendered on read, never committed)")
+    parser.add_argument("--as", dest="as_agent", default=None,
+                        help="the viewer the work view is rendered for; else TROPO_AGENT")
+    parser.add_argument("--release-plan", default=None,
+                        help="the release plan UID the work view's direction, coverage and "
+                             "history sections are about; a missing, unreadable or invisible "
+                             "plan renders an explicit no-release-selected state")
+    parser.add_argument("--days", type=_positive_days, default=work_view.DEFAULT_DAYS,
+                        help=f"the history window in days (positive integer, default "
+                             f"{work_view.DEFAULT_DAYS})")
     args = parser.parse_args(argv)
-    path = render(args.studio_root, args.out)
-    print(f"board: {path}")
+    try:
+        root = args.studio_root or Path(__file__).resolve().parents[2]
+        if args.refresh_work_view:
+            refresh = lambda: refresh_work_view(root, args.fetch_succeeded, args.not_integrated)
+            path = (detach_refresh(root, args.fetch_succeeded, args.not_integrated) if args.detach_refresh else
+                    work_view.background_refresh(root, refresh) if args.background_worker else refresh())
+        else:
+            path = render(root, args.out, definition_name=args.definition,
+                          as_agent=args.as_agent, release_plan=args.release_plan, days=args.days)
+    except Exception as error:
+        label = 'work-view refresh' if args.refresh_work_view or args.definition == 'work-view' else 'release-board render'
+        print(f'{label} failed: {type(error).__name__}: {error}', file=sys.stderr)
+        return 1
+    if path is not None:
+        print(f"board: {path}")
     return 0
 
 

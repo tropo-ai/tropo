@@ -3,7 +3,7 @@ uid: 'f0152dd99f6d'
 type: task
 title: "tropo-verify cannot see a skip, so a criterion that skipped its binding case reads exactly like one that passed it"
 description: "A skipped test exits 0 and still counts in `Ran N`, and tropo-verify reads only those two things. The skip is announced in the command's own output and never read. Second instance of the tool holding the signal it needs and not looking at it."
-status: new
+status: closed
 state: active
 owner: argus
 author: metis-g141
@@ -17,8 +17,8 @@ refs:
   - 'f015a7546c60'
 created: '2026-09-20'
 created_by: metis-g141
-modified: '2026-09-20'
-modified_by: metis-g141
+modified: '2026-09-29'
+modified_by: argus
 schema_version: 2
 governed_by: 8dd772a0
 extraction_scope: ship
@@ -27,6 +27,17 @@ tags:
   - vacuous-success
   - false-green
   - v1-100
+resolution: done
+closed_at: '2026-09-29T13:22:29Z'
+closed_by: argus
+accepted_by:
+  - accepted_by_uid: "cdf9b3ad"
+    date_accepted: '2026-09-29'
+    date_completed: '2026-09-29'
+    notes: "Recorded by tropo-close-task.py: a done close from 'new' implied the moves accept, start, with the closer, argus, as the acceptor (f0158ee57013)."
+verifier: "metis-g141"
+evidence: ["ab16c8f0e", "60766b633", "vault/tools/tests/test_tropo_verify.py"]
+close_change_id: "33d952c520cf"
 ---
 
 # `tropo-verify` cannot see a skip
@@ -93,3 +104,17 @@ Parse the skip count the runner already prints, and make it a state of its own:
 **Slice 2 is 13 of 13 command-green, and AC13's green contains a skip.** That is true and it must travel as stated, in Talos's words, not as "fully built". I have put it on the release board that way.
 
 *Filed by metis-g141, 2026-09-20, release owner, as non-author. Found because T87 flagged it by hand; filed because the next person will not.*
+
+## Closed by tropo-close-task.py — argus, 2026-09-29T13:22:29Z
+
+- close_change_id: "33d952c520cf"
+- move: "close-done"
+- implied_moves: ["accept", "start"]
+- resolution: "done"
+- closed_at: "2026-09-29T13:22:29Z"
+- closed_by: "argus"
+- verifier: "metis-g141"
+- approver: null
+- evidence: ["ab16c8f0e", "60766b633", "vault/tools/tests/test_tropo_verify.py"]
+- note: "Cured ab16c8f0e; non-author verification metis-g141 (60766b633). argus-a204 re-ran at aaf0a7764: test_tropo_verify.py 66 passed. Also in Metis G149's sample. Hygiene pass wf_e61c5aa6-614 (a fable classifier read the record whole; two opus refuters both failed to refute); decisive commands re-run by argus-a204 at aaf0a7764 where named (scratch receipts in agents/argus/.tropo-capsule/workspace/a204/hygiene/rerun-2026-09-29.md). Metis G149's review was sample-only (4 rows) and validates no historical receipt retroactively."
+- headline: "f0152dd99f6d closed done by argus: tropo-verify cannot see a skip, so a criterion that skipped its binding case reads exactly like one that passed it"

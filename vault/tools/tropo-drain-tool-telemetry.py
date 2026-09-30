@@ -398,7 +398,9 @@ def coverage(studio_root: Path) -> dict:
 
     Accounts for every script as wrapped, a named exception, or UNWRAPPED (named, with
     the reason). When the committed guard manifest is present, any script whose live
-    status differs from it is drift, also named.
+    status differs from it is drift, also named. The manifest is the frozen v1.101
+    migration record (f015b667013a): a WRAPPED script it does not list was born after
+    it and is listed as ``born_wrapped``, never drift; nothing registers it.
     """
     gc = _lib("guard_codemod")
     root = Path(studio_root).resolve()
@@ -418,7 +420,8 @@ def coverage(studio_root: Path) -> dict:
     missing_named = sorted(n for n in gc.NAMED_EXCEPTIONS
                            if not any(r["name"] == n and r["status"] == "named-exception" for r in rows))
     manifest_path = root / gc.MANIFEST_REL
-    manifest = {"path": gc.MANIFEST_REL.as_posix(), "present": manifest_path.is_file(), "drift": []}
+    manifest = {"path": gc.MANIFEST_REL.as_posix(), "present": manifest_path.is_file(), "drift": [],
+                "born_wrapped": []}
     if manifest["present"]:
         try:
             declared = {s["path"]: s["status"] for s in
@@ -430,7 +433,9 @@ def coverage(studio_root: Path) -> dict:
         if declared is not None:
             live = {r["path"]: r["status"] for r in rows}
             for path in sorted(set(declared) | set(live)):
-                if declared.get(path) != live.get(path):
+                if path not in declared and live[path] == "wrapped":
+                    manifest["born_wrapped"].append(path)
+                elif declared.get(path) != live.get(path):
                     manifest["drift"].append({"path": path, "declared": declared.get(path),
                                               "live": live.get(path)})
     return {
@@ -607,7 +612,10 @@ def _print_coverage(result: dict) -> None:
     manifest = result["manifest"]
     print(f"manifest {manifest['path']}: " + (
         "absent" if not manifest["present"] else
-        ("current" if not manifest["drift"] else f"{len(manifest['drift'])} drifted")))
+        ("current" if not manifest["drift"] else f"{len(manifest['drift'])} drifted"))
+        + (f"; {len(manifest['born_wrapped'])} born after it, wrapped" if manifest.get("born_wrapped") else ""))
+    for path in manifest.get("born_wrapped", []):
+        print(f"BORN {path}: wrapped at birth; not in the v1.101 record, which stays frozen")
     for row in result["unwrapped"]:
         print(f"UNWRAPPED {row['path']}: {row['reason']}")
     for name in result["missing_named_exceptions"]:

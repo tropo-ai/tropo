@@ -625,8 +625,12 @@ class WorkingListLookup(unittest.TestCase):
 
     def test_found_returns_the_rows(self):
         uid, _ = self.make_working()
-        self.assertEqual(
-            self.tool("add", uid, "--text", "one", "--as", "fixture-agent").returncode, 0)
+        # Since v1.102 (f015ead18727, contract item 2) a working-list gesture writes the
+        # row and then its event; in this fixture, which carries no emit door, the row
+        # lands and the tool exits 3, "event NOT recorded". This test is about the
+        # lookup, so what it needs is the row, not a zero exit.
+        added = self.tool("add", uid, "--text", "one", "--as", "fixture-agent")
+        self.assertIn(added.returncode, (0, 3), added.stdout + added.stderr)
         result = list_rows.working_list(self.root, "fixture-agent")
         self.assertEqual(result["outcome"], "found")
         self.assertEqual(result["uid"], uid)

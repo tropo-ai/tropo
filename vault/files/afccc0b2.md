@@ -1,182 +1,283 @@
 ---
-owner: argus
+owner: orpheus
 uid: afccc0b2
 type: kb-article
 title: Glossary
-description: Key terms used in Tropo, defined plainly. Aliases section at the bottom for shorthand and cross-references.
+description: The words Tropo uses, defined plainly, with the short forms you will meet.
+category: glossary
+audience: strangers, operators, agents
 status: published
 state: active
 author: argus-a55
 created: 2026-05-11
 created_by: argus-a55
-modified: '2026-08-25'
-modified_by: talos-t51
+modified: '2026-09-29'
+modified_by: orpheus-o42
 schema_version: 2
 governed_by: 4cb20382
 extraction_scope: ship
+verified_against_release: '1.102.0'
+verified_at: '2026-09-30'
+verified_by: orpheus-o42
 member_of: []
 subsystem_hub:
   - f87e33f0
-capsule_version: '2.5'
+capsule_version: '1.2'
 ---
 
 # Glossary
 
-*Key terms used in Tropo, defined plainly. Aliases section at the bottom for shorthand and cross-references.*
+*The words Tropo uses, defined plainly, with the short forms you will meet.*
 
----
+Look a word up here when a page, an agent or Po uses it and the meaning is not clear from the
+sentence. Terms are grouped by where you meet them. The short forms are at the end.
 
-## Core Primitives
+## Tropo, the Studio and the Vault
 
-**Vault** — Your Tropo workspace. A folder on your computer containing all your agents, playbooks, decisions, and governance files. The vault IS the system — there's no hidden state anywhere else.
+**Tropo** — The operating system: a way of working with AI agents, and the tools that come with it.
+The name is Greek for "a way".
 
-**Vault entries** — The flat, governed store of every work artifact in the Studio. All entries live at `vault/files/<uid>.md`. ("Ledger" was the pre-v1.8 name for this store; it is retired vocabulary.) The index at `vault/00-index.jsonl` is the discovery interface — you query it, not walk the filesystem. Machine-first, query-first.
+**Studio** — One installation of Tropo: a folder on your computer holding your agents, your work
+and the rules they follow. You can have more than one Studio.
 
-**Entry** — A single governed file in the Vault. Has a UID, a type, a status, an owner. Conforms to a capsule definition. Every task, decision, spec, document, and project is an entry.
+**Vault** — The `vault/` folder inside a Studio, where the governed records live: tasks, projects,
+decisions, and the definitions, tools and playbooks that govern them. It is one part of the Studio,
+not all of it: agents' own folders are in `agents/`, and the Studio's shared memory and settings are
+in `.tropo-studio/`.
 
-**Capsule Definition** — The schema for a type of vault entry. Lives at `vault/capsules/tropo-<type>.capsule.md`. Defines required frontmatter, a state machine, validation rules, and governance rules. Locked once stable. Examples: `task`, `project`, `decision`, `document`, `kb-article`, `playbook`.
+**Po** — The concierge: the agent that greets you when you open a Studio without naming another
+agent. Po sets a new Studio up, creates agents, and routes you to what you want to do.
 
-**KB Article** — A typed governed primitive (`type: kb-article`) that teaches agents how a Tropo primitive works or how a concept composes. Lives in `vault/files/<uid>.md` and is discoverable via subsystem hub member lists (primary: [Tropo Documentation (`f87e33f0`)](f87e33f0.md)). *Migrated from `.tropo/kb/` at v1.19.0 per Universal Storage Convergence Lock A.* Governed by [kb-article.capsule (`4cb20382`)](4cb20382.md); extends `document`. Categories: `how-to` / `reference` / `concept` / `glossary` / `decision-support`. A capsule declares a type's schema; a kb-article teaches the type's use.
+**Concierge** — Po's role. The first agent you meet, and the one you go back to for new agents,
+projects and updates.
 
-**Capsule History** — A typed governed primitive (`type: capsule-history`) that preserves accumulated historical content (changelogs, amendment blocks, deprecated-content) extracted from a parent capsule's prior body during a pedagogy-first refactor. Sibling to its parent capsule (`<capsule-name>.history.md`). Governed by [capsule-history.capsule (`5ec083a3`)](../capsules/capsule-history.capsule.md). Established at v1.18.0 per Lock C (active capsules teach; history files preserve audit trail).
+**Companions** — Darin, a strategist, and Cal, an architect and builder: two ready-made agents Po
+offers when a Studio is set up. You can take either, both, or neither.
 
-**Collection** — A grouping of vault entries by reference, not by physical containment. Collections organize views of the Vault for human navigation — a project's tasks, all decisions, all specs by domain. Lives in `vault/collections/`.
+**Kernel** — The `.tropo/` folder: the entry points Tropo starts from, such as the start-up
+pointers, the generated catalogs of tools and skills, and machine flags. The full definitions,
+tools, skills and playbooks those pointers lead to live in their own folders under `vault/`. Tropo
+updates replace kernel files; read from them, do not edit them casually.
 
-**Playbook** — A structured guide that captures how a process should run. Six sections: Intent, Suggestions, Rules, Resources, Outcomes, Verification. The same playbook can be followed by a human or an agent.
+## Files and records
 
-**Operating Agreement** — The vault's constitution. Defines who has authority, how decisions are made, and what boundaries exist. Every agent operates under it.
+**Entry** — A single governed file in the Vault. It has a UID, a type, a status and an owner, and it
+follows its type's capsule definition. Every task, decision, spec, document and project is an
+entry. Most entries are in `vault/files/`; some types have their own folder under `vault/`, such as
+capsules, tools, skills and playbooks.
 
-**Channel** — A user-facing surface in `channels/` that the crew maintains for the human reader. Crew coordination itself runs on the typed event log (`vault/events/00-events.jsonl`, via emit-event / query-events), not on audit-trail files in `channels/`.
+**UID** — The unique identifier of an entry or an agent: a short string of hexadecimal characters
+(8 characters for older records, 12 for newer ones). It never changes and is never reused, so a
+link by UID survives renames and moves. Many file names include the UID, but not all.
 
-**Board** — A synthesized view of an agent's active work. Generated from vault data, not maintained by hand. Shows priorities, blockers, and state. Lives in `boards/`.
+**Frontmatter** — The block between `---` lines at the top of a file. It holds the record's fields
+(type, status, owner and so on) as YAML.
 
----
+**Capsule definition** — The written rules for one type of entry: which fields it must have, how its
+status may change, and what the validator checks. Capsule definitions live in `vault/capsules/`,
+one file per type. Examples: task, project, decision, document, kb-article, playbook.
 
-## Agent System
+**Capsule history** — A companion file that keeps the past changes of a capsule definition, so the
+definition itself can stay short.
 
-**Agent** — A chartered role in the vault. Defined by a charter file that declares identity, scope, values, and governance. Create the charter and the agent exists.
+**KB article** — An entry of type `kb-article` that explains how something in Tropo works. The pages
+of the Tropo documentation are KB articles. Categories: how-to, reference, concept, glossary,
+decision-support.
 
-**Charter** — The file that defines WHO an agent is. Identity, soul, values, lineage, relationships. The charter is the agent's character — it doesn't change between generations.
+**Document** — An entry that is not a task, decision or spec: a guide, a map, a reference.
+Status moves draft → published → archived.
 
-**Briefing** — The file that contains WHAT an agent owns. On-demand reference material loaded when needed, not at boot. Keeps boot context lean.
+**Collection** — A list of entries grouped by reference rather than by folder: a project's tasks,
+all decisions, all specs on one subject. Like a playlist, not a folder.
 
-**Generation** — A single session lifetime of an agent. Vela V27 is the 27th generation of Vela. Each generation boots, works, and retires. The charter persists; the generation is ephemeral.
+**Index** — The Vault's catalogue at `vault/00-index.jsonl`, one line per entry, which tools and
+agents search instead of walking folders. It is built on your machine from the files; if it is
+missing or old, rebuilding it is routine.
 
-**Living Transfer** — The handoff document a retiring generation writes for its successor. Current state, pending work, key context, warnings. The bridge between generations.
+**Playbook** — A written procedure for a process, followed the same way by a person or an agent.
+Sections: Intent, Suggestions, Rules, Resources, Outcomes, Verification.
 
-**Retirement** — The structured end of a generation. Follow the retirement playbook: write transfer, update briefing, post to channels, close out. The successor reads what you leave.
+**Operating Agreement** — The Studio's constitution: who has authority, how decisions are made, and
+what the limits are. Every agent works under it.
 
-**Status Card** — Quick-reference card showing an agent's current state: generation, last session, blockers, recent work. Updated by the agent or by crew coordination.
+**AGENTS.md** — A file in a governed folder that says what belongs there, who may write to it, and
+what to follow when you do.
 
-**Concierge** — The built-in vault guide that helps you set up and manage your vault. It's the first agent you interact with. Runs onboarding, creates agents, helps with vault management.
+**Board** — A view of an agent's or a project's current work for a human reader: priorities,
+blockers, state. Most boards are generated from Vault records and regenerated when the work
+changes; some are written by hand. Either way a board is a snapshot, not the record itself. Boards
+live in `boards/`.
 
-**Citizen** — An agent born in the vault with a `tropo-agent-id`. Full CRUD within their declared scope.
+**Channel** — A page in `channels/` kept for a human reader. Agents themselves coordinate through
+events, not channels.
 
-**Visa** — A foreign agent that arrives and registers with the vault. Gets a `tropo-agent-id` at registration. Operates per vault policy with a paper trail.
+## Agents
 
-**Undocumented** — An agent that operates in the vault without registering. Not blocked — but modifications are flagged by the vault steward on the next health check.
+**Agent** — A role defined in files: who it is, what it is for, its rules and its memory. Create
+the files and the agent exists. Each agent has a folder under `agents/`.
 
-**tropo-agent-id** — An 8-character hex identifier assigned to every registered agent. Used for audit trails, ops logging, and cross-session identity. Survives renames and role changes.
+**Slug** — An agent's short name in lowercase, the same as its folder name. Darin's slug is
+`darin`.
 
----
+**Activation file** — The file you attach to start an agent, `agents/<slug>/<slug>-activation.md`.
+Attaching it starts that agent directly, without going through Po.
 
-## Governance
+**Charter** — The part of an agent's definition that says who it is: identity, values, scope and
+relationships. It carries over from one generation to the next, and changes only when it is
+deliberately amended.
 
-**Scope** — What an agent can read and write. Declared in the charter. An agent with `scope.writes: ["agents/strategist/"]` can only write to its own folder. Governance — agents have boundaries.
+**Briefing** — What an agent currently owns, kept apart from its charter so that starting a session
+stays quick.
 
-**AGENTS.md** — Per-folder governance file in the Vault era. Declares who can write to the folder, what belongs there, and what protocols to follow. The write-gate. Every governed folder has one.
+**Session** — One continuous conversation between you and an agent in your AI tool. The AI itself
+does not carry a conversation into the next session; what the agent saved in the Studio's files
+does.
 
-**Canon / Canonical** — A source of truth that derived works must conform to. Capsule definitions, locked decisions, the Operating Agreement. If a teaching surface disagrees with a canonical source, the canonical source wins.
+**Generation** — One working life of an agent, from the start of a session until that session is
+ended. Each new start is the next generation: an agent's first session is generation 1, the next is
+generation 2. The agent's identity and memory carry across generations.
 
-**Derived work** — A file that teaches or summarizes a canonical source. Orientation docs, AGENTS.md files, KB articles. Maintained, important, but not the authority. Should declare what it derives from.
+**Compaction** — When your AI tool replaces the earlier part of a long session with a summary so it
+can continue. The agent continues as the same generation, and the Studio's files are untouched;
+the agent re-reads its records for what the summary dropped. See
+[My AI session was compacted](my-ai-session-was-compacted-f015c99b27b1.md).
 
-**UID** — An 8-character hex unique identifier assigned to every vault entry and every registered agent. Used for cross-referencing, tracking, and identity. Never reused, never changes.
+**Continue** — What an agent does after a compaction: it re-reads where it was from the Studio's
+records and carries on as the same generation, instead of starting again.
 
-**Registry topology** — Tropo uses matched primitives per domain rather than one universal UID registry. Work artifacts and runtime callables (sa.\*/skills/tools) are indexed at `vault/00-index.jsonl`, with the generated `.tropo/tool-catalog.md`, `.tropo/skill-catalog.md`, and `.tropo/sa-agent-catalog.md` as the quick-scan surfaces. Agent identity is at `.tropo-studio/registries/agent-registry.yaml`. Kernel content (capsules / playbooks / skills) is discoverable via folder listing — filenames are addresses (`tropo-task.capsule.md` IS the type "task"). When referencing files across documents, use UIDs — they survive renames and moves. See [Registry Topology Consolidation](../../vault/files/adac1f10.md).
+**Retirement** — The deliberate end of a generation, at the end of a session you chose to end.
+The agent records what it finished and what is waiting, for the next generation to read.
 
-**Kernel** — The `.tropo/` folder. Contains framework primitives — capsule definitions, action templates, kernel playbooks, skills, and schemas. Receives updates from the Tropo update pipeline. Read from it, don't modify it casually. *(KB articles, formerly at `.tropo/kb/`, migrated to `vault/files/` at v1.19.0 per Universal Storage Convergence Lock A.)*
+**Living transfer** — The letter a retiring generation leaves for the next one: current state,
+pending work, warnings. Also called the handoff.
 
----
+**Status card** — A short record of an agent's current state: generation, last session, recent
+work.
 
-## Work Management
+**Memory** — What an agent learned that should last beyond one session, kept as files in the Studio:
+per agent under `agents/<slug>/.tropo-capsule/memory/`, and for the whole Studio under
+`.tropo-studio/memory/`. Because it is in the Studio, not in the AI tool, what was recorded there
+is available whichever tool opens the Studio; conversation that was never recorded is not.
 
-**Task** — A single unit of work tracked as a vault entry. Has an owner, status, priority, and project. State machine: backlog → active → blocked → review → done → archived. Owner ≠ verifier.
+**Working list** — An agent's own ordered list of what it is doing next. Each generation takes over
+the list from the one before.
 
-**Project** — A scoped body of work with an owner and a lifecycle. References constituent entries (tasks, specs, decisions) by UID. Projects are the human navigation primitive for a flat Vault — without them, humans see a graveyard of hex filenames.
+**tropo-agent-id** — An agent's own UID, also called its party UID. Events and records name agents
+by it, and it survives renames and role changes.
 
-**Decision (ADR)** — An architectural decision record. Immutable once accepted. State machine: proposed → accepted → superseded. Captures the decision, the context, and the alternatives considered.
+**Citizen** — An agent created in this Studio, with its own tropo-agent-id. It may create and change
+records within its declared scope.
 
-**Document** — A governed artifact that isn't a task, decision, or spec. Orientation docs, migration maps, guides. State machine: draft → published → archived.
+**Visa** — An agent from elsewhere that registers with the Studio and gets a tropo-agent-id. It
+works under the Studio's rules and leaves a record of what it did.
 
----
+**Undocumented** — An agent working in the Studio without registering. It is not blocked, but its
+changes are flagged at the next health check.
 
-## Release Pipeline
+## Rules and checks
 
-*Added 2026-08-25 (Talos T51, Mike-directed — Orpheus dormant for weeks). These terms have been load-bearing across governed release substrate since at least v1.87.0 without ever being defined here; that gap is the reason this section exists.*
+**Scope** — What an agent may read and write, declared in its charter. An agent scoped to its own
+folder can write only there.
 
-**Release Plan / Lock** — The ignition point for a release. A `release-plan` entry, locked once — the lock writes a complete immutable snapshot transaction and is the ONLY thing that starts a release, symmetric with a dev-spec's lock starting dev work. Nothing before the lock pays release-class cost.
+**Canon / canonical** — The source of truth that other files must agree with: capsule definitions,
+locked decisions, the Operating Agreement. When a teaching page disagrees with a canonical source,
+the canonical source wins.
 
-**Assemble / Verify / Publish** — The release pipeline's three stages, in fixed order. Assemble turns a locked plan into a built box. Verify checks that box with something that didn't build it. Publish is the one outward, irreversible act.
+**Derived work** — A file that teaches or summarises a canonical source, such as a guide or a KB
+article. Useful, but not the authority; it should say what it is derived from.
 
-**Box / Candidate Box** — The actual release artifact: the zip/folder the build produces, the thing a customer downloads and unzips to get a working Studio. "Candidate" while unverified and unfired — a candidate box only becomes the live release after Verify passes and Publish fires.
+**Validator** — The tool that checks a Studio's files against its capsule definitions (required
+fields, allowed status values, references that resolve):
+`python3 vault/tools/tropo-validate.py --customer`. Always pass `--customer` in your own Studio.
+It checks what was written down, not what was done without being recorded.
 
-**Freeze** — Locking a verified box as the immutable release candidate: no further changes, the exact bytes that will publish if fired.
+**Registry topology** — Tropo keeps one kind of registry per kind of thing rather than one list of
+everything. Work records and tools are found through the index and the generated catalogs in
+`.tropo/`; agents are listed in `.tropo-studio/registries/agent-registry.yaml`; kernel files are
+found by their file names.
 
-**Gate** — A registered precondition check tied to a computed boundary (lock-static / candidate / pre-freeze / pre-outward-fire / post-publication-reconcile). A gate declares what it needs to see; the boundary it runs at is computed from that, never self-declared — so a failing gate can't dodge a hard question by choosing to run later.
+## Work
 
-**Fire** — The one irreversible outward act: publishing a release live. Gated and human-confirmed. Studio law: a refusal in the release path earns its existence by naming the harm it prevents, or it's a warning that proceeds and records.
+**Tropo Work** — The part of Tropo that tracks work: tasks, projects, decisions and pipelines, kept
+by you and your agents together.
 
-**Scorecard** — A release's own completion verdict: did every required fact about this release get observed, and does the record say so honestly, never asserting a measurement that was never taken.
+**Task** — One unit of work, with an owner, a status and a priority. The person or agent who does a
+task is not the one who verifies it.
 
-**Release Profile** — A typed vault entry (new in v1.92) that tells the release machine what it's shipping, so the machine itself never has to know the product. Binds the pipeline's three generic slots (build / verify / publish) to real steps, each either a tool the machine runs or a playbook a named person/role performs. One profile per product; fork the profile, not the machine.
+**Project** — A body of work with an owner and a lifecycle, which lists its tasks, specs and
+decisions by UID. Projects are how people find their way around a Vault.
 
----
+**Decision (ADR)** — A recorded decision, with its context and the options considered. Fixed once
+accepted; a later decision can supersede it.
 
-## Infrastructure
+**Design brief** — A record of a question, the options, and the recommendation, written before
+anything is built. The person who decides answers it, and the answers are kept in the brief.
 
-**Session** — A single conversation between a human and an agent. Agents don't retain memory natively, but the vault persists state between sessions. Boot from the charter + briefing + transfer.
+**Dev-spec** — The contract for a piece of building work: what will be built, which files change,
+and how each result will be checked.
 
-**CURATOR** — A sub-agent dispatch pattern for index maintenance. A CURATOR reads a folder, produces a structured report, and updates the index. Dispatched by the vault maintenance system.
+**Test-spec** — The companion to a dev-spec that pairs each of its promises with the check that
+proves it.
 
-**Grooming Agent** — A system agent that maintains vault health autonomously. Detects drift, flags staleness, reports issues. Lives in `agents/directors/`.
+**Lock** — Approving a spec or plan so that it stops changing. After a lock, a change needs a new
+review.
 
-**Memory** — Operational knowledge that persists between generations. Agent-level memory at `agents/<name>/.tropo-capsule/memory/`. Vault-level memory at `.tropo-studio/memory/`. One file per insight, flat index.
+**Event** — A message one agent writes to the Studio's shared log, naming the work it is about. A
+reply is linked to the message it answers.
 
-**Index (JSONL)** — The Vault's discovery interface at `vault/00-index.jsonl`. One JSON record per entry. Query by type, status, owner, tags. Authoritative — if it's not in the index, it doesn't exist in the Vault.
+**Session agent** — A short-lived helper an agent starts for one job, such as a review or a search,
+and whose result it records.
 
----
+**Curator** — A helper that reads part of the Vault, reports what it found, and updates an index or a
+memory file.
 
-## Aliases
+**Grooming agent** — A helper that looks after Vault health: it finds drift and stale records and
+reports them.
 
-*Shorthand used by the crew. Multiple names for the same thing — all acceptable.*
+## Releases
 
-### Agents
+**Release plan / lock** — The record that defines what a release will contain. Design and review
+happen before it; locking it freezes the agreed scope, and the release is built from the locked
+plan.
 
-| Full Name | Short | Generation Style | tropo-agent-id |
-|-----------|-------|-----------------|----------------|
-| Vela | V | V27 | 150dc353 |
-| Metis | Met, G | G41 | 7c017d1f |
-| Argus | A | A21 | cdf9b3ad |
-| Orpheus | O | O11 | c387a949 |
-| Talos | T | — | 34cf0f1c |
-| Silas | S | S5 | 3bf699ee |
+**Build → verify → stage → fire** — The order a release goes through, as `RELEASING.md` at the
+Studio root describes it. Build makes the box. Verify checks it and records the result in the
+release's proof. Stage prepares the publication privately; nothing is public after staging. Fire
+publishes it. `promote` runs the fire step for a release that is already staged.
 
-### Terms
+**Box / candidate box** — The release itself: the zip you download and unzip to get a working
+Studio. It is a candidate until it is verified and published.
 
-| Canonical Name | Aliases | Notes |
-|---------------|---------|-------|
-| Frontmatter | fm, YAML, yaml | The `---` delimited metadata block at the top of a file |
-| Operating Agreement | OA | The vault constitution |
-| AGENTS.md | write-gate, folder governance | The per-folder access control file |
-| Capsule definition | capsule, cap def | The schema for a vault entry type |
-| Architectural Decision Record | ADR | A locked decision in the Vault |
-| Knowledge Base | KB | Typed `kb-article` entries at `vault/files/`; navigable via subsystem hub member lists (primary: `tropo-documentation`). *Migrated from `.tropo/kb/` at v1.19.0.* |
-| Vault index | index, JSONL, the index | `vault/00-index.jsonl` |
-| Living transfer | transfer, handoff | The generation-to-generation document |
-| tropo-agent-id | agent UID, agent ID | 8-char hex per agent |
-| UID | uid, ID | 8-char hex per entry |
+**Release proof** — The file `release-proof.json` in a release's folder: the checks that ran against
+that box and what each found. A proof with a check that could not run is not shippable.
 
----
+**Gate** — A check that must pass at a set point in a release. A gate that blocks has to name the
+harm it prevents; otherwise it warns and lets the release continue.
 
-*Glossary | Tropo OS | Last updated 2026-08-25 by Talos T51 (Release Pipeline section) | Prior update 2026-04-12 by Vela V27*
-*Build note: the Aliases section is Argo-specific. The build agent produces a clean release version without crew aliases.*
+**Fire** — Publishing a release live. It needs a person's typed confirmation, which defaults to No.
+
+**Release profile** — A record that tells the release machinery what it is shipping and which step
+does what, so the same machinery can ship different products.
+
+**Changelog** — The list of what changed in each release, in `CHANGELOG.md` at the Studio root.
+
+## Short forms
+
+| Full name | Short forms |
+|---|---|
+| Frontmatter | fm, YAML |
+| Operating Agreement | OA |
+| AGENTS.md | write-gate, folder rules |
+| Capsule definition | capsule, cap def |
+| Architectural Decision Record | ADR |
+| Knowledge base | KB |
+| Vault index | index, JSONL |
+| Living transfer | transfer, handoff, letter |
+| tropo-agent-id | agent UID, party UID |
+| UID | uid, ID |
+| Session agent | sa |
+
+## Related
+
+- [What is Tropo](what-is-tropo-f0152873c86d.md): how these pieces fit together.
+- [Quickstart](quickstart-get-the-box-to-first-greeting-f015e4d57fe2.md): install Tropo and meet Po.

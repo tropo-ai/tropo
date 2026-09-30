@@ -79,6 +79,7 @@ import json
 import posixpath
 import re
 import sys
+from datetime import datetime
 from pathlib import Path
 
 #: This tool runs from the source tree AND from inside a built box (step_9b2
@@ -226,6 +227,156 @@ _ABSOLUTE_HREF_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.\-]*:")
 #: is untouched: what the studio has, it links.
 _BOX_LINK_ROOT: "Path | None" = None
 
+#: Documentation release currency (v1.102, dev-spec f01531595fbb). Set by render() whenever a
+#: root is given, box or not, and cleared after: the Studio whose governed kb-article and how-to
+#: files are labelled with the release they were verified against. A rootless render labels
+#: nothing, exactly as before. The fields are DEFINED in the kb-article capsule, section 2.
+_DOC_CURRENCY_ROOT: "Path | None" = None
+DOC_CURRENCY_TYPES = ("kb-article", "how-to")
+DOC_CURRENCY_FIELDS = ("verified_against_release", "verified_at", "verified_by")
+_DOC_CURRENCY_SEMVER_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
+_DOC_CURRENCY_AT_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+
+
+def verification_complete(release: "str | None", at: "str | None", by: "str | None") -> bool:
+    """True only for a record a reader may call verified: release X.Y.Z, verified_at a real
+    YYYY-MM-DD day, and a verified_by that names someone (capsule section 2). The same rule as
+    tropo-validate.py's doc_currency_classify; ReadersAgree holds the two to one answer. A
+    malformed date ('not-a-date'), or a verifier that opens as a collection or carries no
+    letter ('[]', '-'), is not a verification (review 208). Shape only: no naming policy."""
+    if not (release and _DOC_CURRENCY_SEMVER_RE.match(release.strip())):
+        return False
+    at_text = (at or "").strip()
+    if not _DOC_CURRENCY_AT_RE.match(at_text):
+        return False
+    try:
+        datetime.strptime(at_text, "%Y-%m-%d")
+    except ValueError:
+        return False
+    by_text = (by or "").strip()
+    return bool(by_text) and by_text[0] not in "[{" and any(ch.isalpha() for ch in by_text)
+
+
+def _fm_scalar(frontmatter_text: str, field: str) -> "str | None":
+    """One frontmatter scalar as RAW text, never through YAML, so an unquoted 1.10 stays the
+    text '1.10' and cannot become the float 1.1. Mirrors tropo-validate.py's get_scalar exactly
+    (quote-aware: a '#' inside quotes is content; outside quotes it starts a comment). Two
+    readers of one fact must agree: test_doc_release_currency_f01531595fbb.ReadersAgree feeds
+    both the same fixtures."""
+    # `[ \t]*`, never `\s*`: `\s` crosses the newline, so an empty `verified_by:` would read the
+    # NEXT line as its value and a partial record would label as verified.
+    m = re.search(rf"^{re.escape(field)}:[ \t]*(.*)$", frontmatter_text, re.MULTILINE)
+    if not m:
+        return None
+    value = m.group(1).rstrip()
+    if value.startswith('"'):
+        end = value.find('"', 1)
+        return value[1:end] if end > 0 else value
+    if value.startswith("'"):
+        end = value.find("'", 1)
+        return value[1:end] if end > 0 else value
+    if "#" in value:
+        value = value.split("#", 1)[0]
+    return value.rstrip()
+
+
+def verification_record(path: Path) -> "dict | None":
+    """{'type', 'release', 'at', 'by', 'verified'} for a governed kb-article or how-to file,
+    else None. `verified` is True only for a record verification_complete accepts; a partial or
+    unreadable record (a malformed date or name included) is not a verification and labels as
+    not verified. Shared by
+    the link labels and the fingerprint input, so what the render prints and what
+    --check-stale hashes are one reader. Undecodable bytes become U+FFFD, as in the validator's
+    reader: decoded strictly, one stray byte in a stamped guide's body dropped its label from
+    the Map while the validator read the same file as current (review 210)."""
+    try:
+        text = Path(path).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    frontmatter_text, _body = _split_frontmatter(text)
+    if not frontmatter_text or _fm_scalar(frontmatter_text, "type") not in DOC_CURRENCY_TYPES:
+        return None
+    release, at, by = (_fm_scalar(frontmatter_text, k) for k in DOC_CURRENCY_FIELDS)
+    verified = verification_complete(release, at, by)
+    return {"type": _fm_scalar(frontmatter_text, "type"), "release": release, "at": at,
+            "by": by, "verified": verified}
+
+
+def _link_target(href: str, source_dir: str) -> "str | None":
+    """The repo-relative path a relative link points at, or None for absolute/anchor links."""
+    if _ABSOLUTE_HREF_RE.match(href) or href.startswith("#"):
+        return None
+    path_part = href.partition("#")[0]
+    if not path_part:
+        return None
+    return posixpath.normpath(posixpath.join(source_dir, path_part))
+
+
+def doc_currency_label(href: str, source_dir: str) -> str:
+    """The label appended after a link to a governed kb-article or how-to, or '' for any other
+    target (or a rootless render). Two labels only: the release it was verified against, or
+    'not verified against a release'."""
+    if _DOC_CURRENCY_ROOT is None:
+        return ""
+    target = _link_target(href, source_dir)
+    if target is None or not target.endswith(".md"):
+        return ""
+    record = verification_record(Path(_DOC_CURRENCY_ROOT) / target)
+    if record is None:
+        return ""
+    if record["verified"]:
+        release = record["release"].strip().lstrip("v")
+        title = html.escape(f"verified {record['at']} by {record['by']}", quote=True)
+        return f' <span class="doc-currency" title="{title}">verified against v{html.escape(release)}</span>'
+    return (' <span class="doc-currency doc-currency--none" title="no complete verification record">'
+            "not verified against a release</span>")
+
+
+_MD_LINK_RE = re.compile(r"\[([^\]]+)\]\(([^)]+)\)")
+
+
+def doc_currency_rows(root: Path, source_path: Path, resources_path: "Path | None") -> "list[dict]":
+    """Every verification record the render prints: the Map's own, then one per distinct linked
+    kb-article or how-to in the Map body and the Resources file, sorted by path. This is the
+    fingerprint input that makes --check-stale see a changed stamp (AC7); before it, the Map's
+    printed as-of date was not hashed at all, because the Map input hashes its body only."""
+    rows: "list[dict]" = []
+    own_fm, own_body = _split_frontmatter(Path(source_path).read_text(encoding="utf-8"))
+    rows.append({"path": "(map)", **{k: _fm_scalar(own_fm, k) for k in DOC_CURRENCY_FIELDS}})
+    sources = [(own_body, SOURCE_REL.parent.as_posix())]
+    if resources_path is not None and Path(resources_path).is_file():
+        sources.append((_split_frontmatter(Path(resources_path).read_text(encoding="utf-8"))[1], "."))
+    seen: "set[str]" = set()
+    linked: "list[dict]" = []
+    for text, source_dir in sources:
+        # _inline stashes code spans before it renders links: a link written INSIDE backticks is
+        # never a link, while a link whose LABEL is a code span still is. Replacing each span with
+        # a placeholder (never deleting it) keeps both cases as the render sees them.
+        text = re.sub(r"`[^`]+`", "\x00code\x00", text)
+        for m in _MD_LINK_RE.finditer(text):
+            target = _link_target(m.group(2), source_dir)
+            if target is None or not target.endswith(".md") or target in seen:
+                continue
+            seen.add(target)
+            record = verification_record(Path(root) / target)
+            if record is not None:
+                linked.append({"path": target, "release": record["release"], "at": record["at"], "by": record["by"]})
+    rows.extend(sorted(linked, key=lambda r: r["path"]))
+    return rows
+
+
+def map_verification_html(frontmatter_text: str) -> str:
+    """The Map's own as-of line, from its three verification fields. A Map without a complete,
+    readable record renders no claim rather than a fabricated one."""
+    release, at, by = (_fm_scalar(frontmatter_text, k) for k in DOC_CURRENCY_FIELDS)
+    if not verification_complete(release, at, by):
+        return ""
+    return (
+        '<p class="map-asof"><em>Hand-written rows verified against '
+        f"v{html.escape(release.strip().lstrip('v'))} on {html.escape(at)} by {html.escape(by)}; "
+        "the layers picture and the resources section are derived at render time.</em></p>\n"
+    )
+
 
 def _box_target_exists(href: str, source_dir: str) -> bool:
     """True unless a --box render can see the link's target is absent."""
@@ -328,7 +479,7 @@ def _inline(text: str, source_dir: str, output_dir: str) -> str:
             return f'<span class="unshipped" title="not in this box">{label}</span>'
         return (
             f'<a href="{html.escape(_rewrite_href(href, source_dir, output_dir), quote=True)}">'
-            f"{m.group(1)}</a>"
+            f"{m.group(1)}</a>" + doc_currency_label(href, source_dir)
         )
 
     text = re.sub(r"\[([^\]]+)\]\(([^)]+)\)", _link, text)
@@ -676,6 +827,8 @@ VIZ_CSS = """
 .map-figures figure{margin:0;}
 .map-figures img{width:100%;height:auto;border:1px solid var(--tropo-ink20,#C9CCD2);border-radius:10px;background:#fafbfc;}
 .map-figures figcaption{font-size:12px;color:var(--tropo-ink50,#6B7280);margin-top:6px;}
+.doc-currency{font-size:12px;color:var(--tropo-ink50,#6B7280);margin-left:6px;white-space:nowrap;}
+.doc-currency--none{font-style:italic;}
 """
 
 
@@ -1474,6 +1627,11 @@ def fingerprint_inputs(
         identity = studio_identity(root)
         if identity:
             inputs.append((f"studio-identity@{IDENTITY_REL.as_posix()}", _hash_rows(identity)))
+        # f01531595fbb AC7: every verification record the render prints (the Map's own as-of
+        # line and each labelled link). The Map input above hashes its BODY only, so before
+        # this entry a changed stamp left the render stale while --check-stale read FRESH.
+        currency_rows = doc_currency_rows(root, source_path, resources_path)
+        inputs.append((f"doc-currency@map+links[{len(currency_rows) - 1}]", _hash_rows(currency_rows)))
     return inputs
 
 
@@ -1494,12 +1652,25 @@ def render(
     # only a caller that passes it gets the studio header (ruling s3), the
     # generated visual, and the Resources section. A rootless call renders
     # exactly what it always did.
-    global _BOX_LINK_ROOT
+    global _BOX_LINK_ROOT, _DOC_CURRENCY_ROOT
     _BOX_LINK_ROOT = Path(root) if (box and root is not None) else None
     try:
         return _render(source_path, source_dir, output_dir, root, box, overlay_root)
     finally:
         _BOX_LINK_ROOT = None
+        _DOC_CURRENCY_ROOT = None
+
+
+def _labelled(root: "Path | None", produce):
+    """Run one of the two renders whose links carry doc-currency labels (the Map body and the
+    Resources section: exactly the two sources doc_currency_rows fingerprints). Every other
+    section's links stay unlabelled, so no printed label can escape the fingerprint."""
+    global _DOC_CURRENCY_ROOT
+    _DOC_CURRENCY_ROOT = Path(root) if root is not None else None
+    try:
+        return produce()
+    finally:
+        _DOC_CURRENCY_ROOT = None
 
 
 def _render(
@@ -1520,7 +1691,8 @@ def _render(
     resources_path = (Path(root) / RESOURCES_REL) if root is not None else None
     counts = projection["counts"] if (projection is not None and subsystems) else {}
     visual_html = svg_studio_visual(subsystems, output_dir, counts or None) if subsystems else ""
-    section_html = resources_html(resources_path, output_dir) if resources_path else ""
+    section_html = (_labelled(root, lambda: resources_html(resources_path, output_dir))
+                    if resources_path else "")
     derived = (
         derived_sections_html(Path(root), projection, output_dir, box)
         if root is not None and projection is not None
@@ -1537,24 +1709,15 @@ def _render(
     )
     title = title_match.group(1) if title_match else "The Studio Map"
     # v1.95 A5 accuracy plan: every hand-written row carries an as-of date the
-    # render prints. The Map declares it once in frontmatter (`as_of`,
-    # `as_of_release`); a Map without it renders no claim rather than a
-    # fabricated one.
-    asof_match = re.search(r"""^as_of:\s*['"]?(\d{4}-\d{2}-\d{2})""", frontmatter_text, re.MULTILINE)
-    asof_rel_match = re.search(r"""^as_of_release:\s*['"]?([0-9][0-9.]*)""", frontmatter_text, re.MULTILINE)
-    asof_html = ""
-    if asof_match:
-        asof_release = f" (v{asof_rel_match.group(1)})" if asof_rel_match else ""
-        asof_html = (
-            '<p class="map-asof"><em>Hand-written rows verified against the studio tree as of '
-            f"{html.escape(asof_match.group(1))}{html.escape(asof_release)}; the layers picture and the "
-            "resources section are derived at render time.</em></p>\n"
-        )
+    # render prints. Since v1.102 (f01531595fbb) the Map declares it with the
+    # same three verification fields as every shipped guide; a Map without them
+    # renders no claim rather than a fabricated one.
+    asof_html = map_verification_html(frontmatter_text)
     fingerprint = body_sha256(source_path)
     inputs = fingerprint_inputs(source_path, resources_path, projection, root=root)
     composite = composite_fingerprint(inputs)
     inputs_comment = "\n".join(f"     {label} {digest}" for label, digest in inputs)
-    body_html = render_body(body_text, source_dir, output_dir)
+    body_html = _labelled(root, lambda: render_body(body_text, source_dir, output_dir))
     document = f"""<!doctype html>
 <html lang="en">
 <head>

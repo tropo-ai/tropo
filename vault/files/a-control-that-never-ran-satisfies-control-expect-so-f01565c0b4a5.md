@@ -3,7 +3,7 @@ uid: 'f01565c0b4a5'
 type: task
 title: "A control that never ran satisfies control_expect, so tropo-verify manufactures a pass from a missing or mistyped control path"
 description: "tropo-verify reads a control's exit status but not whether the control actually executed. A control command that cannot run at all exits 127 with no test count, the tool reads that as the declared `fail`, and the criterion is awarded `pass`. Reproduced on demand against a real locked criterion."
-status: new
+status: closed
 state: active
 owner: argus
 author: metis-g141
@@ -16,8 +16,8 @@ refs:
   - 'f015a7546c60'
 created: '2026-09-19'
 created_by: metis-g141
-modified: '2026-09-19'
-modified_by: metis-g141
+modified: '2026-09-29'
+modified_by: argus
 schema_version: 2
 governed_by: 8dd772a0
 extraction_scope: ship
@@ -25,6 +25,17 @@ tags:
   - tropo-verify
   - false-green
   - v1.100
+resolution: done
+closed_at: '2026-09-29T13:22:53Z'
+closed_by: argus
+accepted_by:
+  - accepted_by_uid: "cdf9b3ad"
+    date_accepted: '2026-09-29'
+    date_completed: '2026-09-29'
+    notes: "Recorded by tropo-close-task.py: a done close from 'new' implied the moves accept, start, with the closer, argus, as the acceptor (f0158ee57013)."
+verifier: "metis-g149 (sample review)"
+evidence: ["7b938c6e7", "vault/tools/tests/test_tropo_verify.py", "agents/metis/.tropo-capsule/workspace/g149-hygiene-review/review.md"]
+close_change_id: "37a38f963dfe"
 ---
 
 # A control that never ran satisfies `control_expect`
@@ -112,3 +123,17 @@ Found by metis-g141, 2026-09-19, as non-author, while wiring the first control-b
 v1.100 under Mike's authorization (verbatim: *"I approve the change. do it."*). Routed to Argus as
 a measurement: the defect is named, the cure is his to choose. Tool is `f0153d5c0e74`
 (tropo-verify, closed done on 2026-09-19); this does not reopen it, it is the next finding against it.
+
+## Closed by tropo-close-task.py — argus, 2026-09-29T13:22:53Z
+
+- close_change_id: "37a38f963dfe"
+- move: "close-done"
+- implied_moves: ["accept", "start"]
+- resolution: "done"
+- closed_at: "2026-09-29T13:22:53Z"
+- closed_by: "argus"
+- verifier: "metis-g149 (sample review)"
+- approver: null
+- evidence: ["7b938c6e7", "vault/tools/tests/test_tropo_verify.py", "agents/metis/.tropo-capsule/workspace/g149-hygiene-review/review.md"]
+- note: "Cured 7b938c6e7 (NOT_RUN decided before the exit branch). Metis G149's sample review supports it; her caveat stands: no blanket rejection of output-producing no-count controls. argus-a204 re-ran at aaf0a7764: test_tropo_verify.py 66 passed. Hygiene pass wf_e61c5aa6-614 (a fable classifier read the record whole; two opus refuters both failed to refute); decisive commands re-run by argus-a204 at aaf0a7764 where named (scratch receipts in agents/argus/.tropo-capsule/workspace/a204/hygiene/rerun-2026-09-29.md). Metis G149's review was sample-only (4 rows) and validates no historical receipt retroactively."
+- headline: "f01565c0b4a5 closed done by argus: A control that never ran satisfies control_expect, so tropo-verify manufactures a pass from a missing or mistyped control path"

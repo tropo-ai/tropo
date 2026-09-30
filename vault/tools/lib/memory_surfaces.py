@@ -61,7 +61,30 @@ __all__ = [
     "agent_memory_dir",
     "is_index_name",
     "is_log_name",
+    "SURFACE_HARD_BYTES",
+    "SURFACE_WARN_BYTES",
+    "TOP_OF_MIND_HARD_MAX",
+    "TOP_OF_MIND_TARGET",
 ]
+
+# ── The memory bounds, in one place (C7 f0151ea6799c AC7) ────────────────────
+# The validator's memory-bound gate and the freshness tool both read these; neither
+# carries a literal of its own. Before C7 the byte bound was written twice
+# (`ERROR_SIZE = 32 * 1024` in the validator, `BYTE_CEILING = 32768` in the freshness
+# tool), and the freshness tool called its copy "the capsule bound" although the
+# memory capsule states only the pin range.
+#: A surface past this many bytes is an ERROR (counted into the validator's total_fails).
+#: The memory capsule does not state it; this constant is its one home until the
+#: capsule's next bounded amendment, which is Mike's word (C7 scope boundaries).
+SURFACE_HARD_BYTES = 32768
+#: A surface past this many bytes is a WARN, which never fails the run.
+SURFACE_WARN_BYTES = 16384
+#: More Top-of-Mind pins than this is an ERROR. It is the upper bound of the memory
+#: capsule's stated "5–15" range; a test binds the two so they cannot drift apart.
+TOP_OF_MIND_HARD_MAX = 15
+#: More Top-of-Mind pins than this is a WARN, the fold rule's target
+#: (f01543be8238 §3 rule 6). It never fails the run.
+TOP_OF_MIND_TARGET = 12
 
 # ── The canonical names, and the ones they replace ───────────────────────────
 #: Boot-read at both scopes: an index of scored lines, each linking to a body.

@@ -554,6 +554,26 @@ class ViewerProjection:
             legacy_segment_aliases=_installed_legacy_segment_aliases(repo_root),
         )
 
+    def authority_revision(self) -> str:
+        """The one authority accessor for capture, re-check and delivery.
+
+        Returns the installed resolver's revision when one is loaded, the
+        constant ``"standalone"`` in standalone mode (ADR-065), and the typed
+        refusal the projection already carries otherwise — never a guessed
+        value (f0156e8eb805 Implementation Contract item 1).
+        """
+        if self._resolver is not None:
+            return str(self._resolver.revision)
+        if self._standalone_root is not None:
+            return "standalone"
+        if self._resolver_error is not None:
+            raise self._resolver_error
+        raise GroupContractError(
+            GroupErrorCode.GROUP_RESOLUTION_UNAVAILABLE,
+            "no group authority installed for this Studio (cutover inactive); "
+            "visibility resolution unavailable",
+        )
+
     # ---- internal reachability + segment derivation ---------------------- #
     def _reach(self, source_segment: str, target_segment: str) -> Result:
         """Return ``Result[bool]``: is ``target_segment`` equal-or-wider than

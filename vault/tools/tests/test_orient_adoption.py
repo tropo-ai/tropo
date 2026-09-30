@@ -544,6 +544,20 @@ class CurrentBoot(BootFixture):
         self.assertEqual('complete',result['status']);self.assertEqual([],result['changed'])
         self.assertNotIn('commits',result)
 
+    def test_the_close_commits_the_baseline_its_line_cites(self):
+        # Argus A198's gate, S1: the retire line cites the baseline by sha256, so the close's one
+        # commit must carry the file, or from any other clone the successor's endpoint reads
+        # unavailable. Every successor had been committing its predecessor's baseline by hand.
+        import hashlib, subprocess
+        self.env={k:v for k,v in self.env.items() if not k.startswith('GIT_')}
+        git=lambda *args: subprocess.run(['git','-C',str(self.root),*args],capture_output=True,env=self.env)
+        for args in (('init',),('config','user.name','Fixture'),('config','user.email','fixture@example.invalid'),('add','.'),('commit','-m','fixture')):
+            result=git(*args);self.assertEqual(0,result.returncode,result.stderr)
+        record=self.retire();ref=record['boot_baseline'];self.assertEqual('captured',ref['status'],record)
+        self.assertEqual(0,git('ls-files','--error-unmatch',ref['path']).returncode,
+                         'the line cites '+ref['path']+' and the close did not commit it')
+        self.assertEqual(ref['sha256'],hashlib.sha256(git('show','HEAD:'+ref['path']).stdout).hexdigest())
+
     def test_legacy_missing_baseline_real_letter_and_memory_fallback(self):
         import json
         record=self.retire()
@@ -666,8 +680,14 @@ class AdoptionCallers(BootFixture):
         report=self.command('tropo-boot-read-report.py','--vault-root',str(self.root),'--agent','sage',
             '--generation','G1','--harness','codex','--json')
         result=json.loads(report.stdout)
-        self.assertEqual('recovered',result['orient_delivery']['status'],result)
-        self.assertIn('packet',result['orient_delivery'])
+        # C4 f01591b39b87 AC1 (named change): with the record gone the report says so and
+        # builds nothing: 'absent' with the rerun command, no packet. Until C4 this asserted
+        # 'recovered' and a packet in the result (the retired one-bounded-recovery path).
+        self.assertEqual('absent',result['orient_delivery']['status'],result)
+        self.assertNotIn('packet',result['orient_delivery'])
+        self.assertFalse(result['orient_delivery']['recovery_attempted'])
+        self.assertIn('tropo-orient.py --boot --as sage --generation G1 --packet --bounded',
+                      result['orient_delivery']['rerun'])
         self.work.write_text(self.work.read_text().replace('current complete','fully authored replacement'))
         scoped=json.loads(self.command('tropo-scope.py','--root',str(self.root),'--existing','abcd0001','--as','sage','--json').stdout)
         self.assertEqual('delivered',scoped['scope_status'])

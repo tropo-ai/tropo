@@ -466,7 +466,12 @@ def report_main(default_root):
             result['orient_delivery'] = ensure_boot_delivery(Path(args.vault_root), args.agent, args.generation,
                                                              completed=False)
         except Exception as error:
-            result['orient_delivery'] = dict(status='unavailable', reason=str(error), recovery_attempted=False, observed_reads=False, use=None)
+            # The same shape ensure_boot_delivery returns, rerun included (C4 f01591b39b87 AC1).
+            result['orient_delivery'] = dict(
+                status='unavailable', reason=str(error),
+                rerun=(f'python3 vault/tools/tropo-orient.py --boot --as {args.agent} '
+                       f'--generation {args.generation or "<generation>"} --packet --bounded'),
+                recovery_attempted=False, observed_reads=False, use=None)
         result['boot_run'] = boot_run_state(Path(args.vault_root), args.agent, args.generation)
     if args.json:
         print(json.dumps(result))
@@ -475,54 +480,15 @@ def report_main(default_root):
             print(row['id'] + ': ' + row['status'])
         print(result['summary'])
         if 'orient_delivery' in result:
-            print('Orient delivery: ' + json.dumps(
-                _delivery_without_payload(result['orient_delivery'])))
+            # The whole delivery result, as it is: it carries no packet since C4
+            # f01591b39b87 (the report never builds one), so there is nothing to trim.
+            # A human reads the state and, when not delivered, what moved or why, and
+            # the rerun command. (The trimmer this replaces existed because the retired
+            # recovery branch handed back a 23 MB packet on this line, f0159d1e5288.)
+            print('Orient delivery: ' + json.dumps(result['orient_delivery']))
         if 'boot_run' in result:
             print('Boot run: ' + result['boot_run']['summary'])
     return 0
-
-
-#: The orient packet's own command, named in the human line so an agent who
-#: actually wants the payload can ask for it instead of being handed 23 MB.
-ORIENT_PACKET_COMMAND = ('python3 vault/tools/tropo-orient.py --boot --as <slug> '
-                         '--generation <gen> --packet')
-
-
-def _delivery_without_payload(delivery):
-    """The delivery line a HUMAN reads, with the orient packet taken out of it.
-
-    f0159d1e5288, found at my own Group 5. The useful output of this report is
-    nine lines. Measured at T87's boot it was 23.4 MB, because the `recovered`
-    branch of `ensure_boot_delivery` returns `packet=<the whole orient payload>`
-    — 6,598 events and every governed chunk — and this line dumped it as one
-    JSON blob. The fast path tells every agent to fold this report's summary and
-    diagnostic "verbatim" into its startup signal, so an agent that follows the
-    instruction literally loses its context window at Group 5, AFTER the entire
-    boot has been paid for. This harness happened to save the output to a file
-    instead of returning it, which is the only reason that boot survived.
-
-    THE PACKET STAYS IN THE RESULT DICT, and that is deliberate rather than
-    timid: `--json` is the machine surface, `test_orient_adoption` asserts
-    `'packet' in result['orient_delivery']`, and the finding says the fix belongs
-    in the REPORT, not in orient. So only the value printed for a human changes.
-
-    EVERY OTHER FIELD IS BYTE-IDENTICAL — status, reason, request_id,
-    recovery_attempted, observed_reads, use. The criterion requires the
-    diagnostic to be unchanged, and the cure removes a payload; it does not
-    reword a finding.
-    """
-    if not isinstance(delivery, dict) or 'packet' not in delivery:
-        return delivery
-    trimmed = dict(delivery)
-    try:
-        size = len(json.dumps(delivery['packet']))
-    except Exception:  # noqa: BLE001 — a payload that will not serialise is still omitted
-        size = -1
-    trimmed['packet'] = (
-        (f'<omitted from this line: {size} bytes. ' if size >= 0
-         else '<omitted from this line. ')
-        + f'It is still in --json. To read it: {ORIENT_PACKET_COMMAND}>')
-    return trimmed
 
 
 def boot_run_state(root, agent, generation=None):

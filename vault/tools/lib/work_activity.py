@@ -62,6 +62,41 @@ def about(events, work_uid: str) -> list:
             if event_types.references(event).get(work_uid) in ABOUT_KINDS]
 
 
+def about_any(events, uids) -> list:
+    """The events that are ABOUT any uid in `uids`, in the order given: about()'s rule,
+    over a scope (dev-spec f0151830c105 item 3). The one join every scope reader uses;
+    list_rows keeps no join of its own."""
+    wanted = set(uids)
+    return [event for event in events
+            if any(kind in ABOUT_KINDS and uid in wanted
+                   for uid, kind in event_types.references(event).items())]
+
+
+#: A row change is a judgment only when it carries a decision (f0151830c105 item 3).
+ROW_CHANGED = "tropo.list.row_changed"
+
+#: The raw-line prefilter a judgment load uses before it parses a line: EXACTLY the three
+#: type names, never a payload key. Every row_changed line reaches is_judgment, so the
+#: payload gate lives there alone; a payload-keyed hint would drop every ordinary change
+#: before the predicate saw it, and no test could see an over-reaching predicate.
+JUDGMENT_TYPE_HINTS = ("tropo.ruling.recorded", "tropo.decision.made", ROW_CHANGED)
+
+
+def _folded_decision(event):
+    data = event.get("data")
+    decision = data.get("decision") if isinstance(data, dict) else None
+    call = decision.get("call") if isinstance(decision, dict) else None
+    return decision if isinstance(call, str) and call.strip() else None
+
+
+def is_judgment(event) -> bool:
+    """A ruling, a standalone decision, or a row change whose data.decision has a call."""
+    event_type = event.get("type")
+    if event_type in ("tropo.ruling.recorded", "tropo.decision.made"):
+        return True
+    return event_type == ROW_CHANGED and _folded_decision(event) is not None
+
+
 def bus_state(root: Path, events) -> dict:
     """Can this Studio's bus be concluded from? Says why not when it cannot."""
     store = Path(root) / "vault" / "events"
@@ -173,15 +208,27 @@ JUDGEMENT_FIELDS = {
 
 
 def judgements(events) -> list:
-    """Every ruling and decision among these events, attributed, citing its event."""
+    """Every ruling and decision among these events, attributed, citing its event.
+
+    A decision folded into a row change (f0151830c105) reads as a standalone decision
+    does: call, reason and made_by at the top level. Nothing else of the event's data
+    comes with it, never data.list or data.row: the packet's activity block shows these
+    rows to every viewer who may see the record, whether or not it may see the list."""
     rows = []
     for event in events:
-        fields = JUDGEMENT_FIELDS.get(event.get("type"))
+        if not is_judgment(event):
+            continue
         data = event.get("data")
-        if fields and isinstance(data, dict):
-            rows.append({"event": event_key(event), "type": event.get("type"),
-                         "time": event.get("time"),
-                         **{field: data.get(field) for field in fields}})
+        if not isinstance(data, dict):
+            continue
+        event_type = event.get("type")
+        if event_type == ROW_CHANGED:
+            source, fields = _folded_decision(event), JUDGEMENT_FIELDS["tropo.decision.made"]
+        else:
+            source, fields = data, JUDGEMENT_FIELDS[event_type]
+        rows.append({"event": event_key(event), "type": event_type,
+                     "time": event.get("time"),
+                     **{field: source.get(field) for field in fields}})
     return rows
 
 

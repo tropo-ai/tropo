@@ -37,6 +37,12 @@ diagnostic verbatim and does not print a success line."
     5. the whole report stays small — the fix removes a payload on the failure
        path too, not only the happy one
 
+SINCE C4 f01591b39b87 the report has no recovery at all: every delivery result
+has recovery_attempted false and names a rerun command, so check 1 and check 2
+below keep their assertions and lose their recovery framing. The trigger stays
+honest for the same reason it was: a generation with no recorded birth has no
+record to compare.
+
 It reads only; it writes nothing and touches no governed substrate.
 """
 from __future__ import annotations
@@ -84,13 +90,17 @@ def main() -> int:
         if not ok:
             failures.append(f"{name}: {detail}")
 
-    check("delivery status is 'unavailable', not 'recovered'",
+    # C4 f01591b39b87 (named changes): the report no longer recovers at all, so the
+    # two checks below lose their recovery framing and keep their assertions. The
+    # first asserted "'unavailable', not 'recovered'"; 'recovered' no longer exists.
+    # The second asserted the failure OUTLIVED recovery; now recovery_attempted is
+    # false on every path, and the check says that instead.
+    check("delivery status is 'unavailable'",
           delivery.get("status") == "unavailable",
           f"got {delivery.get('status')!r}")
-    check("the failure OUTLIVED recovery (recovery_attempted false)",
+    check("recovery_attempted is false (the report never builds a packet since C4)",
           delivery.get("recovery_attempted") is False,
-          f"got recovery_attempted={delivery.get('recovery_attempted')!r} — this is "
-          f"exactly the state vela-v84's bogus-token control could not escape")
+          f"got recovery_attempted={delivery.get('recovery_attempted')!r}")
     check("the reason is printed verbatim and names the missing generation",
           DEAD_GENERATION in str(delivery.get("reason") or ""),
           f"reason={str(delivery.get('reason'))[:120]!r}")

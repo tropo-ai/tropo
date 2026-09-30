@@ -415,6 +415,12 @@ class TestPublishReleaseFireAndDeferGates(unittest.TestCase):
         entry = self.studio_root / "vault" / "files" / "e0000001.md"
         entry.parent.mkdir(parents=True)
         entry.write_text("---\nuid: e0000001\ntype: release\nrelease_version: 9.9.9\n---\n")
+        # f015d0f914e6: since v1.101, cmd_fire loads lib/suite_capture.py through
+        # tropo_roots.VAULT_DIR before its confirmation. Every real Studio ships the lib
+        # (vault/tools/ ships whole), so this fake one carries the real file too.
+        fake_lib = self.studio_root / "vault" / "tools" / "lib"
+        fake_lib.mkdir(parents=True)
+        shutil.copy2(_VAULT_TOOLS / "lib" / "suite_capture.py", fake_lib / "suite_capture.py")
 
         with patch.object(pub.tropo_roots, "STUDIO_ROOT", self.studio_root), \
              patch.object(pub.tropo_roots, "RELEASES_DIR", self.tmp / "releases"), \

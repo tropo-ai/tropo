@@ -503,12 +503,19 @@ def scan_unanswered_rr(
 
 def read_context_activity(studio_root: Path, *, viewer, projection,
                           scope_uids=(), party_uid=None, agent_root_uids=(),
-                          anchor_uid=None, anchor_record=None):
+                          anchor_uid=None, anchor_record=None, ref_uids=None):
     """Read-only context view of canonical event evidence and existing reply state.
 
     Segment visibility precedes matching/counts. Only explicit record references,
     addressed actor/root scope, and their correlated replies join the packet.
     This never heals a projection, advances a cursor, emits or reads body_file.
+
+    `ref_uids` (C4 f01591b39b87, sa.skeptic 219 finding 1): the uids a row's
+    `record_refs` and `joined_by` may name. None keeps today's rule, the selection
+    scope. A caller that selects on a NARROW scope (the boot: its own work) passes
+    the visible records here, so an event it selects keeps every ref it had: a
+    request addressed to the agent about a record that is not its work still names
+    that record. Selection never reads it.
     """
     import copy
     from lib.event_visibility import filter_usage_events
@@ -517,6 +524,7 @@ def read_context_activity(studio_root: Path, *, viewer, projection,
     events = filter_usage_events(event_identity.load_event_union(root),
                                  viewer=viewer, projection=projection)
     scope = set(scope_uids)
+    named = scope if ref_uids is None else set(ref_uids)
     addressed = {uid for uid in (party_uid, *agent_root_uids) if uid}
     # f0152aba5a10 AC3: the join rule has ONE home, lib/event_types.references.
     # A private key list lived here and could not see data["work"], the key the
@@ -556,11 +564,11 @@ def read_context_activity(studio_root: Path, *, viewer, projection,
         rows.append({"event_id": key, "type": event.get("type"),
                      "time": event.get("time"), "sender": event.get("source_uid"),
                      "subject": event.get("subject"), "correlation": correlation(event),
-                     "record_refs": sorted(references(event) & scope),
+                     "record_refs": sorted(references(event) & named),
                      # HOW each ref joined: about the work, or merely addressed
                      # to a uid that is the work. Never collapse the two.
                      "joined_by": {uid: how for uid, how in
-                                   sorted(event_types.references(event).items()) if uid in scope},
+                                   sorted(event_types.references(event).items()) if uid in named},
                      "reply_required": bool(data.get("reply_required")), "request_state": state,
                      "final": data.get("final"),
                      "content": {key: data[key] for key in

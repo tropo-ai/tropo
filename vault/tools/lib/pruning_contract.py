@@ -7,6 +7,8 @@ snapshot plus current index rows and returns typed findings.
 """
 from __future__ import annotations
 
+import copy
+import hashlib
 import importlib.util
 import json
 import math
@@ -30,6 +32,21 @@ except ImportError:  # direct path-load used by tropo-validate.py
     strip_nav_block_bytes = _gb_module.strip_nav_block_bytes
 
 import yaml
+
+# C4 f01591b39b87 AC3 (the parser swap argus-a185 ruled "Do it", f01579e2a429): the strict
+# loader below subclasses fast_yaml.Loader, the guarded C loader where libyaml exists and
+# SafeLoader where it does not. One import, and fast_yaml's own guard: this file adds no
+# second one, and never routes through fast_yaml.safe_load, which accepts duplicate keys.
+try:
+    from . import fast_yaml
+except ImportError:  # direct path-load used by tropo-validate.py
+    _fy_path = Path(__file__).resolve().with_name("fast_yaml.py")
+    _fy_spec = importlib.util.spec_from_file_location("_pruning_contract_fast_yaml", _fy_path)
+    if _fy_spec is None or _fy_spec.loader is None:
+        raise ImportError(f"cannot load canonical fast_yaml from {_fy_path}")
+    fast_yaml = importlib.util.module_from_spec(_fy_spec)
+    sys.modules[_fy_spec.name] = fast_yaml
+    _fy_spec.loader.exec_module(fast_yaml)
 
 try:
     from .governed_path import UID_SHAPES
@@ -134,8 +151,9 @@ class PruningIndexError(PruningContractError):
     """The current index cannot support fail-closed pruning validation."""
 
 
-class _UniqueKeyLoader(yaml.SafeLoader):
-    pass
+class _UniqueKeyLoader(fast_yaml.Loader):
+    """Refuses a repeated mapping key. Its base is the C loader where the box has libyaml
+    (C4 AC3); the registration below is what makes it strict, on either base."""
 
 
 def _safe_repr(value: object) -> str:
@@ -232,7 +250,52 @@ class PruningCheckResult:
         return [finding.format(self.uid, self.path) for finding in self.findings]
 
 
+#: f015b436dda1 (A): one strict parse per frontmatter text per process. One vault scan asked
+#: for 1,647 parses and needed 327: the pre-check, `_source_uid`, the row check's carrier test
+#: and `check_pruning_path` each re-parsed the same carrier (T98, measured 2026-09-28). The
+#: memo mirrors lib/fast_yaml's in every rule that makes it safe. It is anchored on the `yaml`
+#: module (this file can load twice in one process), keyed on the text's sha256, deep-copied
+#: both in and out (a shared dict would let one caller's edit become the next caller's input),
+#: never holds a failure, and clears wholesale above a bound sized over the corpus. The key also
+#: names the loader class: a caller that swaps `_UniqueKeyLoader`, as C4's plant set does, must
+#: never be answered with another loader's parse. One rule is this memo's own: a value nested
+#: deeper than `copy.deepcopy` can walk (it recurses once per level; libyaml parses C4's
+#: 2000-deep plant iteratively) is never kept, and is handed out as parsed, as before the memo.
+#: The seam sweep found that one; lib/fast_yaml's memo has it too (filed, not changed here).
+_STRICT_MEMO_ATTR = "_tropo_pruning_strict_parse_memo"
+_STRICT_MEMO: dict = getattr(yaml, _STRICT_MEMO_ATTR, None)
+if _STRICT_MEMO is None:
+    _STRICT_MEMO = {}
+    setattr(yaml, _STRICT_MEMO_ATTR, _STRICT_MEMO)
+_STRICT_MEMO_MAX = 32768
+
+
 def parse_frontmatter_mapping(frontmatter_text: str) -> dict:
+    """The strict frontmatter mapping, parsed once per text and handed out as a deep copy.
+
+    A value too deep to copy is parsed and handed out as it was before the memo, never kept; a
+    hit that cannot be copied from its caller's stack depth (deeper than the store's) parses
+    again."""
+    key = (_UniqueKeyLoader,
+           hashlib.sha256(frontmatter_text.encode("utf-8", "surrogatepass")).hexdigest())
+    cached = _STRICT_MEMO.get(key)
+    if cached is not None:
+        try:
+            return copy.deepcopy(cached)
+        except RecursionError:
+            pass
+    parsed = _parse_frontmatter_uncached(frontmatter_text)
+    try:
+        kept = copy.deepcopy(parsed)
+    except RecursionError:
+        return parsed
+    if len(_STRICT_MEMO) >= _STRICT_MEMO_MAX:
+        _STRICT_MEMO.clear()
+    _STRICT_MEMO[key] = kept
+    return parsed
+
+
+def _parse_frontmatter_uncached(frontmatter_text: str) -> dict:
     try:
         parsed = yaml.load(frontmatter_text, Loader=_UniqueKeyLoader)
     except PruningContractError:
@@ -249,6 +312,14 @@ def has_top_level_pruning(raw: bytes) -> bool:
         return False
     boundary = raw.find(b"\n---\n", 3)
     frontmatter_bytes = raw[4:boundary] if boundary >= 0 else raw[4:]
+    # f01509f60b0b: answered WITHOUT parsing when no key could decode to `pruning`. The
+    # bytes never spell it and there is no backslash, so no YAML escape could either.
+    # check_pruning_vault asks this of every record in the vault, and a single-record
+    # index refresh runs that walk: about 8,600 pure-Python YAML parses (45 s), which
+    # made every working-list gesture cost ~42 s. 281 of 9,897 files carry the key;
+    # on the live vault the answer changed for none of them (22.0 s -> 3.0 s).
+    if b"pruning" not in frontmatter_bytes and b"\\" not in frontmatter_bytes:
+        return False
     try:
         frontmatter_text = frontmatter_bytes.decode("utf-8", errors="strict")
         parsed = parse_frontmatter_mapping(frontmatter_text)
@@ -759,14 +830,28 @@ def iter_eligible_markdown(vault_root: Path) -> list[Path]:
     return sorted(paths)
 
 
-def _has_symlink_component(path: Path, vault_root: Path) -> bool:
+def _has_symlink_component(path: Path, vault_root: Path, seen_dirs: Optional[dict] = None) -> bool:
+    """Whether any component of `path` below `vault_root` is a symlink.
+
+    `seen_dirs` (f015b436dda1, D): one scan's memo of its DIRECTORY components, so 10,000
+    files under a few dozen directories cost one `lstat` per file plus one per directory, not
+    one per component per file. The file itself is always asked. A caller passes a fresh dict
+    per scan and never keeps it past the scan."""
     try:
         relative = path.relative_to(vault_root)
     except ValueError:
         return False
     candidate = vault_root
-    for component in relative.parts:
+    parts = relative.parts
+    for index, component in enumerate(parts):
         candidate = candidate / component
+        if seen_dirs is not None and index < len(parts) - 1:
+            known = seen_dirs.get(candidate)
+            if known is None:
+                known = seen_dirs[candidate] = candidate.is_symlink()
+            if known:
+                return True
+            continue
         if candidate.is_symlink():
             return True
     return False
@@ -930,7 +1015,11 @@ def evaluate_pruning_contract(
     current_t1: str,
     current_t2: str,
     current_records: Sequence[dict],
+    policies: Optional[Sequence[dict]] = None,
 ) -> PruningCheckResult:
+    """`policies`: `active_policy_candidates(current_records)`, computed by a caller that
+    evaluates many carriers against the same records (f015b436dda1, C: one scan recomputed it
+    for each of 281 carriers over all 6,934 records). None computes it here."""
     findings: list[ContractFinding] = []
     verify_command = f"`python3 vault/tools/tropo-check-one.py {uid}`"
     try:
@@ -969,7 +1058,7 @@ def evaluate_pruning_contract(
                 )
             )
 
-    policies = active_policy_candidates(current_records)
+    policies = active_policy_candidates(current_records) if policies is None else list(policies)
     policy_current = (
         len(policies) == 1
         and policies[0].get("uid") == valid["judge_policy_uid"]
@@ -1109,6 +1198,7 @@ def check_pruning_path(
     current_records: Sequence[dict],
     *,
     expected_uid: Optional[str] = None,
+    policies: Optional[Sequence[dict]] = None,
 ) -> PruningCheckResult:
     # Resolve BOTH sides before computing the relative path. `vault_root`
     # was already `.resolve()`d here; `path` was not, so a symlinked
@@ -1209,6 +1299,7 @@ def check_pruning_path(
         current_t1=current_t1,
         current_t2=current_t2,
         current_records=current_records,
+        policies=policies,
     )
 
 
@@ -1253,6 +1344,7 @@ def _indexed_row_check(
     current_records: Sequence[dict],
     *,
     expected_path: Optional[Path] = None,
+    policies: Optional[Sequence[dict]] = None,
 ) -> PruningCheckResult:
     relative = row.get("path")
     path_label = (
@@ -1313,6 +1405,7 @@ def _indexed_row_check(
         vault_root,
         current_records,
         expected_uid=uid,
+        policies=policies,
     )
 
 
@@ -1369,16 +1462,103 @@ def check_pruning_uid(
     return _indexed_row_check(uid, matches[0], vault_root, current_records)
 
 
+def _is_eligible_markdown(path: Path, vault_root: Path) -> bool:
+    """One file against the roots iter_eligible_markdown walks, without walking them."""
+    if path.suffix != ".md" or not path.is_file():
+        return False
+    flat = (vault_root / "vault" / "files", vault_root / "vault" / "agents",
+            vault_root / "vault" / "capsules")
+    if path.parent in flat:
+        return True
+    try:
+        path.relative_to(vault_root / "agents")
+    except ValueError:
+        return False
+    return True
+
+
+def check_pruning_records(
+    vault_root: Path,
+    current_records: Sequence[dict],
+    uids,
+) -> list[PruningCheckResult]:
+    """The pruning evaluation for these UIDs only: the per-record check the full
+    scan makes, without reading any other source file (f015e11d3817).
+
+    For a UID the full scan reaches through its own source file, this runs the same
+    `_indexed_row_check` against the same single row and expected path; for a UID
+    whose index row carries a pruning block but whose file does not, the same
+    row-only check. `current_records` stays the whole in-memory union, because the
+    evaluation resolves override principals through it.
+
+    What it cannot see, by design: ANOTHER file claiming one of these UIDs. The full
+    scan reports that as an index-repair result; a scoped refresh does not read other
+    files, so the next full rebuild and the validator are where it surfaces.
+    """
+    vault_root = Path(vault_root).resolve()
+    records = list(current_records)
+    rows_by_uid: dict[str, list[dict]] = {}
+    for row in records:
+        if isinstance(row, dict) and isinstance(row.get("uid"), str):
+            rows_by_uid.setdefault(row["uid"], []).append(row)
+    results: list[PruningCheckResult] = []
+    seen_dirs: dict = {}    # f015b436dda1 (D), this call only
+    policies = None         # f015b436dda1 (C): computed at the first carrier, then shared
+    for uid in sorted(set(uids)):
+        matches = rows_by_uid.get(uid, [])
+        carrier = next(
+            (
+                path
+                for path in (vault_root / row["path"] for row in matches
+                             if isinstance(row.get("path"), str))
+                if _is_eligible_markdown(path, vault_root)
+                and not _has_symlink_component(path, vault_root, seen_dirs)
+                and _path_carries_pruning(path)
+            ),
+            None,
+        )
+        if len(matches) != 1:
+            # The full scan's own verdict for a pruning-bearing UID that does not
+            # resolve to exactly one row, from its file or from its row.
+            if carrier is not None or any("pruning" in row for row in matches):
+                results.append(_index_repair_result(
+                    uid,
+                    _path_label(carrier, vault_root) if carrier is not None else "<index>",
+                    "pruning-bearing UID must resolve to exactly one current/archive "
+                    f"target row; found {len(matches)}"))
+            continue
+        row = matches[0]
+        if carrier is not None or "pruning" in row:
+            if policies is None:
+                policies = active_policy_candidates(records)
+        if carrier is not None:
+            try:
+                expected_path, _relative = resolve_declared_source_path(
+                    carrier, vault_root, uid, indexed=False)
+            except PruningContractError:
+                expected_path = carrier
+            results.append(_indexed_row_check(
+                uid, row, vault_root, records, expected_path=expected_path, policies=policies))
+        elif "pruning" in row:
+            results.append(_indexed_row_check(uid, row, vault_root, records, policies=policies))
+    return results
+
+
 def check_pruning_vault(
     vault_root: Path,
     current_records: Optional[Sequence[dict]] = None,
 ) -> list[PruningCheckResult]:
-    """Strict full scan with index/source reconciliation and path deduplication."""
+    """Strict full scan with index/source reconciliation and path deduplication.
+
+    Scan-scoped work is done once per call (f015b436dda1): the directory components' symlink
+    status (`seen_dirs`) and the active judge-policy candidates (`policies`, from this call's
+    own records). Neither outlives the call, so a later scan always sees its own records."""
     vault_root = Path(vault_root).resolve()
+    seen_dirs: dict = {}
     source_paths = [
         path
         for path in iter_eligible_markdown(vault_root)
-        if not _has_symlink_component(path, vault_root)
+        if not _has_symlink_component(path, vault_root, seen_dirs)
         and _path_carries_pruning(path)
     ]
 
@@ -1427,6 +1607,7 @@ def check_pruning_vault(
         if isinstance(relative, str):
             rows_by_path.setdefault(relative, []).append(row)
 
+    policies = active_policy_candidates(authority_records)
     results = []
     handled_uids: set[str] = set()
     seen_paths: set[Path] = set()
@@ -1454,12 +1635,14 @@ def check_pruning_vault(
                     vault_root,
                     authority_records,
                     expected_path=path,
+                    policies=policies,
                 )
             else:
                 result = check_pruning_path(
                     path,
                     vault_root,
                     authority_records,
+                    policies=policies,
                 )
             if result.has_pruning:
                 results.append(result)
@@ -1492,6 +1675,7 @@ def check_pruning_vault(
                 vault_root,
                 authority_records,
                 expected_path=expected_path,
+                policies=policies,
             )
         )
 
@@ -1519,6 +1703,7 @@ def check_pruning_vault(
                 row,
                 vault_root,
                 authority_records,
+                policies=policies,
             )
         )
     return results
@@ -1539,6 +1724,7 @@ __all__ = [
     "active_policy_candidates",
     "check_pruning_path",
     "check_pruning_uid",
+    "check_pruning_records",
     "check_pruning_vault",
     "evaluate_pruning_contract",
     "has_top_level_pruning",

@@ -330,10 +330,26 @@ class PipelineWorkFindsTheRightRun(unittest.TestCase):
     just the most-recently-modified folder regardless of actor."""
 
     def setUp(self) -> None:
+        # v1.102 C3 (f01507b9f314) AC5: `resolved` means a CURRENT run, acted on after this
+        # generation's born_at and within 24 hours. So the fixture carries a lineage born row
+        # (read through compact-continue, the one born-row reader, copied in beside the tool)
+        # and stamps relative to the test's own clock; until C3 it was green on stamps of
+        # 2026-09-05 with no lineage at all.
         import shutil
         import tempfile
+        from datetime import datetime, timedelta, timezone
+        now = datetime.now(timezone.utc)
+        stamp = lambda hours: (now - timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        self.stamp = stamp
         self.tmp = Path(tempfile.mkdtemp(prefix="precompact-pipeline-"))
         self.addCleanup(shutil.rmtree, self.tmp, True)
+        tools = self.tmp / "vault" / "tools"
+        tools.mkdir(parents=True)
+        shutil.copy2(TOOLS / "tropo-compact-continue.py", tools / "tropo-compact-continue.py")
+        lineage = self.tmp / "agents" / "talos" / "lineage.jsonl"
+        lineage.parent.mkdir(parents=True)
+        lineage.write_text(json.dumps({"t": "born", "gen": "T64", "at": stamp(2), "by": "mike"})
+                           + "\n", encoding="utf-8")
         runs = self.tmp / "vault" / "pipeline-runs"
         runs.mkdir(parents=True)
 
@@ -341,16 +357,16 @@ class PipelineWorkFindsTheRightRun(unittest.TestCase):
         other.mkdir()
         (other / "run.jsonl").write_text(
             json.dumps({"event": "step_completed", "actor": "someone-else",
-                        "ts": "2026-09-01T10:00:00Z"}) + "\n", encoding="utf-8")
+                        "ts": stamp(3)}) + "\n", encoding="utf-8")
 
         self.mine = runs / "release-pipeline-mine-2026-09-05"
         self.mine.mkdir()
         (self.mine / "run.jsonl").write_text(
             "\n".join(json.dumps(row) for row in [
                 {"event": "step_started", "actor": "someone-else",
-                 "ts": "2026-09-05T09:00:00Z"},
+                 "ts": stamp(1.5)},
                 {"event": "step_completed", "actor": "talos-t64",
-                 "ts": "2026-09-05T09:05:00Z"},
+                 "ts": stamp(1)},
             ]) + "\n", encoding="utf-8")
         (self.mine / "run.state.json").write_text(
             json.dumps({"current_step": "step-b", "eligible_steps": ["step-c"],
@@ -363,6 +379,18 @@ class PipelineWorkFindsTheRightRun(unittest.TestCase):
                           str(self.mine.relative_to(self.tmp)))
         self.assertEqual(result["current_step"], "step-b")
         self.assertEqual(result["eligible_steps"], ["step-c"])
+
+    def test_a_run_acted_on_before_born_at_is_history_not_resolved(self) -> None:
+        """The history twin: the same scan finds the run, but its last action came before
+        this generation's born_at, so it is not resolved and names itself as history."""
+        (self.mine / "run.jsonl").write_text(json.dumps(
+            {"event": "step_completed", "actor": "talos-t64", "ts": self.stamp(5)}) + "\n",
+            encoding="utf-8")
+        result = PCS.current_pipeline_work(self.tmp, "talos", "T64")
+        self.assertFalse(result["resolved"])
+        self.assertEqual((result.get("history") or {}).get("run_folder"),
+                         str(self.mine.relative_to(self.tmp)))
+        self.assertIn("before this generation's born_at", result["history"]["bound"])
 
     def test_a_slug_matching_no_actor_resolves_to_nothing(self) -> None:
         result = PCS.current_pipeline_work(self.tmp, "nobody", "N1")

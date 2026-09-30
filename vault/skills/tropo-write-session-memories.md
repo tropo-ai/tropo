@@ -17,7 +17,7 @@ governed_by: a7c3f489
 capsule_version: '1.3'
 extraction_scope: ship
 schema_version: 2
-trigger_description: Reach for this at retirement (Phase 2) to capture session learnings before context closes — the mechanism by which knowledge survives generations. Appends JSONL entries to agents/<name>/.tropo-capsule/memory/agent-memories.jsonl (or override path). The curator later folds these into the agent's memory surface. Use mid-session when something material happens that the next generation MUST inherit.
+trigger_description: Reach for this at retirement (Phase 2) to capture session learnings before context closes — the mechanism by which knowledge survives generations. Appends JSONL entries to agents/<name>/.tropo-capsule/memory/agent-memories.jsonl (or override path). The agent folds these into its own memory surface as the step after its retirement announcement; the weekly curator sweep is only the backstop. Use mid-session when something material happens that the next generation MUST inherit.
 subsystem_hub:
   - 99ed55fd
 ---

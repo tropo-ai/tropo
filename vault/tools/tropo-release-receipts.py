@@ -19,9 +19,10 @@ TWO DESIGN RULES, both of which are the point rather than decoration:
    would move the hand-maintenance rather than remove it, and the next member
    added to the release would be invisible to the very surface that reports it.
 
-2. FIVE STATES THAT MUST NEVER PRINT ALIKE (`f015671d8547` item 3, and the
+2. STATES THAT MUST NEVER PRINT ALIKE (`f015671d8547` item 3, and the
    empty-state class `f01537fce4f1`): control-backed pass, green-without-a-
-   control, red, never run, and could-not-read. A criterion with no receipt
+   control, blind, red, not measured, never run, could-not-read, and a verdict
+   this report does not know (`f015d1df023a`). A criterion with no receipt
    reads NOT YET RUN out loud; it is not folded into "not passing".
 
 AND THE EMPTY SET SAYS SO. A plan naming no members returns a refusal, not a
@@ -41,20 +42,35 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STUDIO = os.path.dirname(ROOT)
 
-#: The five states, in report order. `not_run` is deliberately NOT merged into
+#: The states, in report order. `not_run` is deliberately NOT merged into
 #: any "failing" bucket: "nobody has asked" and "asked and it said no" are
 #: different facts about the world and the whole point is that they print apart.
-STATES = ("pass", "partial", "unverified", "fail", "not_run", "closed_pre_receipts", "unreadable")
+#: f015d1df023a (argus-a200's census): `blind`, `not-yet` and `interrupted` used to
+#: count as "green, no control", and `vacuous` / `not-run` as "could not read"; none
+#: of them is either. Each now has an honest column, and "could not read" means only
+#: that tropo-verify --show itself failed.
+STATES = ("pass", "partial", "unverified", "blind", "fail", "not_measured", "not_run",
+          "closed_pre_receipts", "unreadable", "unknown")
 
 LABEL = {
     "pass": "pass (control-backed)",
     "partial": "partial (some tests SKIPPED)",
     "unverified": "green, no control",
+    "blind": "blind (the control could not tell)",
     "fail": "red",
+    "not_measured": "not measured (nothing ran, or ran unmeasured)",
     "not_run": "not yet run",
     "closed_pre_receipts": "member closed before receipts were practice",
-    "unreadable": "could not read",
+    "unreadable": "could not read (tropo-verify --show failed)",
+    "unknown": "unknown verdict (named per member)",
 }
+
+#: Verdicts under which nothing was measured: nothing executed (vacuous, not-run), what
+#: the criterion names is not built (not-yet), the run was killed (interrupted), or it
+#: ran against an environment missing a dependency (unmeasured).
+NOT_MEASURED = ("vacuous", "not-run", "not-yet", "interrupted", "unmeasured")
+#: Verdicts that are their own column.
+OWN_COLUMN = ("pass", "partial", "unverified", "blind", "fail")
 
 #: A member whose own status is terminal. Its criteria having no receipt is not
 #: the same fact as nobody having run them — FOUND BY THIS TOOL'S FIRST RUN,
@@ -75,7 +91,11 @@ TERMINAL = {"done", "complete", "completed", "closed", "shipped", "superseded",
 #: amendment that day) never matched, and its control-backed PASS fell through to
 #: "not yet run". The release total read 13 control-backed passes while tropo-verify
 #: --show read 14. The id now takes a letter/digit suffix.
-_ROW = re.compile(r"^\s{2,}(AC\d+[A-Za-z0-9]*)\s+(pass|partial|fail|vacuous|blind|unverified|not-yet|interrupted|not-run|prose only)\b")
+#: `unmeasured` (f015f5a2b4bf) was added to a list of words here for the same reason.
+#: f015d1df023a ends the list: the row takes ANY verdict word, the buckets below decide,
+#: and a word no bucket knows is counted under `unknown` and named, never dropped into
+#: NOT YET RUN and never green. A test holds every tropo-verify verdict to a bucket.
+_ROW = re.compile(r"^\s{2,}(AC\d+[A-Za-z0-9]*)\s+(prose only|\S+)")
 
 
 def _entry(uid: str) -> str | None:
@@ -134,6 +154,7 @@ def member_state(uid: str) -> dict:
                 "error": (proc.stderr or proc.stdout).strip()[:120]}
 
     seen = 0
+    unknown: list[str] = []
     for line in proc.stdout.splitlines():
         m = _ROW.match(line)
         if not m:
@@ -142,18 +163,20 @@ def member_state(uid: str) -> dict:
         verdict = m.group(2)
         if verdict == "prose only":
             counts["closed_pre_receipts" if closed else "not_run"] += 1
-        elif verdict in ("blind", "not-yet", "interrupted"):
-            counts["unverified"] += 1
-        elif verdict in ("vacuous", "not-run"):
-            # Nothing executed. Not a pass, and not "nobody asked" either.
-            counts["unreadable"] += 1
-        else:
+        elif verdict in NOT_MEASURED:
+            # Not a pass, not red, and not "nobody asked" either (f015d1df023a).
+            counts["not_measured"] += 1
+        elif verdict in OWN_COLUMN:
             counts[verdict] += 1
+        else:
+            # Named, never dropped into "not yet run" and never green (f015d1df023a).
+            counts["unknown"] += 1
+            unknown.append(f"{m.group(1)}: {verdict!r}")
     # A declared criterion the receipt view never mentioned is not "passing".
     if declared > seen:
         counts["closed_pre_receipts" if closed else "not_run"] += declared - seen
     return {"uid": uid, "title": title, "total": declared or seen, "counts": counts,
-            "error": None}
+            "error": f"unknown verdict(s): {', '.join(unknown)}" if unknown else None}
 
 
 def report(plan_uid: str) -> dict:
@@ -176,17 +199,21 @@ def main() -> int:
 
     print(f"release receipts — plan {data['plan']} · {len(data['members'])} members "
           f"· {data['criteria_total']} declared criteria")
-    print(f"  {'member':<46} {'ACs':>4}  {'pass':>4} {'part':>4} {'green':>5} {'red':>4} {'notrun':>6} {'closed':>6} {'unread':>6}")
-    print("  " + "-" * 91)
+    head = (f"  {'member':<46} {'ACs':>4}  {'pass':>4} {'part':>4} {'green':>5} {'blind':>5} "
+            f"{'red':>4} {'unmeas':>6} {'notrun':>6} {'closed':>6} {'unread':>6} {'unknwn':>6}")
+    print(head)
+    print("  " + "-" * (len(head) - 2))
+
+    def cells(c: dict) -> str:
+        return (f"{c['pass']:>4} {c['partial']:>4} {c['unverified']:>5} {c['blind']:>5} "
+                f"{c['fail']:>4} {c['not_measured']:>6} {c['not_run']:>6} "
+                f"{c['closed_pre_receipts']:>6} {c['unreadable']:>6} {c['unknown']:>6}")
     for r in data["members"]:
-        c = r["counts"]
-        print(f"  {r['title']:<46} {r['total']:>4}  {c['pass']:>4} {c['partial']:>4} {c['unverified']:>5} "
-              f"{c['fail']:>4} {c['not_run']:>6} {c['closed_pre_receipts']:>6} {c['unreadable']:>6}"
+        print(f"  {r['title']:<46} {r['total']:>4}  {cells(r['counts'])}"
               + (f"   [{r['error']}]" if r["error"] else ""))
     t = data["totals"]
-    print("  " + "-" * 91)
-    print(f"  {'TOTAL':<46} {data['criteria_total']:>4}  {t['pass']:>4} {t['partial']:>4} {t['unverified']:>5} "
-          f"{t['fail']:>4} {t['not_run']:>6} {t['closed_pre_receipts']:>6} {t['unreadable']:>6}")
+    print("  " + "-" * (len(head) - 2))
+    print(f"  {'TOTAL':<46} {data['criteria_total']:>4}  {cells(t)}")
     print()
     for s in STATES:
         print(f"    {LABEL[s]:<24} {t[s]}")

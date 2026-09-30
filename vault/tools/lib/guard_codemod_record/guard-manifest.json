@@ -1,0 +1,1013 @@
+{
+ "schema": "tropo-guard-manifest/1",
+ "spec": "f015cb578f43",
+ "generated_by": "vault/tools/lib/guard_codemod.py --apply",
+ "population": "vault/tools/*.py",
+ "population_size": 140,
+ "counts": {
+  "wrapped": 136,
+  "named_exceptions": 4,
+  "unwrapped": 0,
+  "by_original_dialect": {
+   "sys.exit(...)": 85,
+   "raise SystemExit(...)": 33,
+   "bare call": 13,
+   "try-keyboardinterrupt": 2,
+   "multi-statement": 4,
+   "no-guard": 3
+  },
+  "wrapped_by": {
+   "codemod": 128,
+   "hand (slice-1 representative)": 4,
+   "hand (multi-statement)": 4
+  }
+ },
+ "named_exceptions": {
+  "loop_metering_gateway.py": "library module, no __main__ guard",
+  "test_enum_check.py": "module-level script, no __main__ guard",
+  "tropo-distiller-model-edge.py": "library module, no __main__ guard",
+  "tropo-navblock-strip.py": "git process filter: invoked by git, not a tool call; must not import Studio libraries or write during checkout"
+ },
+ "scripts": [
+  {
+   "path": "vault/tools/11f3ebd4.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/1edbee15.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/2490e8ad.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/28332b7b.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/2e5c81d3.py",
+   "original_dialect": "bare call",
+   "status": "wrapped",
+   "wrapped_kind": "run_bare",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/2e642578.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/34fb726c.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/40b2f455.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/43b792b5.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/4beff0d6.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/6342d0ca.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/6510afc7.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/81e168d6.py",
+   "original_dialect": "bare call",
+   "status": "wrapped",
+   "wrapped_kind": "run_bare",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/8c4cea94.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/9e7003b1.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/c778f748.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/e337f1dd.py",
+   "original_dialect": "bare call",
+   "status": "wrapped",
+   "wrapped_kind": "run_bare",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/loop_metering_gateway.py",
+   "original_dialect": "no-guard",
+   "status": "named-exception",
+   "wrapped_kind": null,
+   "wrapped_by": null
+  },
+  {
+   "path": "vault/tools/loop_run_cost_recorder.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/s2-playbook-mover.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/s3-measure-token-budget.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/test_enum_check.py",
+   "original_dialect": "no-guard",
+   "status": "named-exception",
+   "wrapped_kind": null,
+   "wrapped_by": null
+  },
+  {
+   "path": "vault/tools/tropo-activate.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-apply-image.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-archive.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-backfill-styles.py",
+   "original_dialect": "bare call",
+   "status": "wrapped",
+   "wrapped_kind": "run_bare",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-backlog.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-boot-identity.py",
+   "original_dialect": "raise SystemExit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-boot-read-observe.py",
+   "original_dialect": "raise SystemExit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-boot-read-report.py",
+   "original_dialect": "raise SystemExit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-boot-run.py",
+   "original_dialect": "raise SystemExit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "hand (slice-1 representative)"
+  },
+  {
+   "path": "vault/tools/tropo-bounded-amend.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-build-candidate-box.py",
+   "original_dialect": "raise SystemExit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-build-release.py",
+   "original_dialect": "multi-statement",
+   "status": "wrapped",
+   "wrapped_kind": "run_bare",
+   "wrapped_by": "hand (multi-statement)"
+  },
+  {
+   "path": "vault/tools/tropo-candidate-rehearsal.py",
+   "original_dialect": "raise SystemExit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-check-doc-currency.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-check-events.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-check-harness-receipt.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-check-identifiers.py",
+   "original_dialect": "raise SystemExit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-check-memory-freshness.py",
+   "original_dialect": "raise SystemExit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-check-one.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-check-publish-state.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "hand (slice-1 representative)"
+  },
+  {
+   "path": "vault/tools/tropo-check-spec-verifiability.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-close-dev.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-commit.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-compact-continue.py",
+   "original_dialect": "raise SystemExit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-disk-census.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-disposition.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-distiller-metered-canary.py",
+   "original_dialect": "raise SystemExit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-distiller-model-edge.py",
+   "original_dialect": "no-guard",
+   "status": "named-exception",
+   "wrapped_kind": null,
+   "wrapped_by": null
+  },
+  {
+   "path": "vault/tools/tropo-drain-tool-telemetry.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-election-walk.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-emit-event.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-evidence-bridge.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-export-public-snapshot.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-export.py",
+   "original_dialect": "bare call",
+   "status": "wrapped",
+   "wrapped_kind": "run_bare",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-extract-text.py",
+   "original_dialect": "raise SystemExit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-extract.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-finalize-group.py",
+   "original_dialect": "raise SystemExit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-fleet-ops-night.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-folder.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-gardener-body-judge.py",
+   "original_dialect": "raise SystemExit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-gardener-verdict.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-generate-capability-catalogs.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-generate-mint-registry.py",
+   "original_dialect": "raise SystemExit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-generate-package-operations.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-generate-relations-header.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-generate-update-manifest.py",
+   "original_dialect": "bare call",
+   "status": "wrapped",
+   "wrapped_kind": "run_bare",
+   "wrapped_by": "hand (slice-1 representative)"
+  },
+  {
+   "path": "vault/tools/tropo-genesis-companions.py",
+   "original_dialect": "raise SystemExit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-group-authority.py",
+   "original_dialect": "raise SystemExit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-haiku-cold-read.py",
+   "original_dialect": "raise SystemExit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-import-walker.py",
+   "original_dialect": "bare call",
+   "status": "wrapped",
+   "wrapped_kind": "run_bare",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-join-teammate.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-judgement.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-lineage-backfill.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-lineage.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-list.py",
+   "original_dialect": "raise SystemExit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-lock-dev-spec.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-lock-release-plan.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-migrate-memory-schema.py",
+   "original_dialect": "raise SystemExit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-migrate-mount-identity.py",
+   "original_dialect": "raise SystemExit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-migrate-stage-eradication.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-mint-id.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-mount.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-navblock-strip.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "named-exception",
+   "wrapped_kind": null,
+   "wrapped_by": null
+  },
+  {
+   "path": "vault/tools/tropo-office-styles.py",
+   "original_dialect": "multi-statement",
+   "status": "wrapped",
+   "wrapped_kind": "hand",
+   "wrapped_by": "hand (multi-statement)"
+  },
+  {
+   "path": "vault/tools/tropo-ops-log.py",
+   "original_dialect": "raise SystemExit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-orient.py",
+   "original_dialect": "raise SystemExit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-pipeline-run-freshness.py",
+   "original_dialect": "raise SystemExit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-precompact-snapshot.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-preflight.py",
+   "original_dialect": "try-keyboardinterrupt",
+   "status": "wrapped",
+   "wrapped_kind": "run-ki",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-publish-release.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-publish-scope-gate.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-publish.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-query-events.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-rebuild-events-sqlite.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-rebuild-group-registry.py",
+   "original_dialect": "raise SystemExit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-rebuild-index.py",
+   "original_dialect": "multi-statement",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "hand (multi-statement)"
+  },
+  {
+   "path": "vault/tools/tropo-rebuild-project-index.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-rebuild-vault.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-recycle-purge.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-recycle.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-register-kernel.py",
+   "original_dialect": "bare call",
+   "status": "wrapped",
+   "wrapped_kind": "run_bare",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-register-template.py",
+   "original_dialect": "bare call",
+   "status": "wrapped",
+   "wrapped_kind": "run_bare",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-rehydrate.py",
+   "original_dialect": "bare call",
+   "status": "wrapped",
+   "wrapped_kind": "run_bare",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-release-folder.py",
+   "original_dialect": "raise SystemExit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-release-preflight.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-release-receipts.py",
+   "original_dialect": "raise SystemExit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-render-architecture-review.py",
+   "original_dialect": "raise SystemExit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-render-backlog-board.py",
+   "original_dialect": "raise SystemExit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-render-roadmap.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-render-studio-map.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-render-systems-explorer.py",
+   "original_dialect": "raise SystemExit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-restore.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-retire-driver.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-retire.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-roadmap.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-run-rag-pipeline.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-run-suites.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-scan-import-state.py",
+   "original_dialect": "bare call",
+   "status": "wrapped",
+   "wrapped_kind": "run_bare",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-scope.py",
+   "original_dialect": "raise SystemExit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-ship-list.py",
+   "original_dialect": "raise SystemExit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-sleeve-attribution.py",
+   "original_dialect": "raise SystemExit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-smoke.py",
+   "original_dialect": "try-keyboardinterrupt",
+   "status": "wrapped",
+   "wrapped_kind": "run-ki",
+   "wrapped_by": "hand (slice-1 representative)"
+  },
+  {
+   "path": "vault/tools/tropo-studio-status.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-sweep-stale-roots.py",
+   "original_dialect": "bare call",
+   "status": "wrapped",
+   "wrapped_kind": "run_bare",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-telemetry-load-qual.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-test.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-validate-canonical-l0.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-validate-capability-membership.py",
+   "original_dialect": "multi-statement",
+   "status": "wrapped",
+   "wrapped_kind": "hand",
+   "wrapped_by": "hand (multi-statement)"
+  },
+  {
+   "path": "vault/tools/tropo-validate-no-absolute-paths.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-validate-package-links.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-validate-release-manifest.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-validate.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-vault-git-commit.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-vault-search.py",
+   "original_dialect": "bare call",
+   "status": "wrapped",
+   "wrapped_kind": "run_bare",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-verify-authority.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-verify-release-live.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-verify.py",
+   "original_dialect": "sys.exit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  },
+  {
+   "path": "vault/tools/tropo-work-record-hygiene.py",
+   "original_dialect": "raise SystemExit(...)",
+   "status": "wrapped",
+   "wrapped_kind": "run",
+   "wrapped_by": "codemod"
+  }
+ ]
+}

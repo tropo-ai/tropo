@@ -191,17 +191,30 @@ class TheParseMemoIsTransparent(unittest.TestCase):
 
 class ACustomLoaderMustNotBeRoutedThroughHere(unittest.TestCase):
     def test_pruning_contract_keeps_its_duplicate_key_detector(self) -> None:
-        """Deliberately NOT converted, despite being 6,652 parses per run.
+        """`pruning_contract` parses with its own `_UniqueKeyLoader`, which REFUSES
+        duplicate mapping keys. `fast_yaml.safe_load` is a plain safe load and would
+        silently accept them, so routing a parse through it would trade a real guard
+        for speed — the same bargain as skipping relational checks to look fast.
 
-        `pruning_contract` parses with its own `_UniqueKeyLoader`, which REFUSES
-        duplicate mapping keys. `fast_yaml` is a plain safe loader and would
-        silently accept them, so routing it here would trade a real guard for
-        speed — the same bargain as skipping relational checks to look fast.
+        What this guarded, restated by C4 f01591b39b87 (review 202, blocking 1): the
+        loader now SUBCLASSES `fast_yaml.Loader` (the C scanner where the box has
+        libyaml), so the name `fast_yaml` rightly appears in the source. The intent
+        survives as two facts: no `fast_yaml.safe_load` call anywhere in the module,
+        and the loader still raises on a repeated key.
         """
+        import ast
         module = ROOT / "vault" / "tools" / "lib" / "pruning_contract.py"
         source = module.read_text(encoding="utf-8")
         self.assertIn("_UniqueKeyLoader", source)
-        self.assertNotIn("fast_yaml", source)
+        safe_load_calls = [
+            node.lineno for node in ast.walk(ast.parse(source))
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "safe_load" and isinstance(node.func.value, ast.Name)
+            and node.func.value.id == "fast_yaml"]
+        self.assertEqual(safe_load_calls, [], "pruning_contract routes a parse through fast_yaml.safe_load")
+        from lib import pruning_contract
+        with self.assertRaises(pruning_contract.PruningContractError):
+            yaml.load("uid: a\nuid: b\n", Loader=pruning_contract._UniqueKeyLoader)
 
 
 class TheFallbackKeepsABoxWithoutLibyamlWorking(unittest.TestCase):

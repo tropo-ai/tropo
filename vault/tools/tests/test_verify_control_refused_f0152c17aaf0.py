@@ -171,7 +171,13 @@ class TheWiring(unittest.TestCase):
         # is a source-shape assertion and it is weak on purpose — it catches a
         # reordering, and it is NOT evidence the branch works. That is the pair's job.
         src = TOOL.read_text(encoding="utf-8")
-        verify_body = src.split("second = result.control_run.verdict", 1)[1]
+        # The branches live in Verifier._judge_control since f0155a6cf829, which runs a
+        # criterion's own control and every paired test-spec control by the same rules.
+        anchor = "second = run.verdict"
+        self.assertEqual(src.count(anchor), 1,
+                         f"anchor {anchor!r} must appear exactly once: the control-judging "
+                         f"code it names moved; re-point this test or retire it")
+        verify_body = src.split(anchor, 1)[1]
         self.assertLess(verify_body.index("control_refused("),
                         verify_body.index("control_blind("),
                         "the refusal branch must run before the blind branch")

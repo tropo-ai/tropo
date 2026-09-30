@@ -2986,12 +2986,31 @@ def write_jsonl_pair_atomic(
             )
             if before_union is not None and after_union is not None:
                 removed_uids = set(before_union) - set(after_union)
+                # Three clauses, one job each, so a test can prove each one
+                # (P1 gate R4/R5, argus-a201 2026-09-28):
+                #   - exactly the owned uids left, no other row dropped;
+                #   - no row added;
+                #   - every row present before AND after is on the same surface,
+                #     in the same order, with the same bytes. That is compared per
+                #     surface as encoded JSONL, not as a union of dicts: the dict
+                #     union passed a row moved between surfaces, reordered rows,
+                #     and a type change such as 2 -> 2.0 as lossless, and lowered
+                #     a floor for them.
                 lossless_owned_removal = (
                     removed_uids == owned_removal_uids
                     and set(after_union).issubset(before_union)
                     and all(
-                        before_union[uid] == after_union[uid]
-                        for uid in after_union
+                        _encode_jsonl_rows(
+                            [row for row in rows if row.get("uid") in before_union]
+                        )
+                        == _encode_jsonl_rows(
+                            [
+                                row
+                                for row in existing_rows_by_path[path]
+                                if row.get("uid") in after_union
+                            ]
+                        )
+                        for path, rows in materialized
                     )
                 )
         if governed_shrink_authorization is not None and not allow_shrink:
@@ -3663,6 +3682,14 @@ def write_uid_removal(
         allow_shrink=unmanaged_compatibility,
         companion_replacements=companion_replacements,
         derivation_provenance=derivation_provenance,
+        # The one removal this plan makes is OWNED, exactly as write_uids_removal
+        # declares its batch (f01510831290, Argus A197's ruling item 1). Without it a
+        # single removal was judged against a protected floor it never lowered, so
+        # removals accumulated against a stale high-water mark until the guard refused
+        # them and tropo-recycle left the row live. Lossless-owned holds only when
+        # exactly this UID is removed and every other row is byte-identical, so no
+        # unrelated shrink can ride through.
+        incremental_owned_removal_uids=(plan.uid,),
     )
     return plan.removed_from
 

@@ -890,8 +890,13 @@ def section_nightly():
 
     try:
         import subprocess as _sp
+        # MAIN'S RUNS ONLY (talos-t94, f015302aa06b). Without --branch, the newest run on
+        # ANY branch stood in for main's nightly: a green dispatch on a test branch hid a
+        # red main (four such dispatches on t83/session-two, 2026-09-18), and a
+        # deliberately red one, which is how a lane change is tested, would tell every
+        # agent the box did not build from HEAD.
         out = _sp.run(
-            ['gh', 'run', 'list', '--workflow=candidate.yml', '--limit', '1',
+            ['gh', 'run', 'list', '--workflow=candidate.yml', '--branch', 'main', '--limit', '1',
              '--json', 'conclusion,status,createdAt,headSha,url,event,databaseId'],
             cwd=ROOT, capture_output=True, text=True, timeout=8)
         if out.returncode != 0:

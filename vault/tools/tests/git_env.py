@@ -167,6 +167,32 @@ def git_run(
     )
 
 
+def repository_state(root: str | os.PathLike) -> tuple:
+    """What a test must never change in a real repository it runs a shell in: whether the
+    repository is shallow, the exact shallow boundaries, and its config.
+
+    THE INCIDENT, 2026-09-27 (f0159ebc3e7b). A lane test ran a workflow step's own shell with
+    cwd = the real checkout, and that step does `git fetch --depth 1`, which writes
+    .git/shallow even into a repository holding its full history. The primary lost sight of
+    about 82% of its history, and `git clone --reference <primary>` began refusing.
+
+    Read from the COMMON git directory, so a guard run in a worktree sees the shallow file
+    and config it shares with the main checkout. Not a repository (a shipped box) reads as
+    one stable value, so a guard there compares equal instead of failing on git's absence.
+    """
+    common = git_run("rev-parse", "--git-common-dir", cwd=root, check=False)
+    if common.returncode != 0:
+        return ("not-a-repository", None, None)
+    common_dir = Path(common.stdout.strip())
+    if not common_dir.is_absolute():
+        common_dir = (Path(root) / common_dir).resolve()
+    shallow = common_dir / "shallow"
+    config = common_dir / "config"
+    return (git_run("rev-parse", "--is-shallow-repository", cwd=root, check=False).stdout.strip(),
+            shallow.read_bytes() if shallow.is_file() else None,
+            config.read_bytes() if config.is_file() else None)
+
+
 def init_repo(root: str | os.PathLike, *, name: str = "Fixture",
               email: str = "fixture@example.invalid") -> Path:
     """A fresh repository at `root`, contained, with signing and hooks disabled.

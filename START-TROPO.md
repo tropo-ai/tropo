@@ -77,11 +77,12 @@ example — and say:
 
 > Activate Darin using this file.
 
-That boots the agent directly and skips the concierge, no matter what else your message says. You
-can attach the file and just say "Hi" if you like; the attachment is the instruction.
+That boots the agent directly and skips the concierge. Say the sentence rather than relying on the
+attachment alone: not every AI tool treats an attached file as an instruction.
 
-The same sentence is written inside each agent's own activation file, under **§Come back
-tomorrow**, with that agent's real path filled in. You do not have to remember it from here.
+Darin's and Cal's activation files carry the same sentence under **§Come back tomorrow**, with
+their real paths filled in. An agent you create yourself has no such section, so use the sentence
+above with its name and path.
 
 ## Want to skip ahead and just make your first agent? (5 minutes)
 

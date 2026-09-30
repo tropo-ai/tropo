@@ -432,6 +432,59 @@
    "name": "literal joins the candidate set \u2014 a literal plus a colliding scan hit is AMBIGUOUS",
    "note": "The literal must not short-circuit collision detection.",
    "uid": "ii000004"
+  },
+  {
+   "expect": "vault/files/long-spec-jj000001.md",
+   "files": {
+    "vault/files/long-spec-jj000001.md": {
+     "after": "---\nbody\n",
+     "before": "---\nuid: jj000001\n",
+     "repeat": "row: a behavior row that pushes the closing fence past sixty-four kilobytes\n",
+     "times": 1000
+    }
+   },
+   "name": "a frontmatter past 64 KB resolves: identity is read to the fence, not a window (C3's test-spec was 70.8 KB)",
+   "note": "f0151743324e. File content may be {before, repeat, times, after}, meaning before + repeat * times + after, for a file too large to write out here.",
+   "uid": "jj000001"
+  },
+  {
+   "expect": "vault/files/jj000002.md",
+   "files": {
+    "vault/files/jj000002.md": {
+     "after": "---\nbody\n",
+     "before": "---\nuid: jj000002\n",
+     "repeat": "row: a behavior row that pushes the closing fence past sixty-four kilobytes\n",
+     "times": 1000
+    }
+   },
+   "name": "the bare uid file past 64 KB resolves too",
+   "uid": "jj000002"
+  },
+  {
+   "expect": null,
+   "files": {
+    "vault/files/jj000003.md": {
+     "after": "",
+     "before": "---\nuid: jj000003\n",
+     "repeat": "row: an unclosed block that ends at end of file\n",
+     "times": 2000
+    }
+   },
+   "name": "an unclosed block past 64 KB but inside the ceiling is still a fragment",
+   "uid": "jj000003"
+  },
+  {
+   "expect": "TOO_LONG",
+   "files": {
+    "vault/files/jj000004.md": {
+     "after": "---\nbody\n",
+     "before": "---\nuid: jj000004\n",
+     "repeat": "row: a block that runs past the one-mebibyte ceiling before its fence\n",
+     "times": 16000
+    }
+   },
+   "name": "a block still open at the 1 MiB ceiling is refused by name, never read as absent",
+   "uid": "jj000004"
   }
  ],
  "schema_version": 1,

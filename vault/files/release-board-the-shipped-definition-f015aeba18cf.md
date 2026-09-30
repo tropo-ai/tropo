@@ -110,10 +110,12 @@ entry; it re-reads this one.
 
 ## Verification
 
-The renderer's `load_definition()` accepts a file as the governed definition only
-when it carries `type: board-definition`, contains `release-board` in its first
-2048 bytes, resolves `name` to exactly `release-board`, and has a non-empty
-`sections:`. All four hold here.
+The renderer's `load_definition()` takes the name of the board it wants
+(`release-board` by default; `work-view` is the other shipped definition). It
+accepts a file as that governed definition only when it carries
+`type: board-definition`, contains the name in its first 2048 bytes, resolves
+`name` to exactly that name, and has a non-empty `sections:`. All four hold here
+for `release-board`.
 
 **Measured, not asserted.** The board was rendered twice to the *same* output path
 seconds apart — once with this file present, once with it moved aside so the

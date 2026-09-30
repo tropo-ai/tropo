@@ -57,6 +57,18 @@ printed. ``--check`` does all of it and writes nothing.
 The live classifier (``classify_source``/``live_census``) is also what
 ``tropo-drain-tool-telemetry.py coverage`` reads, so coverage and the codemod
 cannot disagree about what "wrapped" means.
+
+THE RECORD IS FROZEN HISTORY; THE LIVE RULE IS COVERAGE (f015b667013a, Argus A196
+ruling on T93's event 673). The manifest and baseline record what the v1.101 codemod
+did to 140 scripts, and the locked numbers pin THAT record. Once the record exists, a
+script it does not list was born after the migration: wrapped, it reads as
+``born-wrapped`` and is reported, never refused and never added to the record; not
+wrapped, it is refused, because the live rule is 0 unwrapped. The exact
+reconciliation to 140 applies to the record's rows, never to the live directory, so
+a new tool needs no registration step. The record lives beside this lib, in
+``guard_codemod_record/``, because the box ships this lib and its tests: until
+2026-09-26 it lived under ``boards/``, which does not ship, and ``--check`` refused
+in every extracted box.
 """
 from __future__ import annotations
 
@@ -69,8 +81,11 @@ from pathlib import Path
 
 ROOT_DEFAULT = Path(__file__).resolve().parents[3]          # lib -> tools -> vault -> studio
 POPULATION_GLOB = "vault/tools/*.py"
-MANIFEST_REL = Path("boards/argus/v1101/telemetry/guard-manifest.json")
-BASELINE_REL = Path("boards/argus/v1101/telemetry/baseline.json")
+#: The v1.101 migration record. It ships with this lib; nothing shipped may read an
+#: unshipped file (studio memory 1734b067). Moved from boards/argus/v1101/telemetry/.
+RECORD_DIR_REL = Path("vault/tools/lib/guard_codemod_record")
+MANIFEST_REL = RECORD_DIR_REL / "guard-manifest.json"
+BASELINE_REL = RECORD_DIR_REL / "baseline.json"
 SPEC_UID = "f015cb578f43"
 
 SYS_EXIT = "sys.exit(...)"
@@ -79,6 +94,8 @@ BARE = "bare call"
 KI = "try-keyboardinterrupt"
 MULTI = "multi-statement"
 NOGUARD = "no-guard"
+#: A census status, never a dialect: wrapped, and absent from a record that exists.
+BORN_WRAPPED = "born-wrapped"
 
 REWRITABLE = (SYS_EXIT, RAISE, BARE, KI)
 DIALECTS = REWRITABLE + (MULTI, NOGUARD)
@@ -538,18 +555,36 @@ def _baseline_members(root: Path):
 
 
 def census(root: Path, manifest_path: Path) -> dict:
-    """Live census plus each script's ORIGINAL dialect, reconciled. Raises Refused."""
+    """Live census plus each script's ORIGINAL dialect, reconciled. Raises Refused.
+
+    ``rows`` are the record's population: every script when no record exists yet (the
+    migration itself), else only the scripts the record lists. ``born`` are live
+    scripts a present record does not list, all wrapped; an unwrapped one is refused.
+    """
     prior = _load_json(manifest_path) if manifest_path.is_file() else None
     prior_rows = {}
-    if isinstance(prior, dict):
-        for row in prior.get("scripts") or []:
-            prior_rows[row.get("path")] = row
+    recorded = isinstance(prior, dict) and isinstance(prior.get("scripts"), list)
+    if recorded:
+        for row in prior["scripts"]:
+            if isinstance(row, dict):
+                prior_rows[row.get("path")] = row
     baseline = _baseline_members(root)
-    rows = []
+    rows, born = [], []
     for live in live_census(root):
         rel, name, status = live["path"], live["name"], live["status"]
         if status in ("unparseable", "anomaly"):
             raise Refused(f"{rel}: {status}: {live.get('detail')}")
+        if recorded and rel not in prior_rows and name not in NAMED_EXCEPTIONS:
+            # Born after the migration record: the live rule is coverage, not a count.
+            if status != "wrapped":
+                reason = live.get("detail") or (
+                    "no __main__ guard" if live.get("live_dialect") == NOGUARD
+                    else f"guard is {live.get('live_dialect')} with no tool_run call")
+                raise Refused(f"{rel}: not in the v1.101 record and not wrapped ({reason}); "
+                              f"a tool born after the migration must be born wrapped")
+            born.append({"path": rel, "name": name, "status": BORN_WRAPPED,
+                         "wrapped_kind": live["wrapped_kind"], "degrades": live.get("degrades")})
+            continue
         if status == "named-exception":
             # A guarded exception keeps its original dialect in the locked census.
             dialect = live["live_dialect"] if name in GUARDED_EXCEPTIONS else NOGUARD
@@ -593,7 +628,7 @@ def census(root: Path, manifest_path: Path) -> dict:
     for name in NAMED_EXCEPTIONS:
         if not any(r["name"] == name and r["status"] == "named-exception" for r in rows):
             raise Refused(f"named exception {name} is missing or has a guard")
-    return {"rows": rows, "baseline_checked": baseline is not None,
+    return {"rows": rows, "born": born, "baseline_checked": baseline is not None,
             "prior_manifest": manifest_path if prior is not None else None}
 
 
@@ -669,6 +704,14 @@ def _print_changes(plans, verb, out):
             print(f"    + {line.strip()}", file=out)
 
 
+def _print_born(born, out):
+    """Tools born after the record: reported, never refused, never recorded."""
+    print(f"born after the v1.101 record: {len(born)} (wrapped at birth; not in the record, "
+          f"which stays frozen)", file=out)
+    for r in born:
+        print(f"  BORN    {r['path']}  [{r['wrapped_kind']}]", file=out)
+
+
 def _plan_all(root: Path, rows) -> tuple:
     """(plans, refusals) for every unwrapped rewritable script. Writes nothing."""
     plans, refused = [], []
@@ -722,6 +765,7 @@ def check(root: Path, manifest_path: Path, out=sys.stdout) -> int:
     for r in rows:
         if r["status"] == "unwrapped" and r["original_dialect"] == MULTI:
             print(f"  HAND    {r['path']}  [multi-statement: wrapped by hand, never by the codemod]", file=out)
+    _print_born(state["born"], out)
     print(f"files with other than exactly one rewrite: {len(refused)}", file=out)
     manifest_state = "absent (written by --apply)"
     if manifest_path.is_file():
@@ -792,6 +836,7 @@ def apply_and_verify(root: Path, manifest_path: Path, out=sys.stdout) -> int:
         problems.append("manifest does not re-derive from the live census")
     print("AFTER", file=out)
     rw_after = _print_table(after_table, out)
+    _print_born(final["born"], out)
     print(f"files changed: {len(changed)} (planned {len(planned)}); "
           f"files with other than exactly one rewrite: 0", file=out)
     print(f"manifest written: {_rel(root, manifest_path)}", file=out)

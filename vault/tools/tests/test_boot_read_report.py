@@ -799,96 +799,68 @@ class ShippedContract(Scratch):
         self.assertEqual((studio/'tool.py').read_text(),'updated')
 
 
-class TheReportDoesNotHandTheAgentTheWholePacket(unittest.TestCase):
-    """f0159d1e5288 — found at talos-t87's own Group 5, 2026-09-19.
+class TheReportDoesNotHandTheAgentTheWholePacket(Scratch):
+    """f0159d1e5288 — found at talos-t87's own Group 5, 2026-09-19; reshaped by C4 f01591b39b87.
 
     The report is the LAST instrument a booting agent runs before its startup
     signal, and the fast path tells every agent to fold its summary and
     diagnostic "verbatim" into that signal. Its useful output is nine lines.
     Measured at that boot it was 23.4 MB: `ensure_boot_delivery`'s `recovered`
-    branch returns `packet=<the whole orient payload>` — 6,598 events and every
-    governed chunk — and the human line dumped it as one JSON blob.
+    branch returned `packet=<the whole orient payload>` and the human line dumped
+    it. The first cure trimmed the packet out of the printed line.
 
-    An agent that follows the instruction literally loses its context window at
-    Group 5, AFTER the entire boot has been paid for. That harness happened to
-    save the output to a file rather than return it, which is the only reason
-    the boot survived; a harness without that behaviour hands the agent the blob.
-
-    THE PACKET STAYS IN THE RESULT DICT. `--json` is the machine surface and
-    `test_orient_adoption` pins `'packet' in result['orient_delivery']`; the
-    finding says the fix belongs in the report, not in orient. Only what a human
-    is handed changes.
+    C4 (AC1) removes the cause: the report never builds a packet, so no delivery
+    result carries one and there is nothing to trim. The assertions this class
+    held on the retired recovery path changed as follows (named, per the spec):
+    the size measurement of a trimmed 6,598-event packet, the byte-identity of a
+    trimmed result, the pointer to the packet command inside the trimmed field,
+    and the unserialisable-packet case are gone with the trimmer; in their place,
+    every printed state is the delivery result verbatim, carries no packet, and a
+    non-delivered one names the rerun command. The negative control stays.
     """
 
-    def trim(self, delivery):
-        return br._delivery_without_payload(delivery)
+    def printed(self, delivery):
+        """The report's own printing path, with ensure_boot_delivery planted."""
+        from lib import orient_boot_current
+        with patch.object(orient_boot_current, 'ensure_boot_delivery', return_value=delivery), \
+                patch('sys.argv', ['report', '--vault-root', str(self.root), '--agent', 'talos',
+                                   '--harness', 'codex', '--generation', 'T9']), \
+                redirect_stdout(io.StringIO()) as out:
+            br.report_main(self.root)
+        lines = [line for line in out.getvalue().splitlines() if line.startswith('Orient delivery: ')]
+        self.assertEqual(len(lines), 1, out.getvalue())
+        return lines[0][len('Orient delivery: '):], out.getvalue()
 
-    def recovered(self, events=6598):
-        return {'status': 'recovered', 'recovery_attempted': True,
-                'observed_reads': False, 'use': None,
-                'request_id': 'fcc43c0c-aaaa-bbbb-cccc-ddddeeeeffff',
-                'packet': {'observations': {'request_id': 'fcc43c0c'},
-                           'events': [{'id': n, 'body': 'x' * 200}
-                                      for n in range(events)]}}
+    def test_the_trimmer_retired_with_the_recovery(self):
+        self.assertFalse(hasattr(br, '_delivery_without_payload'))
+        self.assertFalse(hasattr(br, 'ORIENT_PACKET_COMMAND'))
 
-    def test_the_printed_line_is_small_MEASURED_not_estimated(self):
-        """The criterion says "measure, do not estimate", so this measures."""
-        delivery = self.recovered()
-        inlined = len(json.dumps(delivery))
-        trimmed = len(json.dumps(self.trim(delivery)))
-        self.assertGreater(inlined, 1_000_000,
-                           'the fixture no longer reproduces a large packet, so '
-                           'a pass here would say nothing')
-        self.assertLess(trimmed, 16 * 1024,
-                        f'the delivery line is {trimmed} bytes; the criterion is '
-                        f'under 16 KB on a Studio with a full event log')
-
-    def test_every_other_field_is_BYTE_IDENTICAL(self):
-        """The cure removes a payload; it does not reword a finding."""
-        delivery = self.recovered()
-        trimmed = self.trim(delivery)
-        for key in ('status', 'recovery_attempted', 'observed_reads', 'use', 'request_id'):
-            self.assertEqual(trimmed[key], delivery[key], key)
-        self.assertEqual(set(trimmed), set(delivery),
-                         'a field was added or dropped; only the packet VALUE changes')
-
-    def test_the_line_names_the_command_that_gets_the_packet(self):
-        """Omitting without saying how to get it is a different defect.
-
-        An agent that needed the payload would be left with no route to it, and
-        the next fix would be to inline it again.
-        """
-        trimmed = self.trim(self.recovered())
-        self.assertIn('tropo-orient.py', trimmed['packet'])
-        self.assertIn('--packet', trimmed['packet'])
-        self.assertIn('--json', trimmed['packet'],
-                      'the line does not say the payload is still on the machine surface')
+    def test_every_state_prints_verbatim_and_small(self):
+        rerun = 'python3 vault/tools/tropo-orient.py --boot --as talos --generation T9 --packet --bounded'
+        for delivery in (
+                {'status': 'delivered', 'request_id': 'fcc43c0c',
+                 'recovery_attempted': False, 'observed_reads': False, 'use': None},
+                {'status': 'stale', 'moved': ['inventory_identity'], 'request_id': 'fcc43c0c', 'rerun': rerun,
+                 'recovery_attempted': False, 'observed_reads': False, 'use': None},
+                {'status': 'absent', 'reason': 'no delivery record at agents/talos/.tropo-capsule/boot-delivery/T9.json',
+                 'rerun': rerun, 'recovery_attempted': False, 'observed_reads': False, 'use': None}):
+            line, whole = self.printed(delivery)
+            self.assertEqual(json.loads(line), delivery, 'the printed line is not the result as returned')
+            self.assertNotIn('packet', json.loads(line))
+            self.assertLess(len(whole.encode()), 16 * 1024)
 
     def test_THE_NEGATIVE_CONTROL_a_failed_delivery_prints_its_diagnostic_verbatim(self):
-        """The criterion's own control. A trimmer that quietly reshaped the
-        failure case would hide the one output the fast path requires verbatim,
-        and no size assertion would notice."""
+        """The criterion's own control: the one output the fast path requires verbatim
+        must reach the line unchanged, and a failure line carries no success word."""
         reason = ('incomplete boot for talos; finish its existing activation; '
                   'never run born')
         failed = {'status': 'unavailable', 'reason': reason,
+                  'rerun': 'python3 vault/tools/tropo-orient.py --boot --as talos --generation T9 --packet --bounded',
                   'recovery_attempted': False, 'observed_reads': False, 'use': None}
-        self.assertEqual(self.trim(failed), failed,
-                         'a delivery with no packet was altered on its way to the line')
-        rendered = json.dumps(self.trim(failed))
-        self.assertIn(reason, rendered)
-        self.assertNotIn('delivered', rendered,
-                         'a failure line carries a success word')
-
-    def test_a_delivery_with_no_packet_is_passed_through_untouched(self):
-        """The `delivered` branch never carried a payload and must not grow one."""
-        delivered = {'status': 'delivered', 'request_id': 'fcc43c0c',
-                     'recovery_attempted': False, 'observed_reads': False, 'use': None}
-        self.assertEqual(self.trim(delivered), delivered)
-
-    def test_an_unserialisable_packet_is_still_omitted_and_never_raises(self):
-        """This runs at Group 5 of a boot. It may not raise, ever."""
-        trimmed = self.trim({'status': 'recovered', 'packet': {'bad': object()}})
-        self.assertIn('omitted', trimmed['packet'])
+        line, _whole = self.printed(failed)
+        self.assertEqual(json.loads(line), failed, 'a failed delivery was altered on its way to the line')
+        self.assertIn(reason, line)
+        self.assertNotIn('delivered', line, 'a failure line carries a success word')
 
 
 if __name__ == '__main__':

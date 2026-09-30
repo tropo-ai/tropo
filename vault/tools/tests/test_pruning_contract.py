@@ -266,7 +266,13 @@ class SharedPruningContractTests(unittest.TestCase):
                             cwd=ROOT,
                         )
                         self.assertEqual(cli.returncode, 1, cli.stderr)
-                        self.assertIn("valid strict UTF-8", cli.stdout)
+                        # C4 AC3 (argus-a202's ruling, evt 1726): either TOTAL refusal. The
+                        # C loader refuses the escape at the parse; the pure loader parses it
+                        # and the strict UTF-8 check refuses the field.
+                        self.assertRegex(
+                            cli.stdout,
+                            "valid strict UTF-8|invalid Unicode character escape code",
+                        )
                 finally:
                     fixture.close()
 

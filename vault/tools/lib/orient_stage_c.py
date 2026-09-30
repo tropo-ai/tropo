@@ -473,6 +473,9 @@ class StudioBodyReader:
             if governed_path._frontmatter_uid(path) != uid:
                 raise ValueError("indexed source no longer carries requested UID")
             return path
+        except governed_path.FrontmatterTooLong as exc:
+            # f0151743324e: the identity was not read, so it is unknown, never absent.
+            raise BodySourceError("GOVERNED_SOURCE_FRONTMATTER_TOO_LONG", uid, str(exc)) from exc
         except (ValueError, PruningContractError, governed_path.AmbiguousGovernedPath, governed_path.UnsafeGovernedPath) as exc:
             raise BodySourceError("GOVERNED_SOURCE_UNRESOLVED", uid, "source home cannot be resolved") from exc
 

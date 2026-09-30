@@ -829,6 +829,26 @@ def rerender_crew_brief(root):
         return _report("crew-brief", "failed", str(error)[:200])
 
 
+def cited_evidence_paths(record):
+    """The files the retire line cites by sha256: the boot baseline and the scratch receipt.
+
+    The close commits what its own line cites (Argus A198's gate, S1). Before this, the line
+    carried each file's sha and the commit left the file behind, so from any other clone the
+    successor's packet read the receipt as `unavailable`, and each successor committed its
+    predecessor's baseline by hand (A196 A195's, A197 A196's, T94 T93's, A198 A197's).
+    Only a captured, Studio-relative path is cited; anything else is skipped, never refused.
+    """
+    paths = []
+    for key in ('boot_baseline', 'scratch_receipt'):
+        ref = record.get(key)
+        if not isinstance(ref, dict) or ref.get('status') != 'captured':
+            continue
+        cited = ref.get('path')
+        if isinstance(cited, str) and cited and not Path(cited).is_absolute() and '..' not in Path(cited).parts:
+            paths.append(cited)
+    return paths
+
+
 def commit_and_push(root, paths, message):
     """Step 8. Q1: PATHSPEC ONLY, never -a, never force, push only fast-forward.
 
@@ -1041,6 +1061,16 @@ def cmd_retire(args):
                 if letter_ref else {'status': 'unavailable', 'reason': 'real retirement letter unavailable'})
         except Exception as error:
             record['boot_baseline'] = {'status': 'unavailable', 'reason': str(error)}
+        # The scratch places this agent holds at retire (f0158eb7bc6f; Argus A196, event
+        # 1512). Pure file reads only (lib/scratch_places.py, which the t46 guard also
+        # reads), so nothing outward runs before the append. Places, not state: the
+        # receipt names tropo-scratch.py for clean, on-origin and size. Operational
+        # evidence only: any failure, a full disk included, is recorded and the close lands.
+        try:
+            from lib.scratch_places import capture_receipt
+            record['scratch_receipt'] = capture_receipt(root, args.agent, gen, at=record['at'])
+        except Exception as error:
+            record['scratch_receipt'] = {'status': 'unavailable', 'reason': str(error)}
         append(path, record)
     elif letter_ref and not original.get('letter'):
         practice = root / 'agents' / args.agent / 'transfers' / (gen + '.practice.jsonl')
@@ -1116,6 +1146,7 @@ def cmd_retire(args):
              f"agents/{args.agent}/transfers/{gen}.md",
              *([str(receipts_path.relative_to(root))] if receipts_path else []),
              f"agents/{args.agent}/.tropo-capsule/memory/agent-memories.jsonl",
+             *cited_evidence_paths(record),
              str(CAPTAINS_LOG_REL), "00-crew-brief.md", "vault/events",
              str(resolve_entry(root, args.agent).relative_to(root))
              if resolve_entry(root, args.agent) else "vault/agents"],

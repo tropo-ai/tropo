@@ -15,6 +15,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -32,6 +33,25 @@ for _p in (str(TOOLS), str(TESTS)):
 from lib import suite_capture as sc  # noqa: E402
 
 RUNNER = TOOLS / "tropo-run-suites.py"
+
+#: What the module found in the environment, put back after it (f0153feaae2c).
+_INHERITED_MARKER: list = []
+
+
+def setUpModule():
+    """f0153feaae2c: a release capture runs every suite with its own
+    TROPO_SUITE_CAPTURE_ACTIVE set. Inherited here, it made every in-process capture()
+    write SKIPPED instead of measuring its subject: 15 identities red in the v1.101
+    final capture. The production guard is right; this suite never meant to inherit it.
+    S9's recursion proof needs no inherited marker either: its outer capture sets its
+    own, and the test asserts the nested build saw exactly that id."""
+    _INHERITED_MARKER.append(os.environ.pop(sc.NESTED_ENV, None))
+
+
+def tearDownModule():
+    inherited = _INHERITED_MARKER.pop() if _INHERITED_MARKER else None
+    if inherited is not None:
+        os.environ[sc.NESTED_ENV] = inherited
 
 
 class _Tmp(unittest.TestCase):
@@ -1510,8 +1530,10 @@ class S9NoRecursion(_Capture):
                          "a release-folder test build would start a full-suite capture")
 
     def test_an_outer_capture_over_a_nested_build_runs_one_sweep(self):
-        import os
         from unittest import mock
+        self.assertIsNone(os.environ.get(sc.NESTED_ENV),
+                          "premise: no capture marker inherited from outside this suite "
+                          "(f0153feaae2c); with one, the outer capture itself is skipped")
         out, work = self.tmp / "nested-out.json", self.tmp / "nested-work"
         root = make_root(self.tmp, {"test_ok.py": PASSING, "test_nested.py": NESTED_SUITE.format(
             tests=str(TESTS), tools=str(TOOLS))})

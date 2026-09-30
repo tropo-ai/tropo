@@ -10,9 +10,9 @@ status: published
 owner: argus
 priority: p0
 created: 2026-04-20
-modified: 2026-09-26
+modified: 2026-09-30
 created_by: argus-a29
-modified_by: metis-g146
+modified_by: orpheus-o42
 locked_by: argus-a31
 locked_at: 2026-04-21
 supersedes: c41a5bf0
@@ -77,6 +77,8 @@ refs:
 >
 > **v1.100.0 adds six rows at the end of the table below**, reviewed against the release's seven work items (Metis G145, at the v1.100 stamp): recovery without a snapshot, events that name their work, the list, non-author verification, one-call retirement and scoped shared-tree commits. The old release path's deletion removes capability rather than adding it; rows that describe the deleted release runner are history.
 >
+> **v1.102.0 adds ten rows at the end of the table**, one per landed member (written by Orpheus O42 in the documentation leg at the v1.102 stamp, 2026-09-30): documentation from one source, documents that say which release they were checked against, the working position, the human work view, decisions on row changes, one-gesture task close, cheaper boot, standalone boot capture, fuller recovery, and fold-after-close memory.
+
 > **v1.101.0 adds five rows**, checked against the four accepted members and the adopted working-list protocol: tool usage, durable health reporting, retained suite evidence, receipt-based release closeout and the instruction to resume from a persistent working list. The publication receipt determines when this candidate is public.
 >
 > **v1.99.0 changes how a release is built, not what a Studio does.** A release is now one folder built by `tropo-release-folder.py` from one commit, with `release-proof.json` and a packing list beside the zip; the publisher reads that folder. Rows below that describe the release runner and the one-prompt release saga (v1.90, v1.93) describe the path v1.99 replaced for building; `CHANGELOG.md` `[1.99.0]` is the current account.
@@ -125,6 +127,16 @@ refs:
 | **Carry complete suite evidence with a release** — the build captures the exact-source run once; verification and publication read the same retained evidence. | Governance | v1.101 | `[1.101.0]` Added; `vault/tools/tropo-release-folder.py` |
 | **Close release records from verified publication** — portable receipt evidence supports idempotent closeout and factual timing/confirmation metrics. | Governance | v1.101 | `[1.101.0]` Changed; `vault/tools/tropo-publish-release.py` |
 | **Take over one persistent working list** — the shared activation and recovery protocol directs each agent to its persistent list, keeping the next work and its history available across generations. | Agents / Playbooks | v1.101 | `[1.101.0]` Added; `vault/playbooks/99341618.md` |
+| **Documentation in the box and on the web from one source** — seven governed pages (home, What is Tropo, Quickstart, Create an agent, compaction recovery, the Argo crew, Glossary) ship in every box and build into tropo-ai.com/docs; a drift check and the site publish gate refuse a stale copy. The old Handbook is retired. | Documentation | v1.102 | `[1.102.0]` Added; `f015da656468` |
+| **Guides say which release they were checked against** — `verified_against_release`, `verified_at` and `verified_by` on shipped knowledge-base articles, shown beside each link on the Studio Map; the validator warns, never refuses. | Documentation / Governance | v1.102 | `[1.102.0]` Added; `f01531595fbb` |
+| **One event per working-list change, one working position everywhere** — a row change writes one work-linked event carrying the basis the agent read; one reader serves the boot packet and the on-read work page. | Work / Agents | v1.102 | `[1.102.0]` Added; `f015ead18727` |
+| **A human work view read from current records** — direction, release coverage, recent work, filters and an honest refresh time. | Work | v1.102 | `[1.102.0]` Added; `f01537d0e510` |
+| **Decisions ride their row change** — `--decision` with `--reason` on a row gesture; finished rows keep their reason; task orient shows every row that points at a record. | Work | v1.102 | `[1.102.0]` Added; `f0151830c105` |
+| **A task closes in one gesture** — `tropo-close-task.py` runs the capsule's close move and stamps its own time; `tropo-query-events.py --work <uid>` reads the events about one piece of work. | Work / Governance | v1.102 | `[1.102.0]` Added; `f0153c38450b` |
+| **Boot pays only for what it reads** — no packet rebuild behind the read report, only the inbox window's events, the faster YAML loader, and the read window opened from the kernel pointer. | Agents | v1.102 | `[1.102.0]` Changed; `f01591b39b87` |
+| **A standalone Studio's boot captures its real work** — one authority reader for capture, re-check and delivery; damaged or partial authority is still refused. | Agents | v1.102 | `[1.102.0]` Changed; `f0156e8eb805` |
+| **Recovery after compaction completes the working position** — the same position reader as boot, kept through attest, every drained message printed, decisions with their text, bounded pipeline claims. | Agents | v1.102 | `[1.102.0]` Changed; `f01507b9f314` |
+| **Each agent folds its own memory after its close** — the fast path, loop, curator and skill describe the rule; the pin cap counts every pin; the 32 KB and 15-pin bounds stay errors. | Agents | v1.102 | `[1.102.0]` Changed; `f0151ea6799c` |
 
 **What this table does not do.** It does not re-write the six v1.0 tables, whose lock and provenance stand; it does not promote any L2/L3 cell that has no shipped increment; and every row names its record, which is `CHANGELOG.md` except where the row says otherwise. A reader who wants the full account of any row opens that record. A release candidate's public status comes from its publication receipt.
 

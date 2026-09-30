@@ -5,7 +5,9 @@ uid: 3289712a
 name: task
 type: capsule-definition
 extends: core
-version: '4.9'
+version: '4.10'
+v4_10_lock_break: "v4.9 -> v4.10 bounded lock-break 2026-09-28 by talos-t99 under locked dev-spec f0153c38450b (run f0159214359b, locked by argus-a202 on Mike's word '1, yes', 2026-09-28 morning, answering A202's question on this lock-break). Declares the four fields tropo-close-task.py writes at a close, closed_at, closed_by, evidence and close_change_id, in §2's table of optional fields and in the machine-readable tool_written_close_fields list; close_change_id by A202's ruling RB1, which widens the lock-break by exactly that field. Additive: no enum, state, move, gate, rule or check changed, and every existing instance stays valid. Mike saw the side effect before the word: tasks stamped capsule_version 4.9 read as older under check-one's CAPSULE-VERSION class (fix f015f273c38c). Mint registry regenerated in the same commit."
+tool_written_close_fields: [closed_at, closed_by, evidence, close_change_id]
 lifecycle_pairing_amendment_2026_08_16: "v4.7 -> v4.8 amendment 2026-08-16 by talos-t44 under Mike-locked v1.89 dev-spec 271d28d7 (activation 7a47c089), whose committed_substrate assigns this amendment to the pairing package. Purely additive: adds the OPTIONAL lifecycle_pairing declaration (core.capsule v2.1) so this type's archived-state law is machine-readable. No enum, alias, state-machine, transition, rollup, template, or validation-rule change; every existing instance stays valid. Version bumped 2026-08-16 on Argus A150's ruling (evt_dd132e700471fc5e_00000014, verbatim: 'semantic capsule changes bump all six'), after T44 measured the effect and asked rather than deciding. For dev-spec specifically A150 held template_enforced_from_version at 1.8 in the same ruling, so v1.8+ stable-AC-ID behaviour is unchanged by the bump. Mint registry regenerated in the same commit."
 mint_mode: human
 mint_template: vault/capsules/templates/task.template.md
@@ -19,7 +21,7 @@ core_field_specializations:
     max_chars: 120
 template_enforced_from: '2026-07-13'
 template_enforced_from_note: 'ADDED 2026-07-31 per core.capsule v1.9 §Governance Rule 11 (OPTIONAL `template_enforced_from`). Value is the date THIS capsule''s §Template leg was authored, derived from the first commit introducing the ## §Template heading in this file and cross-checked against this capsule''s own changelog/amendment note. Declares the mint-time contract''s start so instances predating the scaffold are not judged against it. One-line enforcement-scope metadata; no schema/enum/state-machine/template change, so no version bump (the extraction_scope sweep precedent).'
-supersedes_version: '4.8'
+supersedes_version: '4.9'
 v4_7_companion_template_amendment: "Mike-approved typed-mint pilot, 2026-08-03. Moves the single mint/verifier scaffold to a hash-bound visible companion and declares the existing owner/title core specializations explicitly. No task lifecycle or instance migration."
 v4_6_lifecycle_compatibility_lock_break: 'v4.5 -> v4.6 bounded lock-break 2026-07-23 by talos per Mike-approved locked dev-spec de2015c1 (activation 3295c41a; approval recorded verbatim as "I approve"). Adds required legacy_default metadata to every lifecycle_machine move; close-done is the sole default for the ambiguous active-to-closed compatibility group. No enum, alias, state, transition, gate, prose machine, validator, or write-policy change.'
 v4_5_lifecycle_machine_lock_break: 'v4.4 -> v4.5 bounded lock-break 2026-07-23 by talos per Mike-approved locked dev-spec b06aa0fb (activation 1b3c6eaa; approval recorded verbatim as "Looks good. I approve"). Additive lifecycle_machine declaration only: canonical status enum/order + every existing legal prose transition, stable unique move_id command identities, distinct done/rejected/cancelled close moves, and resolution/gate/UI metadata. No enum, alias, meta_status_rollup, prose machine, validator, or write-gate change.'
@@ -27,8 +29,8 @@ v4_4_amendment_note: 'v4.3 -> v4.4 amendment 2026-07-13 by talos-t29 per Mike-lo
 tier: os
 author: tropo
 created: 2026-04-10
-modified: '2026-09-10'
-modified_by: argus-a177
+modified: '2026-09-28'
+modified_by: talos-t99
 status: locked
 locked_by: argus-a98
 locked_at: 2026-06-04
@@ -172,7 +174,7 @@ tags:
 v4_9_amendment_note: "2026-09-10, argus-a177 under locked R1 dev-spec f015bc9a82a5 and Mike’s delegated proceed authority. Declare optional target_release as a mutable planning label; no new lifecycle or approval. Existing instances, lifecycle and historical locks preserved."
 ---
 
-# task — Capsule Definition v4.9
+# task — Capsule Definition v4.10
 
 ## 1. Intent
 
@@ -230,6 +232,10 @@ Failure mode prevented: silent driver/accountable conflation in v3.0 (`owner:` d
 | `priority` | enum | `p0` / `p1` / `p2` / `p3` |
 | `due` | ISO date | Optional deadline |
 | `verification_method` | enum | `cold-boot` (default) / `manual` / `peer-review`. Used when verifier is set. |
+| `closed_at` | UTC timestamp | **v4.10, tool-written.** The instant of a close, `YYYY-MM-DDTHH:MM:SSZ`, stamped by `tropo-close-task.py` from its own clock in the same write as `status: closed`. Absent on a close made by hand. |
+| `closed_by` | string | **v4.10, tool-written.** The closing actor as given to `tropo-close-task.py`, a name the emit door resolves. Absent on a close made by hand. |
+| `evidence` | string array | **v4.10, tool-written.** The references given with `--evidence`, as typed; written as `[]` when none was given. Absent on a close made by hand. |
+| `close_change_id` | string | **v4.10, tool-written.** 12 hex characters, a digest over the task's uid, the close's instant, the resolution and `closed_by`. It is the only mark of a close the tool made, and it is the `close_change_id` of that close's one `tropo.task.closed` event (readers take the earliest). Absent on a close made by hand, and never back-filled. |
 | `relationships` | typed-edge array | Standard verbs: `has-subtasks` / `subtask-of`, `depends-on` / `blocked-by`, `attached-to`, `derived-from` / `composes-into`, `supersedes` / `superseded-by`, `references`. |
 
 ### Body shape — Standard Task Body
@@ -396,6 +402,7 @@ method. Rationale is optional; close-only fields are not scaffolded.
 
 | Version | Date | Change | Author |
 |---------|------|--------|--------|
+| 4.10 | 2026-09-28 | Bounded lock-break on Mike's word ("1, yes"): declare the tool-written close fields closed_at, closed_by, evidence and close_change_id in §2 and in `tool_written_close_fields`. Spec B f0153c38450b. | talos-t99 |
 | 4.9 | 2026-09-10 | Declare optional target_release as a mutable planning label; no new lifecycle or approval. R1 f015bc9a82a5. | argus-a177 |
 
 Prior immutable entries remain in the existing history companion.
@@ -406,5 +413,5 @@ The v3.0/v4.0/v4.0.1 amendment-block opener prose, Migration Notes v3.0 → v4.0
 
 ---
 
-*task capsule definition | LOCKED v4.9 | R1 amendment 2026-09-10 by Argus A177 | companion-template amendment 2026-08-03 by Argus A144 under Mike's typed-mint approval | history at [task.history.md](tropo-task.history.md) | UID 3289712a*
+*task capsule definition | LOCKED v4.10 | spec B lock-break 2026-09-28 by Talos T99 | R1 amendment 2026-09-10 by Argus A177 | companion-template amendment 2026-08-03 by Argus A144 under Mike's typed-mint approval | history at [task.history.md](tropo-task.history.md) | UID 3289712a*
 *"Status is the work. Position is the run. Acceptors are the agreement. Processors are the drivers. Owner is accountable. Verifier checks the work. Approver signs off on the ship."*

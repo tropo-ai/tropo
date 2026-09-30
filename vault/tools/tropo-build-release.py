@@ -236,6 +236,10 @@ release_applicability = _load_vault_lib("tropo_release_applicability", "release_
 _governed_path = _load_vault_lib("tropo_governed_path", "governed_path.py")
 is_governed_uid_shape = _governed_path.is_governed_uid_shape
 UID_HEX_PATTERN = _governed_path.UID_HEX_PATTERN
+# The one reader of a tool's docstring frontmatter, every fence shape (the AST's module
+# docstring): Step 10.0 reads .py records through it, never a second parser (argus-a203's
+# round-2 re-gate, lens A: a parser that needed the quotes alone on line 1 read 105 of 114).
+_tool_frontmatter = _load_vault_lib("tropo_python_tool_frontmatter", "python_tool_frontmatter.py")
 
 
 def _step_refusal_text(step_uid, message, harm=None):
@@ -588,6 +592,10 @@ from lib.ship_verdict import (          # noqa: E402
 # builder and the tests import this module), and is reported rather than assumed.
 SHIP_RESOLVER = None
 SHIP_CENSUS = None
+#: What each packed governed record's SOURCE states as its extraction_scope, keyed by box
+#: path and filled at the copy_file chokepoint (f0156dcd2699 What to Do 5). Read by
+#: refuse_private_records_packed at Step 10. None means the gate is not armed, as above.
+PACKED_SCOPES = None
 
 
 def init_ship_verdicts(vault_root, index_path=None, resolver=None):
@@ -598,10 +606,11 @@ def init_ship_verdicts(vault_root, index_path=None, resolver=None):
     to exist for the gate to be armed. Absent it, the resolver is built from the index
     exactly as before. An unarmed gate ships everything, which is why this seam is explicit.
     """
-    global SHIP_RESOLVER, SHIP_CENSUS
+    global SHIP_RESOLVER, SHIP_CENSUS, PACKED_SCOPES
     SHIP_RESOLVER = resolver if resolver is not None else _build_verdict_resolver(
         vault_root, index_path)
     SHIP_CENSUS = _ShipCensus()
+    PACKED_SCOPES = {}
     print(f'  Ship verdicts armed: {SHIP_RESOLVER.file_rule_count} file rules, '
           f'{SHIP_RESOLVER.folder_rule_count} folder rules')
     return SHIP_RESOLVER, SHIP_CENSUS
@@ -701,6 +710,7 @@ def copy_file(src, dst, dry_run=False, verdict_exempt=None, source_tree=None):
     if verdict_exempt:
         SHIP_CENSUS.record(SHIP_RESOLVER.generated(rel, verdict_exempt))
         SHIP_CENSUS.copied(dst, source_rel, _V_GENERATED, verdict_exempt)
+        _note_packed_scope(src, dst, source_rel)
         return _engine_copy_file(src, dst, dry_run)
 
     decision = SHIP_CENSUS.record(SHIP_RESOLVER.resolve(rel))
@@ -715,7 +725,216 @@ def copy_file(src, dst, dry_run=False, verdict_exempt=None, source_tree=None):
     if not decision.ships:
         return None
     SHIP_CENSUS.copied(dst, source_rel, decision.verdict)
+    _note_packed_scope(src, dst, source_rel)
     return _engine_copy_file(src, dst, dry_run)
+
+
+# ─── No private record packed, wherever it sits (f0156dcd2699 What to Do 5) ─────
+#
+# THE PRIMARY INSTRUMENT, READ AT THE CHOKEPOINT. The release shipped two argo-private records
+# in v1.101.0 (vault/tools/tests/fixtures/d445af8b_verify/7b921d17.md and a0521adf.md): the
+# build copies vault/tools wholesale, the index enumerates it one level deep, so a nested
+# record's own scope never withheld it, and the harness's check 6 read vault/files only. Every
+# file the box receives passes copy_file, so the scope each packed governed record states AT
+# SOURCE is read here, for every channel by construction, and Step 10 refuses on it.
+#
+# Its reader is YAML's, not check 6's line reader, on purpose: the harness is the second
+# instrument, and two instruments that share one parser share its blind spots. YAML takes every
+# spelling of the key a YAML reader takes (quoted, escaped, tagged, anchored, explicit), and
+# every occurrence, since YAML keeps the last of two; where the block is not YAML, a column-0
+# line scan still reads each scope line.
+
+_SCOPE_LINE = re.compile(r"""^(['"]?)extraction_scope\1[ \t]*:(.*)$""", re.M)
+_PRIVATE_SCOPE_WORD = re.compile(r'(?<![\w-])argo-private(?![\w-])')
+#: The files a governed record lives in: markdown, and a tool's module docstring, which is
+#: where every vault/tools/*.py keeps its frontmatter (argus-a203's round 2, R2-2: 107 shipped
+#: tools carry one, and tropo-build-candidate-box.py's said argo-private).
+_RECORD_SUFFIXES = ('.md', '.markdown', '.py')
+_YAML_MERGE = 'tag:yaml.org,2002:merge'
+_BOM = chr(0xFEFF)   # a byte-order mark, spelled out: no invisible character in this source
+
+#: The one named allowance, set only by tropo-release-folder.py for a rebuild of the exact
+#: commit it names while that commit is still the last shipped release (argus-a203's round 2,
+#: R2-1): box paths Step 10.0 names loud and lets through. Empty for every other build.
+PACKED_PRIVATE_ALLOWED = frozenset()
+PACKED_PRIVATE_ALLOWANCE = ''
+
+
+class BuildStop(SystemExit):
+    """A build refusal in the release folder's stop shape: check, file, cure, exit 1.
+
+    tropo-release-folder.py records a stop of this shape in release-stop.json, so the
+    zero-change leg names the real cause (argus-a203's round 2, R2-3). Every other caller
+    sees exit 1, as before."""
+
+    def __init__(self, check, file, cure):
+        self.check, self.file, self.cure = check, file, cure
+        print(f'check: {check}', file=sys.stderr)
+        print(f'file: {file}', file=sys.stderr)
+        print(f'cure: {cure}', file=sys.stderr)
+        super().__init__(1)
+
+
+def _fenced_block(text):
+    """A file's frontmatter block, read loosely: a byte-order mark before the opening fence and
+    blanks after either fence do not hide a record (argus-a203's round 2, R2-4). None when the
+    first line is not a fence, which is not a record. A block that opens and never closes is
+    read whole, so a private line inside a truncated record still counts."""
+    lines = text.lstrip(_BOM).split('\n')
+    if lines[0].rstrip() != '---':
+        return None
+    for end, line in enumerate(lines[1:], 1):
+        if line.rstrip() == '---':
+            return '\n'.join(lines[1:end])
+    return '\n'.join(lines[1:])
+
+
+def _tool_block(text):
+    """(a tool's frontmatter block or None, why unreadable or None), through the one reader,
+    lib/python_tool_frontmatter.tool_frontmatter (R2-2; lens A of the round-2 re-gate).
+    A byte-order mark is stripped first, as R2-4 strips it before a fence. A module docstring
+    whose first line is a fence but which yields no block opened frontmatter and never closed
+    it: that is unreadable, never "not a record", as a truncated markdown block is read whole."""
+    text = text.lstrip(_BOM)
+    block = _tool_frontmatter.tool_frontmatter(text)
+    if block is not None:
+        return block, None
+    doc = _tool_frontmatter.module_docstring(text)
+    if doc is not None and doc.lstrip().split('\n', 1)[0].rstrip() == '---':
+        return None, 'frontmatter opens in the module docstring and never closes'
+    return None, None
+
+
+def _mapping_scopes(node):
+    """Every extraction_scope a YAML mapping states, each occurrence, merge keys followed
+    (`<<: *a` carrying a scope; argus-a203's round 2, R2-6)."""
+    scopes = []
+    for key, value in node.value:
+        if isinstance(key, yaml.ScalarNode) and key.tag == _YAML_MERGE:
+            for part in (value.value if isinstance(value, yaml.SequenceNode) else [value]):
+                if isinstance(part, yaml.MappingNode):
+                    scopes += _mapping_scopes(part)
+        elif isinstance(key, yaml.ScalarNode) and key.value == 'extraction_scope':
+            scopes.append(value.value if isinstance(value, yaml.ScalarNode)
+                          else yaml.serialize(value).strip())
+    return scopes
+
+
+def source_extraction_scopes(path):
+    """(scopes, why_unreadable) for the file at `path`, as its own frontmatter states them.
+
+    ([], None) for a file with no frontmatter: it is not a governed record. A markdown block
+    still open at the fenced reader's ceiling is unreadable. A tool's frontmatter is read from
+    its module docstring."""
+    path = Path(path)
+    if path.suffix.lower() == '.py':
+        try:
+            block, unreadable = _tool_block(path.read_text(encoding='utf-8', errors='replace'))
+        except OSError as exc:
+            return [], f'cannot be read ({exc.__class__.__name__})'
+        if block is None:
+            return [], unreadable
+    else:
+        try:
+            block = _governed_path.frontmatter_text(path)
+        except _governed_path.FrontmatterTooLong:
+            return [], "frontmatter still open at the reader's ceiling"
+        if block is None:
+            try:
+                with open(path, 'rb') as handle:
+                    raw = handle.read(_governed_path.FRONTMATTER_CEILING)
+            except OSError as exc:
+                return [], f'cannot be read ({exc.__class__.__name__})'
+            block = _fenced_block(raw.decode('utf-8', errors='replace'))
+            if block is None:
+                return [], None
+    try:
+        document = yaml.compose(block)
+    except yaml.YAMLError:
+        document = None
+    if isinstance(document, yaml.MappingNode):
+        return _mapping_scopes(document), None
+    return [match.group(2).strip() for match in _SCOPE_LINE.finditer(block)], None
+
+
+def _note_packed_scope(src, dst, source_rel):
+    """Record what a packed governed record states about itself, read at its source.
+
+    Judged by the file the source RESOLVES to as well as its own name: a symlink named
+    anything, pointing at a private record, packs that record's bytes (argus-a203's round 2,
+    R2-5)."""
+    if PACKED_SCOPES is None:
+        return
+    real = os.path.realpath(src)
+    if real.lower().endswith(_RECORD_SUFFIXES):
+        judged = real
+    elif str(src).lower().endswith(_RECORD_SUFFIXES):
+        judged = str(src)
+    else:
+        return
+    scopes, unreadable = source_extraction_scopes(judged)
+    if scopes or unreadable:
+        PACKED_SCOPES[str(dst)] = (source_rel, scopes, unreadable)
+
+
+def refuse_private_records_packed(build_dir):
+    """Refuse the build when any packed governed record is argo-private at source.
+
+    `argo-private` anywhere in the box refuses by name: the irreversible harm is private
+    content published to a public repository (deb77758). A governed record whose scope cannot
+    be read refuses too, because it may be private. `argo-reference` outside vault/files warns
+    with each name and ships: that label marks reference use, not private content (argus-a203's
+    ruling on f0156dcd2699). A record a later step removed from the box does not ship and is
+    not counted, except in a dry run, which removes nothing and reports what it would pack."""
+    print('Step 10.0 — No private record packed anywhere (each scope read at source):')
+    if PACKED_SCOPES is None:
+        print('  ⚠ NOT RUN: the ship-verdict gate is not armed, so no copy was recorded and '
+              'no source scope was read. The box harness check 6 sweep is this box\'s only '
+              'private-scope instrument.')
+        return
+    private, unreadable, reference, allowed, examined = [], [], [], [], 0
+    box = os.path.realpath(build_dir)
+    for dst, (source_rel, scopes, why) in sorted(PACKED_SCOPES.items()):
+        # Real paths on both sides: /tmp and /private/tmp are one directory on macOS, and a
+        # textual relpath would call a copy into this box "outside" it (R2-7).
+        rel = os.path.relpath(os.path.realpath(dst), box).replace(os.sep, '/')
+        if rel.startswith('..'):
+            unreadable.append(f'{dst} (source {source_rel}): recorded outside {build_dir}, '
+                              f'so this step cannot judge it')
+            continue
+        if not (DRY_RUN or os.path.exists(dst)):
+            continue
+        examined += 1
+        hit = next((scope for scope in scopes if _PRIVATE_SCOPE_WORD.search(scope)), None)
+        if hit is not None and rel in PACKED_PRIVATE_ALLOWED:
+            allowed.append(rel)
+        elif hit is not None:
+            private.append(f'{rel} (source {source_rel}: extraction_scope {hit})')
+        elif why:
+            unreadable.append(f'{rel} (source {source_rel}: {why})')
+        elif 'argo-reference' in scopes and not re.fullmatch(r'vault/files/[^/]+', rel):
+            reference.append(rel)
+    for rel in reference:
+        print(f'  ⚠ argo-reference outside vault/files, shipping as reference use: {rel}')
+    for rel in allowed:
+        print(f'  ⚠ ALLOWED BY NAME, argo-private and packed: {rel} — {PACKED_PRIVATE_ALLOWANCE}')
+    for rel in sorted(PACKED_PRIVATE_ALLOWED - set(allowed)):
+        print(f'  ⚠ the named allowance lists {rel}, and this build did not pack it as argo-private')
+    if private or unreadable:
+        print(f'  ✗ Build REFUSED — {len(private)} argo-private and {len(unreadable)} '
+              f'unreadable governed record(s) would be packed:')
+        for line in private + unreadable:
+            print(f'    - {line}')
+        print('  Cure: stop shipping it at the source. A test fixture is never a copy of a real '
+              'private record; replace it with a synthetic one, or move it out of the shipped tree.')
+        # refusal: priced/outward-publication-and-egress — a private record packed into the box is published to a public repository with the release, and once downloaded it cannot be recalled
+        raise BuildStop('no-private-record-packed', (private + unreadable)[0].split(' (')[0],
+                        'stop shipping it at the source: replace a copied private record with a '
+                        'synthetic one, or move it out of the shipped tree; a mislabelled record '
+                        'gets the scope that says what ships')
+    print(f'  ✓ no argo-private record packed ({examined} governed record(s) read at source, '
+          f'{len(reference)} argo-reference outside vault/files'
+          + (f', {len(allowed)} allowed by name' if allowed else '') + ')')
 
 
 def verify_shadow_substitutions(build_dir, resolver=None):
@@ -2349,7 +2568,11 @@ _VENDOR_MANIFEST_FRONTMATTER_RE = re.compile(r"^---\n(.*?)\n---", re.DOTALL)
 # from the vendor-ref manifest by this 8-only literal, so customer-mode then
 # failed it as a defect instead of recognizing it as a legitimate unshipped ref.
 _VENDOR_MANIFEST_UID_RE = re.compile(r'^(?:%s)$' % UID_HEX_PATTERN)
-_VENDOR_MANIFEST_IDENTITY_FIELDS = frozenset({'tropo_agent_id', 'registry_uid'})
+# The identity fields the walker skips are lib/identifier_fields.py IDENTIFIER_FIELDS, the ONE set the
+# validator's check_uid_cross_references imports too. This file kept its own frozenset "mirroring" the
+# validator's until they drifted (close_change_id was in neither) and the candidate's packaged self-test
+# went red; a mirror of a set is a second set.
+from lib.identifier_fields import IDENTIFIER_FIELDS  # noqa: E402
 _VENDOR_MANIFEST_EXCLUDE_TOP = {'node_modules', '.git', 'archive', 'recycle', 'releases'}
 
 
@@ -2402,7 +2625,7 @@ def _vendor_manifest_walk_for_uids(node, hits, at_root=False):
     if isinstance(node, dict):
         for key, value in node.items():
             key_str = str(key) if key is not None else ''
-            if key_str in _VENDOR_MANIFEST_IDENTITY_FIELDS:
+            if key_str in IDENTIFIER_FIELDS:
                 continue
             if key_str == 'uid' and at_root:
                 continue
@@ -3089,7 +3312,31 @@ def step_10b_assert_shipped_tests_collect(build_dir):
     return True
 
 
+#: Step 10's replacements, in the order they apply. A module constant, text unchanged, so a test
+#: can import it (f015da656468 B4): the docs publish boundary refuses every one of these
+#: patterns in a docs source (tropo-app/lib/docs-refusals.json), because a body the box would
+#: rewrite and the site would not is two texts, and AC8 asserts every pattern here is there.
+STEP10_REPLACEMENTS = [
+    (re.compile(r'the argo dogfood', re.I), 'the development dogfood'),
+    (re.compile(r'argo dogfood', re.I), 'development dogfood'),
+    (re.compile(r'the argo studio', re.I), 'the Studio'),
+    (re.compile(r'argo studio', re.I), 'the Studio'),
+    # Metis's cold walk (verdict 62a22664): a recipient has no `argo-os/`
+    # directory, so prose naming it as THIS FOLDER points a newcomer at a
+    # path that does not exist in the artifact they are holding. Scoped to
+    # that reader-addressing phrase deliberately — `argo-os/vault/...` in a
+    # capsule's canonical_source examples describes a SOURCE address the
+    # manifest really uses, and rewriting it would corrupt documentation to
+    # fix a greeting.
+    (re.compile(r'\(this folder, `argo-os/`\)', re.I), '(this folder)'),
+]
+
+
 def step_10_sanitize_argo_identity(build_dir):
+    # Before anything is rewritten: the release build and the candidate box (emit_box) both
+    # run this step after every copy channel, so both refuse a packed private record here
+    # without a second call site to keep in step (f0156dcd2699 What to Do 5).
+    refuse_private_records_packed(build_dir)
     print('Step 10 — Sanitize Argo Studio Identity')
     # Validate the copied companion declarations BEFORE any sanitation. Re-pinning
     # after a write must never bless corruption that was already in the source.
@@ -3111,20 +3358,7 @@ def step_10_sanitize_argo_identity(build_dir):
     # no-ops by its own hygiene. Self-application is the one file whose
     # sanitation corrupts the sanitiser.
     _self_exempt = ('tropo-build-release.py',)
-    replacements = [
-        (re.compile(r'the argo dogfood', re.I), 'the development dogfood'),
-        (re.compile(r'argo dogfood', re.I), 'development dogfood'),
-        (re.compile(r'the argo studio', re.I), 'the Studio'),
-        (re.compile(r'argo studio', re.I), 'the Studio'),
-        # Metis's cold walk (verdict 62a22664): a recipient has no `argo-os/`
-        # directory, so prose naming it as THIS FOLDER points a newcomer at a
-        # path that does not exist in the artifact they are holding. Scoped to
-        # that reader-addressing phrase deliberately — `argo-os/vault/...` in a
-        # capsule's canonical_source examples describes a SOURCE address the
-        # manifest really uses, and rewriting it would corrupt documentation to
-        # fix a greeting.
-        (re.compile(r'\(this folder, `argo-os/`\)', re.I), '(this folder)'),
-    ]
+    replacements = STEP10_REPLACEMENTS
     sanitized = 0
     for root, _, files in os.walk(build_dir):
         for f in files:
@@ -3143,6 +3377,7 @@ def step_10_sanitize_argo_identity(build_dir):
                 sanitized += 1
 
     stripped_scope = 0
+    two_scope_keys = []
     for root, _, files in os.walk(build_dir):
         for f in files:
             if not f.endswith('.md'):
@@ -3166,6 +3401,15 @@ def step_10_sanitize_argo_identity(build_dir):
                 document = yaml.compose(head)
             except yaml.YAMLError:
                 continue
+            # TWO SCOPE KEYS REFUSE (f0156dcd2699 What to Do 8). The index keeps the FIRST key
+            # and YAML the LAST, so `ship` then `argo-reference` is selected as ship, and this
+            # strip would then erase the second line and hand the harness a record that reads
+            # ship. The strip cannot tell which key its author meant, so it names the file.
+            if isinstance(document, yaml.MappingNode) and sum(
+                    1 for key, _value in document.value
+                    if isinstance(key, yaml.ScalarNode) and key.value == 'extraction_scope') > 1:
+                two_scope_keys.append(os.path.relpath(path, build_dir).replace(os.sep, '/'))
+                continue
             scope_offsets = {
                 key.start_mark.index for key, value in document.value
                 if isinstance(key, yaml.ScalarNode) and key.value == 'extraction_scope'
@@ -3181,6 +3425,15 @@ def step_10_sanitize_argo_identity(build_dir):
             if cleaned != head:
                 path.write_bytes((cleaned + rest).encode('utf-8'))
                 stripped_scope += 1
+    if two_scope_keys:
+        print(f'  ✗ Build REFUSED — {len(two_scope_keys)} frontmatter block(s) state '
+              f'extraction_scope more than once; the strip will not choose between them:')
+        for rel in sorted(two_scope_keys):
+            print(f'    - {rel}')
+        print('  Cure: keep one extraction_scope line in each block, the one its author means.')
+        # refusal: priced/outward-publication-and-egress — the index ships the first key while YAML reads the last, and the strip would erase the second, so a record its author re-scoped to reference use is published as if it were ship
+        raise BuildStop('one-extraction-scope-key', sorted(two_scope_keys)[0],
+                        'keep one extraction_scope line in each block, the one its author means')
     if stripped_scope:
         print(f'  Build-metadata frontmatter stripped from {stripped_scope} file(s)')
 

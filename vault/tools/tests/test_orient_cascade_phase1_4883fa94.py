@@ -47,11 +47,29 @@ tool = _load_tool()
 #: Class-level reuse keeps the suite honest AND affordable.
 _LIVE = {}
 
+#: The viewer every live answer here is scoped to. Since f0151830c105 AC8 (argus-a202's
+#: ruling 1749) the one-hop roster and the keyword hits drop what --as may not see, so a test
+#: that compares them with an unfiltered enumeration first asserts that this viewer sees all
+#: of it, archive included (sees_all). A viewer without the archive segment loses every
+#: archived node, and the comparison would then prove nothing about the roster.
+VIEWER = "7c017d1f"
+
 
 def _live_answer():
     if "answer" not in _LIVE:
-        _LIVE["answer"] = tool.orient("b1e7a2c3", 12, "7c017d1f")
+        _LIVE["answer"] = tool.orient("b1e7a2c3", 12, VIEWER)
     return _LIVE["answer"]
+
+
+def sees_all(testcase, uids):
+    """Premise: VIEWER may see every uid in `uids`."""
+    wanted = tuple(sorted(set(uids)))
+    result = tool.vp.ViewerProjection.from_repo_root(ROOT).filter_visible_uids(
+        wanted, tool.vp.Viewer(principal_uid=VIEWER))
+    testcase.assertTrue(result.ok, f"fixture premise: {VIEWER}'s visibility resolves")
+    missing = sorted(set(wanted) - set(result.value))
+    testcase.assertEqual(missing, [], f"fixture premise: viewer {VIEWER} sees the whole "
+                                      "roster, archive included")
 
 
 def _cli(*argv):
@@ -122,6 +140,7 @@ class OneHopRosterTests(unittest.TestCase):
                 parents and any(p in member_of for p in parents)
             ):
                 expected.add(uid)
+        sees_all(self, expected)
         self.assertEqual(emitted, expected)
         self.assertEqual(answer["one_hop"]["total"], len(expected))
 
@@ -253,6 +272,8 @@ class ReproductionTests(unittest.TestCase):
 
     def test_archived_one_hop_projects_rank_below_active(self):
         answer = _live_answer()
+        sees_all(self, {row["uid"] for row in tool._one_hop_roster("b1e7a2c3")["nodes"]
+                        if row["archived"]})
         projects = [r for r in answer["one_hop"]["nodes"]
                     if r["type"] == "project" and r["governed_rank"]]
         active = [r["governed_rank"] for r in projects if not r["archived"]]

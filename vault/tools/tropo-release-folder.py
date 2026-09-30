@@ -246,6 +246,56 @@ def resolve_last_shipped_plan(repo: str | Path, ref: str = "HEAD") -> dict:
     return resolve_plan(repo, best[1], ref)
 
 
+#: THE ONE NAMED ALLOWANCE (argus-a203's round 2 on f0156dcd2699, R2-1). v1.101.0 shipped two
+#: argo-private test fixtures, and Mike ruled "not a huge issue. just stop forward shipping": no
+#: history rewrite. So a zero-change rebuild of v1.101.0, which runs today's builder on that
+#: commit, must still reproduce what shipped, while Step 10.0 refuses the same records in any
+#: other build. Exactly these two paths, at exactly this commit, only while it is still the
+#: last shipped release: the allowance expires by itself when a newer release ships, and
+#: every run that meets it says so.
+#: The third path is not private content: tropo-build-candidate-box.py shipped in v1.101.0
+#: labelled argo-private in its docstring frontmatter, a mislabel corrected since (R2-2). Once
+#: Step 10.0 read tools' frontmatter, the zero-change rebuild of that commit refused on it
+#: (measured by talos-t99 at 9db9c8099: stops 1, check no-private-record-packed, that file).
+SHIPPED_PRIVATE_ALLOWANCE = {
+    "release_commit": "ac488d4f16cac5f9d00a400860c47a03ecbc6be0",
+    "version": "1.101.0",
+    "paths": ("vault/tools/tests/fixtures/d445af8b_verify/7b921d17.md",
+              "vault/tools/tests/fixtures/d445af8b_verify/a0521adf.md",
+              "vault/tools/tropo-build-candidate-box.py"),
+    "why": ("v1.101.0 shipped these labelled argo-private: two test fixtures that were private, "
+            "and one tool that was mislabelled (f0156dcd2699); the zero-change rebuild "
+            "reproduces what shipped, and history is not rewritten"),
+}
+
+
+def shipped_private_allowance(repo: str | Path, commit: str,
+                              allowance: dict = SHIPPED_PRIVATE_ALLOWANCE) -> tuple:
+    """`(paths, reason)` Step 10.0 may let through for a build of `commit`: the allowance's
+    paths when `commit` is exactly its release commit AND that commit is still the last
+    shipped release; otherwise no paths. A build of that commit prints which, every run."""
+    if commit != allowance["release_commit"]:
+        return frozenset(), ""
+    try:
+        last = resolve_last_shipped_plan(repo)
+    except SystemExit as exc:   # a Stop: nothing shipped can be resolved at HEAD
+        print(f"named allowance NOT APPLIED: the last shipped release could not be resolved "
+              f"({getattr(exc, 'cure', exc)})")
+        return frozenset(), ""
+    if last.get("release_commit") != allowance["release_commit"]:
+        print(f"named allowance EXPIRED: v{last.get('release_version')} "
+              f"({str(last.get('release_commit'))[:9]}) is the last shipped release, so "
+              f"v{allowance['version']}'s {len(allowance['paths'])} private paths are refused "
+              f"like any other")
+        return frozenset(), ""
+    print(f"named allowance APPLIED to this rebuild of v{allowance['version']} at "
+          f"{allowance['release_commit'][:9]}, the last shipped release: "
+          + ", ".join(allowance["paths"]))
+    return frozenset(allowance["paths"]), (
+        f"allowed by name for v{allowance['version']} at {allowance['release_commit'][:9]} "
+        f"while it is the last shipped release: {allowance['why']}")
+
+
 def load_builder_for_export(export: Path, resolver=None):
     """The RUNNING tool's build functions, pointed at the export.
 
@@ -555,6 +605,9 @@ def assemble(repo: str | Path, commit: str, work: Path, box_name: str = "box") -
 
     commit_date = git(repo, "show", "-s", "--format=%cI", commit).strip()[:10]
     builder = load_builder_for_export(export, resolver=verdict_resolver)
+    # The one named allowance Step 10.0 may honour, for this commit only (R2-1).
+    builder.PACKED_PRIVATE_ALLOWED, builder.PACKED_PRIVATE_ALLOWANCE = shipped_private_allowance(
+        repo, commit)
     # The version the box's derived strings are stamped with comes from the commit's own
     # version.md, never the plan: one source of truth, which step 3 then checks against
     # the plan. Stamping from it is a transform of that source, not a version this program
@@ -1326,6 +1379,7 @@ def main(argv=None) -> int:
     # mismatch in this program's own scratch path. Cured here rather than in the
     # renderer: the fixture is what was wrong.
     work = Path(tempfile.mkdtemp(prefix=f"tropo-release-{version}-")).resolve()
+    prepared = False   # step 4 prepares the folder; a stop before it prepares it instead
     try:
         built = assemble(repo, commit, work, box_name=f"tropo-os-v{version}")
         check_box_carries_no_build_telemetry(built["box"])   # before anything is sealed
@@ -1336,6 +1390,7 @@ def main(argv=None) -> int:
                                      built["ledger"], built["blobs"])
         content_sha256 = digest_rows(built["box"], rows)
         prepare_folder(folder)
+        prepared = True
         zip_path = folder / f"tropo-os-v{version}.zip"
         zip_sha256 = write_zip(built["box"], rows, zip_path, blob_modes(repo, commit))
         packing_list = folder / "packing-list.jsonl"
@@ -1360,12 +1415,24 @@ def main(argv=None) -> int:
         }
         (folder / "release-proof.json").write_text(
             json.dumps(proof, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    except Stop as stop:
-        if folder.is_dir():
-            (folder / "release-proof.json").unlink(missing_ok=True)
-            (folder / "release-stop.json").write_text(json.dumps(
-                {"check": stop.check, "file": stop.file, "cure": stop.cure},
-                indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    except SystemExit as stop:
+        # A stop in this program's shape (check, file, cure), its own or the builder's
+        # BuildStop, is recorded, whichever step raised it: Step 10.0 refuses inside the
+        # assembly, before step 4 makes the folder, and a stop printed but never written left
+        # the zero-change leg saying "the run died before step 6" (argus-a203's round 2,
+        # R2-3). Before step 4 the folder is prepared here as step 4 would prepare it
+        # (release_folder() has already proved it absent or ours, and preparing removes only
+        # this program's earlier outputs), so it holds this run's one outcome; after step 4,
+        # this run's zip and packing list stay beside the stop, as they always have. Any
+        # other exit passes through untouched.
+        if not all(hasattr(stop, key) for key in ("check", "file", "cure")):
+            raise
+        if not prepared:
+            prepare_folder(folder)
+        (folder / "release-proof.json").unlink(missing_ok=True)
+        (folder / "release-stop.json").write_text(json.dumps(
+            {"check": stop.check, "file": stop.file, "cure": stop.cure},
+            indent=2, sort_keys=True) + "\n", encoding="utf-8")
         print("stops: 1")
         raise
     finally:

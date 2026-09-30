@@ -62,11 +62,16 @@ class FeedArtifactTests(unittest.TestCase):
 
     def test_feed_carries_the_complete_roster(self):
         answer = _answer()
+        # Since f0151830c105 AC8 (ruling 1749) the roster is complete FOR THE VIEWER; this
+        # viewer sees the whole neighbourhood, so "complete" still means every node.
+        unfiltered = {row["uid"] for row in tool._one_hop_roster(TASK)["nodes"]}
+        self.assertEqual({row["uid"] for row in answer["one_hop"]["nodes"]}, unfiltered,
+                         "fixture premise: viewer 7c017d1f sees the whole roster")
         feed = tool.render_librarian_feed(answer, 400_000)
         for row in answer["one_hop"]["nodes"]:
             self.assertIn(row["uid"], feed,
                           f"roster node {row['uid']} missing from the feed")
-        self.assertIn("one-hop roster is COMPLETE", feed)
+        self.assertIn("one-hop roster is COMPLETE for this viewer", feed)
 
     def test_bodies_included_in_ranked_order_and_labeled(self):
         answer = _answer()

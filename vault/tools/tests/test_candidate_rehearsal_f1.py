@@ -53,9 +53,11 @@ from unittest import mock
 
 STUDIO_ROOT = Path(__file__).resolve().parents[3]
 TOOLS = STUDIO_ROOT / "vault" / "tools"
-if str(TOOLS) not in sys.path:
-    sys.path.insert(0, str(TOOLS))
+for _p in (str(TOOLS), str(TOOLS / "tests")):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
+import git_env  # noqa: E402  (the repository guard for workflow step shells, f0159ebc3e7b)
 from lib import candidate_agent_adapter as ada  # noqa: E402
 
 MODULE_PATH = Path(ada.__file__).resolve()
@@ -5744,6 +5746,19 @@ class TriggerContract(unittest.TestCase):
         self.assertEqual(len(hits), 1, "exactly one lane step asks the trigger")
         return hits[0], steps, doc
 
+    def _guarded_step_shell(self, argv: list, env: dict) -> subprocess.CompletedProcess:
+        """A workflow step's shell in the real checkout, guarded as test_f1_step14a's `_bash_e`
+        is (f0159ebc3e7b): the repository's shallow state and .git/config are the same after
+        it as before, checked in a `finally` so a timeout after the damage still fails."""
+        before = git_env.repository_state(STUDIO_ROOT)
+        try:
+            return subprocess.run(argv, cwd=STUDIO_ROOT, env=env, capture_output=True,
+                                  text=True, timeout=180)
+        finally:
+            self.assertEqual(git_env.repository_state(STUDIO_ROOT), before,
+                             "f0159ebc3e7b: a workflow step's shell changed the real repository's "
+                             "shallow state or .git/config")
+
     def test_the_candidate_lane_asks_the_trigger_without_inventing_a_run_or_enabling_a_host(self):
         """§6: the unplanned lane says UNCLASSIFIED, never invents a run, never
         enables the host, records ACTION REQUIRED rather than failing or
@@ -5784,7 +5799,10 @@ class TriggerContract(unittest.TestCase):
             root = Path(tmp)
             (root / "candidate").mkdir()
             summary = root / "summary.md"
-            env = dict(os.environ, RUNNER_TEMP=str(root), GITHUB_STEP_SUMMARY=str(summary))
+            # GIT_* dropped so the step's git, if it ever gains any, operates on the repository
+            # the guard reads (f0159ebc3e7b); the tool-log telemetry pair is carried.
+            env = git_env.child_env_keeping_telemetry(strip=("GIT_",))
+            env.update(RUNNER_TEMP=str(root), GITHUB_STEP_SUMMARY=str(summary))
             for digest, want_exit in ((self.DIGEST, 0), ("not-a-digest", self.cr.EXIT_REFUSED)):
                 with self.subTest(digest=digest):
                     summary.write_text("")
@@ -5792,9 +5810,8 @@ class TriggerContract(unittest.TestCase):
                     # tree fold sits beside it and must never be the one the report names.
                     (root / "candidate" / "CANDIDATE-BOX-MANIFEST.json").write_text(
                         json.dumps({"archive_sha256": digest, "package_sha256": "t" * 64}))
-                    proc = subprocess.run(
-                        ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", step["run"]],
-                        cwd=STUDIO_ROOT, env=env, capture_output=True, text=True, timeout=180)
+                    proc = self._guarded_step_shell(
+                        ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", step["run"]], env)
                     self.assertEqual(proc.returncode, want_exit, proc.stdout + proc.stderr)
                     report = json.loads((root / "candidate-rehearsal" / "report.json").read_text())
                     if want_exit == 0:
@@ -5813,9 +5830,8 @@ class TriggerContract(unittest.TestCase):
                 shutil.rmtree(root / "candidate-rehearsal")
                 (root / "candidate" / "CANDIDATE-BOX-MANIFEST.json").write_text(
                     json.dumps({"package_sha256": self.DIGEST}))
-                proc = subprocess.run(
-                    ["bash", "--noprofile", "--norc", "-e", "-c", step["run"]],
-                    cwd=STUDIO_ROOT, env=env, capture_output=True, text=True, timeout=180)
+                proc = self._guarded_step_shell(
+                    ["bash", "--noprofile", "--norc", "-e", "-c", step["run"]], env)
                 self.assertEqual(proc.returncode, self.cr.EXIT_REFUSED, proc.stdout + proc.stderr)
                 self.assertIn("binds no sealed archive identity", proc.stderr)
                 self.assertFalse((root / "candidate-rehearsal" / "report.json").exists())

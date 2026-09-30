@@ -8,8 +8,8 @@ supersedes_version: '1.4'
 tier: os
 author: argus
 created: 2026-04-20
-modified: "2026-09-10"
-modified_by: "argus-a177"
+modified: "2026-09-27"
+modified_by: "orpheus-o40"
 created_by: argus-a28
 status: retired
 retired_at: 2026-05-29
@@ -91,6 +91,7 @@ Parallels session-agent.capsule's 8-slot convention. Legacy synonym acceptance p
 | `invocation_examples` | object array | Sample `{input, expected_success}` pairs for cold-boot verification and Librarian routing. |
 | `trigger_description` | string | **v1.3 — required under `capsule_version: "1.3"` opt-in.** Hand-authored agent-facing prose answering "when does an agent reach for this skill?" Distinct from `purpose:` (≤160 chars, what-it-does) and `description:` (≤400 chars, registry-display): `trigger_description:` answers the *when*. Min 50 chars; max 600 chars. The Tropo Skill Catalog (v1.15 ship at `.tropo/skill-catalog.md`) emits this verbatim. |
 | `capsule_version` | string | **v1.3 opt-in marker.** Values: `"1.3"`. When absent, instance treated as MIGRATION-PENDING pre-v1.3 (Check 17 does NOT fire). |
+| `verified_against_release` / `verified_at` / `verified_by` | see kb-article | **Defined once in the kb-article capsule `4cb20382`, section 2 (dev-spec `f01531595fbb`, v1.102); not restated here.** Shipped skills are typed `how-to` although this capsule is retired, so the documentation release currency check reads the same three fields and the same age window on them. Pointer added by orpheus-o40, 2026-09-27, at Argus A200's ruling; this capsule's status is unchanged. |
 
 ### Required Body Sections (3 intents with synonyms)
 

@@ -1,0 +1,64 @@
+{
+ "measured_at": "2026-09-25T02:28:08+00:00",
+ "measured_by": "argus-a194",
+ "commit": "341203943e85541c1b0914c59e6745f419bf4f14",
+ "population": "vault/tools/*.py (top-level scripts)",
+ "population_size": 140,
+ "guard_dialects": {
+  "bare call": 13,
+  "multi-statement": 4,
+  "no-guard": 3,
+  "raise SystemExit(...)": 33,
+  "sys.exit(...)": 85,
+  "try-keyboardinterrupt": 2
+ },
+ "guard_dialect_members": {
+  "bare call": [
+   "vault/tools/2e5c81d3.py",
+   "vault/tools/81e168d6.py",
+   "vault/tools/e337f1dd.py",
+   "vault/tools/tropo-backfill-styles.py",
+   "vault/tools/tropo-export.py",
+   "vault/tools/tropo-generate-update-manifest.py",
+   "vault/tools/tropo-import-walker.py",
+   "vault/tools/tropo-register-kernel.py",
+   "vault/tools/tropo-register-template.py",
+   "vault/tools/tropo-rehydrate.py",
+   "vault/tools/tropo-scan-import-state.py",
+   "vault/tools/tropo-sweep-stale-roots.py",
+   "vault/tools/tropo-vault-search.py"
+  ],
+  "multi-statement": [
+   "vault/tools/tropo-build-release.py",
+   "vault/tools/tropo-office-styles.py",
+   "vault/tools/tropo-rebuild-index.py",
+   "vault/tools/tropo-validate-capability-membership.py"
+  ],
+  "no-guard": [
+   "vault/tools/loop_metering_gateway.py",
+   "vault/tools/test_enum_check.py",
+   "vault/tools/tropo-distiller-model-edge.py"
+  ],
+  "try-keyboardinterrupt": [
+   "vault/tools/tropo-preflight.py",
+   "vault/tools/tropo-smoke.py"
+  ]
+ },
+ "wrapped_by_tool_run": 0,
+ "tool_run_lib_exists": false,
+ "telemetry_store": {
+  "path": ".tropo-studio/telemetry/shards (gitignored, per host)",
+  "sealed_files": 274,
+  "records": 274,
+  "outcomes_allowed_by_registry": [
+   "refused",
+   "failed"
+  ],
+  "origin_field_present": false
+ },
+ "registry_sha256": "9e89686ec3347e2bcac1058ee04ba2f2a6479167d185e03faf50b6b1f06758b0",
+ "suite_runner_isolates_telemetry": false,
+ "notes": [
+  "Talos T90's census (event evt_ccf55e8a79d5023d_00000583) is the reviewed reference: 85 sys.exit / 33 raise SystemExit / 13 bare main / 2 KI wrapper / 3 no guard / 4 multi-statement; this file is A194's independent AST re-count at the commit above, and any difference is a finding to reconcile, not to average."
+ ]
+}

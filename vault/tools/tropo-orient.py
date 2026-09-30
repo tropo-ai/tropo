@@ -1377,14 +1377,37 @@ def _is_archived(uid: str, rec: dict, current: Mapping) -> bool:
     return uid not in current or str(rec.get("state") or "").strip().lower() == "archived"
 
 
-def _one_hop_roster(task_uid: str, governed_ranks: Optional[Mapping] = None) -> dict:
-    """Every node one structural hop from the task — complete, never truncated.
+def _viewer_visible(projection, viewer):
+    """Item 9's one adapter (lib/orient_context.visible_adapter) over this answer's own
+    projection and viewer, imported where it is used, as _rows_pointing_block does."""
+    from lib import orient_context
+    return orient_context.visible_adapter(projection, viewer)
+
+
+def _visible_only(rows: list, visible) -> list:
+    """The rows whose uid the viewer may see (f0151830c105 AC8, argus-a202's ruling 1749).
+
+    `visible` is item 9's adapter over the answer's own projection and viewer, or None for
+    a caller that passes no viewer. A hidden node is DROPPED and not counted: a count would
+    make the number of hidden siblings observable, which viewer_projection forbids and lock
+    note 8 accepted for the rows block only. A viewer the adapter cannot resolve sees none."""
+    if visible is None or not rows:
+        return rows
+    seen = visible({row["uid"] for row in rows})
+    return [] if seen is None else [row for row in rows if row["uid"] in set(seen)]
+
+
+def _one_hop_roster(task_uid: str, governed_ranks: Optional[Mapping] = None, *,
+                    visible=None) -> dict:
+    """Every node one structural hop from the task — complete for this viewer, never truncated.
 
     The circle's membership budget cuts in (seed-distance, UID) order, so a
     high-UID live sibling can lose its seat to a low-UID archived shell before
     the ranker ever sees either (the 2026-08-12 miss, a73cef23 F1-corrected).
     This roster is the floor under that cut: names are ~80 bytes each, so the
-    complete 1-hop truth is always affordable and always shown.
+    complete 1-hop truth is always affordable and always shown. `visible`: see
+    _visible_only; the text answer passes its viewer's, so a node the viewer may not
+    see is never named here (f0151830c105 AC8).
     """
 
     records = _all_records()
@@ -1421,9 +1444,9 @@ def _one_hop_roster(task_uid: str, governed_ranks: Optional[Mapping] = None) -> 
             add(uid, "child")
         elif parents and any(p in member_of for p in parents):
             add(uid, "sibling")
-    ordered = sorted(
+    ordered = _visible_only(sorted(
         rows.values(), key=lambda r: (r["modified"], r["uid"]), reverse=True
-    )
+    ), visible)
     return {"nodes": ordered, "total": len(ordered)}
 
 
@@ -1460,14 +1483,15 @@ def _query_terms(task_rec: dict, extra: tuple) -> tuple:
 
 
 def _keyword_hits(task_uid: str, extra_terms: tuple,
-                  governed_ranks: Optional[Mapping] = None) -> dict:
+                  governed_ranks: Optional[Mapping] = None, *, visible=None) -> dict:
     """Tier-0 keyword recall over the current + archive index rows.
 
     The 2026-08-12 control (a73cef23 F2): a plain grep over the index found the
     complete live series the circle missed, in sub-second time, for $0. This is
     that grep made structural — always run, never model-dependent. Hits are
     UNRANKED next to the circle: match provenance travels with each hit so the
-    reader (or a later Tier-1 triage) judges relevance from evidence.
+    reader (or a later Tier-1 triage) judges relevance from evidence. `visible`: see
+    _visible_only; hits are filtered before the cap and the count (f0151830c105 AC8).
     """
 
     records = _all_records()
@@ -1500,6 +1524,7 @@ def _keyword_hits(task_uid: str, extra_terms: tuple,
             "terms_matched": matched,
             "governed_rank": ranks.get(uid),
         })
+    hits = _visible_only(hits, visible)
     hits.sort(key=lambda h: (h["modified"], h["uid"]), reverse=True)
     hits.sort(key=lambda h: len(h["terms_matched"]), reverse=True)
     return {"terms": list(terms), "hits": hits[:_KEYWORD_JSON_CAP],
@@ -1568,6 +1593,59 @@ def visibility_report(
         # UID keys are the identity. Names are display-only fields beside them.
         "principals": principals,
     }
+
+
+#: What the text path's rows block is read from, said with it (dev-spec f0151830c105 AC8).
+ROWS_POINTING_BASIS = "working lists on this clone, as --as may see them"
+
+
+def _index_uids() -> Optional[tuple]:
+    """Every uid the index's entries table holds, read as assemble_packet reads its
+    candidates; None without a readable index, and then every uid the viewer's projection
+    omits counts as hidden rather than unindexed."""
+    try:
+        with sqlite3.connect(f"file:{INDEX_SQLITE}?mode=ro", uri=True) as conn:
+            return tuple(row[0] for row in conn.execute("SELECT uid FROM entries"))
+    except sqlite3.Error:
+        return None
+
+
+def _rows_pointing_block(task_uid: str, projection, viewer) -> dict:
+    """Every working-list row pointing at the anchor (f0151830c105 item 9), through the
+    packet's one visible adapter over THIS answer's projection and viewer: the rest of
+    the answer is scoped to --as, and an unscoped block would be the only part of it to
+    show another agent's rows, record facts and basis tokens."""
+    from lib import list_rows, orient_context
+    block = list_rows.rows_pointing_at(ROOT, task_uid,
+                                       visible=orient_context.visible_adapter(projection, viewer),
+                                       indexed=_index_uids())
+    return {**block, "basis": ROWS_POINTING_BASIS}
+
+
+def _rows_pointing_lines(block: dict) -> list:
+    lines = ["", f"  WORKING-LIST ROWS POINTING HERE — {block.get('basis') or ROWS_POINTING_BASIS}"]
+    outcome = block.get("outcome")
+    if outcome == "none":
+        lines.append("  none: no unfinished row on a working list you may see points here")
+    elif outcome == "unavailable":
+        lines.append(f"  unavailable: {block.get('reason')}")
+    for row in block.get("rows") or []:
+        lines.append(f"  - {row.get('owner')} · list {row.get('list')} · row {row.get('item_id')}:"
+                     f" {row.get('item_text') or ''}")
+        if row.get("item_why"):
+            lines.append(f"      why: {row['item_why']}")
+        provenance = row.get("provenance") or {}
+        decision = provenance.get("decision") or {}
+        lines.append(f"      basis: {row.get('basis_state')}"
+                     + (f" · decided: {decision.get('call')} ({decision.get('made_by')})" if decision else ""))
+    if block.get("omitted"):
+        lines.append(f"  {block['omitted']} more not shown (cap)")
+    if block.get("withheld"):
+        lines.append(f"  {block['withheld']} row(s) on lists you may not see: withheld")
+    if block.get("unindexed"):
+        lines.append(f"  {block['unindexed']} row(s) on lists this index has not caught up with: "
+                     f"withheld; {block.get('reason')}")
+    return lines
 
 
 def orient(task_uid: str, k: int, principal: str,
@@ -1671,12 +1749,16 @@ def orient(task_uid: str, k: int, principal: str,
                   "method": "entries_fts" if question is not None else "explicit-uid",
               },
               "items": items,
+              "rows_pointing_at": _rows_pointing_block(task_uid, projection, viewer),
               "ranked_total": len(ranked_items),
               "k": k,
               "draw_budget": draw,
-              "one_hop": _one_hop_roster(task_uid, governed_ranks),
-              "keyword_recall": _keyword_hits(task_uid, extra_terms,
-                                              governed_ranks),
+              # Scoped to --as like `items` (f0151830c105 AC8, ruling 1749): hidden nodes
+              # are dropped uncounted. `visibility` below stays unscoped, by design.
+              "one_hop": _one_hop_roster(task_uid, governed_ranks,
+                                         visible=_viewer_visible(projection, viewer)),
+              "keyword_recall": _keyword_hits(task_uid, extra_terms, governed_ranks,
+                                              visible=_viewer_visible(projection, viewer)),
               "reference_observations": observations,
               "visibility": visibility_report(
                   records=records, projection=projection
@@ -1973,7 +2055,7 @@ def render_librarian_feed(answer: dict, body_budget: int) -> str:
             parts.append(f"  - {uid}: {why}\n")
     else:
         parts.append("excluded: none\n")
-    parts.append("\nThe evidence section's one-hop roster is COMPLETE; the "
+    parts.append("\nThe evidence section's one-hop roster is COMPLETE for this viewer; the "
                  "bodies above are a budgeted selection. Cite accordingly.\n")
     return "".join(parts)
 
@@ -2023,10 +2105,11 @@ def render_text(answer: dict) -> str:
     one_hop = answer.get("one_hop") or {}
     if one_hop.get("nodes"):
         lines.append(
-            f"  ONE HOP FROM THIS — all {one_hop['total']} nodes, complete and"
+            f"  ONE HOP FROM THIS — all {one_hop['total']} nodes, complete for this viewer and"
         )
         lines.append("  newest first, with governed rank disclosed when drawn.")
-        lines.append("  The ranked picture above is a selection; this is the whole neighbourhood.")
+        lines.append("  The ranked picture above is a selection; this is the whole neighbourhood"
+                     " this viewer may see.")
         lines.append("")
         for row in one_hop["nodes"]:
             arch = "  [archived]" if row["archived"] else ""
@@ -2042,6 +2125,9 @@ def render_text(answer: dict) -> str:
                 f" · {row['status'] or '?'} · {when}{ranked}{catalog}{arch}"
             )
             lines.append(f"      {row['title']}")
+        lines.append("")
+    if answer.get("rows_pointing_at"):
+        lines.extend(_rows_pointing_lines(answer["rows_pointing_at"]))
         lines.append("")
     recall = answer.get("keyword_recall") or {}
     if recall.get("terms"):

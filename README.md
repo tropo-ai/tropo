@@ -34,9 +34,9 @@ Agents are files, so returning to one is a file you attach — not a session you
 
 Open your Studio folder in your AI tool, start a new chat, attach that agent's activation file
 (`agents/darin/darin-activation.md`, for example) and say *"Activate Darin using this file."* That
-boots that agent directly, skipping the concierge, whatever else your message says. Each agent's
-activation file carries the same sentence under **§Come back tomorrow**, with its own path already
-filled in.
+boots that agent directly, skipping the concierge. Darin's and Cal's activation files carry the same
+sentence under **§Come back tomorrow**; for an agent you create yourself, use the same sentence with
+its name and path.
 
 ## What You'll Get
 

@@ -9,15 +9,24 @@ Proves the One Home migration (ADR-045) didn't break:
 
 "Test-done" = the whole chain EXECUTES, not "the validator passes."
 Exit 0 = PASS, Exit 1 = FAIL.
+
+The three adversarial checks (4, 5, 6) plant into a THROWAWAY Studio (plant_studio) and run the
+validator copied into it, never into the real tree (f015467d0a8f): a run killed mid-plant (a suite
+runner's SIGKILL skips every finally) once left each plant behind in the tree every agent validates.
+
+Usage: python3 tests/test_capability_chain_smoke.py [--only <check>]   (one of CHECK_NAMES)
 """
 from __future__ import annotations
+import argparse
 import importlib.util
 import json
+import os
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -251,8 +260,66 @@ def check_chain_path_refs() -> list[str]:
 # Check 4: No-two-homes gate adversarial isolation (AC6 — A112/A113 gauntlet)
 # ---------------------------------------------------------------------------
 
-VALIDATE = TOOLS / "tropo-validate.py"
 TROPO_SCRIPTS = ROOT / ".tropo" / "scripts"
+
+
+# ---------------------------------------------------------------------------
+# The throwaway Studio the adversarial plants go into (f015467d0a8f)
+# ---------------------------------------------------------------------------
+
+#: Where each plant would sit in the REAL tree. No run may ever leave one there: a killed run once
+#: did, three times (vault/tools, vault/files, .tropo/scripts), and every agent's validator then
+#: reported a fake finding, and a booting Talos lost its work inventory to the fake dev-spec.
+REAL_PLANT_PATHS = {
+    "two-homes": TROPO_SCRIPTS / "tropo-mint-id.py",
+    "mint-id": TOOLS / "_test_mint_id_bypass_fixture.py",
+    "coupling": VAULT / "files" / "feed0001.md",
+}
+
+
+@contextmanager
+def plant_studio():
+    """A disposable Studio for one adversarial plant.
+
+    It holds a copy of vault/tools (every tool and its lib, so the validator is the real one),
+    .tropo/scripts, an empty vault/files and an empty index. The copied validator resolves its root
+    from its own location (vault/tools/../..), so it validates THIS Studio and never the real one.
+    A run killed mid-plant leaves its plant here, under the temp directory, never in the tree every
+    agent validates. TROPO_SMOKE_TMP names the parent directory, so a caller that kills a run can
+    find and remove what it left.
+    """
+    base = Path(tempfile.mkdtemp(prefix="capability-smoke-plants-", dir=os.environ.get("TROPO_SMOKE_TMP") or None))
+    try:
+        studio = base / "studio"
+        tools = studio / "vault" / "tools"
+        tools.mkdir(parents=True)
+        (studio / "vault" / "files").mkdir()
+        for tool in TOOLS.glob("*.py"):
+            shutil.copy2(tool, tools / tool.name)
+        shutil.copytree(TOOLS / "lib", tools / "lib", ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copytree(TROPO_SCRIPTS, studio / ".tropo" / "scripts", symlinks=True,
+                        ignore=shutil.ignore_patterns("__pycache__"))
+        # An empty index: without one the validator stops at "this Studio has no index yet".
+        # The three gates read files on disk, not the index, as the real-tree runs always did.
+        (studio / "vault" / "00-index.jsonl").write_text("", encoding="utf-8")
+        yield studio
+    finally:
+        shutil.rmtree(base, ignore_errors=True)
+
+
+def _run_validator(studio: Path) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [sys.executable, str(studio / "vault" / "tools" / "tropo-validate.py"), "--no-emit"],
+        capture_output=True, text=True, cwd=str(studio),
+    )
+
+
+def _real_tree_untouched(name: str, existed_before: bool) -> list[str]:
+    """The guard on the guard: the check's plant must never have reached the real tree."""
+    path = REAL_PLANT_PATHS[name]
+    if not existed_before and path.exists():
+        return [f"{name}: a plant escaped into the real tree at {path.relative_to(ROOT)}"]
+    return []
 
 
 def check_no_two_homes_gate() -> list[str]:
@@ -260,29 +327,38 @@ def check_no_two_homes_gate() -> list[str]:
 
     Per A112/A113 binding: the enforcement mechanism (not a side effect) must
     catch the dup. Tests BOTH the UID-frontmatter path and the tropo-name path.
+    Planted in a throwaway Studio (plant_studio), never the real .tropo/scripts.
     """
+    existed = REAL_PLANT_PATHS["two-homes"].exists()
+    with plant_studio() as studio:
+        failures = _two_homes_in(studio)
+    return failures + _real_tree_untouched("two-homes", existed)
+
+
+def _two_homes_in(studio: Path) -> list[str]:
     failures = []
     # Pick a canonical vault/tools/ tropo- script to duplicate
-    victim = TOOLS / "tropo-mint-id.py"
-    planted = TROPO_SCRIPTS / "tropo-mint-id.py"
+    victim = studio / "vault" / "tools" / "tropo-mint-id.py"
+    planted = studio / ".tropo" / "scripts" / "tropo-mint-id.py"
+    validate = studio / "vault" / "tools" / "tropo-validate.py"
     if not victim.exists():
         failures.append("no-two-homes adversarial: tropo-mint-id.py not found in vault/tools/")
         return failures
-    if not VALIDATE.exists():
+    if not validate.exists():
         failures.append("no-two-homes adversarial: tropo-validate.py not found")
         return failures
 
-    import shutil
     # Never clobber a real file. This plant path used to be free; metis-g103
     # landed a tracked tropo-mint-id.py at exactly it on 2026-08-06, after
     # which copy2 overwrote a real governed tool and the unlink() below
     # DELETED it — silently, on every census run. If the path is occupied that
     # is itself the two-home violation this check exists to catch, so report
-    # it and refuse rather than destroying the evidence.
+    # it and refuse rather than destroying the evidence. (The throwaway's
+    # .tropo/scripts is a copy of the real one, so an occupant here is real.)
     if planted.exists():
         failures.append(
             "no-two-homes adversarial: cannot plant — a real file already "
-            f"occupies {planted.relative_to(ROOT)}. That IS a two-home "
+            f"occupies {planted.relative_to(studio)}. That IS a two-home "
             "duplicate of vault/tools/tropo-mint-id.py and needs resolving; "
             "this check refuses to overwrite or delete it."
         )
@@ -290,10 +366,7 @@ def check_no_two_homes_gate() -> list[str]:
 
     shutil.copy2(victim, planted)
     try:
-        result = subprocess.run(
-            [sys.executable, str(VALIDATE), "--no-emit"],
-            capture_output=True, text=True, cwd=str(ROOT),
-        )
+        result = _run_validator(studio)
         combined = result.stdout + result.stderr
         if "[ERROR] Two-home script:" not in combined:
             failures.append(
@@ -305,10 +378,7 @@ def check_no_two_homes_gate() -> list[str]:
             planted.unlink()
 
     # Verify clean after removal
-    result = subprocess.run(
-        [sys.executable, str(VALIDATE), "--no-emit"],
-        capture_output=True, text=True, cwd=str(ROOT),
-    )
+    result = _run_validator(studio)
     combined = result.stdout + result.stderr
     if "zero two-home duplicates" not in combined:
         failures.append(
@@ -327,13 +397,21 @@ def check_mint_id_chokepoint_gate() -> list[str]:
     """Plant a raw secrets.token_hex(4) UID-shaped bypass in vault/tools/, assert the
     chokepoint check reports it; remove the plant, assert clean. Per AC5 (796d9330,
     non-negotiable): "the gate is real only if it fires" — proven by running, not asserted.
+    Planted in a throwaway Studio (plant_studio), never the real vault/tools.
     """
+    existed = REAL_PLANT_PATHS["mint-id"].exists()
+    with plant_studio() as studio:
+        failures = _mint_id_in(studio)
+    return failures + _real_tree_untouched("mint-id", existed)
+
+
+def _mint_id_in(studio: Path) -> list[str]:
     failures = []
-    if not VALIDATE.exists():
+    if not (studio / "vault" / "tools" / "tropo-validate.py").exists():
         failures.append("mint-id-chokepoint adversarial: tropo-validate.py not found")
         return failures
 
-    fixture = TOOLS / "_test_mint_id_bypass_fixture.py"
+    fixture = studio / "vault" / "tools" / "_test_mint_id_bypass_fixture.py"
     fixture_body = (
         '"""Test fixture for check_mint_id_chokepoint (796d9330) — planted UID bypass.\n'
         'Deleted immediately after the adversarial test runs; should never survive on disk.\n"""\n'
@@ -343,10 +421,7 @@ def check_mint_id_chokepoint_gate() -> list[str]:
     )
     fixture.write_text(fixture_body, encoding="utf-8")
     try:
-        result = subprocess.run(
-            [sys.executable, str(VALIDATE), "--no-emit"],
-            capture_output=True, text=True, cwd=str(ROOT),
-        )
+        result = _run_validator(studio)
         combined = result.stdout + result.stderr
         # The FIXTURE'S OWN NAME, not the generic phrase. Three standing
         # bypasses in the tree already emit "bypasses the tropo-mint-id.py
@@ -367,10 +442,7 @@ def check_mint_id_chokepoint_gate() -> list[str]:
     # the plant. Coupling it to a global zero made it fail for standing debt it
     # does not own and cannot fix, which is how a real gate ends up ignored.
     # The standing bypasses are reported below rather than absorbed.
-    result = subprocess.run(
-        [sys.executable, str(VALIDATE), "--no-emit"],
-        capture_output=True, text=True, cwd=str(ROOT),
-    )
+    result = _run_validator(studio)
     combined = result.stdout + result.stderr
     if fixture.name in combined:
         failures.append(
@@ -398,9 +470,6 @@ def check_mint_id_chokepoint_gate() -> list[str]:
 # Check 6: Pipeline-Activation Coupling Gate adversarial isolation (8f15f08d AC-1)
 # ---------------------------------------------------------------------------
 
-FILES_DIR = VAULT / "files"
-
-
 def check_dev_spec_activation_coupling_gate() -> list[str]:
     """Plant a dev-spec at status:locked with NO correlated activation; assert the
     Pipeline-Activation Coupling Gate (8f15f08d) WARNs on it; remove the plant; assert
@@ -413,17 +482,28 @@ def check_dev_spec_activation_coupling_gate() -> list[str]:
     check_dev_spec_activation_coupling docstring); the ratchet-toggle (WARN vs ERROR)
     behavior itself is covered deterministically in
     test_dev_spec_activation_coupling.py against an isolated fixture vault.
+
+    Planted in a throwaway Studio (plant_studio), never the real vault/files: the real-tree plant
+    declared owner: talos, so a killed run's leftover cost a booting Talos his work inventory.
     """
+    existed = REAL_PLANT_PATHS["coupling"].exists()
+    with plant_studio() as studio:
+        failures = _coupling_in(studio)
+    return failures + _real_tree_untouched("coupling", existed)
+
+
+def _coupling_in(studio: Path) -> list[str]:
     failures = []
-    if not VALIDATE.exists():
+    files_dir = studio / "vault" / "files"
+    if not (studio / "vault" / "tools" / "tropo-validate.py").exists():
         failures.append("dev-spec-activation-coupling adversarial: tropo-validate.py not found")
         return failures
-    if not FILES_DIR.exists():
+    if not files_dir.exists():
         failures.append("dev-spec-activation-coupling adversarial: vault/files/ not found")
         return failures
 
     plant_uid = "feed0001"
-    plant_path = FILES_DIR / f"{plant_uid}.md"
+    plant_path = files_dir / f"{plant_uid}.md"
     if plant_path.exists():
         failures.append(f"dev-spec-activation-coupling adversarial: plant path {plant_path} already exists — refusing to overwrite")
         return failures
@@ -457,10 +537,7 @@ def check_dev_spec_activation_coupling_gate() -> list[str]:
     )
     plant_path.write_text(plant_body, encoding="utf-8")
     try:
-        result = subprocess.run(
-            [sys.executable, str(VALIDATE), "--no-emit"],
-            capture_output=True, text=True, cwd=str(ROOT),
-        )
+        result = _run_validator(studio)
         combined = result.stdout + result.stderr
         if f"dev-spec {plant_uid}" not in combined or "NO correlated type:activation" not in combined:
             failures.append(
@@ -472,10 +549,7 @@ def check_dev_spec_activation_coupling_gate() -> list[str]:
             plant_path.unlink()
 
     # Verify the plant's specific finding is gone after removal.
-    result = subprocess.run(
-        [sys.executable, str(VALIDATE), "--no-emit"],
-        capture_output=True, text=True, cwd=str(ROOT),
-    )
+    result = _run_validator(studio)
     combined = result.stdout + result.stderr
     if f"dev-spec {plant_uid}" in combined:
         failures.append(
@@ -490,64 +564,44 @@ def check_dev_spec_activation_coupling_gate() -> list[str]:
 # Main
 # ---------------------------------------------------------------------------
 
-def main() -> int:
+#: (name, label, check, pass line), in run order. --only runs one by name (the kill test in
+#: test_smoke_plants_throwaway_f015467d0a8f.py runs the three plant checks one at a time).
+CHECKS = (
+    ("rebuild-index", "rebuild-index: running chain + asserting vault/<type> coverage...",
+     check_rebuild_index, "rebuild-index RB_EXIT=0 on throwaway studio; live seal unchanged"),
+    ("event-emitter", "event_emitter: loading tropo-emit-event.py...",
+     check_event_emitter, "event_emitter loads tropo-emit-event.py; emit() is callable"),
+    ("chain-refs", "tool chain path refs: checking build-release + archive for dead UID paths...",
+     check_chain_path_refs, "no dead UID-only tool paths in build-release or archive"),
+    ("two-homes", "no-two-homes gate: adversarial isolation (plant tropo- dup → ERROR → remove → PASS)...",
+     check_no_two_homes_gate, "no-two-homes gate ERRORs on planted tropo- dup; PASSes on removal"),
+    ("mint-id", "mint-id chokepoint gate: adversarial isolation (796d9330; plant raw token_hex(4) → WARN → remove → PASS)...",
+     check_mint_id_chokepoint_gate, "mint-id-chokepoint gate flags a planted token_hex(4) bypass; PASSes on removal"),
+    ("coupling", "dev-spec activation-coupling gate: adversarial isolation (8f15f08d; plant off-pipeline dev-spec → WARN → remove → gone)...",
+     check_dev_spec_activation_coupling_gate, "coupling gate flags a planted off-pipeline dev-spec; finding clears on removal"),
+)
+CHECK_NAMES = tuple(c[0] for c in CHECKS)
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description="Capability chain smoke test")
+    parser.add_argument("--only", choices=CHECK_NAMES, help="run one check by name")
+    args = parser.parse_args(argv)
     all_passed = True
 
     print("=== Capability Chain Smoke Test (ADR-045 One Home) ===\n")
 
-    print("[1/6] rebuild-index: running chain + asserting vault/<type> coverage...")
-    rebuild_fails = check_rebuild_index()
-    if rebuild_fails:
-        for f in rebuild_fails:
-            print(f"  FAIL: {f}")
-        all_passed = False
-    else:
-        print("  PASS — rebuild-index RB_EXIT=0 on throwaway studio; live seal unchanged")
-
-    print("\n[2/6] event_emitter: loading tropo-emit-event.py...")
-    emit_fails = check_event_emitter()
-    if emit_fails:
-        for f in emit_fails:
-            print(f"  FAIL: {f}")
-        all_passed = False
-    else:
-        print("  PASS — event_emitter loads tropo-emit-event.py; emit() is callable")
-
-    print("\n[3/6] tool chain path refs: checking build-release + archive for dead UID paths...")
-    ref_fails = check_chain_path_refs()
-    if ref_fails:
-        for f in ref_fails:
-            print(f"  FAIL: {f}")
-        all_passed = False
-    else:
-        print("  PASS — no dead UID-only tool paths in build-release or archive")
-
-    print("\n[4/6] no-two-homes gate: adversarial isolation (plant tropo- dup → ERROR → remove → PASS)...")
-    nth_fails = check_no_two_homes_gate()
-    if nth_fails:
-        for f in nth_fails:
-            print(f"  FAIL: {f}")
-        all_passed = False
-    else:
-        print("  PASS — no-two-homes gate ERRORs on planted tropo- dup; PASSes on removal")
-
-    print("\n[5/6] mint-id chokepoint gate: adversarial isolation (796d9330; plant raw token_hex(4) → WARN → remove → PASS)...")
-    mic_fails = check_mint_id_chokepoint_gate()
-    if mic_fails:
-        for f in mic_fails:
-            print(f"  FAIL: {f}")
-        all_passed = False
-    else:
-        print("  PASS — mint-id-chokepoint gate flags a planted token_hex(4) bypass; PASSes on removal")
-
-    print("\n[6/6] dev-spec activation-coupling gate: adversarial isolation (8f15f08d; plant off-pipeline dev-spec → WARN → remove → gone)...")
-    dsac_fails = check_dev_spec_activation_coupling_gate()
-    if dsac_fails:
-        for f in dsac_fails:
-            print(f"  FAIL: {f}")
-        all_passed = False
-    else:
-        print("  PASS — coupling gate flags a planted off-pipeline dev-spec; finding clears on removal")
+    for i, (name, label, check, pass_line) in enumerate(CHECKS, 1):
+        if args.only and name != args.only:
+            continue
+        print(f"{'' if i == 1 or args.only else chr(10)}[{i}/{len(CHECKS)}] {label}", flush=True)
+        fails = check()
+        if fails:
+            for f in fails:
+                print(f"  FAIL: {f}")
+            all_passed = False
+        else:
+            print(f"  PASS — {pass_line}")
 
     print()
     if all_passed:

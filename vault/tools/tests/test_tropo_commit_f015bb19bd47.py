@@ -22,6 +22,9 @@ WHAT TURNS EACH TEST RED (a negative test must change verdict when its mechanism
         git itself then refuses the pathspec at commit time, AFTER new files were marked,
         and the call reports failed instead of refusing before touching anything.)
   test_a_refused_commit_takes_back_its_marks -> drop _unmark() from the failure branch.
+  LandedDeletions (P1 f01510831290, argus-a202 item 1): a typo matching a long-deleted path
+        -> give the relaxation to every caller again; a deletion on another branch -> read
+        the deletion from --all instead of HEAD; the flagged positive -> drop the NOTE.
   test_a_named_directory_with_nothing_to_commit_does_not_sink_the_call -> hand _run_commit
         the paths as named instead of the planned files. (This was the shipped first
         version: the retirement close committed nothing. metis-g145 found it by running
@@ -278,6 +281,76 @@ class WhatItRefuses(unittest.TestCase):
         r = Repo(self)
         r.write('mine.txt', 'mine v2\n')
         self.assertEqual(sc.REFUSED, sc.commit_paths(r.root, ['mine.txt'], '  ').status)
+
+
+class LandedDeletions(unittest.TestCase):
+    """A recycle's printed commit step, run a second time, names a source whose deletion has
+    already landed. It asks for the relaxation by name (`--landed-deletion`); every other
+    caller keeps the typo guard exactly as it was (P1 f01510831290, argus-a202 item 1)."""
+
+    def _delete_and_land(self, r, rel='mine.txt'):
+        (r.root / rel).unlink()
+        r.git('commit', '-q', '-m', f'delete {rel}', '--', rel)
+        return r.git('rev-parse', '--short', 'HEAD').stdout.strip()
+
+    def test_a_landed_deletion_named_with_the_flag_is_reported_not_refused(self):
+        r = Repo(self)
+        sha = self._delete_and_land(r)
+        r.write('new.txt', 'new\n')
+        done = sc.commit_paths(r.root, ['mine.txt', 'new.txt'], 'the printed step, again',
+                               landed_deletions=['mine.txt'])
+        self.assertEqual(sc.COMMITTED, done.status, done.detail)
+        self.assertEqual({'new.txt'}, r.files_in())
+        self.assertIn(f'already landed (deleted in {sha}): mine.txt', done.notes)
+        again = sc.commit_paths(r.root, ['mine.txt'], 'and once more', landed_deletions=['mine.txt'])
+        self.assertEqual(sc.NOTHING, again.status, again.detail)
+        self.assertIn(f'already landed (deleted in {sha}): mine.txt', again.notes)
+        cp = TheCommand._run(self, r.root, '-m', 'by the command', '--landed-deletion', 'mine.txt',
+                             '--', 'mine.txt')
+        self.assertEqual(0, cp.returncode, cp.stdout + cp.stderr)
+        self.assertIn(f'NOTE: already landed (deleted in {sha}): mine.txt', cp.stdout)
+
+    def test_a_typo_matching_a_long_deleted_path_refuses_without_the_flag(self):
+        """The default is main's, byte for byte: a deletion somewhere in history does not
+        turn a typo into a partial commit with a note."""
+        r = Repo(self)
+        self._delete_and_land(r)
+        r.write('keep.txt', 'keep v2\n')
+        r.git('commit', '-q', '-am', 'later work')
+        r.write('new.txt', 'new\n')
+        head = r.head()
+        done = sc.commit_paths(r.root, ['new.txt', 'mine.txt'], 'a typo that was a file once')
+        self.assertEqual(sc.REFUSED, done.status, done.detail)
+        self.assertIn('mine.txt', done.detail)
+        self.assertEqual(head, r.head())
+        self.assertIn('new.txt', r.untracked(), 'a refused call marked a file')
+        cp = TheCommand._run(self, r.root, '-m', 'typo', '--', 'new.txt', 'mine.txt')
+        self.assertEqual(10, cp.returncode, cp.stdout + cp.stderr)
+        self.assertEqual(head, r.head())
+
+    def test_a_deletion_on_another_branch_is_not_a_landed_deletion(self):
+        """Only HEAD's history counts: a path deleted on some other ref never landed here."""
+        r = Repo(self)
+        main = r.git('rev-parse', '--abbrev-ref', 'HEAD').stdout.strip()
+        r.git('checkout', '-q', '-b', 'side')
+        r.write('side.txt', 'only on side\n')
+        r.git('add', '--', 'side.txt')
+        r.git('commit', '-q', '-m', 'side adds')
+        self._delete_and_land(r, 'side.txt')
+        r.git('checkout', '-q', main)
+        head = r.head()
+        done = sc.commit_paths(r.root, ['side.txt'], 'never here', landed_deletions=['side.txt'])
+        self.assertEqual(sc.REFUSED, done.status, done.detail)
+        self.assertIn('side.txt', done.detail)
+        self.assertEqual(head, r.head())
+
+    def test_a_landed_deletion_must_also_be_named(self):
+        r = Repo(self)
+        self._delete_and_land(r)
+        r.write('new.txt', 'new\n')
+        done = sc.commit_paths(r.root, ['new.txt'], 'flag without the path', landed_deletions=['mine.txt'])
+        self.assertEqual(sc.REFUSED, done.status, done.detail)
+        self.assertIn('must also be named', done.detail)
 
 
 class Contention(unittest.TestCase):

@@ -105,6 +105,15 @@ class GovernedFilenameVectorTests(unittest.TestCase):
                     f"{name} does not carry {case['uid']} as an anchored suffix")
 
 
+def _content(value) -> str:
+    """A vector's file content: a string, or {before, repeat, times, after} for a file too
+    large to write out in the vector file (f0151743324e). Expanded the same way in
+    tropo-app/tests/governed-path-vectors.ts."""
+    if isinstance(value, str):
+        return value
+    return value["before"] + value["repeat"] * value["times"] + value["after"]
+
+
 class _Studio:
     """A throwaway Studio root. The live Vault is never touched."""
 
@@ -114,7 +123,7 @@ class _Studio:
         for rel, content in files.items():
             path = self.root / rel
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(content, encoding="utf-8")
+            path.write_text(_content(content), encoding="utf-8")
 
     def close(self) -> None:
         self._tmp.cleanup()
@@ -328,6 +337,12 @@ class ResolveVectorTests(unittest.TestCase):
                         "one silently is how the wrong body gets indexed")):
                         gp.resolve_governed_path(case["uid"], studio.root, **kwargs)
                     continue
+                if case["expect"] == "TOO_LONG":
+                    with self.assertRaises(gp.FrontmatterTooLong, msg=(
+                        "an identity read that stopped at the ceiling must be named, "
+                        "never answered as no such record")):
+                        gp.resolve_governed_path(case["uid"], studio.root, **kwargs)
+                    continue
 
                 got = gp.resolve_governed_path(case["uid"], studio.root, **kwargs)
                 if case["expect"] is None:
@@ -449,24 +464,28 @@ _MUTATIONS = [
     ("fallback removed — only the literal path is tried", LIB,
      'suffix = f"-{uid}.md"', 'suffix = f"-{uid}.md.disabled"'),
     ("index dependency introduced (AC10)", LIB,
-     "import json\nimport re", "import json\nimport re\nimport sqlite3"),
+     "import json\nimport os\nimport re", "import json\nimport os\nimport re\nimport sqlite3"),
     ("suffix glob widened past the hyphen anchor", LIB,
      'suffix = f"-{uid}.md"', 'suffix = f"{uid}.md"'),
+    # Re-aimed with f0151743324e: this and the containment plant stopped applying when the
+    # scan moved into a nested scan() (metis-g138's listing), and the index plant when
+    # `import os` joined the imports; the check had exited 1 on NOT APPLIED since.
     ("exact match skips frontmatter verification (P0-1)", LIB,
-     "            if _frontmatter_uid(candidate) != uid:\n                continue",
-     "            if False:\n                continue"),
+     "                if _frontmatter_uid(candidate) != uid:\n                    continue",
+     "                if False:\n                    continue"),
+    # f0151743324e moved the fence loop into frontmatter_text, which returns the block, so the
+    # plant hands back the unclosed block as if it were closed: the same removed requirement.
     ("closed-frontmatter requirement dropped", LIB,
      '    return None  # never closed: a truncated file, not frontmatter',
-     """    match = re.search(r"^uid:\\s*['\\"]?([^'\\"\\s]+)", "\\n".join(body), re.MULTILINE)
-    return match.group(1) if match else None"""),
+     '    return "\\n".join(body)'),
     ("uid shape validation removed (P0-2)", LIB,
      "    if not uid or len(uid) > _UID_MAX or not _UID_OK.match(uid):",
      "    if False:"),
     ("home allowlist removed (P0-2)", LIB,
      "        if home not in GOVERNED_HOMES:", "        if False:"),
     ("containment check removed (P0-2)", LIB,
-     "            if not _contained(candidate, directory):\n                continue",
-     "            if False:\n                continue"),
+     "                if not _contained(candidate, directory):\n                    continue",
+     "                if False:\n                    continue"),
     ("ambiguity resolved silently instead of raising", LIB,
      "    if len(found) > 1:", "    if False:"),
     ("60-character truncation removed", LIB,
@@ -498,6 +517,13 @@ _MUTATIONS = [
     ("frontmatter fence accepts a non-delimiter opening line", LIB,
      'if not lines or lines[0].rstrip("\\r") != "---":',
      'if not lines or not lines[0].startswith("---"):'),
+    # f0151743324e: the window C3's 70.8 KB test-spec outgrew, and blindness read as absence.
+    ("identity read restored to a 64 KB window (f0151743324e)", LIB,
+     "            raw = handle.read(FRONTMATTER_CEILING + 1)",
+     "            raw = handle.read(65536)"),
+    ("a block still open at the ceiling reads as absent (f0151743324e)", LIB,
+     "    if len(raw) > FRONTMATTER_CEILING:\n        raise FrontmatterTooLong(",
+     "    if False:\n        raise FrontmatterTooLong("),
 ]
 
 #: The TypeScript adapter is mutated too. A mutation set that only exercises
@@ -524,6 +550,11 @@ _TS_MUTATIONS = [
      'if (lines.length === 0 || !lines[0].startsWith("---")) return null;'),
     ("ts: literal containment check removed", TS_LIB,
      "      homes.some((dir) => contained(candidate, dir))", "      true"),
+    ("ts: identity read restored to a 64 KB window (f0151743324e)", TS_LIB,
+     "const want = Math.min(fs.fstatSync(fd).size, FRONTMATTER_CEILING + 1);",
+     "const want = Math.min(fs.fstatSync(fd).size, 65536);"),
+    ("ts: a block still open at the ceiling reads as null (f0151743324e)", TS_LIB,
+     "  if (raw.length > FRONTMATTER_CEILING) {", "  if (false) {"),
 ]
 
 
@@ -835,6 +866,10 @@ class GovernedListingTests(unittest.TestCase):
                     kwargs["literal"] = studio.root / case["literal_absolute_outside"]
                 if case["expect"] == "AMBIGUOUS":
                     with self.assertRaises(gp.AmbiguousGovernedPath):
+                        gp.resolve_governed_path(case["uid"], studio.root, **kwargs)
+                    continue
+                if case["expect"] == "TOO_LONG":
+                    with self.assertRaises(gp.FrontmatterTooLong):
                         gp.resolve_governed_path(case["uid"], studio.root, **kwargs)
                     continue
                 got = gp.resolve_governed_path(case["uid"], studio.root, **kwargs)

@@ -245,6 +245,19 @@ class GovernedAutonomyS2Tests(unittest.TestCase):
                         stderr.lower(),
                         f"gesture reported process success but freshen failed: {stderr}",
                     )
+                    # The deletion side of the same promise (f01510831290 item 3): a recycle
+                    # whose index removal was refused also exits 0, so the exit code alone
+                    # cannot see it. Both of recycle's reports are checked, with both streams kept.
+                    self.assertNotIn(
+                        "index removal failed",
+                        stderr.lower(),
+                        f"gesture reported process success but index removal failed:\n{stderr}\n{stdout}",
+                    )
+                    self.assertNotIn(
+                        "INDEX REMOVAL REFUSED",
+                        stdout,
+                        f"gesture reported process success but index removal was refused:\n{stdout}\n{stderr}",
+                    )
                     results.append((stdout, stderr))
                 return results
 

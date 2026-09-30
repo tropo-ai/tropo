@@ -233,6 +233,410 @@ def _utc_date() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# v1.102 slice f015ead18727, contract items 1-3 and 7: RECORD A CHANGE ONCE.
+#
+# A row gesture that alters a row stamps WHEN (to the microsecond) and WHICH
+# change it was, stores the basis the agent acted on, refreshes the rows index,
+# and — on a working list — writes one attributable event carrying all of it.
+# The row write always lands first and always stands: an event that fails is
+# reported loudly with the command that re-sends it, never rolled into the row.
+#
+# THE IDENTITY IS NOT THE EVENT'S. Event ids are sequence-derived and a retry
+# after a lost response would mint a new one, so the change carries its own id,
+# a digest over (list, row, changed_at, what changed). Re-running a gesture that
+# alters nothing looks that id up in the COMMITTED STREAM FILES (never an index,
+# which lags per clone) and emits the missing event with the ORIGINAL id and
+# time, or does nothing — and says which.
+# ─────────────────────────────────────────────────────────────────────────────
+
+ROW_CHANGED = "tropo.list.row_changed"
+#: Exit code when the row was written and its event was not (contract item 2).
+EVENT_NOT_RECORDED_EXIT = 3
+
+
+def _utc_micro() -> str:
+    from datetime import datetime, timezone
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
+#: Tool-written, yet part of what a change IS (f0151830c105 item 4): a new close reason
+#: on a finished row is a change with its own identity and event.
+IDENTITY_TOOL_FIELDS = frozenset({"item_close_reason"})
+
+
+def _changed_fields(before, after) -> dict:
+    """Fields whose value differs, tool stamps excluded: a stamp is not a change. The
+    close reason is tool-written and still counts (f0151830c105 item 4)."""
+    keys = (set(before) | set(after)) - (set(list_rows.TOOL_WRITTEN_ROW_FIELDS) - IDENTITY_TOOL_FIELDS)
+    return {k: after.get(k) for k in sorted(keys) if before.get(k) != after.get(k)}
+
+
+def _change_id(list_uid: str, item_id: str, changed_at: str, changed: dict,
+               decision: dict | None = None) -> str:
+    """A short digest over list, row, changed_at, the changed fields and the decision
+    (12 hex). The decision is part of the change's identity (f0151830c105 item 4)."""
+    import hashlib
+    import json
+    parts = [list_uid, str(item_id), changed_at, changed] + ([decision] if decision else [])
+    payload = json.dumps(parts, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:12]
+
+
+def _headline(gesture: str, item_id, changed: dict, decision: dict | None) -> str:
+    """`<verb> <item_id>: <changed field names>`, `; decision: <call>` when one rides
+    (f0151830c105 item 1). Field NAMES only, never values, and never the list: the
+    packet's activity block shows it to every viewer who may see the record, whether or
+    not that viewer may see the list. A change of the decision alone names no field."""
+    names = ", ".join(sorted(changed))
+    text = f"{gesture} {item_id}: {names}" if names else f"{gesture} {item_id}"
+    if decision:
+        text += f"; decision: {decision['call']}"
+    return text
+
+
+def _check_decision_usage(args, header, row, *, gesture: str, working: bool, actor) -> None:
+    """Every usage error --decision and --reason can make, BEFORE anything is written
+    (f0151830c105 AC1): each names its flag, exits non-zero and leaves the list file as
+    it was. The refusals name the irreversible harm they prevent: a decision recorded
+    nowhere, or with no maker, cannot be corrected once the append-only bus carries it."""
+    decision = getattr(args, "decision", None)
+    reason = getattr(args, "reason", None)
+    if reason is not None and "\n" in reason:
+        raise SystemExit("ERROR: --reason is ONE line. A reason that needs a paragraph needs a "
+                         "decision record, not a longer event. Nothing was written.")
+    if reason is not None and not reason.strip():
+        raise SystemExit("ERROR: --reason is empty: give one line of why, or leave --reason "
+                         "out. Nothing was written.")
+    if decision is None:
+        if reason is not None and gesture in ("add", "set", "rank"):
+            raise SystemExit(f"ERROR: --reason without --decision on {gesture}: a bare --reason "
+                             f"belongs only to done and drop (why the row finished). Pass "
+                             f"--decision with it, or drop it. Nothing was written.")
+        return
+    if not str(decision).strip():
+        raise SystemExit("ERROR: --decision is empty: a decision is a call. Nothing was written.")
+    if reason is None or not reason.strip():
+        raise SystemExit("ERROR: --decision needs --reason: one line of why the call was made. "
+                         "Nothing was written.")
+    if not str(row.get("item_record") or "").strip():
+        raise SystemExit("ERROR: --decision on a row with no item_record: a decision names the "
+                         "work it governs, and this row names none. Nothing was written.")
+    if not working:
+        kind = header.get("list_kind") or "(none)"
+        raise SystemExit(
+            f"ERROR: --decision on a list whose list_kind is {kind!r}: only a working list "
+            f"writes an event, so a decision here would be carried by none and invisible to "
+            f"every other reader, a silent loss. For a decision about this row's record use: "
+            f"python3 vault/tools/tropo-judgement.py decision --as <agent> --work "
+            f"{row.get('item_record')} --call \"<call>\" --reason \"<why>\". Nothing was written.")
+    if not actor:
+        raise SystemExit("ERROR: --decision with no actor: pass --as (or set TROPO_AGENT). A "
+                         "decision with no maker cannot be corrected once the append-only bus "
+                         "carries it. Nothing was written.")
+
+
+def _resolve_actor(args, header) -> tuple:
+    """(actor, source) — `--as`, else TROPO_AGENT, else a working list's owner.
+
+    Contract item 3: an actor that cannot be resolved is an error FOR THE EVENT
+    (the row write stands) and is never emitted as "unknown".
+    """
+    import os
+    if getattr(args, "as_agent", None):
+        return args.as_agent, "as"
+    if os.environ.get("TROPO_AGENT"):
+        return os.environ["TROPO_AGENT"], "env"
+    if header.get("list_kind") == "working" and header.get("owner"):
+        return str(header["owner"]), "list-owner"
+    return None, None
+
+
+def _find_change_event(change_id: str):
+    """The earliest committed event carrying this change id, or None.
+
+    Stream files only, substring first and parsed where they match. When one
+    change id has more than one event (the same agent re-sending from two
+    clones), readers take the earliest.
+    """
+    import json
+    from lib import event_identity
+    found = None
+    for _source, raw in event_identity.iter_raw_event_lines(STUDIO):
+        if change_id not in raw or ROW_CHANGED not in raw:
+            continue
+        event = json.loads(raw)
+        data = event.get("data") if isinstance(event, dict) else None
+        if event.get("type") != ROW_CHANGED or not isinstance(data, dict):
+            continue
+        if data.get("change_id") != change_id:
+            continue
+        key = (str(event.get("time") or ""), event_identity.immutable_event_uid(event))
+        if found is None or key < found[0]:
+            found = (key, event)
+    return found[1] if found else None
+
+
+def _event_data(list_uid, row, *, actor_source, conflict=None, decision=None, headline=None) -> dict:
+    """The event for a row's change: the row, and what the write stored beside it. The
+    list is the wrapper's uid (f0151830c105 item 5); the decision and the headline are
+    the write's, read from item_change_context, never rebuilt at a re-send."""
+    data = {
+        "list": list_uid, "row": str(row.get("item_id")),
+        "change_id": row.get("item_change_id"), "changed_at": row.get("item_changed_at"),
+        "next": row.get("item_text"), "why": row.get("item_why"),
+        "depends_on": row.get("item_depends_on"), "status": row.get("item_status"),
+        "rank": row.get("item_rank"), "basis": row.get("item_basis"),
+        "actor_source": actor_source,
+    }
+    if conflict:
+        data["conflict"] = conflict
+    if decision:
+        data["decision"] = dict(decision)
+    if headline:
+        data["headline"] = headline
+    if row.get("item_close_reason"):
+        data["close_reason"] = row["item_close_reason"]
+    if row.get("item_record"):
+        data["work"] = row["item_record"]
+    return data
+
+
+def _emit_row_changed(actor: str, data: dict) -> tuple:
+    """(event_uid or None, error text) through the ONE door tropo-judgement.py uses:
+    `event_types.check`, then the emit tool as a subprocess."""
+    import json
+    import subprocess
+    from lib import event_types
+    for complaint in event_types.check(ROW_CHANGED, data):
+        print(f"WARN: {complaint}", file=sys.stderr)
+    argv = [sys.executable, "-B", str(STUDIO / "vault" / "tools" / "tropo-emit-event.py"),
+            "--type", ROW_CHANGED, "--source", f"/agents/{actor}", "--as", actor,
+            "--lifecycle", "evergreen", "--data", json.dumps(data)]
+    if data.get("work"):
+        argv[argv.index("--data"):argv.index("--data")] = ["--work", data["work"]]
+    try:
+        done = subprocess.run(argv, capture_output=True, text=True, timeout=120)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return None, f"{type(exc).__name__}: {exc}"
+    if done.returncode != 0:
+        return None, (done.stderr or done.stdout).strip()[-400:]
+    try:
+        emitted = json.loads(done.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        return None, f"the emit tool printed no event: {done.stdout.strip()[-200:]}"
+    return emitted.get("event_uid") or emitted.get("id"), ""
+
+
+def _refresh_rows_index(list_uid: str) -> None:
+    """Contract item 7: the rows index follows the write. A failure warns and never
+    undoes the row (AC5)."""
+    import subprocess
+    tool = STUDIO / "vault" / "tools" / "tropo-rebuild-index.py"
+    if not tool.is_file():
+        print(f"WARN: rows index not refreshed for {list_uid}: no tropo-rebuild-index.py "
+              f"in this Studio; the row IS written", file=sys.stderr)
+        return
+    try:
+        done = subprocess.run([sys.executable, "-B", str(tool), "--only", list_uid],
+                              capture_output=True, text=True, timeout=300, cwd=STUDIO)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        print(f"WARN: rows index not refreshed for {list_uid} ({type(exc).__name__}); the row "
+              f"IS written. Re-run: python3 vault/tools/tropo-rebuild-index.py --only {list_uid}",
+              file=sys.stderr)
+        return
+    if done.returncode != 0 or "[WARN] list_rows not refreshed" in (done.stdout + done.stderr):
+        print(f"WARN: rows index not refreshed for {list_uid}; the row IS written. Re-run: "
+              f"python3 vault/tools/tropo-rebuild-index.py --only {list_uid}\n"
+              f"  {(done.stderr or done.stdout).strip()[-300:]}", file=sys.stderr)
+
+
+def _judgment_line(root, event_uid: str) -> str:
+    """'<type> <event> by <who> at <time>' for a judgment the warning names."""
+    import json
+    from lib import event_identity
+    for _source, raw in event_identity.iter_raw_event_lines(root):
+        if event_uid not in raw:
+            continue
+        try:
+            event = json.loads(raw)
+        except ValueError:
+            continue
+        if event_identity.immutable_event_uid(event) != event_uid:
+            continue
+        data = event.get("data") or {}
+        folded = data.get("decision") if isinstance(data.get("decision"), dict) else {}
+        # A decision folded into a row change names its maker inside data.decision
+        # (f0151830c105 item 5), never at the top level: without this the line named a
+        # bare source path.
+        who = (data.get("said_by") or data.get("made_by") or folded.get("made_by")
+               or data.get("recorded_by") or event.get("source"))
+        return f"{event.get('type')} {event_uid} by {who} at {event.get('time')}"
+    return event_uid
+
+
+def _send_change(list_uid, row, actor, actor_source) -> tuple:
+    """(event_uid or None, error): THE one emit of a row's change, the gesture's own or a
+    re-send. Built from the row and what its write stored (item_change_context): its
+    actor source, conflict, decision and headline. Never from later state."""
+    context = row.get("item_change_context") if isinstance(row.get("item_change_context"), dict) else {}
+    data = _event_data(list_uid, row, actor_source=context.get("actor_source") or actor_source,
+                       conflict=context.get("conflict"), decision=context.get("decision"),
+                       headline=context.get("headline"))
+    event_uid, error = _emit_row_changed(actor, data)
+    return event_uid, error
+
+
+def _resend_blocker(row, actor) -> str | None:
+    """Why this caller cannot re-send the row's current change, or None. An event on the
+    append-only bus names who made the change and cannot be corrected afterwards, so a
+    re-send never re-attributes one, and never goes out with no actor."""
+    context = row.get("item_change_context") if isinstance(row.get("item_change_context"), dict) else {}
+    recorded_actor = context.get("actor")
+    if recorded_actor and actor != recorded_actor:
+        return (f"change {row.get('item_change_id')} was made by {recorded_actor}; only its maker "
+                f"re-sends it")
+    if not actor:
+        return "no actor (pass --as, set TROPO_AGENT, or give the list an owner)"
+    return None
+
+
+def _record_gesture(args, header, data_path, rows, row, before, *, verb, gesture,
+                    passed_basis=None) -> int:
+    """Everything after a gesture has shaped `row`: stamp, save, index, event.
+
+    `before` is the row as it was (an empty dict for add). Returns the exit code.
+    `gesture` names the verb the headline carries (add, set, rank, done, drop).
+    """
+    # The list is the WRAPPER's uid everywhere a reader keys on it: data.list, the change
+    # id and the row's own-decision key (f0151830c105 item 5). The argument as typed may
+    # be a prefix or a filename slug that _load_list's glob accepted.
+    list_uid = str(header.get("uid") or args.list_uid)
+    working = header.get("list_kind") == "working"
+    conflict = None
+    actor, actor_source = _resolve_actor(args, header)
+    _check_decision_usage(args, header, row, gesture=gesture, working=working, actor=actor)
+    decision = ({"call": args.decision, "reason": args.reason, "made_by": actor}
+                if getattr(args, "decision", None) is not None else None)
+    owner = str(header.get("owner") or "")
+    if working and actor and owner and actor != owner:
+        # Proceeds and warns (f0151830c105 item 6); a shared queue never warns.
+        print(f"WARN: {actor} is changing a row on {owner}'s working list {list_uid}.",
+              file=sys.stderr)
+    changed = _changed_fields(before, row)
+    before_context = (before.get("item_change_context")
+                      if isinstance(before.get("item_change_context"), dict) else {})
+    # A call is IDENTICAL to the row's current change when it changes no field and the
+    # decision it passes (if any) is the one that change holds (f0151830c105 item 4).
+    decision_differs = decision is not None and decision != before_context.get("decision")
+    is_change = bool(changed) or decision_differs
+
+    if working and is_change and before.get("item_change_id") and (
+            decision is not None or before_context.get("decision")):
+        # A decision is never back-dated and never lost (AC3(iv), (vi)): the row's
+        # unrecorded change goes out FIRST, under its own identity and time.
+        pending = before["item_change_id"]
+        if _find_change_event(pending) is None:
+            blocker = _resend_blocker(before, actor)
+            event_uid, error = (None, blocker) if blocker else _send_change(
+                list_uid, before, actor, actor_source)
+            maker = before_context.get("actor")
+            resend_command = (f"python3 vault/tools/tropo-list.py set {list_uid} "
+                              f"{before.get('item_id')} --as {maker or '<agent>'}")
+            if event_uid is None and before_context.get("decision"):
+                # The irreversible harm (deb77758): writing over item_change_id and
+                # item_change_context would destroy the only copy of a decision that
+                # no event yet carries.
+                print(f"WARN: change {pending} holds a decision no event carries, and it could "
+                      f"not be re-sent ({error}). Nothing was written. Re-send it first: "
+                      f"{resend_command}", file=sys.stderr)
+                return EVENT_NOT_RECORDED_EXIT
+            if event_uid is None:
+                print(f"WARN: superseding unrecorded change {pending}"
+                      + (f" by {maker}" if maker else "")
+                      + f" ({error}); this change carries the row's whole state.", file=sys.stderr)
+            else:
+                print(f"  re-sent change {pending} as {event_uid} before this one")
+
+    if is_change:
+        records = list_rows._Records(STUDIO)
+        record = str(row.get("item_record") or "").strip()
+        own_row = list_rows.own_row_key(list_uid, row)
+        judgments = None
+        if record:
+            judgments = list_rows.read_judgments(STUDIO, list_rows.judgment_scope(
+                STUDIO, record, row.get("item_depends_on"), records=records), own_row=own_row)
+        current = list_rows.basis_token(STUDIO, row, source="agent" if passed_basis else "write-time",
+                                        records=records, judgments=judgments, own_row=own_row)
+        if passed_basis and current != list_rows.BASIS_NONE and not list_rows.same_basis(passed_basis, current):
+            differences = list_rows.basis_diff(passed_basis, current)
+            print(f"WARN: row {row.get('item_id')} on {list_uid}: what you read is no longer current.",
+                  file=sys.stderr)
+            for line in differences:
+                if line.startswith("judgment: ") and judgments and judgments.get("latest"):
+                    from lib import event_identity
+                    newer = event_identity.immutable_event_uid(judgments["latest"])
+                    line += f"  ({_judgment_line(STUDIO, newer)})"
+                print(f"  {line}", file=sys.stderr)
+            conflict = {"passed": passed_basis, "changed": differences}
+            # What the agent ACTED on is what it read, so that is what the row keeps.
+            row["item_basis"] = "agent:" + passed_basis.partition(":")[2]
+        else:
+            row["item_basis"] = current
+        row["item_changed_at"] = _utc_micro()
+        row["item_change_id"] = _change_id(list_uid, row.get("item_id"), row["item_changed_at"],
+                                           changed, decision)
+        # WHAT THIS WRITE KNEW, kept with the change it describes (Argus A199's route
+        # 1585, from Metis G147's probe 811). The event is the only other place these
+        # live, and a lost event would take them with it: a re-send rebuilt from the
+        # row alone dropped the conflict, and one run by another agent re-attributed
+        # the change. The re-send reads this; it never reconstructs against later state.
+        # f0151830c105: the decision and the headline live here too, for the same reason.
+        row["item_change_context"] = {"actor": actor, "actor_source": actor_source,
+                                      **({"conflict": conflict} if conflict else {}),
+                                      **({"decision": decision} if decision else {}),
+                                      "headline": _headline(gesture, row.get("item_id"), changed,
+                                                            decision)}
+    _save(data_path, header, rows)
+    if is_change:
+        _refresh_rows_index(list_uid)
+    _emit_warnings(row, header, list_uid)
+    print(f"[DONE] {verb}")
+    if not working:
+        return 0
+
+    context = row.get("item_change_context") if isinstance(row.get("item_change_context"), dict) else {}
+    recorded_actor = context.get("actor")
+    resend = f"python3 vault/tools/tropo-list.py set {list_uid} {row.get('item_id')}" + (
+        f" --as {recorded_actor or actor}" if (recorded_actor or actor) else " --as <agent>")
+    change_id = row.get("item_change_id")
+    if not is_change:
+        if not change_id:
+            print(f"  no change, and this row carries no recorded change to re-send")
+            return 0
+        existing = _find_change_event(change_id)
+        if existing is not None:
+            from lib import event_identity
+            print(f"  no change; change {change_id} is already recorded as "
+                  f"{event_identity.immutable_event_uid(existing)}")
+            return 0
+        blocker = _resend_blocker(row, actor)
+        if blocker and recorded_actor:
+            print(f"WARN: change {change_id} is not recorded; {blocker}. Re-send: {resend}",
+                  file=sys.stderr)
+            return EVENT_NOT_RECORDED_EXIT
+    if not actor:
+        print(f"WARN: row written, event NOT recorded: no actor (pass --as, set TROPO_AGENT, or "
+              f"give the list an owner). Re-send: {resend}", file=sys.stderr)
+        return EVENT_NOT_RECORDED_EXIT
+    event_uid, error = _send_change(list_uid, row, actor, actor_source)
+    if event_uid is None:
+        print(f"WARN: row written, event NOT recorded ({error}). Re-send: {resend}", file=sys.stderr)
+        return EVENT_NOT_RECORDED_EXIT
+    print(f"  {'re-sent' if not is_change else 'recorded'} change {change_id} as {event_uid}")
+    return 0
+
+
 def _load_list(uid: str):
     """(wrapper_path, header_fields, data_path, rows) for a list uid."""
     hits = sorted((STUDIO / "vault" / "files").glob(f"*{uid}*.md"))
@@ -304,6 +708,13 @@ def _apply_fields(row, pairs):
 
 def action_add(args) -> int:
     _w, header, data_path, rows = _load_list(args.list_uid)
+    if args.item_id and any(str(existing.get("item_id")) == str(args.item_id) for existing in rows):
+        # One item id names one row (f0151830c105 item 5): a second row under an id is a
+        # row no later gesture can reach (_find returns the first), and the own-decision
+        # rule would read the two as one.
+        raise SystemExit(f"ERROR: --item-id {args.item_id} already names a row on this list "
+                         f"(row {args.item_id}). Pass another id, or none to have one generated. "
+                         f"Nothing was written.")
     row = {"item_id": args.item_id or list_rows.next_item_id(rows)}
     if args.text:
         row["item_text"] = args.text
@@ -312,12 +723,10 @@ def action_add(args) -> int:
     _apply_fields(row, args.field)
     # Tool-written, AFTER validation so a caller can never smuggle them in.
     row["item_added_date"] = _utc_date()
-    row["item_added_by"] = args.as_agent
+    row["item_added_by"] = _resolve_actor(args, header)[0] or "unknown"
     rows.append(row)
-    _save(data_path, header, rows)
-    _emit_warnings(row, header, args.list_uid)
-    print(f"[DONE] added {row['item_id']} to {args.list_uid}")
-    return 0
+    return _record_gesture(args, header, data_path, rows, row, {},
+                           verb=f"added {row['item_id']} to {args.list_uid}", gesture="add")
 
 
 def _find(rows, item_id):
@@ -328,13 +737,19 @@ def _find(rows, item_id):
 
 
 def action_set(args) -> int:
+    """Change fields on a row. With no --field it changes nothing, and so is the
+    re-send: a lost event for the row's current change is found missing and sent."""
     _w, header, data_path, rows = _load_list(args.list_uid)
     row = _find(rows, args.item_id)
+    before = dict(row)
     _apply_fields(row, args.field)
-    _save(data_path, header, rows)
-    _emit_warnings(row, header, args.list_uid)
-    print(f"[DONE] set {row['item_id']} on {args.list_uid}")
-    return 0
+    passed = getattr(args, "basis", None)
+    if passed is not None and list_rows.parse_basis(passed)[0] is None:
+        raise SystemExit(f"ERROR: --basis {passed!r} is not a basis token; pass the item_basis "
+                         f"a view printed (it starts with agent: or write-time:)")
+    return _record_gesture(args, header, data_path, rows, row, before,
+                           verb=f"set {row['item_id']} on {args.list_uid}", gesture="set",
+                           passed_basis=passed)
 
 
 def action_rank(args) -> int:
@@ -346,15 +761,17 @@ def action_rank(args) -> int:
     """
     _w, header, data_path, rows = _load_list(args.list_uid)
     target = _find(rows, args.item_id)
+    before = dict(target)
     ordered = [r for r in list_rows.order_rows(rows, "item_rank") if r is not target]
     where = max(1, min(int(args.to), len(ordered) + 1))
     ordered.insert(where - 1, target)
     for position, row in enumerate(ordered, 1):
         row["item_rank"] = position
-    _save(data_path, header, ordered)
-    print(f"[DONE] {args.item_id} is now rank {where} on {args.list_uid}; "
-          f"{len(ordered)} row(s) renumbered")
-    return 0
+    # One event, for the row the gesture moved. The others were renumbered as a
+    # consequence; their new ranks are on the rows, and the target's event says why.
+    return _record_gesture(args, header, data_path, ordered, target, before,
+                           verb=f"{args.item_id} is now rank {where} on {args.list_uid}; "
+                                f"{len(ordered)} row(s) renumbered", gesture="rank")
 
 
 def _finish(args, status) -> int:
@@ -362,12 +779,19 @@ def _finish(args, status) -> int:
     an absence. A removed row loses why it existed and what it pointed at."""
     _w, header, data_path, rows = _load_list(args.list_uid)
     row = _find(rows, args.item_id)
-    row["item_status"] = status
-    row["item_done_date"] = _utc_date()
-    _save(data_path, header, rows)
-    _emit_warnings(row, header, args.list_uid)
-    print(f"[DONE] {row['item_id']} is {status} on {args.list_uid} (row kept)")
-    return 0
+    before = dict(row)
+    if row.get("item_status") != status:
+        # Re-running done on a done row keeps its original date: nothing happened.
+        row["item_status"] = status
+        row["item_done_date"] = _utc_date()
+    if args.reason is not None:
+        # Why the row FINISHED, beside why it was started, which stays as it is
+        # (f0151830c105 AC4). With --decision this is the decision's reason too. A bad
+        # reason is refused by name in _record_gesture before anything is saved.
+        row["item_close_reason"] = args.reason
+    return _record_gesture(args, header, data_path, rows, row, before,
+                           verb=f"{row['item_id']} is {status} on {args.list_uid} (row kept)",
+                           gesture="done" if status == "done" else "drop")
 
 
 def action_done(args) -> int:
@@ -503,7 +927,18 @@ def build_parser() -> argparse.ArgumentParser:
         sp.add_argument("list_uid")
         if needs_item:
             sp.add_argument("item_id")
-        sp.add_argument("--as", dest="as_agent", default="unknown")
+        # No "unknown" default (contract item 3): an absent --as resolves from
+        # TROPO_AGENT, else a working list's owner, and an event is never
+        # emitted under a name nobody has.
+        sp.add_argument("--as", dest="as_agent", default=None,
+                        help="the acting agent; else TROPO_AGENT; else a working list's owner")
+        # f0151830c105: a decision rides the row change it explains, in its one event.
+        sp.add_argument("--decision", default=None,
+                        help="the call made (working lists, rows that name a record; needs "
+                             "--reason and an actor)")
+        sp.add_argument("--reason", default=None,
+                        help="one line of why: the decision's reason; on done and drop, alone, "
+                             "why the row finished")
         return sp
 
     add = row_args(sub.add_parser("add", help="add a row"), needs_item=False)
@@ -512,8 +947,12 @@ def build_parser() -> argparse.ArgumentParser:
     add.add_argument("--item-id", dest="item_id", default=None)
     add.add_argument("--field", action="append", help="name=value, repeatable")
 
-    st = row_args(sub.add_parser("set", help="change fields on a row"))
-    st.add_argument("--field", action="append", required=True, help="name=value, repeatable")
+    st = row_args(sub.add_parser(
+        "set", help="change fields on a row; with no --field, re-send the row's lost event"))
+    st.add_argument("--field", action="append", default=None, help="name=value, repeatable")
+    st.add_argument("--basis", default=None,
+                    help="the item_basis you read before deciding; a warning names what "
+                         "changed since, and the event records the conflict")
 
     rk = row_args(sub.add_parser("rank", help="move a row and renumber the rest"))
     rk.add_argument("--to", required=True, type=int, help="the rank to move it to")

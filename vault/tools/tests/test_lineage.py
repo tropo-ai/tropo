@@ -137,6 +137,25 @@ class Lineage(unittest.TestCase):
                     f"{outward} runs before the append in {command}; nothing "
                     f"outward may be reachable before the line is on disk")
 
+    # 7b. The guard above reads only this file, so a lib module reached before the
+    #     append walks past it (Argus A196's finding, event 1512). The scratch-receipt
+    #     pass runs before the append by ruling (f0158eb7bc6f, condition 4), so the
+    #     module it reaches is read here too: no child process, no module loaded by
+    #     path, no index, no tree walk, no size, and no further lib import that could
+    #     carry any of those. talos-t93, 2026-09-26.
+    def test_the_pre_append_scratch_pass_reaches_nothing(self):
+        lib = TOOL.parent / "lib" / "scratch_places.py"
+        src = lib.read_text(encoding="utf-8")
+        for forbidden in ("subprocess", "spec_from_file_location", "00-index", "sqlite",
+                          "rebuild-index", "tropo-mint-id", "folder-mounts", "os.walk",
+                          ".rglob(", "getsize", "st_size", "from lib", "import lib"):
+            self.assertNotIn(forbidden, src,
+                             f"{forbidden} must not be reachable from the pre-append scratch pass")
+        body = TOOL.read_text(encoding="utf-8").split("def cmd_retire(")[1].split("\ndef ")[0]
+        self.assertLess(body.index("capture_receipt("), body.index("append(path, record)"),
+                        "the scratch receipt must be captured before the line lands, "
+                        "or the line cannot carry it")
+
     # 7a. A correct record nobody can see. Vela V72's birth sat on a Cursor
     #     Cloud branch for two hours while the whole crew read V71 RETIRED.
     #     (metis-g103, 2026-08-06)

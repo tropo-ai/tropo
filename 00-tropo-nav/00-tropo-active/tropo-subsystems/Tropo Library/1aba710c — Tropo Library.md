@@ -87,7 +87,7 @@ Charter dated 2026-09-05 by metis-g121; the subsystem list was ruled by Mike on 
 
 - `library/` at the Studio root — 79 tracked files (`git ls-files library | wc -l`, commit `0e8fb4f57`). Not `vault/library/`, which has never existed; corrected in the registry and in this file's `subsystem_home` 2026-09-07 (`ef4809ad8`).
 - Three packs at `library/packs/` — `agent-identity`, `governed-work`, `verification` — each carrying a README, walkthrough and verification receipts.
-- The long documents for strangers: `library/the-tropo-handbook.md` (`c92ae197`, the only symlink target in `vault/files/`) and `library/the-studio-manifesto.md` (`fbb13cca`).
+- The long document for strangers: `library/the-studio-manifesto.md` (`fbb13cca`). A stranger's how-to pages are the Tropo documentation (navigation `f015e2d4c58d`), which replaced the retired single long guide on 2026-09-29; its verbatim copy is in `library/handbook-history/`.
 - Crew narratives: the append-only `library/captains-log.md` (`42aca2a4`) and `library/crew-status-reports/`; 24 documents at `library/docs/` (`ls library/docs | wc -l`); superseded governance editions at `library/operating-agreement-archive/`.
 - Its own governance: `library/CAPSULE.md` (`a5e2b467`, owner orpheus) under the folder contract `vault/files/f146d74d.md`.
 

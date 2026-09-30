@@ -70,7 +70,9 @@ two-gate filter.
 """
 import argparse
 import fnmatch
+import hashlib
 import importlib.util
+import json
 import re
 import subprocess
 import sys
@@ -414,6 +416,157 @@ class GateResult:
     file_count: int = 0
     source_commit: Optional[str] = None
     banner: bool = False
+    #: What the docs freshness rule checked, in words (f015da656468): printed whether or not it
+    #: found anything, so a run that had no snapshot to check says so.
+    docs_checked: Optional[str] = None
+
+
+# ===========================================================================
+# Docs freshness (dev-spec f015da656468 AC11 part 2)
+# ===========================================================================
+
+#: The docs snapshot's manifest, under the app prefix. It records, per page, the path and sha256 of
+#: every source the page was built from (tropo-app/scripts/build-docs-content.ts).
+DOCS_MANIFEST_REL = "app/(web)/docs-content/docs-manifest.json"
+
+
+def _git_blob(root: Path, commit: str, path: str) -> Optional[bytes]:
+    """A file's bytes at a commit, or None when the commit has no such file. Bytes, not text: a text
+    read normalises line endings, and the sha256 would then describe other bytes."""
+    out = subprocess.run(["git", "show", f"{commit}:{path}"], cwd=str(root), capture_output=True)
+    return out.stdout if out.returncode == 0 else None
+
+
+def docs_navigation_at(root: Path, commit: str) -> tuple[Optional[str], list[tuple[str, str]], list[str]]:
+    """The navigation document at the pin and the pages it lists, as (kind, id) keys: ("uid", uid)
+    for the home and each article, ("generated", kind) for a generated page.
+
+    The document is found by what it declares, not by a copy of its uid: the one vault/files record
+    whose frontmatter has a docs_nav key (git grep at the commit). None when no record declares one;
+    two are refused, because the gate could not say which list the site was built from.
+    """
+    r = subprocess.run(["git", "grep", "-l", "-E", "^docs_nav:", commit, "--", "vault/files"],
+                       cwd=str(root), capture_output=True, text=True)
+    if r.returncode not in (0, 1):
+        return None, [], [f"DOCS NAVIGATION UNREADABLE at pinned commit {commit[:12]}: git grep failed ({r.stderr.strip()})"]
+    candidates = sorted({line.split(":", 1)[1] for line in r.stdout.splitlines() if ":" in line})
+    # A body line may start with docs_nav: (a spec quoting the shape); only a frontmatter key counts.
+    paths = [p for p in candidates
+             if re.search(r"^docs_nav:", _split_frontmatter((_git_blob(root, commit, p) or b"").decode("utf-8", errors="replace")) or "", re.M)]
+    if not paths:
+        return None, [], []
+    if len(paths) > 1:
+        return None, [], [f"DOCS NAVIGATION AMBIGUOUS at pinned commit {commit[:12]}: {len(paths)} records declare docs_nav ({', '.join(paths)})"]
+    path = paths[0]
+    text = (_git_blob(root, commit, path) or b"").decode("utf-8", errors="replace")
+    fm_text = _split_frontmatter(text)
+    try:
+        fm = yaml.safe_load(fm_text) if fm_text is not None else None
+        if not isinstance(fm, dict):
+            raise TypeError("the frontmatter is not a mapping")
+        keys: list[tuple[str, str]] = []
+        if fm.get("docs_home"):
+            keys.append(("uid", str(fm["docs_home"])))
+        for section in fm.get("docs_nav") or []:
+            for page in section.get("pages") or []:
+                if "generated" in page:
+                    keys.append(("generated", str(page["generated"])))
+                elif "uid" in page:
+                    keys.append(("uid", str(page["uid"])))
+    except (yaml.YAMLError, TypeError, AttributeError) as exc:
+        return path, [], [f"DOCS NAVIGATION UNREADABLE at pinned commit {commit[:12]}: {path} ({exc})"]
+    return path, keys, []
+
+
+def docs_coverage(pages: list, nav_path: Optional[str], nav_keys: list[tuple[str, str]], manifest_path: str,
+                  commit: str) -> list[str]:
+    """The manifest's pages must be exactly the navigation's pages at the pin, once each, and each
+    must record the navigation document as a source (f015da656468 AC11; metis-g149 and reader 241,
+    evt 1945: an emptied page list once passed as "0 pages checked" beside a populated snapshot).
+    Every disagreement names the page."""
+    out: list[str] = []
+    if nav_path is None:
+        return [f"DOCS WITHOUT NAVIGATION at pinned commit {commit[:12]}: {manifest_path} exists but no vault/files "
+                f"record declares docs_nav"]
+    seen: dict[tuple[str, str], int] = {}
+    for page in pages:
+        if not isinstance(page, dict):
+            out.append(f"DOCS COVERAGE: {manifest_path} holds a page record that is not a mapping")
+            continue
+        key = ("uid", str(page["uid"])) if page.get("uid") else ("generated", str(page.get("generated")))
+        seen[key] = seen.get(key, 0) + 1
+        url = page.get("url", "?")
+        if key not in nav_keys:
+            out.append(f"DOCS COVERAGE: page {url} ({key[0]} {key[1]}) is in {manifest_path} but not in the navigation {nav_path}")
+        sources = page.get("sources") if isinstance(page.get("sources"), list) else []
+        if not any(isinstance(s, dict) and s.get("path") == nav_path for s in sources):
+            out.append(f"DOCS COVERAGE: page {url} does not record the navigation {nav_path} as a source")
+    for key, n in seen.items():
+        if n > 1:
+            out.append(f"DOCS COVERAGE: page {key[0]} {key[1]} is recorded {n} times in {manifest_path}")
+    for key in nav_keys:
+        if key not in seen:
+            out.append(f"DOCS COVERAGE: page {key[0]} {key[1]} is in the navigation {nav_path} at pinned commit "
+                       f"{commit[:12]} but not in {manifest_path}; run npm run publish:docs and commit")
+    return out
+
+
+def docs_freshness(root: Path, commit: str, prefix: str) -> tuple[list[str], str]:
+    """Refuse a publish whose docs snapshot was built from other sources than the pinned commit's.
+
+    The manifest's page list must be exactly the navigation document's at the pin (docs_coverage),
+    and for every page each recorded source (the page file, the navigation document, CHANGELOG.md for
+    the changelog) must exist at the commit with the recorded sha256; otherwise the page is refused by
+    name. Git and Python only: a change to the build code alone is caught by the test:qa case that
+    runs check:docs-content (AC11 part 1). Returns the violations and a line saying what was checked.
+    No navigation listing a page and no snapshot means no docs, said in words.
+    """
+    manifest_path = f"{prefix}/{DOCS_MANIFEST_REL}"
+    nav_path, nav_keys, nav_problems = docs_navigation_at(root, commit)
+    raw = _git_blob(root, commit, manifest_path)
+    if raw is None:
+        if nav_problems:
+            return nav_problems, "docs navigation unreadable"
+        if nav_keys:
+            return [f"DOCS NOT BUILT at pinned commit {commit[:12]}: the navigation {nav_path} lists "
+                    f"{len(nav_keys)} page(s) but {manifest_path} does not exist; run npm run publish:docs and commit"], \
+                "docs not built"
+        return [], f"no docs at pinned commit {commit[:12]}: no navigation lists a page and no snapshot is built"
+    try:
+        pages = json.loads(raw.decode("utf-8"))["pages"]
+        if not isinstance(pages, list):
+            raise TypeError("pages is not a list")
+    except (ValueError, KeyError, TypeError) as exc:
+        return [f"DOCS MANIFEST UNREADABLE at pinned commit {commit[:12]}: {manifest_path} ({exc})"], "docs manifest unreadable"
+    violations: list[str] = list(nav_problems)
+    violations.extend(docs_coverage(pages, nav_path, nav_keys, manifest_path, commit))
+    checked = 0
+    for page in pages:
+        url = page.get("url", "?") if isinstance(page, dict) else "?"
+        sources = page.get("sources") if isinstance(page, dict) else None
+        if not isinstance(sources, list) or not sources:
+            violations.append(f"DOCS PAGE {url} records no sources in {manifest_path}")
+            continue
+        for src in sources:
+            path = src.get("path") if isinstance(src, dict) else None
+            want = src.get("sha256") if isinstance(src, dict) else None
+            if not path or not want:
+                violations.append(f"DOCS PAGE {url}: a source record lacks its path or sha256")
+                continue
+            checked += 1
+            blob = _git_blob(root, commit, path)
+            if blob is None:
+                violations.append(
+                    f"STALE DOCS PAGE {url}: its source {path} is missing at pinned commit "
+                    f"{commit[:12]}; run npm run publish:docs and commit"
+                )
+            elif hashlib.sha256(blob).hexdigest() != want:
+                violations.append(
+                    f"STALE DOCS PAGE {url}: its source {path} changed since the snapshot was built "
+                    f"(sha256 differs at pinned commit {commit[:12]}); run npm run publish:docs and commit"
+                )
+    return violations, (f"docs freshness: {len(pages)} page(s) against the navigation's {len(nav_keys)}, "
+                        f"{checked} recorded source(s) checked at {commit[:12]}")
 
 
 def scan_split(
@@ -491,6 +644,10 @@ def scan_split(
                     review.append(f"{p} (mentions '{marker}')")
                     break
 
+    # Docs freshness (f015da656468 AC11 part 2) — the snapshot's recorded sources, at the pin.
+    docs_violations, docs_checked = docs_freshness(root, source_commit, manifest.prefix)
+    violations.extend(docs_violations)
+
     exit_code = EXIT_VIOLATION if violations else EXIT_CLEAN
     return GateResult(
         exit_code=exit_code,
@@ -500,6 +657,7 @@ def scan_split(
         file_count=len(paths),
         source_commit=source_commit,
         banner=(exit_code == EXIT_CLEAN),
+        docs_checked=docs_checked,
     )
 
 
@@ -550,6 +708,8 @@ def _print_report(root: Path, result: GateResult) -> None:
         print(f"[scope-gate] split ref: {result.split_ref}")
         print(f"[scope-gate] split contains {result.file_count} files "
               f"(pinned commit {(result.source_commit or '')[:12]})")
+    if result.docs_checked:
+        print(f"[scope-gate] {result.docs_checked}")
 
     if result.review:
         print(f"\n[scope-gate] REVIEW ({len(result.review)}) — legitimate identifier "

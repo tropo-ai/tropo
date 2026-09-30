@@ -28,13 +28,16 @@ domain_tags:
 trigger_description: "Reach for this when someone who did not build the code needs to walk a real box — a cold walk, a gate verification, or reproducing a customer-path defect. It is NOT the release builder: it cannot publish and produces no receipt. For an actual release, drive pipeline-runtime.py, which mints the activation key build-release requires."
 created: 2026-08-13
 created_by: talos-t41
-modified: 2026-09-13
-modified_by: talos-t78
+modified: 2026-09-28
+modified_by: talos-t99
 governed_by: d5e1b4a3
 member_of:
   - 8dd772a0
 schema_version: 2
-extraction_scope: argo-private
+# ship, the truth: vault/tools ships wholesale, and the box's own release folder and shipped
+# tests load this file (f0156dcd2699, argus-a203's round 2, R2-2). It said argo-private from
+# its creation (talos-t41, 9856e05a0) and shipped in v1.101.0; there was nothing private in it.
+extraction_scope: ship
 refs:
   - e52826c5
   - 2a7ab1cf

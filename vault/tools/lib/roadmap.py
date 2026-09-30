@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from lib import fast_yaml
-from lib.governed_path import resolve_governed_path
+from lib.governed_path import frontmatter_text, resolve_governed_path
 
 #: The eligible placement population. Capsule f0152eaf5662, placement-row
 #: `record` constraint. Consumers must not keep a private copy of this list.
@@ -446,11 +446,12 @@ def release_plan_protected_uids(studio_root: Path) -> set[str]:
     protected: set[str] = set()
     for home in _governed_homes(studio_root):
         for candidate in home.glob("*.md"):
-            try:
-                head = candidate.read_text(encoding="utf-8", errors="replace")[:4096]
-            except OSError:
-                continue
-            if "dev_spec_uids" not in head:
+            # Read to the closing fence (f0151743324e). A 4 KB window skipped the v1.100 plan
+            # f015f5b02200, whose `dev_spec_uids` key sits at byte 14,397, so its specs lost
+            # their fan-in protection. A block still open at the ceiling raises by name: a
+            # protection set is never silently short.
+            head = frontmatter_text(candidate)
+            if head is None or "dev_spec_uids" not in head:
                 continue
             fm = _frontmatter_of(candidate)
             for uid in fm.get("dev_spec_uids") or []:

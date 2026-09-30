@@ -134,7 +134,7 @@ Update index and place file in the same operation wherever possible. If the oper
 
 ### Step 5 — Do not modify entries you do not own
 
-If you need to change an entry owned by a different agent or human, do NOT modify it directly. Post the request to `channels/ops.md` and wait for the owner's approval. Ownership is declared in the entry's `owner:` field.
+If you need to change an entry owned by a different agent or human, do NOT modify it directly. Send the owner a message with `tropo-emit-event.py` (`--type tropo.message.sent`, addressed to the owner's party UID, naming the entry with `--work <uid>`) and wait for the owner's approval. Ownership is declared in the entry's `owner:` field.
 
 Renaming the `owner:` field IS an ownership transfer. Transfers require the prior owner's approval. Document the transfer in the entry's change history (a simple appended line in the body is sufficient for Phase 1).
 
@@ -175,7 +175,7 @@ The Vault ships with the following capsule types under [How Tropo Work Works (2d
 | `subsystem-hub` | infrastructure | [`subsystem-hub.capsule`](capsules/tropo-subsystem-hub.capsule.md) | v1.2 — evergreen subsystem root (Library / Work / Agents / Playbooks / Rendering / Governance). |
 | `action` | governance | [`action.capsule`](capsules/tropo-action.capsule.md) | v1.1 — atomic create-* operations governed by capsule. |
 | `tool` | governance | [`tool.capsule`](capsules/tropo-tool.capsule.md) | v1.0 — registered scripts / harness extensions. |
-| `how-to` | governance | [`how-to.capsule`](capsules/tropo-how-to.capsule.md) | v1.0 — procedural knowledge for humans + agents. |
+| `how-to` | governance | [`how-to.capsule`](capsules/tropo-how-to.capsule.md) | Retired 2026-05-29 (v1.60): no new entries. Write procedures as playbooks or kb-articles. |
 | `session-agent` | governance | [`session-agent.capsule`](capsules/tropo-session-agent.capsule.md) | v1.2 — sa.* one-shot or live-channel. |
 | `agent-configurator` | governance | [`agent-configurator.capsule`](capsules/tropo-agent-configurator.capsule.md) | v2.1 — thin-loader activation file. |
 | `collection` | rendering | [`collection.capsule`](capsules/tropo-collection.capsule.md) | v1.0 — collection manifest body. v3.1-consistency-pass candidate. |
@@ -183,7 +183,7 @@ The Vault ships with the following capsule types under [How Tropo Work Works (2d
 
 For the full schema of each type, see the corresponding capsule definition in `.tropo/capsules/`. The meta-spec (capsule-of-capsules) is [Vault Schema v2 — Architecture Specification (222873b9)](files/222873b9.md).
 
-**Creating a new type** requires proposing a new capsule definition. This is a governed act — not every agent can create types. Propose the type to Mike or post to `channels/ops.md`. Do not silently invent a new type by writing an entry with an unrecognized `type:` value.
+**Creating a new type** requires proposing a new capsule definition. This is a governed act — not every agent can create types. Propose the type to the Studio's owner, in session or as an event. Do not silently invent a new type by writing an entry with an unrecognized `type:` value.
 
 ---
 
@@ -248,10 +248,10 @@ Full schema reference: [`.tropo/schema/vault-index-schema.md`](../.tropo/schema/
 **Quick reference:**
 
 ```json
-{"uid":"<8-hex>","type":"<capsule-type>","status":"<state>","title":"<≤100 chars>","description":"<≤120 chars>","owner":"<≤30 chars>","created":"<YYYY-MM-DD>","modified":"<YYYY-MM-DD>","tags":["<tag>"],"file_ext":"<ext>","schema_version":1}
+{"uid":"<8 or 12 hex>","type":"<capsule-type>","status":"<state>","title":"<≤100 chars>","description":"<≤120 chars>","owner":"<≤30 chars>","created":"<YYYY-MM-DD>","modified":"<YYYY-MM-DD>","tags":["<tag>"],"path":"<file path>","schema_version":2, "...": "further derived fields; see the schema reference"}
 ```
 
-Each record fits on one line. Append new entries at the end of the file. Update existing entries by replacing the line in place. Schema validation is enforced at check-in (see Step 2 above).
+Each record fits on one line. The index is generated from the entries themselves: `tropo-rebuild-index.py` writes every row, and `--only <uid>` freshens one. Never add or edit an index line by hand; edit the entry and freshen it. Schema validation is enforced at check-in (see Step 2 above).
 
 **Common queries:**
 

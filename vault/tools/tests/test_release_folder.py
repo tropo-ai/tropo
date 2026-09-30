@@ -735,9 +735,22 @@ def test_a_loaded_tool_is_recorded_by_the_digest_of_its_bytes(folder):
 # find the file and the test would stay green; measured (talos-t82), the program builds
 # v1.98.0 from the code-only studio to the same content_sha256. A build takes minutes;
 # AC5's build is AC6's first.
+#
+# NOT V198_COMMIT ITSELF ANY MORE (f0156dcd2699, argus-a203's round 2, R2-1). v1.98.0's commit
+# carries the two argo-private test fixtures under vault/tools/tests/fixtures/d445af8b_verify/
+# that shipped in every release until they were made synthetic, and today's builder, which
+# this program runs against every commit, refuses to pack them at Step 10.0: truly, since
+# those commits did ship private records. So these builds run on V198_COMMIT with exactly
+# those two files replaced by today's synthetic ones, and a third change: v1.98.0's own
+# tropo-build-candidate-box.py with its one mislabelled scope line saying what ships, as R2-2
+# relabelled it on main (it states argo-private and ships; the builder refuses it too). That
+# is a commit made inside the bare clone (v198_without_private_fixtures), which is v1.98.0 in
+# every other byte.
 
-V198_PLAN = "f015a46f076f"
 V198_COMMIT = "ff7267cd495612189752834c913b1ea6fc364a44"
+V198_PRIVATE_FIXTURES = ("vault/tools/tests/fixtures/d445af8b_verify/7b921d17.md",
+                         "vault/tools/tests/fixtures/d445af8b_verify/a0521adf.md")
+V198_MISLABELLED_TOOL = "vault/tools/tropo-build-candidate-box.py"
 V198_ARTIFACTS = ["packing-list.jsonl", "release-proof.json", "suite-evidence.json",
                   "tropo-os-v1.98.0.zip"]
 
@@ -778,6 +791,36 @@ def bare_clone(tmp_path_factory):
     return target
 
 
+@pytest.fixture(scope="module")
+def v198_without_private_fixtures(bare_clone):
+    """V198_COMMIT with its two private fixtures replaced by today's synthetic ones and its
+    mislabelled tool's one scope line relabelled, and no other change: the commit these builds
+    run on (f0156dcd2699 R2-1, R2-2). Asserted here, so a build that passes cannot be passing
+    because it built something else."""
+    commit = V198_COMMIT
+    for rel in V198_PRIVATE_FIXTURES:
+        assert "argo-private" in git_run("show", f"{V198_COMMIT}:{rel}", cwd=bare_clone).stdout, (
+            f"fixture premise: {rel} is private at v1.98.0")
+        synthetic = (TOOLS / "tests" / "fixtures" / "d445af8b_verify" / Path(rel).name).read_text(
+            encoding="utf-8")
+        assert "extraction_scope: ship" in synthetic, "fixture premise: today's is synthetic"
+        commit = commit_on(bare_clone, commit, rel, synthetic,
+                           message="f0156dcd2699 R2-1: v1.98.0 with its private fixtures synthetic")
+    tool = git_run("show", f"{V198_COMMIT}:{V198_MISLABELLED_TOOL}", cwd=bare_clone).stdout
+    assert tool.count("\nextraction_scope: argo-private\n") == 1, (
+        "fixture premise: v1.98.0's tool states argo-private exactly once")
+    commit = commit_on(bare_clone, commit, V198_MISLABELLED_TOOL,
+                       tool.replace("\nextraction_scope: argo-private\n", "\nextraction_scope: ship\n"),
+                       message="f0156dcd2699 R2-2: v1.98.0's candidate-box tool labelled as it ships")
+    changed = git_run("diff", "--name-only", V198_COMMIT, commit, cwd=bare_clone).stdout.split()
+    assert sorted(changed) == sorted(V198_PRIVATE_FIXTURES + (V198_MISLABELLED_TOOL,)), changed
+    tool_diff = git_run("diff", "--unified=0", V198_COMMIT, commit, "--", V198_MISLABELLED_TOOL,
+                        cwd=bare_clone).stdout
+    assert [line for line in tool_diff.splitlines() if line[:1] in "+-" and line[:3] not in ("+++", "---")] == [
+        "-extraction_scope: argo-private", "+extraction_scope: ship"], tool_diff
+    return commit
+
+
 def watch_for_export_index(stop, seen):
     """Poll the scratch exports for an index file while a build runs (task f015063bf33c).
 
@@ -798,14 +841,15 @@ def watch_for_export_index(stop, seen):
 
 
 @pytest.fixture(scope="module")
-def utc_build(code_only_studio, bare_clone, tmp_path_factory):
+def utc_build(code_only_studio, bare_clone, v198_without_private_fixtures, tmp_path_factory):
     import threading
     releases = tmp_path_factory.mktemp("rel-utc")
     stop, seen = threading.Event(), []
     watcher = threading.Thread(target=watch_for_export_index, args=(stop, seen), daemon=True)
     watcher.start()
     try:
-        proc = run_program(code_only_studio, "--plan", V198_PLAN, "--repo", bare_clone,
+        proc = run_program(code_only_studio, "--commit", v198_without_private_fixtures,
+                           "--version", "1.98.0", "--repo", bare_clone,
                            "--releases", releases, tz="UTC", cwd=releases)
     finally:
         stop.set()
@@ -813,17 +857,17 @@ def utc_build(code_only_studio, bare_clone, tmp_path_factory):
     return proc, releases / "v1.98.0", sorted(set(seen))
 
 
-def test_builds_against_bare_clone(utc_build):
-    """AC5: from a studio holding only code, against a bare clone, the v1.98.0 plan builds
-    to its three artifacts; and the program's source names none of the inputs it may not
-    read."""
+def test_builds_against_bare_clone(utc_build, v198_without_private_fixtures):
+    """AC5: from a studio holding only code, against a bare clone, v1.98.0 (its private
+    fixtures made synthetic, R2-1) builds to its three artifacts; and the program's source
+    names none of the inputs it may not read."""
     import json
     proc, folder_path, _index_sightings = utc_build
     assert proc.returncode == 0, proc.stdout[-3000:] + proc.stderr[-3000:]
     assert "stops: 0" in proc.stdout
     assert sorted(p.name for p in folder_path.iterdir()) == V198_ARTIFACTS
     proof = json.loads((folder_path / "release-proof.json").read_text())
-    assert proof["release_commit"] == V198_COMMIT and proof["version"] == "1.98.0"
+    assert proof["release_commit"] == v198_without_private_fixtures and proof["version"] == "1.98.0"
     assert proof["tool_version"]["assembly_tools_not_loaded"] == []
     # Both manifests describe every shipped file, the report included: it is written after
     # the assembly stamps them, and an update delivers only what the image manifest lists
@@ -903,7 +947,8 @@ def test_the_index_watcher_can_actually_see_one(tmp_path, monkeypatch):
         "program would write, so the sightings assertion above is proving nothing")
 
 
-def test_reproducible_content(utc_build, code_only_studio, bare_clone, tmp_path_factory):
+def test_reproducible_content(utc_build, code_only_studio, bare_clone,
+                              v198_without_private_fixtures, tmp_path_factory):
     """AC6: two builds of one commit on two different calendar days give one packing list.
 
     The second build runs in a time zone whose date differs from UTC's at this moment,
@@ -919,7 +964,8 @@ def test_reproducible_content(utc_build, code_only_studio, bare_clone, tmp_path_
     assert (datetime.now(ZoneInfo(other_tz)).date()
             != datetime.now(timezone.utc).date()), "both builds would share one date"
     releases = tmp_path_factory.mktemp("rel-other-day")
-    second_proc = run_program(code_only_studio, "--plan", V198_PLAN, "--repo", bare_clone,
+    second_proc = run_program(code_only_studio, "--commit", v198_without_private_fixtures,
+                              "--version", "1.98.0", "--repo", bare_clone,
                               "--releases", releases, tz=other_tz, cwd=releases)
     assert second_proc.returncode == 0, second_proc.stdout[-3000:] + second_proc.stderr[-3000:]
     second = releases / "v1.98.0"
@@ -944,7 +990,8 @@ def test_reproducible_content(utc_build, code_only_studio, bare_clone, tmp_path_
         assert proof["built_at"].encode() not in everything, "built_at leaked into the zip"
 
 
-def test_stop_names_check_file_cure(code_only_studio, bare_clone, tmp_path_factory):
+def test_stop_names_check_file_cure(code_only_studio, bare_clone, v198_without_private_fixtures,
+                                    tmp_path_factory):
     """AC7: a commit that ships a governed file carrying the builder's home path stops at
     the whole-zip private-data check, naming check, file and cure, with release-stop.json
     written and no proof. The known positive is proven first, and the build's own two
@@ -965,7 +1012,7 @@ def test_stop_names_check_file_cure(code_only_studio, bare_clone, tmp_path_facto
     body = ("---\nuid: f0de7a11c0de\ntype: note\ntitle: Planted private path\n"
             "extraction_scope: ship\n---\n\n"
             f"The builder keeps notes at {Path.home()}/notes on this machine.\n")
-    commit = commit_on(bare_clone, V198_COMMIT, planted, body)
+    commit = commit_on(bare_clone, v198_without_private_fixtures, planted, body)
 
     releases = tmp_path_factory.mktemp("rel-stop")
     proc = run_program(code_only_studio, "--commit", commit, "--version", "1.98.0", "--repo",
@@ -980,7 +1027,34 @@ def test_stop_names_check_file_cure(code_only_studio, bare_clone, tmp_path_facto
     assert (stop["check"], stop["file"]) == ("no-absolute-paths", planted)
 
 
-def commit_on(bare: Path, parent: str, rel: str, text: str) -> str:
+def test_a_packed_private_record_is_a_recorded_stop(code_only_studio, bare_clone,
+                                                    v198_without_private_fixtures,
+                                                    tmp_path_factory):
+    """f0156dcd2699 R2-3 (argus-a203): Step 10.0 refuses inside the assembly, before step 4
+    makes the folder, and its refusal is written to release-stop.json like any other stop,
+    so the zero-change leg names the real cause. The builder's own refusal, through this
+    program, end to end."""
+    import json
+    planted = "vault/tools/tests/fixtures/planted/pp0000ff.md"
+    body = ("---\nuid: pp0000ff\ntype: note\ntitle: A planted private record\n"
+            "extraction_scope: argo-private\n---\n\n# planted\n")
+    commit = commit_on(bare_clone, v198_without_private_fixtures, planted, body,
+                       message="R2-3 fixture: a planted private record")
+    releases = tmp_path_factory.mktemp("rel-private")
+    proc = run_program(code_only_studio, "--commit", commit, "--version", "1.98.0", "--repo",
+                       bare_clone, "--releases", releases, cwd=releases)
+    assert proc.returncode == 1, proc.stdout[-3000:] + proc.stderr[-3000:]
+    assert "check: no-private-record-packed" in proc.stderr
+    assert f"file: {planted}" in proc.stderr
+    assert "stops: 1" in proc.stdout
+    folder_path = releases / "v1.98.0"
+    assert sorted(p.name for p in folder_path.iterdir()) == ["release-stop.json"]
+    stop = json.loads((folder_path / "release-stop.json").read_text())
+    assert (stop["check"], stop["file"]) == ("no-private-record-packed", planted)
+
+
+def commit_on(bare: Path, parent: str, rel: str, text: str,
+              message: str = "AC7 fixture: a planted private path") -> str:
     """A commit adding one file on top of `parent`, built with plumbing inside the bare
     clone: no index file and no working tree, so nothing can redirect it elsewhere."""
     blob = git_run("hash-object", "-w", "--stdin", cwd=bare, input=text).stdout.strip()
@@ -1001,8 +1075,7 @@ def commit_on(bare: Path, parent: str, rel: str, text: str) -> str:
     root = git_run("rev-parse", f"{parent}^{{tree}}", cwd=bare).stdout.strip()
     tree = with_entry(root, rel.split("/"), blob, "100644", "blob")
     return git_run("-c", "user.name=Fixture", "-c", "user.email=f@x.invalid", "commit-tree",
-                   tree, "-p", parent, "-m", "AC7 fixture: a planted private path",
-                   cwd=bare).stdout.strip()
+                   tree, "-p", parent, "-m", message, cwd=bare).stdout.strip()
 
 
 def test_verify_re_derives_the_proof_from_the_commit(utc_build, code_only_studio, bare_clone):

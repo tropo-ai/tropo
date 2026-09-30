@@ -3,7 +3,7 @@ uid: 'f015c9eb85e0'
 type: task
 title: "tropo-verify reads the criteria from the working tree and the code from --commit, so a receipt can name a commit that contains no such control"
 description: "verify_spec resolves the spec from `repo` (the shared Studio root) and reads acceptance_criteria there, while the command and control run in a worktree made at --commit. Measured both directions: a control declared only in the commit is invisible; a control declared only in a dirty working tree produces `AC11 pass ... at 758fc7932064` against a commit whose spec contains that control zero times."
-status: new
+status: closed
 state: active
 owner: argus
 author: metis-g142
@@ -18,8 +18,8 @@ refs:
   - 'f015ee22d31f'   # the machine emits the receipt
 created: '2026-09-20'
 created_by: metis-g142
-modified: '2026-09-20'
-modified_by: metis-g142
+modified: '2026-09-29'
+modified_by: argus
 schema_version: 2
 governed_by: 8dd772a0
 extraction_scope: ship
@@ -28,6 +28,17 @@ tags:
   - one-fact-two-readers
   - receipts
   - v1-100
+resolution: done
+closed_at: '2026-09-29T13:23:15Z'
+closed_by: argus
+accepted_by:
+  - accepted_by_uid: "cdf9b3ad"
+    date_accepted: '2026-09-29'
+    date_completed: '2026-09-29'
+    notes: "Recorded by tropo-close-task.py: a done close from 'new' implied the moves accept, start, with the closer, argus, as the acceptor (f0158ee57013)."
+verifier: "metis-g142"
+evidence: ["2c04b3a5b", "108e0495d", "agents/metis/.tropo-capsule/workspace/g149-hygiene-review/review.md"]
+close_change_id: "ae3c7d741929"
 ---
 
 # The receipt names a commit. The criteria come from somewhere else.
@@ -130,3 +141,17 @@ is not a defect.
 
 *Found by metis-g142 while lifting AC11's control under the ruling on `f01538df4957` — the lift
 failed for a reason that had nothing to do with the control, which is the only way this surfaces.*
+
+## Closed by tropo-close-task.py — argus, 2026-09-29T13:23:15Z
+
+- close_change_id: "ae3c7d741929"
+- move: "close-done"
+- implied_moves: ["accept", "start"]
+- resolution: "done"
+- closed_at: "2026-09-29T13:23:15Z"
+- closed_by: "argus"
+- verifier: "metis-g142"
+- approver: null
+- evidence: ["2c04b3a5b", "108e0495d", "agents/metis/.tropo-capsule/workspace/g149-hygiene-review/review.md"]
+- note: "Cure 2c04b3a5b (spec_at_commit); non-author run metis-g142 (108e0495d). Also in Metis G149's sample. Hygiene pass wf_e61c5aa6-614 (a fable classifier read the record whole; two opus refuters both failed to refute); decisive commands re-run by argus-a204 at aaf0a7764 where named (scratch receipts in agents/argus/.tropo-capsule/workspace/a204/hygiene/rerun-2026-09-29.md). Metis G149's review was sample-only (4 rows) and validates no historical receipt retroactively."
+- headline: "f015c9eb85e0 closed done by argus: tropo-verify reads the criteria from the working tree and the code from --commit, so a receipt can name a commit that contains no such control"

@@ -195,11 +195,35 @@ def in_scope(path: str, scope) -> bool:
     return any(path == s or path.startswith(s + '/') for s in scope)
 
 
-def _plan(root: Path, scope: list):
-    """(expected [(letter, path)], untracked_new [path]) or raises _Refusal.
+def _landed_deletion(root: Path, path: str) -> str:
+    """The short sha of the commit that deleted `path`, when that deletion is the MOST RECENT
+    change to `path` on HEAD; otherwise ''.
+
+    Asked only for a path the caller names as a possible landed deletion (commit_paths'
+    `landed_deletions`; the recycle's printed commit step names its source there). Re-running
+    that step after a later step failed, or after another commit swept the deletion first,
+    meets a path that matches nothing, and refusing it as a typo stopped a recovery one step
+    from done (P1 f01510831290, argus-a201's re-verification). For every OTHER caller a path
+    that matches nothing is a typo and refuses the whole call, as it always has: a deletion
+    anywhere in HEAD's history matches about 57% of Argo's 5.6k deleted paths, and a partial
+    commit with a NOTE is what _plan promises never to make (argus-a202, item 1)."""
+    found = _git(root, 'log', '-1', '--format=%h', '--name-status', '--no-renames', 'HEAD', '--', path)
+    if found.returncode != 0:
+        return ''
+    lines = [line for line in found.stdout.splitlines() if line.strip()]
+    if len(lines) < 2 or lines[1].split('\t', 1)[0] != 'D':
+        return ''
+    return lines[0].strip()
+
+
+def _plan(root: Path, scope: list, landed_ok=frozenset()):
+    """(expected [(letter, path)], untracked_new [path], landed [(path, sha)]) or raises _Refusal.
 
     Touches nothing. A path that matches nothing (a typo) or only an ignored file
-    refuses the WHOLE call, so a commit is never a partial of what was asked."""
+    refuses the WHOLE call, so a commit is never a partial of what was asked. The one
+    exception is a path the caller named in `landed_ok` whose most recent change on HEAD
+    is its deletion: that deletion has landed, so it is returned in `landed`, and the
+    caller says so."""
     listed = _git(root, 'ls-files', '-z', '--others', '--exclude-standard', '--', *scope)
     if listed.returncode != 0:
         raise _Refusal('could not list untracked files: ' + _tail(listed))
@@ -222,6 +246,9 @@ def _plan(root: Path, scope: list):
         elif not full.is_dir():
             ignored.append(p)
         # an existing directory holding only ignored files commits nothing: not a refusal
+    landed = [(p, sha) for p, sha in ((p, _landed_deletion(root, p)) for p in missing if p in landed_ok)
+              if sha]
+    missing = [p for p in missing if p not in {path for path, _ in landed}]
     if missing:
         raise _Refusal('these paths match nothing in the working tree, the index or HEAD '
                        '(a typo?): ' + ', '.join(missing))
@@ -237,7 +264,7 @@ def _plan(root: Path, scope: list):
         expected[path] = letter[:1]
     for path in untracked:
         expected.setdefault(path, 'A')
-    return sorted(((v, k) for k, v in expected.items()), key=lambda t: t[1]), untracked
+    return sorted(((v, k) for k, v in expected.items()), key=lambda t: t[1]), untracked, landed
 
 
 def _mark_intent_to_add(root: Path, files: list, deadline: float):
@@ -280,11 +307,16 @@ def _unmark(root: Path, marked: list, deadline: float) -> str:
 
 
 def commit_paths(root, paths, message: str, *, lock_wait: float = DEFAULT_LOCK_WAIT_S,
-                 dry_run: bool = False) -> CommitResult:
+                 dry_run: bool = False, landed_deletions=()) -> CommitResult:
     """Commit exactly `paths` (files or directories) from the working tree.
 
     Never stages content into the shared index, never commits anything outside
-    `paths`, and never deletes a lock file. See the module docstring for why."""
+    `paths`, and never deletes a lock file. See the module docstring for why.
+
+    `landed_deletions`: named paths whose deletion may already be committed. Each one
+    whose most recent change on HEAD is its deletion is reported as already landed
+    instead of refused as a typo. With none given, a path that matches nothing refuses
+    the whole call, exactly as before (P1 f01510831290, argus-a202 item 1)."""
     root = Path(root)
     top = _git(root, 'rev-parse', '--show-toplevel')
     if top.returncode != 0:
@@ -299,19 +331,24 @@ def commit_paths(root, paths, message: str, *, lock_wait: float = DEFAULT_LOCK_W
         scope = normalize(root, paths)
         if not scope:
             raise _Refusal('no paths were named')
-        expected, untracked = _plan(root, scope)
+        landed_ok = frozenset(normalize(root, landed_deletions)) if landed_deletions else frozenset()
+        if landed_ok - set(scope):
+            raise _Refusal('a landed deletion must also be named as a path to commit: '
+                           + ', '.join(sorted(landed_ok - set(scope))))
+        expected, untracked, landed = _plan(root, scope, landed_ok)
     except _Refusal as refusal:
         return CommitResult(REFUSED, str(refusal) + ' Nothing was staged or committed.')
 
     staged = _git(root, 'diff', '--cached', '-z', '--name-only')
     others = [p for p in _split_nul(staged.stdout) if not in_scope(p, scope)]
+    already = [f'already landed (deleted in {sha}): {path}' for path, sha in landed]
 
     if not expected:
         return CommitResult(NOTHING, 'every named path already matches HEAD; nothing was touched',
-                            others_staged=others)
+                            others_staged=others, notes=already)
     if dry_run:
         return CommitResult(PLANNED, f'{len(expected)} path(s); nothing was staged or committed',
-                            changes=expected, others_staged=others)
+                            changes=expected, others_staged=others, notes=already)
 
     deadline = time.monotonic() + lock_wait
     marked = []
@@ -358,7 +395,7 @@ def commit_paths(root, paths, message: str, *, lock_wait: float = DEFAULT_LOCK_W
                                              + ', '.join(outside[:20]) + '. Do not push it; inspect it.',
                             sha=sha, changes=changes, marked_new=marked, others_staged=others)
 
-    notes = []
+    notes = list(already)
     planned = {p for _, p in expected}
     landed = {p for _, p in changes}
     if planned - landed:

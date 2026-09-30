@@ -4,8 +4,9 @@ name: events
 title: events — Canonical Event Log Primitive
 type: capsule-definition
 extends: core
-version: '1.15'
-supersedes_version: '1.14'
+version: '1.16'
+supersedes_version: '1.15'
+v1_16_amendment_note: 'v1.15 → v1.16 bounded ADDITIVE amendment authored 2026-09-29 by talos-t100 under task f0158ee57013 (option 2, built on Mike''s word the same day, "You can build 0158ee57013 option 2 now"; design ruled by Argus A204, evt_b51c083be28ac6fe_00001841). No dev-spec covers this capsule, so the lock-break is Mike''s own word in session, 2026-09-29, verbatim: "yes to the 11th key". Adds one data key to tropo.task.closed, implied_moves (the task-machine move ids a done close from new or accepted executed on the way; [] when none), making ten keys eleven, the additive change this section already allowed. No type registered or removed, no envelope field changed, no existing key changed, no schema version moved. Readers checked: C3 (tropo-compact-continue.py) reads the type by name and its text; C5 reads no close event. Mint registry regenerated in the same commit.'
 v1_15_amendment_note: 'v1.14 → v1.15 bounded ADDITIVE amendment authored 2026-09-25 for Argus A195 under locked dev-spec f0159d2e3913 (tool-call log; activation f0157e380759), whose lock IS the amendment authority per the same composition law used at v1.8 through v1.14, on Mike''s restated goal of 25 September 2026 (task f015dfc9903d) and his word "okay, continue with the release". Adds Rule 16, the tool-call log, as a second NON-authoritative telemetry lane: the explicit amendment Rule 15 requires for success outcomes and universal rollout, applying to that lane only. Rule 15''s text and its typed refused/failed lane are unchanged; no event type registered, no envelope field changed, no schema version moved.'
 v1_14_amendment_note: 'v1.13 → v1.14 bounded ADDITIVE amendment authored 2026-09-05 by Argus A171 under the Mike-locked v1.95 Spine A dev-spec f015de6b3a18 (AC5, activation f015f46210c0) and Mike''s own ruling the same day, recorded on plan f015ba71c711 as Blocking Decision 8 -- Metis put one question (this capsule is not in Spine A''s committed_substrate; amend it, or hold and let Po offer without emitting); Mike verbatim: "Q1 of 1, go with option 1." Registers tropo.concierge.companion_offer_made and tropo.concierge.companion_offer_declined and NOTHING ELSE -- no type removed, no envelope field changed, no schema version moved. Added to both REGISTERED_TYPES surfaces (vault/tools/tropo-emit-event.py + .tropo/scripts/lib/event_validators.py) in the same gesture, mint registry regenerated (capsule sha), Metis verifies non-author by emitting both in strict mode from a scratch vault. WHY: AC5 makes the companion offer and its decline REAL -- a record on the bus rather than a line of prose -- and the emitter refuses an unregistered type in strict mode, so Po could not write them until this row existed.'
 v1_13_amendment_note: 'v1.12 → v1.13 bounded ADDITIVE amendment authored 2026-08-23 by Argus A155 under Mike-locked dev-spec 3fb41c99 (v1.91 S2), whose lock IS the lock-break authority per the same composition law used at v1.8/v1.9/v1.10/v1.11/v1.12; Mike''s word given in session 2026-08-23, verbatim: "Yes, talos can add it." Registers tropo.release.scope_locked and NOTHING ELSE — no type removed, no envelope field changed, no schema version moved. Added to both REGISTERED_TYPES surfaces (vault/tools/tropo-emit-event.py + .tropo/scripts/lib/event_validators.py) in the same gesture. WHY: S2 declares scope_locked as one of four release events requiring exactly one writer; argus-a155 ruled its honest emit point is the studio bus rather than the pipeline run journal (the run journal at lock time is a bootstrap contract surface, and the studio already models scope-lock as a principal INPUT to the run — release_metrics.py:55, tropo-release.py:329 --scope-locked-at). talos-t49 then proved by running the real subprocess in an isolated temp studio that the emission is REFUSED at runtime while the type is unregistered — a gap the AC1 emit-site detector cannot see, because a source-pattern check proves the code SHAPE and not that it runs. A declared event that cannot be emitted is S2 AC2''s own defect class; registering it completes the spec rather than extending it. This capsule is already inside 3fb41c99''s committed_substrate, so the lock always contemplated this file.'
@@ -462,6 +463,57 @@ data:
   call: "<the call>"
   reason: "<one line>"
   made_by: "<agent>"
+```
+
+### Working position: a row change (dev-spec `f015ead18727`, v1.102)
+
+**`tropo.list.row_changed`** (registered and documented 2026-09-27 by talos-t95, in the same commit as its one writer, `vault/tools/tropo-list.py`). A row gesture (`add`, `set`, `rank`, `done`, `drop`) on a **working list** writes one event when it alters the row. It also writes one when it records a decision or a close reason and alters nothing else (dev-spec `f0151830c105`, AC3 (i) and (v)). The event records who changed what next action, when, and on what basis. The work reference (`data.work`) is OPTIONAL: it is the row's `item_record` when there is one, and a record-less row still writes the event.
+
+**One change, one identity.** `change_id` and `changed_at` are stamped on the row by the tool (`item_change_id`, `item_changed_at`) and carried here. A re-send after a lost event reuses both. So a change has one event, or two when two clones each re-sent it. **Readers take the earliest event for a change id.** The re-send looks for the id in the committed stream files, never an index.
+
+**A decision rides its row change** (dev-spec `f0151830c105`, v1.102). `--decision "<call>" --reason "<why>"` on a gesture puts `decision` in this event; no second event is written, and a reader treats the row change as a judgment only when `decision.call` is non-empty (`lib/work_activity.is_judgment`). `list` is the list wrapper's uid, never the list as typed. `headline` is on every event this tool writes after that contract: `<verb> <item_id>: <changed field names>`, or `<verb> <item_id>` when no field changed, with `; decision: <call>` when a decision rides. It names fields, never their values, and never the list, because the packet's activity block shows it to every viewer who may see the record. A re-send carries the decision and the headline its write stored; a change written before the contract has no stored headline, and its re-send carries none.
+
+```yaml
+type: tropo.list.row_changed
+data:
+  list: "<list wrapper uid>"
+  row: "<item_id>"
+  change_id: "<12 hex: digest over list, row, changed_at, the changed fields (item_close_reason included) and the decision>"
+  changed_at: "<UTC, to the microsecond>"
+  next: "<item_text>"
+  why: "<item_why>"
+  depends_on: "<item_depends_on, as stored>"
+  status: "<item_status>"
+  rank: <item_rank>
+  basis: "<item_basis: agent:... | write-time:... | none>"
+  conflict: {passed: "<the --basis the agent read>", changed: ["<field: old -> new>"]}  # only when they differ
+  decision: {call: "<the call>", reason: "<one line>", made_by: "<the resolved actor>"}  # only when --decision rides
+  close_reason: "<item_close_reason>"  # whenever the row carries one (done/drop --reason)
+  headline: "<verb> <item_id>: <changed field names>[; decision: <call>]"
+  actor_source: "as | env | list-owner"
+  work: "<item_record>"   # OPTIONAL
+```
+
+### Task close (dev-spec `f0153c38450b`, v1.102)
+
+**`tropo.task.closed`** (registered and documented 2026-09-28 by talos-t99, in the same commit as its one writer, `vault/tools/tropo-close-task.py`). The tool closes a task by the task capsule's own close move, in one write that stamps `closed_at` from its own clock and a fresh `close_change_id`, then writes this one event. The work reference (`data.work`, the task's uid) is REQUIRED. The data carries exactly eleven keys, each present on every event: `verifier`, `approver` and `note` are null when not given, and `evidence` and `implied_moves` are lists, empty when none. After this contract locked, a change to the keys is additive only, because C3 and C5 read this shape. `implied_moves` is the one addition so far (v1.16, task `f0158ee57013`): a done close from `new` or `accepted` executes the moves the task machine requires on the way (from `new`: `accept`, then `start`; from `accepted`: `start`), in the same one write, and names them here. The task record says who took the work on: the closer is recorded as the acceptor where the implied accept runs, or where no live acceptance record can be the implied start's processor, unless the closer already holds a live one. A re-send of a close stored before v1.16 carries `[]`.
+
+**One close, one identity.** `close_change_id` is written on the task by the tool, in the same write as `status: closed`, and it is the only mark of a close this tool made. The close's values are stored in a generated section of the task, and a re-send after a lost event is built from that section, never from the front matter as it reads later, and only by the close's maker. So a close has one event, or two when its maker re-sent it from two clones. **When two events carry the same `close_change_id` (a re-send from two clones), readers take the earliest.** A close made by hand has no `close_change_id` and never gets an event from this tool.
+
+```yaml
+type: tropo.task.closed
+data:
+  work: "<the task's uid>"      # REQUIRED
+  resolution: "done | rejected | cancelled"
+  closed_at: "<UTC, YYYY-MM-DDTHH:MM:SSZ, the tool's clock>"
+  closed_by: "<the actor as given, a name the emit door resolves>"
+  verifier: "<as typed>"        # null when not given
+  approver: "<as typed>"        # null when not given
+  evidence: ["<reference, as typed>"]   # [] when none
+  note: "<as typed>"            # null when not given
+  headline: "<uid> closed <resolution> by <closed_by>: <title>"
+  close_change_id: "<12 hex: digest over the task's uid, the close's instant, the resolution and closed_by>"
+  implied_moves: ["accept", "start"]    # v1.16; the machine's move ids, [] when none
 ```
 
 ### Distillation Usage Capture (v1.10 bounded lock-break)

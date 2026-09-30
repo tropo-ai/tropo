@@ -12,6 +12,11 @@ supersedes: fc316d7f
 measured_at_commit: "51803f445"
 measured_on: '2026-09-08'
 system_version: '1.95.0'
+# Verification record (v1.102, dev-spec f01531595fbb): the same measurement in the shared field names;
+# the measured_* keys above stay as frozen history. 51803f445's .tropo/version.md reads v1.95.0.
+verified_at: '2026-09-08'
+verified_against_release: '1.95.0'
+verified_by: orpheus-o39
 created: '2026-09-08'
 created_by: orpheus-o39
 schema_version: 2

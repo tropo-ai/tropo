@@ -14,12 +14,11 @@ update_cadence: continuous
 
 *One file. Two sections. Updated continuously.*
 
-> **Do not delete the frontmatter keys above.** Boot reads `last_curated` and
-> `generation` at playbook Step 2.5 to decide whether your memory needs a
-> curator pass. A surface missing them is not "clean" — the staleness gate
-> silently becomes **not computable**, which reads exactly like passing. This
-> template shipped without those five keys through v1.93; the file landed at
-> the right path with the wrong shape, and the gate could not run on it.
+> **Do not delete the frontmatter keys above.** Boot does not curate this file;
+> you fold it yourself after your close, and the fold adds
+> `last_curated_generation`. The memory-freshness check reads that key and
+> falls back to `generation`, labelled approximate. A surface with neither is
+> reported as never folded.
 
 ---
 
@@ -84,7 +83,7 @@ update_cadence: continuous
 **For the system:**
 - Total target: ~1,300 tokens (both sections combined).
 - At session start, read this file first — Status Board for instant orientation, Handoff for deeper context.
-- At generation boundary or significant milestone, archive the current file to `memory/archive/` and start fresh.
+- After each close, fold new observations into this file; never blank or re-create it. To keep a copy of the text before a fold, save a snapshot under `memory/history/`.
 
 **Why one file, not two:**
 - One read at boot instead of two.

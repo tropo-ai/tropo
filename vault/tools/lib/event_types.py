@@ -147,6 +147,19 @@ WORK_REFERENCE: dict = {
     "tropo.ruling.recorded": REQUIRED,
     "tropo.decision.made": REQUIRED,
 
+    # --- Working position (v1.102 slice f015ead18727) ---------------------- #
+    # One writer, registered in the same commit: vault/tools/tropo-list.py
+    # (add | set | rank | done | drop on a working list). OPTIONAL because a row
+    # need not point at a record — 10 of 51 open rows named none when this was
+    # sized — and a record-less row still leaves history, just no stale mark.
+    "tropo.list.row_changed": OPTIONAL,
+
+    # --- Task close (v1.102 spec B f0153c38450b) --------------------------- #
+    # One writer, registered in the same commit: vault/tools/tropo-close-task.py,
+    # which always sends the task it closed as data.work. REQUIRED from its first
+    # day, like the judgement types: a close that names no task is not a close.
+    "tropo.task.closed": REQUIRED,
+
     # --- Concierge --------------------------------------------------------- #
     "tropo.concierge.companion_offer_made": OPTIONAL,
     "tropo.concierge.companion_offer_declined": OPTIONAL,

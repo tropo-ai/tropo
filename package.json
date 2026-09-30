@@ -1,6 +1,6 @@
 {
   "name": "tropo-os-studio",
-  "version": "1.101.0",
+  "version": "1.102.0",
   "description": "Tropo-OS Studio \u2014 the L1 starter template shipped to users.",
   "private": true,
   "scripts": {

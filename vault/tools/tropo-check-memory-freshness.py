@@ -28,7 +28,7 @@ destructive: false
 audit_required: false
 writes_scope: []
 governance_category: reporting
-description: "f015fcaf29b9 item 8: the generations-since-last-fold freshness gate, derived from lineage.jsonl rather than fold history. Folding was gated entirely on clean retirement ceremonies happening — V76 (never formally retired) and V77 (retired, no fold) both skipped folds invisibly, and Orpheus's O36/O37 gap is the same shape. This tool counts BORN lines after the generation named in each capsule's agent-memory.md frontmatter (generation:), so the count is immune to missing or malformed retirement rows. Threshold mirrors the F5 gate: >=3 generations elapsed flags STALE. The unfolded-jsonl arm of F5 stays with the weekly curator; this is the generations arm, standalone, usable by the loop and by any boot."
+description: "f015fcaf29b9 item 8: the generations-since-last-fold freshness gate, derived from lineage.jsonl rather than fold history. Folding was gated entirely on clean retirement ceremonies happening — V76 (never formally retired) and V77 (retired, no fold) both skipped folds invisibly, and Orpheus's O36/O37 gap is the same shape. This tool counts BORN lines after the fold generation named in each capsule's memory-surface frontmatter (last_curated_generation:, written by the fold; a surface without it falls back to generation:, labelled approximate, because a sweep writes the live generation there — C7 f0151ea6799c), so the count is immune to missing or malformed retirement rows. Threshold mirrors the F5 gate: >=3 generations elapsed flags STALE. The unfolded-jsonl arm of F5 stays with the weekly curator; this is the generations arm, standalone, usable by the loop and by any boot."
 domain_tags:
   - memory
   - freshness
@@ -37,8 +37,8 @@ domain_tags:
 trigger_description: "Reach for this at the weekly memory-curation sweep, at boot when memory freshness is in question, or whenever a retirement ceremony was skipped or botched and you need to know whether the agent's memory surface went quietly stale."
 created: 2026-09-07
 created_by: vela-v79
-modified: 2026-09-09
-modified_by: argus-a177
+modified: 2026-09-28
+modified_by: talos-t97
 governed_by: 8dd772a0
 member_of:
   - 8dd772a0
@@ -70,7 +70,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from lib import memory_surfaces  # noqa: E402  — Phase 2 (f0153a6df07f) name resolution
 
 STALE_THRESHOLD = 3  # mirrors the F5 gate's generations arm
-BYTE_CEILING = 32768  # the capsule bound the release-validation gate enforces (ERROR)
+# The byte ERROR bound the validator enforces. Its one home is lib.memory_surfaces
+# (C7 f0151ea6799c AC7); the memory capsule states the pin range, not this number.
+BYTE_CEILING = memory_surfaces.SURFACE_HARD_BYTES
 BYTE_WARN_FLOOR = 2048  # O38's second axis: a surface that cannot accept its next pin
 #                     is as stale as one never folded — it fails at validation, on
 #                     someone else's commit (live-proven 2026-09-07 at 65 bytes clear)
@@ -106,8 +108,40 @@ def entry_frontmatter(path: Path) -> dict:
     for line in block.splitlines():
         m = re.match(r"^([A-Za-z0-9_]+):\s*(.*)$", line)
         if m:
-            fields[m.group(1)] = m.group(2).strip().strip("\"'")
+            fields[m.group(1)] = _scalar(m.group(2))
     return fields
+
+
+def _scalar(raw: str) -> str:
+    """One frontmatter value, without its quotes or a trailing inline comment.
+
+    `generation: T96  # folded after the close` is `T96`, not the whole line (C7
+    AC5): until C7 the comment rode into the value, and the fold generation then
+    matched no born row, so the surface read `unresolvable`. A quoted value keeps a
+    `#` inside its quotes; YAML starts a comment only at a `#` after whitespace.
+    """
+    value = raw.strip()
+    if value[:1] in ("'", '"'):
+        end = value.find(value[0], 1)
+        if end > 0:
+            return value[1:end]
+    return re.split(r"\s+#", value, maxsplit=1)[0].strip().strip("\"'")
+
+
+def fold_generation(fm: dict) -> tuple:
+    """(generation, basis) of the surface's last fold.
+
+    `last_curated_generation` is written by the fold itself. `generation` is not
+    the fold's: a sweep that folds another agent's surface writes the LIVE
+    generation there (the V84 sweep moved Metis's `generation` G143 -> G147 while
+    the fold generation moved G143 -> G146). So a fallback to it is labelled
+    approximate, never presented as the fold's generation (C7 AC5).
+    """
+    if fm.get("last_curated_generation"):
+        return fm["last_curated_generation"], "last_curated_generation"
+    if fm.get("generation"):
+        return fm["generation"], "generation (approximate: no last_curated_generation)"
+    return None, None
 
 
 def born_generations(lineage: Path) -> list:
@@ -138,6 +172,8 @@ def check_agent(root: Path, slug: str) -> dict:
         "agent": slug,
         "surface": memory.relative_to(root).as_posix(),
         "folded_at_generation": None,
+        "fold_generation_basis": None,
+        "approximate": False,
         "live_generation": None,
         "generations_since_fold": None,
         "bytes": None,
@@ -149,7 +185,8 @@ def check_agent(root: Path, slug: str) -> dict:
         row["detail"] = "no %s — nothing to be stale" % memory.name
         return row
     fm = entry_frontmatter(memory)
-    row["folded_at_generation"] = fm.get("generation")
+    row["folded_at_generation"], row["fold_generation_basis"] = fold_generation(fm)
+    row["approximate"] = bool(row["fold_generation_basis"]) and row["fold_generation_basis"] != "last_curated_generation"
     born = born_generations(lineage)
     if not born:
         row["verdict"] = "unresolvable"
@@ -161,8 +198,8 @@ def check_agent(root: Path, slug: str) -> dict:
     if not row["folded_at_generation"]:
         row["verdict"] = "never-folded"
         row["detail"] = (
-            "%s carries no generation: field — the surface has "
-            "no fold record at all" % memory.name
+            "%s carries neither last_curated_generation: nor generation: — the "
+            "surface has no fold record at all" % memory.name
         )
         return row
     fold_gen = str(row["folded_at_generation"])
@@ -172,7 +209,7 @@ def check_agent(root: Path, slug: str) -> dict:
             "fold generation %s not found in lineage born rows (%s…%s); the "
             "entry and the lineage disagree on history"
             % (fold_gen, born[0], born[-1])
-        )
+        ) + _approximate_note(row)
         return row
     # Births strictly after the fold generation: immune to missing retirement
     # rows by construction — a ceremony that never ran hides nothing.
@@ -203,7 +240,15 @@ def check_agent(root: Path, slug: str) -> dict:
     else:
         row["verdict"] = "ok"
         row["detail"] = "%d generation(s) since fold %s" % (elapsed, fold_gen)
+    row["detail"] += _approximate_note(row)
     return row
+
+
+def _approximate_note(row: dict) -> str:
+    if not row.get("approximate"):
+        return ""
+    return (" [approximate: read from generation:, which a sweep writes as the live "
+            "generation; no last_curated_generation: on this surface]")
 
 
 def main(argv: list | None = None) -> int:

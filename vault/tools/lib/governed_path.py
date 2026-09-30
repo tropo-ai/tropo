@@ -45,6 +45,7 @@ import re
 import secrets
 import time
 from pathlib import Path
+from typing import NamedTuple
 
 #: Every governed home with an active writer. Existing files never move; these
 #: are the directories a UID may be found in, and the only values `home` accepts.
@@ -77,6 +78,20 @@ _COLLAPSE = re.compile(r"-{2,}")
 #: federated `<studio>-<hex>` and admits no separator, dot, or traversal.
 _UID_OK = re.compile(r"^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$")
 _UID_MAX = 64
+
+#: How many BYTES an identity read takes while looking for the closing fence
+#: (f0151743324e). Identity comes from closed frontmatter only, and each fixed
+#: window before this was outgrown by a real spec: 8 KB (Metis's Gap-1 trace,
+#: 2026-08-31), then 64 KB (C3's 70.8 KB test-spec, 72 behavior rows,
+#: 2026-09-28), while the index read both. The same in the TypeScript adapter.
+FRONTMATTER_CEILING = 1 << 20
+
+
+class FrontmatterTooLong(Exception):
+    """A `---` block still open at FRONTMATTER_CEILING bytes. Its identity was
+    not read, so the answer is "unknown", never "absent": None would tell a
+    resolver that no such record exists. Deliberately not a ValueError or an
+    OSError, which callers turn into None."""
 
 
 # --------------------------------------------------------------------------- #
@@ -359,39 +374,92 @@ def readable_minting_enabled(studio_root: Path | str) -> bool:
     return raw.get("enabled") is True and schema == 1
 
 
-def _frontmatter_uid(path: Path) -> str | None:
-    """The declared UID from CLOSED frontmatter, or None.
+class FrontmatterSplit(NamedTuple):
+    """A file's closed frontmatter, and what follows it."""
+
+    #: The text between the two fence lines, its lines joined by "\n", no fence lines in it.
+    body: str
+    #: Everything after the closing fence's three hyphens, byte for byte (it begins with that
+    #: line's own ending), for a caller that rewrites the block and must keep the rest of the file.
+    rest: str
+
+
+def _fence_scan(raw: bytes) -> tuple:
+    """(body, characters consumed through the closing fence) for `raw` bytes, or (None, None).
+
+    THE fence rule, in one place (f0159e057c18). A fence is a line that is EXACTLY three hyphens: the
+    first line opens the block and the next such line closes it. `----` does not open a block and
+    `---junk` does not close one, and a `---` that sits INSIDE a line (a quoted scalar, a sentence, a
+    table rule) is not a fence at all, which is the mistake `text.split("---", 2)` makes: it cuts at the
+    first three hyphens anywhere, so a record whose frontmatter quotes `---` is read as a fragment.
+    Only the first FRONTMATTER_CEILING bytes are read for the closing fence."""
+    head = raw[:FRONTMATTER_CEILING].decode("utf-8", errors="replace")
+    lines = head.splitlines()
+    if not lines or lines[0].rstrip("\r") != "---":
+        return None, None
+    kept = head.splitlines(True)
+    body: list[str] = []
+    consumed = len(kept[0])
+    for index in range(1, len(lines)):
+        if lines[index].rstrip("\r") == "---":
+            return "\n".join(body), consumed + len(lines[index])
+        body.append(lines[index])
+        consumed += len(kept[index])
+    if len(raw) > FRONTMATTER_CEILING:
+        raise FrontmatterTooLong(
+            f"frontmatter exceeds {FRONTMATTER_CEILING} bytes without a closing "
+            f"fence; its identity was not read")
+    return None, None  # never closed: a truncated file, not frontmatter
+
+
+def split_frontmatter(text: str) -> "FrontmatterSplit | None":
+    """The closed frontmatter of `text` and the rest after it, or None; the text-level splitter.
+
+    For a caller that already holds the text (a record it read, or one it has just rendered) and must not
+    re-derive the fence. Same rule and same FRONTMATTER_CEILING behaviour as frontmatter_text, which is
+    built on it: an unterminated block is None, and a block still open at the ceiling raises
+    FrontmatterTooLong, because blindness must not read as an empty result."""
+    body, consumed = _fence_scan(text.encode("utf-8", errors="replace"))
+    if body is None:
+        return None
+    return FrontmatterSplit(body, text[consumed:])
+
+
+def frontmatter_text(path: Path) -> str | None:
+    """The text inside a file's CLOSED frontmatter block, or None.
 
     An unterminated `---` block is not frontmatter, it is a truncated or
     corrupt file, and reading identity out of one means trusting a fragment
     that may be mid-write. Refused rather than parsed.
+
+    The read runs to the closing fence, up to FRONTMATTER_CEILING bytes
+    (f0151743324e). A block that ends at end-of-file inside the ceiling is a
+    fragment (None); a block still open AT the ceiling raises
+    FrontmatterTooLong, because a reader that cannot see a real record's
+    frontmatter must not report blindness as an empty result. The one fenced
+    reader: the uid resolver below and any caller that pre-filters on a key
+    (lib/roadmap's) read the block here, never out of a byte window. The fence
+    rule itself is _fence_scan's, shared with split_frontmatter.
     """
     try:
-        # 64KB: real spec frontmatter (fixture-row test-specs among them)
-        # exceeds 8KB, and a resolver that cannot see a real record's uid
-        # reports blindness as an empty result (Metis's Gap-1 trace,
-        # 2026-08-31). The closed-fence requirement inside the window is
-        # unchanged: an unterminated block is still a fragment, not
-        # frontmatter.
-        head = path.read_text(encoding="utf-8", errors="replace")[:65536]
+        with path.open("rb") as handle:
+            raw = handle.read(FRONTMATTER_CEILING + 1)
     except OSError:
         return None
-    lines = head.splitlines()
-    # A fence is a line that is EXACTLY three hyphens. `----` does not open a
-    # block and `---junk` does not close one; treating either as a fence means
-    # reading identity out of something that is not frontmatter.
-    if not lines or lines[0].rstrip("\r") != "---":
+    try:
+        body, _consumed = _fence_scan(raw)
+    except FrontmatterTooLong as exc:
+        raise FrontmatterTooLong(f"{path}: {exc}") from None
+    return body
+
+
+def _frontmatter_uid(path: Path) -> str | None:
+    """The declared UID from CLOSED frontmatter (frontmatter_text), or None."""
+    block = frontmatter_text(path)
+    if block is None:
         return None
-    body: list[str] = []
-    for line in lines[1:]:
-        if line.rstrip("\r") == "---":
-            match = re.search(
-                r"^uid:\s*['\"]?([^'\"\s]+)['\"]?\s*$",
-                "\n".join(body), re.MULTILINE,
-            )
-            return match.group(1) if match else None
-        body.append(line)
-    return None  # never closed: a truncated file, not frontmatter
+    match = re.search(r"^uid:\s*['\"]?([^'\"\s]+)['\"]?\s*$", block, re.MULTILINE)
+    return match.group(1) if match else None
 
 
 def _canonical(path: Path) -> Path | None:

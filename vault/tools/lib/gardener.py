@@ -709,8 +709,16 @@ def apply_gardener_pass(
     vault_root: Path,
     records: list[dict],
     apply_writes: bool,
+    *,
+    pruning_uids=None,
 ) -> dict[str, Any]:
-    """Run S0→S3 gardener pass; mutate records in place (derived index only)."""
+    """Run S0→S3 gardener pass; mutate records in place (derived index only).
+
+    `pruning_uids`, when given, scopes the closure-review derivation's pruning
+    evaluation to those UIDs (f015e11d3817): the other records' candidates are
+    cleared and NOT recomputed, so a caller may only write the scoped records.
+    The single-record refresh (`--only`) is that caller. None (the default, and
+    every full rebuild) evaluates the whole vault, as before."""
     ship_manifest = compute_ship_manifest_uids(records)
     cfg = load_gardener_config(vault_root)
     repo_clock = repo_clock_date(vault_root, records)
@@ -767,12 +775,17 @@ def apply_gardener_pass(
     closure_candidates = 0
     if pairings:
         try:
-            from lib.pruning_contract import check_pruning_vault
+            from lib.pruning_contract import check_pruning_records, check_pruning_vault
 
             by_uid_for_pruning = {
                 str(rec.get('uid')): rec for rec in records if rec.get('uid')
             }
-            for result in check_pruning_vault(vault_root, current_records=records):
+            pruning_results = (
+                check_pruning_vault(vault_root, current_records=records)
+                if pruning_uids is None
+                else check_pruning_records(vault_root, records, pruning_uids)
+            )
+            for result in pruning_results:
                 rec = by_uid_for_pruning.get(str(result.uid))
                 if rec is None:
                     continue

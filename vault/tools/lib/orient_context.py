@@ -71,6 +71,19 @@ def _visible(projection, viewer, uids):
     return tuple(result.value)
 
 
+def visible_adapter(projection, viewer):
+    """uids -> the subset this viewer may see, or None when the projection cannot answer
+    (_visible's ValueError read as None): the shape the work page's ViewerContext.visible
+    has and list_rows.rows_pointing_at takes. The ONE adapter both task-orient paths pass
+    (dev-spec f0151830c105 item 9)."""
+    def visible(uids):
+        try:
+            return set(_visible(projection, viewer, uids))
+        except ValueError:
+            return None
+    return visible
+
+
 def _records(connection, visible_uids):
     """Decode only admitted metadata from the shared index read transaction."""
     cursor = connection.execute("SELECT * FROM entries")
@@ -157,21 +170,54 @@ def _source_pruning(uid, source, current_records, origin_studio, *, exception=No
     return decision
 
 
-def _event_activity(root, viewer, projection, scope_uids, records, anchor=None):
+#: What `evidence.activity` holds on the boot path, stated in the packet beside it.
+BOOT_ACTIVITY_SCOPE_MEANING = (
+    "events that reference this agent's owned or assigned work (roots and assigned roots), or are "
+    "addressed to its principal or agent root, plus the replies correlated to them; every visible "
+    "event is still read to join replies and to classify a request as answered or unanswered")
+
+
+def _event_activity(root, viewer, projection, scope_uids, records, anchor=None, activity_scope=None):
     try:
         spec = importlib.util.spec_from_file_location(
             "orient_event_reader", Path(__file__).resolve().parents[1] / "tropo-check-events.py")
         reader = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(reader)
         party = viewer.principal_uid
-        roots = {record.get("agent_root_uid") for record in records.values()
-                 if record.get("party_uid") == party or record.get("uid") == party}
-        return reader.read_context_activity(root, viewer=viewer, projection=projection,
-            scope_uids=scope_uids, party_uid=party, agent_root_uids=tuple(uid for uid in roots if uid),
-            anchor_uid=anchor, anchor_record=records.get(anchor) if anchor else None)
+        named = None  # the refs a row may name: the selection scope, as before C4
+        if activity_scope is None:
+            roots = {record.get("agent_root_uid") for record in records.values()
+                     if record.get("party_uid") == party or record.get("uid") == party}
+            agent_roots = tuple(uid for uid in roots if uid)
+        else:
+            # A row keeps naming every visible record it references, as it did when the
+            # scope was every inventory uid; only the SELECTION narrows (sa.skeptic 219,
+            # finding 1: a request addressed to the agent about a record outside its work
+            # lost that ref, and a view-side projection had hidden the loss from AC2's oracle).
+            # The work joins it: an assigned root with no inventory row is still work, and the
+            # view keeps an event in the window by the work its refs name.
+            named = tuple(sorted(set(scope_uids) | set(activity_scope["work"])))
+            # C4 f01591b39b87 contract item 3: the boot narrows read_context_activity's
+            # INPUTS, never its events. `work` is roots plus assigned roots; `addressed`
+            # is the one definition the boot view already uses (_addressed_uids), carried
+            # in here, so the packet stops deriving agent roots a second way from index
+            # records. The reader still loads and reads EVERY visible event to join
+            # replies and classify request_state: a predicate before selection would
+            # drop a third party's reply and boot an answered request as unanswered.
+            scope_uids = tuple(sorted(activity_scope["work"]))
+            agent_roots = tuple(sorted(uid for uid in activity_scope["addressed"] if uid != party))
+        result = reader.read_context_activity(root, viewer=viewer, projection=projection,
+            scope_uids=scope_uids, party_uid=party, agent_root_uids=agent_roots,
+            anchor_uid=anchor, anchor_record=records.get(anchor) if anchor else None, ref_uids=named)
+        if activity_scope is not None:
+            result["scope"] = "boot"
+            result["scope_meaning"] = BOOT_ACTIVITY_SCOPE_MEANING
+        return result
     except Exception as error:
         result = {"status": "unavailable", "events": [], "count": None,
                   "reason": type(error).__name__, "cursor_mutated": False}
+        if activity_scope is not None:
+            result["scope"] = "boot"
         if anchor:
             # An unreadable bus must not look like a quiet one (f0152aba5a10 AC4).
             from lib import work_activity
@@ -303,13 +349,17 @@ def assemble_packet(studio_root, *, task_uid=None, question=None, principal,
                     terms=(), include_uids=(), exclude_uids=(), history=False,
                     k=8, body_budget=400_000, ranking_time=None, projection=None,
                     viewer=None, body_reader=None, reach_source=None, reach_corpus=None, capture_read_context=False,
-                    explicit_task_context=None):
+                    explicit_task_context=None, activity_scope=None):
     """Read-only current packet. K never enters discovery or circle membership.
 
     The inventory is complete relative to available index channels, not a claim
     of a complete/up-to-date Studio. Missing channels stay partial and available
     recall survives an unresolved anchor. All identifiers cross the same viewer
     projection before counts, matching, ranking, source reads or output.
+
+    `activity_scope` (C4 f01591b39b87): None keeps today's activity exactly. The boot
+    passes `{"work": ..., "addressed": ...}`, which become read_context_activity's
+    inputs in place of every inventory uid; the loaded event union is never filtered.
     """
     if type(k) is not int or k < 0 or type(body_budget) is not int or body_budget < 0:
         raise ValueError("k and body_budget must be nonnegative integers")
@@ -550,7 +600,15 @@ def assemble_packet(studio_root, *, task_uid=None, question=None, principal,
             "exclusions": [{"uid": row["uid"], "rank": row["rank"], "reason": row["selection_exclusion"]}
                            for row in inventory if row["selection_exclusion"] is not None]}
         activity = _event_activity(root, viewer, projection, tuple(row["uid"] for row in inventory), records,
-                                   anchor=anchor)
+                                   anchor=anchor, activity_scope=activity_scope)
+        # f0151830c105 item 9: every working-list row that points at the anchor, scoped to
+        # this viewer through the one adapter, with the uids this index holds, so a list
+        # fetched without a rebuild is counted apart from a denied one. Null for an
+        # unresolved anchor: a denied, an unindexed and a nonexistent --task read alike.
+        from lib import list_rows
+        rows_pointing = (list_rows.rows_pointing_at(root, anchor, visible=visible_adapter(projection, viewer),
+                                                    indexed=candidates)
+                         if anchor else None)
         external, external_blocks = orient_reach.retrieve_installed(root,
             source_id=reach_source, corpus_id=reach_corpus, principal=viewer.principal_uid,
             query=" ".join(query_terms), request_id=str(uuid.uuid4()))
@@ -592,7 +650,8 @@ def assemble_packet(studio_root, *, task_uid=None, question=None, principal,
                          "omissions": chunk_omissions},
             "reference_observations": [{**vars(r), "provenance": r.provenance}
                                        for r in orientation.reference_observations],
-            "activity": activity, "external": external, "external_blocks": external_blocks,
+            "activity": activity, "rows_pointing_at": rows_pointing,
+            "external": external, "external_blocks": external_blocks,
             "pruning": pruning,
             "usage": {"status": "unobserved", "used": None},
             "diagnostics": diagnostics, "pending": list(PENDING)}

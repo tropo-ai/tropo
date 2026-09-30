@@ -582,12 +582,16 @@ class RecentCommitSafetyTests(ContinueCase):
         )
 
     def test_commits_from_this_generation_are_claimed(self):
+        # v1.102 C3 AC5: the crew writes "<slug> <GEN>:" (368 of the last 400 subjects on
+        # 2026-09-28), and the older "<slug>-<gen>:" still claims beside it.
         fx = self.fixture()
         fx.commit("talos-t41: mine")
+        fx.commit("talos T41: mine too")
         packet = fx.packet()
-        mine = [c for c in packet["recent_commits"] if c["subject"] == "talos-t41: mine"]
-        self.assertEqual(len(mine), 1)
-        self.assertEqual(mine[0]["ownership"], "self")
+        for subject in ("talos-t41: mine", "talos T41: mine too"):
+            mine = [c for c in packet["recent_commits"] if c["subject"] == subject]
+            self.assertEqual(len(mine), 1, subject)
+            self.assertEqual(mine[0]["ownership"], "self", subject)
 
     def test_unowned_history_is_labelled_unresolved_rather_than_claimed(self):
         fx = self.fixture()
@@ -1151,13 +1155,19 @@ class ContinuationKindTests(unittest.TestCase):
     """
 
     CU = "cont-uid-under-test"
+    NO_ATTEMPT = {"present": False, "source": None, "record": None, "path": None}
 
-    def _kind(self, snapshot):
-        return CC.continuation_kind(snapshot, self.CU)
+    def _kind(self, snapshot, attempt=None):
+        # v1.102 C3 (f01507b9f314) AC7: the attempt record is a REQUIRED argument of
+        # continuation_kind; these cases pass an absent one unless they say otherwise.
+        return CC.continuation_kind(snapshot, attempt or self.NO_ATTEMPT, self.CU)
 
-    def test_no_snapshot_is_a_resume_not_a_compaction(self):
+    def test_no_snapshot_is_unknown_not_a_resume(self):
+        """INVERTED ON PURPOSE by C3 AC7 (f01507b9f314). This pinned `resume` until then; but
+        with neither a snapshot nor an attempt record there is no evidence either way, and
+        `resume` broadcast "NO compaction detected" over a state that cannot know it."""
         k = self._kind({"present": False, "reason": "no snapshot"})
-        self.assertEqual(k["kind"], "resume")
+        self.assertEqual(k["kind"], "unknown")
 
     def test_fresh_snapshot_is_a_compaction_for_both_triggers(self):
         for trigger in ("auto", "manual"):

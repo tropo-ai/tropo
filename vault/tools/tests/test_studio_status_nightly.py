@@ -66,6 +66,29 @@ class NightlyStatus(unittest.TestCase):
         self.assertEqual(title, 'nightly candidate lane')
         return '\n'.join(lines)
 
+    def test_a_run_on_another_branch_never_stands_in_for_mains_nightly(self):
+        """f015302aa06b. The fake models GitHub's own filter: the newest run on any branch
+        is a red dispatch on a test branch, and main's newest is green. The status line
+        must describe main."""
+        def github(command, **kwargs):
+            self.calls.append(command)
+            if command[:3] != ['gh', 'run', 'list']:
+                raise AssertionError(f'unexpected subprocess: {command}')
+            main_run = dict(conclusion='success', status='completed', createdAt='2026-09-07T07:00:00Z',
+                            headSha='aaaa1111main', url='https://example.invalid/run/main')
+            branch_run = dict(conclusion='failure', status='completed', createdAt='2026-09-07T11:00:00Z',
+                              headSha='bbbb2222test', url='https://example.invalid/run/test')
+            branch = command[command.index('--branch') + 1] if '--branch' in command else None
+            runs = [main_run] if branch == 'main' else [branch_run] if branch is None else []
+            return subprocess.CompletedProcess(command, 0, json.dumps(runs), '')
+        self.process_patch.stop()
+        with patch.object(self.status.subprocess, 'run', side_effect=github):
+            lines = self._lines()
+        self.process_patch.start()
+        self.assertIn('candidate lane: ok', lines)
+        self.assertIn('aaaa1111m', lines)
+        self.assertNotIn('bbbb2222', lines)
+
     def test_unexpired_cache_avoids_repeat_query(self):
         self._lines()
         self.status.NOW += dt.timedelta(hours=2, minutes=59)

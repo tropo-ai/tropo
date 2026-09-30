@@ -80,6 +80,11 @@ VERDICTS. Only `pass` is a pass, anywhere.
                   fe6cd3c99, where an uncommitted control script was absent
                   from the throwaway worktree, exited 127, and was read as
                   "failed as declared"
+    unmeasured    the command ran, and every failure it reported is a package
+                  this verifier's worktree could not load (tropo-app/node_modules
+                  not linked; f015f5a2b4bf). The claim was not measured, so it is
+                  never a pass and never a fail, and the control is not run. Re-run
+                  with --with-node-modules from a tree that has the modules
     not-yet       the criterion carries the v1.12 "form verified, run at build"
                   marker and what it names is not built yet; nothing was run
     interrupted   the run was killed or timed out
@@ -113,13 +118,14 @@ import tempfile
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 TOOLS = Path(__file__).resolve().parent
 STUDIO_ROOT = TOOLS.parent.parent
 if str(TOOLS) not in sys.path:
     sys.path.insert(0, str(TOOLS))
 
+from lib import criterion_controls  # noqa: E402
 from lib import tested_tree  # noqa: E402
 from lib import verification_receipt as VR  # noqa: E402
 
@@ -172,7 +178,16 @@ UNVERIFIED, NOT_YET, INTERRUPTED = "unverified", "not-yet", "interrupted"
 #: had never run. A verification tool reporting pass on a check that did not
 #: execute is the worst defect it can carry.
 NOT_RUN = "not-run"
-VERDICTS = (PASS, FAIL, VACUOUS, BLIND, UNVERIFIED, NOT_YET, INTERRUPTED, NOT_RUN, PARTIAL)
+#: The command ran, and every failure it reported is this verifier's environment
+#: lacking a dependency (failures_all_missing_package, in a worktree whose
+#: tropo-app/node_modules was not linked). The claim was not measured: never a pass,
+#: never a fail. It was `unverified` until Metis G147 (878) ran the evidence bridge,
+#: which admits an uncontrolled `unverified` as "command passed, no control" and so
+#: accepted a member beside an unmeasured criterion. Ruled by argus-a200 on
+#: f015f5a2b4bf: two different states never print the same verdict.
+UNMEASURED = "unmeasured"
+VERDICTS = (PASS, FAIL, VACUOUS, BLIND, UNVERIFIED, NOT_YET, INTERRUPTED, NOT_RUN, PARTIAL,
+            UNMEASURED)
 
 #: Shell exit codes that mean the command never started.
 SHELL_CANNOT_EXECUTE = frozenset({126, 127})
@@ -196,6 +211,44 @@ INDEX_FILES = (
 
 DEFAULT_TIMEOUT_SECONDS = 1200
 TAIL_LINES = 40
+
+#: The cockpit's dependency tree, gitignored, so never in a fresh worktree (f015f5a2b4bf).
+NODE_MODULES_REL = "tropo-app/node_modules"
+#: Node's own words when a package is absent, e.g.
+#: `Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'tsx' imported from ...`.
+_MISSING_PACKAGE_RE = re.compile(r"ERR_MODULE_NOT_FOUND\]?:?\s*Cannot find package '([^']+)'")
+_UNITTEST_FAILED_RE = re.compile(r"^FAILED \((.*)\)\s*$", re.MULTILINE)
+_UNITTEST_BLOCK_RE = re.compile(r"^(?:FAIL|ERROR): .*$", re.MULTILINE)
+
+
+def failures_all_missing_package(tail: str) -> Optional[str]:
+    """The package, when EVERY failure the run reports is Node's ERR_MODULE_NOT_FOUND for it.
+
+    f015f5a2b4bf's fallback: a run that could not load 'tsx' did not measure the
+    criterion, so it is not evidence that the code is wrong. Proven from the run's
+    WHOLE output (verify passes `run_in`'s `_output`; the 40-line tail cut the real
+    AC7's first block): the unittest summary (`FAILED (failures=N, errors=M)`) must be
+    present, the text must hold N+M failure blocks, and every block must name the
+    same missing package. Anything else (a cut text, one real assertion among them,
+    a runner this does not parse) returns None and the run stays `fail`, which is the
+    direction that cannot hide a defect.
+    """
+    summaries = _UNITTEST_FAILED_RE.findall(tail or "")
+    if not summaries:
+        return None
+    counts = dict(re.findall(r"(\w+)=(\d+)", summaries[-1]))
+    total = int(counts.get("failures", 0)) + int(counts.get("errors", 0))
+    starts = [m.start() for m in _UNITTEST_BLOCK_RE.finditer(tail)]
+    if total == 0 or len(starts) != total:
+        return None
+    ends = starts[1:] + [tail.rfind("FAILED (")]
+    packages = set()
+    for start, end in zip(starts, ends):
+        found = set(_MISSING_PACKAGE_RE.findall(tail[start:end]))
+        if len(found) != 1:
+            return None
+        packages |= found
+    return packages.pop() if len(packages) == 1 else None
 
 _UNITTEST_RAN_RE = re.compile(r"^Ran (\d+) tests? in ", re.MULTILINE)
 _PYTEST_COUNT_RE = re.compile(r"(\d+) (passed|failed|errors?)\b")
@@ -326,6 +379,13 @@ def run_in(worktree: Path, command: str, timeout: float) -> RunBytes:
 
     The wall clock is read around the process. The whole process group is
     killed on timeout, so a command that forks cannot outlive its verdict.
+
+    The returned RunBytes also carries the whole decoded output as `_output`, an
+    in-memory attribute and NOT a dataclass field, so asdict() and the receipt never
+    see it (the schema note at _tail_preserving_declarations). f015f5a2b4bf: the
+    missing-package reader needs every failure block, and the real AC7 put its first
+    block 59 lines from the end, past the 40-line tail. Kept on this one function so
+    it stays the single seam tests patch (WorktreeIsolation does).
     """
     started = time.monotonic()
     proc = subprocess.Popen(
@@ -348,7 +408,7 @@ def run_in(worktree: Path, command: str, timeout: float) -> RunBytes:
     text = out.decode("utf-8", errors="replace")
     ran, ran_line = count_tests(text)
     skipped = count_skipped(text)
-    return RunBytes(
+    run = RunBytes(
         command=command, worktree=str(worktree),
         exit_code=None if interrupted else exit_code, interrupted=interrupted,
         ran=ran, ran_line=ran_line, wall_seconds=round(wall, 3),
@@ -357,6 +417,8 @@ def run_in(worktree: Path, command: str, timeout: float) -> RunBytes:
         verdict=verdict_from_bytes(None if interrupted else exit_code, interrupted, ran,
                                    skipped),
         skipped=skipped)
+    run._output = text
+    return run
 
 
 def _tail_preserving_declarations(text: str) -> str:
@@ -477,6 +539,17 @@ class CriterionResult:
     #: The command worktree's identity, read when it was made and after the run,
     #: reconciled by tested_tree.bind_execution. None only for a refusal.
     tree: Optional[Dict[str, Any]] = None
+    #: Whether tropo-app/node_modules was provisioned into the worktrees, recorded the
+    #: way `index` is (f015f5a2b4bf). None only for a refusal before any worktree.
+    node_modules: Optional[str] = None
+    #: Where this criterion's controls came from, and every record read to find them
+    #: (lib.criterion_controls, f0155a6cf829): the dev-spec's own control, the paired
+    #: test-spec's, none, or a declared source that could not be read.
+    control_source: str = ""
+    #: One entry per paired test-spec control, each run in its own worktree and judged
+    #: by the same rules as a criterion's own control. Empty for a dev-spec control,
+    #: which keeps using `control` / `control_run` exactly as before.
+    paired_controls: List[Dict[str, Any]] = field(default_factory=list)
 
 
 class _GitEnvScrubbed:
@@ -507,6 +580,30 @@ def find_spec(root: Path, uid: str) -> Path:
     if len(hits) != 1:
         raise Refused(f"dev-spec {uid}: {len(hits)} files match in {files}; need exactly one")
     return hits[0]
+
+
+def _no_paired_record(uid: str) -> Dict[str, Any]:
+    """The record reader for a caller that resolved no paired record: none is read."""
+    raise LookupError("this caller reads no paired record")
+
+
+def _record_reader_at_commit(repo: Path, commit: str):
+    """read_record for lib.criterion_controls: a paired record AS COMMITTED at `commit`.
+
+    The same one reader as the dev-spec (spec_at_commit): the controls that decide a
+    criterion come from the tree whose code is run, never from the shared working tree
+    (f015c9eb85e0). A record absent at the commit raises LookupError, which the
+    resolver reports as an unresolved source rather than as "no controls"."""
+    def read_record(uid: str) -> Dict[str, Any]:
+        try:
+            _rel, _blob, text = spec_at_commit(repo, commit, uid)
+        except Refused as exc:
+            raise LookupError(f"not readable at commit {commit[:12]}: {exc}") from exc
+        record = _frontmatter_of_text(text)
+        if record is None:
+            raise ValueError(f"front matter does not parse at commit {commit[:12]}")
+        return record
+    return read_record
 
 
 def spec_at_commit(repo: Path, commit: str, uid: str) -> tuple:
@@ -600,26 +697,144 @@ def control_unrunnable(command: str, worktree: Path) -> List[str]:
                 + (detail[0] if detail else f"bash -n exit {syntax.returncode}")]
 
     try:
-        tokens = shlex.split(command)
+        scripts = control_scripts(command, worktree)
     except ValueError as exc:            # parsed by bash, not by shlex: report, do not guess
         return [f"cannot be tokenised to resolve what it runs ({exc})"]
 
-    for i, token in enumerate(tokens):
-        if not token.endswith((".sh", ".py")):
-            continue
-        if any(ch in token for ch in "*?"):      # a glob resolves at run time
-            continue
-        target = Path(token)
-        resolved = target if target.is_absolute() else (worktree / token)
-        if not resolved.exists():
+    for token, resolved, unresolved, direct in scripts:
+        present = False
+        if not unresolved:
+            try:
+                present = resolved.exists()
+            except OSError as exc:           # an untraversable parent: Metis review 204, again
+                unresolved = f"its path cannot be read here ({type(exc).__name__})"
+        if unresolved:
+            reasons.append(
+                f"names {token}, whose location cannot be resolved statically "
+                f"({unresolved}). It is not reported missing; it is not run either, "
+                f"because a control this check cannot place is not yet evidence.")
+        elif not present:
             reasons.append(
                 f"names {token}, which does not exist in the worktree it will run in "
-                f"({worktree}). A path that resolves in the shared tree and not here "
-                f"is a control that does nothing.")
-        elif i == 0 and not os.access(resolved, os.X_OK):
+                f"(resolved as {_relative_to(resolved, worktree)} in {worktree}). A path "
+                f"that resolves in the shared tree and not here is a control that does "
+                f"nothing.")
+        elif direct and not os.access(resolved, os.X_OK):
             # Only a DIRECTLY invoked script needs the bit; `bash x.sh` does not.
             reasons.append(f"invokes {token} directly and it is not executable")
     return reasons
+
+
+#: Tokens that end one simple command and begin the next. A newline outside quotes is
+#: one, which is why the lexer below treats it as punctuation and not as whitespace.
+_COMMAND_BREAKS = frozenset({"&&", "||", ";", ";;", "|", "&", "\n"})
+#: The only joins across which a `cd` certainly moves the next command (None: the
+#: command's start or end). `|` and `&` put the cd in a subshell; `||` makes it optional.
+_CD_JOINS = frozenset({None, "&&", ";", "\n"})
+
+
+def control_scripts(command: str, worktree: Path
+                    ) -> List[Tuple[str, Optional[Path], Optional[str], bool]]:
+    """Every script a control names, resolved in the directory it will RUN in.
+
+    f015c8796108: this check resolved each `.py`/`.sh` token against the worktree
+    root and ignored the command's own `cd`. The Studio writes nearly every control as
+    `cd vault/tools && python3 -B tests/<file>.py ...`, so a real, present script read
+    as missing and the control was reported blind without running (AC10 of the v1.102
+    slice, measured by argus-a199). The walk below takes the command's simple commands
+    in order and applies each leading `cd <dir>` before resolving the tokens after it.
+
+    A `cd` is followed only when bash is certain to run the next command where it
+    leaves: its target is a literal path that exists in the worktree, and it is joined
+    on both sides by `&&`, `;` or a newline. A `cd` joined by `|` or `&` runs in a
+    subshell and moves nothing; a `cd` after `||` may not run; a `cd` that ran only
+    because an earlier command succeeded (`A && cd x`) stops deciding where later
+    commands run at the next `;`, newline or `||`. Metis's review 204 reproduced the
+    first three as false "missing" verdicts on present scripts.
+
+    What it cannot follow (any `cd` outside that rule, a `cd` whose target is not a
+    literal path, `pushd`/`popd`, a subshell) ends the walk: every later script comes
+    back with that reason instead of a path, and is never reported as missing. This
+    is a bounded walk, not a shell parser: refusing what it cannot place is the ruling.
+
+    Returns (token, resolved path or None, why it is unresolved or None, directly
+    invoked). Raises ValueError when the command cannot be tokenised.
+    """
+    lexer = shlex.shlex(command, posix=True, punctuation_chars="();<>|&\n")
+    lexer.whitespace = " \t\r"
+    lexer.whitespace_split = True
+    tokens = list(lexer)
+    cwd = Path(worktree)
+    lost: Optional[str] = None
+    conditional = False                  # the last cd ran only if an earlier command succeeded
+    found: List[Tuple[str, Optional[Path], Optional[str], bool]] = []
+
+    def close(words: List[str], before: Optional[str], after: Optional[str]) -> None:
+        nonlocal cwd, lost, conditional
+        if not words:
+            return
+        if lost is None and words[0] == "cd":
+            target = words[1] if len(words) == 2 else None
+            joined = next((sep for sep in (before, after) if sep not in _CD_JOINS), None)
+            if target is None or target == "-" or any(ch in target for ch in "$`~*?"):
+                lost = f"`{' '.join(words)}` cannot be followed statically"
+            elif joined is not None:
+                lost = (f"`{' '.join(words)}` is joined by `{joined}`, so whether it moves "
+                        f"the next command is decided at run time")
+            else:
+                moved = Path(target) if Path(target).is_absolute() else cwd / target
+                try:
+                    present, unreadable = moved.is_dir(), None
+                except OSError as exc:       # e.g. an untraversable parent (Metis review 204)
+                    present, unreadable = False, type(exc).__name__
+                if unreadable:
+                    lost = (f"`{' '.join(words)}` names a directory this check cannot read "
+                            f"({unreadable}), so where the next command runs is decided at "
+                            f"run time")
+                elif not present:
+                    lost = (f"`{' '.join(words)}` names no directory present here, so "
+                            f"where the next command runs is decided at run time")
+                else:
+                    cwd = moved
+                    conditional = conditional or before == "&&"
+            return
+        if lost is None and words[0] in ("pushd", "popd"):
+            lost = f"`{words[0]}` cannot be followed statically"
+            return
+        for i, token in enumerate(words):
+            if not token.endswith((".sh", ".py")) or any(ch in token for ch in "*?"):
+                continue                 # not a script, or a glob that resolves at run time
+            if lost is not None:
+                found.append((token, None, lost, i == 0))
+            elif any(ch in token for ch in "$`"):
+                found.append((token, None, "its path is built at run time", i == 0))
+            else:
+                path = Path(token)
+                found.append((token, path if path.is_absolute() else cwd / token, None, i == 0))
+
+    words: List[str] = []
+    before: Optional[str] = None
+    for token in tokens:
+        if token in _COMMAND_BREAKS or token in ("(", ")"):
+            close(words, before, token)
+            words = []
+            before = token
+            if token in ("(", ")") and lost is None:
+                lost = "a subshell cannot be followed statically"
+            elif conditional and token in (";", "\n", "||") and lost is None:
+                lost = ("a `cd` that ran only if an earlier command succeeded no longer "
+                        "decides where the commands after this separator run")
+        else:
+            words.append(token)
+    close(words, before, None)
+    return found
+
+
+def _relative_to(path: Path, root: Path) -> str:
+    try:
+        return str(path.relative_to(root))
+    except ValueError:
+        return str(path)
 
 
 def control_aimed(run: "RunBytes") -> Optional[str]:
@@ -741,16 +956,18 @@ def control_is_in_scope_for_aim(command: str, worktree) -> bool:
     returns False. Refusing on a subject we cannot read is the false-red
     direction, which is the whole lesson of this fix.
     """
+    # The same resolver as the pre-check (f015c8796108): one fact, where a control's
+    # script lives, read one way. Resolving here against the root while the pre-check
+    # follows the command's `cd` would exempt a house-form wired control from the aim
+    # rule by accident. Measured 2026-09-27: 0 of the 14 wired-control invocations in
+    # the specs use the house form, so no verdict moves today.
     try:
-        tokens = shlex.split(command)
+        scripts = control_scripts(command, Path(worktree))
     except ValueError:
         return False
-    root = Path(worktree)
-    for token in tokens:
-        if not token.endswith((".sh", ".py")) or any(ch in token for ch in "*?"):
-            continue
-        candidate = Path(token)
-        resolved = candidate if candidate.is_absolute() else (root / token)
+    for _token, resolved, unresolved, _direct in scripts:
+        if unresolved or resolved is None:
+            return False
         try:
             return _is_wired_control(resolved.read_text(encoding="utf-8", errors="replace"))
         except OSError:
@@ -817,9 +1034,10 @@ CONTROL_REFUSAL_MARKER = "CONTROL REFUSED"
 CONTROL_NOT_APPLIED_MARKER = "CONTROL DID NOT APPLY"
 
 #: One home for the vocabulary, so the next control does not invent a third
-#: dialect unnoticed. `test_control_refusal_vocabulary_has_one_home` walks every
-#: control_* file in vault/tools/tests and fails on a refusal-shaped declaration
-#: this tuple does not cover.
+#: dialect unnoticed. `test_every_control_file_refusal_is_one_the_tool_reads`
+#: (tests/test_verify_control_refused_f0152c17aaf0.py) walks every control_* file
+#: in vault/tools/tests and fails on a refusal-shaped declaration this tuple does
+#: not cover. (The name here was stale until talos-t98, 2026-09-28.)
 CONTROL_REFUSAL_MARKERS = (CONTROL_REFUSAL_MARKER, CONTROL_NOT_APPLIED_MARKER)
 _REFUSAL_RE = re.compile(
     r"^\s*(?:%s)\b" % "|".join(re.escape(m) for m in CONTROL_REFUSAL_MARKERS), re.M)
@@ -892,13 +1110,15 @@ def control_refused(run: "RunBytes") -> Optional[str]:
 
 class Verifier:
     def __init__(self, repo: Path, uid: str, as_slug: str, commit: Optional[str],
-                 scratch: Path, with_index: bool, timeout: float):
+                 scratch: Path, with_index: bool, timeout: float,
+                 with_node_modules: bool = False):
         self.repo = repo.resolve()
         self.uid = uid
         self.as_slug = as_slug
         self.commit = resolve_commit(self.repo, commit)
         self.scratch = scratch.resolve()
         self.with_index = with_index
+        self.with_node_modules = with_node_modules
         self.timeout = timeout
         self._n = 0
         if self.scratch == self.repo or self.repo in self.scratch.parents:
@@ -918,26 +1138,57 @@ class Verifier:
         return (f"copied from shared tree at {head[:12]} ({', '.join(copied)})"
                 if copied else "absent (--with-index: the shared tree has none)")
 
-    def verify(self, criterion: Dict[str, Any]) -> CriterionResult:
+    def _provision_node_modules(self, wt: Worktree) -> str:
+        """Link the shared tree's tropo-app/node_modules into the worktree (f015f5a2b4bf).
+
+        node_modules is gitignored, so a fresh worktree never has it, and any criterion
+        that reaches the cockpit tests fails on ERR_MODULE_NOT_FOUND for 'tsx'. A
+        symlink, not a copy: the tree is large and read-only here. Recorded on every
+        result the way --with-index is, so a receipt says whether it was measured.
+        """
+        if not self.with_node_modules:
+            return "not provisioned"
+        shared = self.repo / NODE_MODULES_REL
+        target = wt.path / NODE_MODULES_REL
+        if not shared.is_dir():
+            return "absent (--with-node-modules: the shared tree has none)"
+        if not target.parent.is_dir():
+            return "absent (--with-node-modules: this commit has no tropo-app/)"
+        if target.exists() or target.is_symlink():
+            return f"present in the worktree already ({NODE_MODULES_REL})"
+        target.symlink_to(shared.resolve(), target_is_directory=True)
+        return f"linked from shared tree ({shared.resolve()})"
+
+    def verify(self, criterion: Dict[str, Any],
+               controls: Optional[criterion_controls.Resolution] = None) -> CriterionResult:
         cid = str(criterion.get("id") or "?")
         verify = criterion.get("verify") if isinstance(criterion.get("verify"), dict) else {}
         method = str(verify.get("method") or "").strip()
         command = str(verify.get("command") or "").strip()
         evidence = str(verify.get("evidence") or "")
-        control = str(verify.get("control") or "").strip() or None
-        control_expect = str(verify.get("control_expect") or FAIL).strip()
+        if controls is None:
+            # A caller that resolved nothing gets the criterion's own control only. No
+            # paired record is read, and the result never claims one was (f0155a6cf829).
+            controls = criterion_controls.resolve(criterion, {}, self.uid, _no_paired_record)
+        own = controls.controls[0] if controls.controls and not controls.paired else None
+        control = own.command if own else None
+        control_expect = own.expect if own else FAIL
         result = CriterionResult(criterion=cid, verdict=None, rationale="",
                                  commit=self.commit, control=control,
-                                 control_expect=control_expect)
+                                 control_expect=control_expect,
+                                 control_source=controls.describe())
         if method != "automated" or not command:
             result.refused = True
             result.rationale = (f"method {method or 'unset'!r}"
                                 + ("" if command else ", no command")
                                 + ": there is nothing this tool can run")
             return result
-        if control_expect not in VERDICTS:
+        bad = [c for c in controls.controls if c.expect not in VERDICTS]
+        if bad:
             result.refused = True
-            result.rationale = f"control_expect {control_expect!r} is not a verdict"
+            result.rationale = "; ".join(
+                f"control_expect {c.expect!r} is not a verdict"
+                + ("" if c.behavior is None else f" (from {c.source})") for c in bad)
             return result
 
         wt = self._worktree(cid)
@@ -957,6 +1208,7 @@ class Verifier:
                     return result
                 before = _identity(wt.path)
                 result.index = self._prepare(wt)
+                result.node_modules = self._provision_node_modules(wt)
                 result.command_run = run_in(wt.path, command, self.timeout)
                 bound = tested_tree.bind_execution(before, _identity(wt.path))
                 result.tree = {"commit_sha": bound.commit_sha, "state": bound.state,
@@ -970,25 +1222,91 @@ class Verifier:
                 result.worktrees_removed.append(wt.removed)
 
         first = result.command_run.verdict
+        if first == FAIL and not str(result.node_modules or "").startswith("linked"):
+            # f015f5a2b4bf's fallback: a run whose ONLY failures are a package Node could
+            # not load did not measure the criterion. The RUN is unmeasured, so the
+            # criterion is, whatever its control (argus-a200's contract): the control
+            # is never run, because nothing it could show would be about the claim.
+            package = failures_all_missing_package(
+                getattr(result.command_run, "_output", None) or result.command_run.tail)
+            if package:
+                result.command_run.verdict = UNMEASURED
+                result.verdict = UNMEASURED
+                result.rationale = (
+                    f"UNMEASURED, not failed: every failure the command reports is "
+                    f"ERR_MODULE_NOT_FOUND for '{package}', and {NODE_MODULES_REL} was "
+                    f"{result.node_modules} in the worktree. Re-run with "
+                    f"--with-node-modules from a tree that has it.")
+                return result
         if first != PASS:
             result.verdict = first
             result.rationale = self._why(result.command_run)
             return result
-        if not control:
+        if controls.unresolved:
+            # f0155a6cf829: a declared control source nobody could read is missing
+            # evidence, never "no control". `unverified` would be admitted by the
+            # evidence bridge as "command passed, no control", so this is BLIND, the
+            # verdict of a control that cannot be placed.
+            result.verdict = BLIND
+            result.rationale = (f"the command passed; {controls.describe()}. A control "
+                                f"this check cannot place is not yet evidence, so it is "
+                                f"never read as the criterion having none.")
+            return result
+        if not controls.controls:
             result.verdict = UNVERIFIED
             result.rationale = ("the command passed and the criterion declares no "
-                                "control, so nothing shows it could have failed")
+                                "control, so nothing shows it could have failed "
+                                f"({controls.describe()})")
+            return result
+        if not controls.paired:
+            result.verdict, result.rationale, result.control_run = self._judge_control(
+                result, cid + "-control", first, control, control_expect)
             return result
 
+        # Paired test-spec controls (f0155a6cf829): EVERY one is run and judged, each in
+        # its own worktree, by exactly the rules a criterion's own control meets. The
+        # criterion passes only when every one produced its expected verdict.
+        verdicts = []
+        for n, ctl in enumerate(controls.controls):
+            verdict, why, run = self._judge_control(
+                result, f"{cid}-control-{n}", first, ctl.command, ctl.expect)
+            verdicts.append(verdict)
+            result.paired_controls.append({
+                "source": ctl.source, "control": ctl.command, "control_expect": ctl.expect,
+                "verdict": verdict, "rationale": why, "control_run": _run_brief(run)})
+        if all(v == PASS for v in verdicts):
+            result.verdict = PASS
+            result.rationale = (f"the command passed and every paired control produced its "
+                                f"expected verdict: {controls.describe()}")
+        else:
+            result.verdict = next(v for v in _SEVERITY if v in verdicts)
+            short = [f"{c['source']}: {c['verdict']}" for c in result.paired_controls
+                     if c["verdict"] != PASS]
+            result.rationale = (f"the command passed; {len(short)} of {len(verdicts)} paired "
+                                f"control(s) did not produce their expected verdict "
+                                f"({'; '.join(short)}). Each one's reason is in "
+                                f"paired_controls.")
+        return result
+
+    def _judge_control(self, result: CriterionResult, name: str, first: str,
+                       control: str, control_expect: str
+                       ) -> Tuple[str, str, Optional[RunBytes]]:
+        """One control, in its own fresh worktree, judged by rules 1-3 of f0152c17aaf0.
+
+        Returns (verdict, rationale, the control's run, or None when it never ran).
+        The criterion's own control and each paired test-spec control go through here,
+        so the two paths cannot judge by different rules (f0155a6cf829)."""
         # The control runs in its OWN fresh worktree (AC3): a mutation must
         # never reach the command's tree, and the command's leftovers must
         # never reach the control's.
-        cwt = self._worktree(cid + "-control")
+        cwt = self._worktree(name)
         aim_required = False
         aim_in_scope = False
+        run: Optional[RunBytes] = None
         try:
             with cwt:
                 self._prepare(cwt)
+                self._provision_node_modules(cwt)
                 # RULE 1 (f0152c17aaf0): decide whether this control CAN run before
                 # running it, in the worktree it will run in. Checked inside the
                 # worktree context and never against the shared tree, because "it
@@ -996,14 +1314,12 @@ class Verifier:
                 # control which then does nothing.
                 blockers = control_unrunnable(control, cwt.path)
                 if blockers:
-                    result.verdict = BLIND
-                    result.rationale = (
-                        "the command passed; THE CONTROL WAS NOT RUN because it "
-                        "cannot run as written: " + "; ".join(blockers)
-                        + ". A control that cannot execute is not evidence, and its "
-                        "non-zero exit must never be read as `fail`.")
-                    return result
-                result.control_run = run_in(cwt.path, control, self.timeout)
+                    return (BLIND,
+                            "the command passed; THE CONTROL WAS NOT RUN because it "
+                            "cannot run as written: " + "; ".join(blockers)
+                            + ". A control that cannot execute is not evidence, and its "
+                            "non-zero exit must never be read as `fail`.", None)
+                run = run_in(cwt.path, control, self.timeout)
                 # Read the ratchet HERE, inside the worktree's lifetime. It was
                 # first read after this block and the worktree is removed in the
                 # `finally` below, so the directory was always gone and the state
@@ -1013,29 +1329,26 @@ class Verifier:
                 aim_required = aim_declaration_required(cwt.path)
                 aim_in_scope = control_is_in_scope_for_aim(control, cwt.path)
         except Refused as exc:
-            result.verdict = UNVERIFIED
-            result.rationale = f"the command passed; the control could not run: {exc}"
-            return result
+            return UNVERIFIED, f"the command passed; the control could not run: {exc}", run
         finally:
             if cwt.removed is not None:
                 result.worktrees_removed.append(cwt.removed)
 
-        second = result.control_run.verdict
+        second = run.verdict
         # RULE 3 (f0152c17aaf0): the control SAID it could not aim. Read its own
         # words before reading its exit status — a refusal is a stronger and more
         # specific statement than any inference from bytes, and it is the only
         # signal here that the control's author wrote on purpose. First, because a
         # refusing control produces output and a nonzero exit, so every branch
         # below would otherwise read it as a control that fired.
-        refusal = control_refused(result.control_run)
+        refusal = control_refused(run)
         if refusal:
-            result.verdict = UNVERIFIED
-            result.rationale = (
-                f"the command passed; THE CONTROL REFUSED TO FIRE and said so: "
-                f"{refusal!r}. Its exit ({result.control_run.exit_code}) reports that "
-                f"refusal, not a failure of the code, so it cannot satisfy "
-                f"`control_expect`. Re-aim the control, or the criterion is unproven.")
-            return result
+            return (UNVERIFIED,
+                    f"the command passed; THE CONTROL REFUSED TO FIRE and said so: "
+                    f"{refusal!r}. Its exit ({run.exit_code}) reports that "
+                    f"refusal, not a failure of the code, so it cannot satisfy "
+                    f"`control_expect`. Re-aim the control, or the criterion is unproven.",
+                    run)
         # RULE 3, INCREMENT 2: the control must SAY it fired, and at what.
         # AFTER the refusal branch on purpose — a control that declared it could
         # not aim has already been answered, and asking it for an aim declaration
@@ -1043,19 +1356,17 @@ class Verifier:
         # The requirement is the MEASURED ratchet: while any control in this tree
         # declares no aim, a missing declaration is reported and the run proceeds;
         # once every control declares, it refuses.
-        aim = control_aimed(result.control_run)
+        aim = control_aimed(run)
         aim_note = ""
         if not aim and aim_in_scope:
             if aim_required:
-                result.verdict = UNVERIFIED
-                result.rationale = (
-                    f"the command passed; THE CONTROL DECLARED NO AIM. Its exit "
-                    f"({result.control_run.exit_code}) and test count say something ran, "
-                    f"not that this control's mutation APPLIED — a patch that silently "
-                    f"fails to take, with tests then failing for an unrelated reason, "
-                    f"looks identical from here. Print `{CONTROL_AIM_MARKER}: <what you "
-                    f"changed>` from the control, or the criterion is unproven.")
-                return result
+                return (UNVERIFIED,
+                        f"the command passed; THE CONTROL DECLARED NO AIM. Its exit "
+                        f"({run.exit_code}) and test count say something ran, "
+                        f"not that this control's mutation APPLIED — a patch that silently "
+                        f"fails to take, with tests then failing for an unrelated reason, "
+                        f"looks identical from here. Print `{CONTROL_AIM_MARKER}: <what you "
+                        f"changed>` from the control, or the criterion is unproven.", run)
             # Carried in `rationale`, NOT a new CriterionResult field: the result is
             # serialised into every receipt, and a new key would oblige every reader
             # in 9e7003b1.py. Same restraint increment 1 used to avoid a new verdict
@@ -1068,39 +1379,35 @@ class Verifier:
         # RULE 2 (f0152c17aaf0): bytes that show no work are `blind`, never `fail`.
         # Placed before the NOT_RUN branch's siblings so no comparison can reach a
         # control that did nothing.
-        why_blind = control_blind(result.control_run)
+        why_blind = control_blind(run)
         if why_blind:
-            result.verdict = BLIND
-            result.rationale = (
-                f"the command passed; THE CONTROL IS BLIND: {why_blind}. Its exit "
-                f"({result.control_run.exit_code}) says only that it stopped, not "
-                f"that it did anything, so it cannot satisfy `control_expect`.")
-            return result
+            return (BLIND,
+                    f"the command passed; THE CONTROL IS BLIND: {why_blind}. Its exit "
+                    f"({run.exit_code}) says only that it stopped, not "
+                    f"that it did anything, so it cannot satisfy `control_expect`.", run)
         # A control that never executed proves nothing, and it must not be able
         # to satisfy `control_expect` by accident. This branch precedes every
         # comparison for that reason: NOT_RUN is not a verdict about the code.
         if second == NOT_RUN:
-            result.verdict = UNVERIFIED
-            result.rationale = (
-                "the command passed; the CONTROL NEVER RAN "
-                f"(exit {result.control_run.exit_code}: the shell could not execute it) — "
-                "nothing here shows the command could have failed. Check the control's "
-                "path exists in a fresh worktree: an uncommitted script is absent there.")
-            return result
+            return (UNVERIFIED,
+                    "the command passed; the CONTROL NEVER RAN "
+                    f"(exit {run.exit_code}: the shell could not execute it) — "
+                    "nothing here shows the command could have failed. Check the control's "
+                    "path exists in a fresh worktree: an uncommitted script is absent there.",
+                    run)
         if second == first:
-            result.verdict = BLIND
-            result.rationale = (f"the control also produced {second}: the command "
-                                "cannot tell the controlled tree from this one")
+            verdict = BLIND
+            rationale = (f"the control also produced {second}: the command "
+                         "cannot tell the controlled tree from this one")
         elif second == control_expect:
-            result.verdict = PASS
-            result.rationale = (f"the command passed and the control produced "
-                                f"{second}, as declared")
+            verdict = PASS
+            rationale = (f"the command passed and the control produced "
+                         f"{second}, as declared")
         else:
-            result.verdict = UNVERIFIED
-            result.rationale = (f"the command passed; the control produced {second}, "
-                                f"expected {control_expect}")
-        result.rationale += aim_note
-        return result
+            verdict = UNVERIFIED
+            rationale = (f"the command passed; the control produced {second}, "
+                         f"expected {control_expect}")
+        return verdict, rationale + aim_note, run
 
     @staticmethod
     def _why(run: RunBytes) -> str:
@@ -1132,7 +1439,7 @@ def _line_of(label: str) -> str:
 #: NOT_RUN and PARTIAL were both missing from this ordering (found by argus-a189
 #: while adding PARTIAL): a receipt whose only non-pass verdict was `not-run` fell
 #: through to the `unverified` default. Never a false pass, but the wrong name.
-_SEVERITY = (FAIL, INTERRUPTED, NOT_RUN, BLIND, VACUOUS, PARTIAL, UNVERIFIED, NOT_YET)
+_SEVERITY = (FAIL, INTERRUPTED, NOT_RUN, UNMEASURED, BLIND, VACUOUS, PARTIAL, UNVERIFIED, NOT_YET)
 _TAIL_IN_RECEIPT = 10
 
 
@@ -1208,9 +1515,13 @@ def receipt_parts(results: List[CriterionResult], all_ids: List[str], verifier: 
             # Which bytes the criteria came from. `git cat-file -p <blob>` reproduces them.
             "spec": spec_source,
             "runs": [{"criterion": r.criterion, "index": r.index,
+                      "node_modules": r.node_modules,
                       "command": _run_brief(r.command_run), "control": r.control,
                       "control_expect": r.control_expect,
-                      "control_run": _run_brief(r.control_run)} for r in recorded],
+                      "control_run": _run_brief(r.control_run),
+                      # f0155a6cf829: where the controls came from, and each paired one.
+                      "control_source": r.control_source,
+                      "paired_controls": r.paired_controls} for r in recorded],
         }),
     ]
     return {"verdict": overall, "per_criterion": per_criterion, "fields": fields,
@@ -1270,11 +1581,13 @@ def verify_spec(repo: Path, uid: str, as_slug: str, criterion: Optional[str] = N
                 commit: Optional[str] = None, scratch: Optional[Path] = None,
                 with_index: bool = False,
                 timeout: float = DEFAULT_TIMEOUT_SECONDS,
-                write: bool = True) -> Dict[str, Any]:
+                write: bool = True,
+                with_node_modules: bool = False) -> Dict[str, Any]:
     repo = repo.resolve()
     scratch = scratch or Path(os.environ.get("TROPO_VERIFY_SCRATCH")
                               or Path(tempfile.gettempdir()) / "tropo-verify")
-    verifier = Verifier(repo, uid, as_slug, commit, scratch, with_index, timeout)
+    verifier = Verifier(repo, uid, as_slug, commit, scratch, with_index, timeout,
+                        with_node_modules=with_node_modules)
     # ONE READER: the spec as committed at the commit the code runs at (f015c9eb85e0).
     spec_rel, spec_blob, spec_text = spec_at_commit(repo, verifier.commit, uid)
     fm = _frontmatter_of_text(spec_text)
@@ -1297,7 +1610,11 @@ def verify_spec(repo: Path, uid: str, as_slug: str, criterion: Optional[str] = N
     author = str(fm.get("author") or fm.get("created_by") or "")
     all_ids = [str(c.get("id")) for c in (fm.get("acceptance_criteria") or [])
                if isinstance(c, dict)]
-    results = [verifier.verify(c) for c in criteria]
+    # f0155a6cf829: each criterion's controls resolve through lib.criterion_controls, the
+    # resolver the evidence bridge uses too, with paired records read at the same commit.
+    read_record = _record_reader_at_commit(repo, verifier.commit)
+    results = [verifier.verify(c, criterion_controls.resolve(c, fm, uid, read_record))
+               for c in criteria]
     spec_source = {"read_from": "commit", "commit": verifier.commit, "path": spec_rel,
                    "blob": spec_blob, "shared_tree_criteria_differ": shared_differs}
     if shared_note:
@@ -1358,6 +1675,15 @@ def _render(report: Dict[str, Any]) -> str:
                            f"sha256 {run['output_sha256'][:12]}")
         if r.get("index"):
             out.append(f"         index: {r['index']}")
+        if r.get("node_modules"):
+            out.append(f"         node_modules: {r['node_modules']}")
+        if r.get("control_source") and not r["refused"]:
+            out.append(f"         controls: {r['control_source']}")
+        for paired in r.get("paired_controls") or []:
+            run = paired.get("control_run") or {}
+            out.append(f"           {paired['source']}: {paired['verdict']}"
+                       + (f" · exit {run.get('exit_code')} · ran {run.get('ran')}" if run else
+                          " · not run"))
         if r["worktrees_removed"] and not all(r["worktrees_removed"]):
             out.append("         WARN: a worktree was NOT removed; see `git worktree list`")
     out.append(f"  receipt: {report['receipt']}")
@@ -1425,6 +1751,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                          "else <tmp>/tropo-verify); never inside the Studio")
     ap.add_argument("--with-index", action="store_true",
                     help="copy the per-machine index files into each worktree (recorded)")
+    ap.add_argument("--with-node-modules", action="store_true",
+                    help="link the shared tree's tropo-app/node_modules into each worktree "
+                         "(recorded); without it, a run whose only failures are a package "
+                         "Node could not load reads unmeasured, never fail")
     ap.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT_SECONDS,
                     help=f"seconds per command (default {DEFAULT_TIMEOUT_SECONDS})")
     ap.add_argument("--no-receipt", action="store_true",
@@ -1447,7 +1777,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     try:
         report = verify_spec(args.root, args.uid, args.as_slug, args.criterion,
                              args.commit, args.scratch, args.with_index, args.timeout,
-                             write=not args.no_receipt)
+                             write=not args.no_receipt,
+                             with_node_modules=args.with_node_modules)
     except Refused as exc:
         print(f"REFUSED: {exc}", file=sys.stderr)
         return EXIT_REFUSED

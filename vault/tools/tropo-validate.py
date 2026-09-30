@@ -130,6 +130,7 @@ Domain: vault-validation; v1.5 Truthful Ship vault-maintenance toolchain.
 """
 
 import argparse
+import fnmatch
 import hashlib
 import json
 import os
@@ -152,6 +153,7 @@ import yaml  # v1.33.0 Stream H §3.1 PyYAML AST walk (R3 sa.skeptic-078 + sa.co
 # d996b941 L0c: shared identity resolver — must hard-fail on import (AC-L0c-fail)
 from lib._identity import _resolve_principal_uid, _get_principal_class  # noqa: E402
 from lib import governed_path  # noqa: E402  — the governed-uid shape authority
+from lib.identifier_fields import IDENTIFIER_FIELDS  # noqa: E402  — the ONE list of fields that are identifiers, not references
 
 # ADR-047 helper lives under vault/tools/lib/.  Load by path instead of
 # ``from lib`` because several regression harnesses pre-import the separate
@@ -1672,28 +1674,18 @@ def check_uid_cross_references(vault: Path, all_uids: set[str],
         findings.append('[FAIL] vault/files/ — not found')
         return findings, n_checked, n_defects
 
-    # Identity-class fields skipped during AST walk (not graph references —
-    # these are typed identifiers for entities that live OUTSIDE the vault
-    # entry graph; they have UIDs but their UIDs aren't vault entries).
-    #
-    # - `tropo_agent_id`: per-citizen unique 8-hex minted at agent registration;
-    #   does not correspond to any vault entry per v1.33.0 substrate-cleanup
-    #   investigation.
-    # - `registry_uid`: subsystem-registry event identifier (release-registry
-    #   entries in `.tropo-studio/registries/subsystem-registry.jsonl`); per-
-    #   release event ID, not a vault entry. R3 absorption — investigation
-    #   surfaced 38 release_history[*].registry_uid refs across 7 hub entries
-    #   pointing at registry event UIDs that were never authored as vault/files/
-    #   entries because subsystem-registry.jsonl is the authoritative store
-    #   (matches Mike-doctrine registry-events-have-UIDs-but-arent-vault-entries
-    #   from the v1.18.0 registry substrate design).
+    # Identity-class fields skipped during AST walk (not graph references: typed identifiers for things that
+    # live OUTSIDE the vault entry graph; they are uid-shaped but name no vault entry) come from ONE shared
+    # set, lib/identifier_fields.py IDENTIFIER_FIELDS, which the builder's vendor-manifest walker imports too.
+    # It used to be a local frozenset here and a second one there; the two drifted, and the v1.102 candidate's
+    # packaged self-test read five closed tasks' `close_change_id` as broken references. The set's own
+    # docstring names each field and why (tropo_agent_id, registry_uid, close_change_id).
     #
     # `uid:` at the root is handled separately (root-only self-reference exclusion).
     # Sub-agent-finding UIDs in `relationships[].target` were intentionally
     # NOT excluded here — those are real broken refs that get nullified during
     # substrate cleanup, not silenced via field-exclusion (which would mask the
     # entire class for future entries).
-    IDENTITY_FIELDS = frozenset({'tropo_agent_id', 'registry_uid'})
 
     def _format_path(path_parts: list) -> str:
         """Render path parts as `field[idx].sub[idx2].leaf` per spec §3.1 example."""
@@ -1718,7 +1710,7 @@ def check_uid_cross_references(vault: Path, all_uids: set[str],
             for key, value in node.items():
                 key_str = str(key) if key is not None else ''
                 # Skip identity-class fields entirely at any nesting depth.
-                if key_str in IDENTITY_FIELDS:
+                if key_str in IDENTIFIER_FIELDS:
                     continue
                 # Skip root-level `uid:` (entry's own identity field).
                 if key_str == 'uid' and not path_parts:
@@ -2222,6 +2214,352 @@ def check_kb_article_typing(vault: Path) -> tuple[list[str], int, int]:
             findings.append(f'[WARN] .tropo/kb/{f.name} — type is {actual!r}; expected "kb-article" per capsule 4cb20382 (v1.18.0 Stream A)')
             untyped += 1
     return findings, total_checked, untyped
+
+
+# --- Documentation release currency (v1.102, dev-spec f01531595fbb) -------------------------
+#: Which shipped documents can say what release they were checked against. The fields and the
+#: age window are DEFINED in the kb-article capsule (section 2 and its frontmatter); this code
+#: reads them there and carries no second copy of the window (the C7 one-bound-home rule).
+DOC_CURRENCY_TYPES = ('kb-article', 'how-to')
+DOC_CURRENCY_CAPSULE_REL = 'vault/capsules/tropo-kb-article.capsule.md'
+DOC_CURRENCY_FIELDS = ('verified_against_release', 'verified_at', 'verified_by')
+DOC_CURRENCY_GLOBS = ('vault/files/*.md', 'vault/skills/*.md', 'docs/*.md', 'docs/*/*.md')
+_DOC_CURRENCY_SEMVER_RE = re.compile(r'^v?(\d+)\.(\d+)\.(\d+)$')
+_DOC_CURRENCY_AT_RE = re.compile(r'^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+
+
+def doc_currency_valid_at(value: Optional[str]) -> bool:
+    """True when verified_at is the capsule's 'quoted ISO date': YYYY-MM-DD and a real day."""
+    text = (value or '').strip()
+    if not _DOC_CURRENCY_AT_RE.match(text):
+        return False
+    try:
+        datetime.strptime(text, '%Y-%m-%d')
+    except ValueError:
+        return False
+    return True
+
+
+def doc_currency_valid_by(value: Optional[str]) -> bool:
+    """True unless verified_by plainly names no one. The capsule types it as a string naming an
+    agent generation or a person; this judges SHAPE only and sets no naming policy for people
+    (Metis G147's disposition of review 208): a value that opens as a YAML collection ('[' or
+    '{'), or carries no letter in any script ('-', '42'), is unreadable. Any other text reads,
+    whatever its script or punctuation; whether it is TRUE is not mechanically decidable."""
+    text = (value or '').strip()
+    return bool(text) and text[0] not in '[{' and any(ch.isalpha() for ch in text)
+
+
+def doc_currency_scalar(frontmatter_text: str, field: str) -> Optional[str]:
+    """One frontmatter scalar as RAW text on its OWN line, never through YAML (an unquoted 1.10
+    stays the text '1.10'). Quote-aware like get_scalar, with one difference that matters here:
+    the separator after the colon is spaces or tabs only, so an empty `verified_by:` never
+    swallows the next line as its value (get_scalar's `\\s*` crosses the newline; that would turn
+    a partial record into a verified one). The Studio Map renderer's _fm_scalar is the same
+    reader; ReadersAgree in the test module holds the two to identical answers."""
+    m = re.search(rf'^{re.escape(field)}:[ \t]*(.*)$', frontmatter_text, re.MULTILINE)
+    if not m:
+        return None
+    value = m.group(1).rstrip()
+    if value.startswith('"'):
+        end = value.find('"', 1)
+        return value[1:end] if end > 0 else value
+    if value.startswith("'"):
+        end = value.find("'", 1)
+        return value[1:end] if end > 0 else value
+    if '#' in value:
+        value = value.split('#', 1)[0]
+    return value.rstrip()
+
+
+def _doc_currency_read(path: Path) -> str:
+    """Text of a file this section reads. Undecodable bytes become U+FFFD rather than an
+    exception, so one bad byte degrades one reading instead of taking the section down."""
+    return path.read_text(encoding='utf-8', errors='replace')
+
+
+def doc_currency_window(vault: Path) -> tuple[Optional[int], Optional[str]]:
+    """The age window in minor releases, read from the kb-article capsule's frontmatter:
+    (window, None), or (None, reason) when it is absent or unreadable. Never a default:
+    a hidden fallback number would be the second copy the capsule exists to prevent. A trailing
+    `# comment` on the line is allowed, as YAML allows it."""
+    path = vault / DOC_CURRENCY_CAPSULE_REL
+    try:
+        fm = split_frontmatter(_doc_currency_read(path))
+    except OSError as exc:
+        return None, f'{DOC_CURRENCY_CAPSULE_REL} unreadable ({exc.__class__.__name__})'
+    if fm is None:
+        return None, f'{DOC_CURRENCY_CAPSULE_REL} has no frontmatter'
+    declared = len(re.findall(r'^verification_window_releases:', fm, re.MULTILINE))
+    if declared == 0:
+        return None, f'{DOC_CURRENCY_CAPSULE_REL} declares no verification_window_releases'
+    if declared > 1:
+        return None, f'{DOC_CURRENCY_CAPSULE_REL} declares verification_window_releases {declared} times'
+    raw = (doc_currency_scalar(fm, 'verification_window_releases') or '').strip()
+    if not raw.isdigit():
+        return None, (f'{DOC_CURRENCY_CAPSULE_REL} declares verification_window_releases as {raw!r}, '
+                      'not a whole number')
+    return int(raw), None
+
+
+def doc_currency_parse_release(value: Optional[str]) -> Optional[tuple[int, int, int]]:
+    """'1.98.0' or 'v1.98.0' -> (1, 98, 0); anything else (including an unquoted YAML
+    float such as 1.10, which get_scalar returns as the text '1.10') -> None."""
+    if value is None:
+        return None
+    m = _DOC_CURRENCY_SEMVER_RE.match(value.strip())
+    return (int(m.group(1)), int(m.group(2)), int(m.group(3))) if m else None
+
+
+def doc_currency_studio_version(vault: Path) -> tuple[Optional[tuple[int, int, int]], Optional[str]]:
+    """The Studio version from .tropo/version.md's first token."""
+    try:
+        text = _doc_currency_read(vault / '.tropo' / 'version.md')
+    except OSError as exc:
+        return None, f'.tropo/version.md unreadable ({exc.__class__.__name__})'
+    first = text.strip().split()[0] if text.strip() else ''
+    parsed = doc_currency_parse_release(first)
+    if parsed is None:
+        return None, f'.tropo/version.md reads {first!r}, not a release version'
+    return parsed, None
+
+
+def doc_currency_releases_behind(studio: tuple[int, int, int], verified: tuple[int, int, int]) -> Optional[int]:
+    """Minor releases between a verified release and the Studio's, within one major; patch
+    releases do not count. None when the majors differ (always outside the window). Negative
+    when the document names a release this Studio has not reached."""
+    if studio[0] != verified[0]:
+        return None
+    return studio[1] - verified[1]
+
+
+#: The directory lister's one seam, so a test can make a listing fail the way a real one does.
+_doc_currency_scandir = os.scandir
+
+
+def doc_currency_list(vault: Path, pattern: str) -> tuple[list[Path], list[tuple[str, str]]]:
+    """What vault.glob(pattern) yields for the DOC_CURRENCY_GLOBS shapes, plus every directory
+    that exists but could not be listed, as (repo-relative dir, exception name).
+
+    pathlib's glob swallows a PermissionError on a directory and yields nothing for it (Python
+    3.9 _WildcardSelector), so a folder that cannot be listed made every document under it vanish
+    without a line: review 208's false-clean one level up (review 210). Matching is glob's own:
+    case-sensitive, a '*' also matches dot-names, and a '*' in a middle segment descends only into
+    directories, following symlinks. A directory that is simply absent is not a problem."""
+    parts = pattern.split('/')
+    found: list[Path] = []
+    unlistable: list[tuple[str, str]] = []
+
+    def walk(base: Path, i: int) -> None:
+        part, last = parts[i], i == len(parts) - 1
+        if not any(ch in part for ch in '*?['):
+            if not last and (base / part).is_dir():
+                walk(base / part, i + 1)
+            return
+        try:
+            with _doc_currency_scandir(base) as entries:
+                names = sorted((entry.name, entry) for entry in entries)
+        except (FileNotFoundError, NotADirectoryError):
+            return
+        except OSError as exc:
+            unlistable.append((base.relative_to(vault).as_posix(), exc.__class__.__name__))
+            return
+        for name, entry in names:
+            if not fnmatch.fnmatchcase(name, part):
+                continue
+            if last:
+                found.append(base / name)
+                continue
+            try:
+                is_dir = entry.is_dir()
+            except OSError:
+                is_dir = False
+            if is_dir:
+                walk(base / name, i + 1)
+
+    walk(vault, 0)
+    return found, unlistable
+
+
+def doc_currency_candidates(vault: Path, customer_mode: bool = False
+                            ) -> tuple[list[tuple[Path, Optional[str], Optional[str]]], list[tuple[str, str]]]:
+    """((path, frontmatter, None) for each governed kb-article and how-to file that ships, and
+    (path, None, reason) for each file in the globs that could not be read at all; and the
+    directories that could not be listed). In a source Studio: extraction_scope ship. In a customer
+    box or release candidate every such file present shipped by construction. A document whose
+    state is inactive is out of circulation and excluded.
+
+    An unreadable file is KEPT, not skipped: its type cannot be read, so it cannot be shown to be
+    out of scope, and dropping it made a Studio whose documents all failed to read report
+    '0 shipped documents' with no warning (review 208). A symlink whose target is gone is the same
+    case. A folder that cannot be listed is returned for the checker to warn on (review 210). Each
+    file is read once; the checker classifies the frontmatter read here."""
+    out: list[tuple[Path, Optional[str], Optional[str]]] = []
+    unlistable: list[tuple[str, str]] = []
+    seen: set = set()
+    for pattern in DOC_CURRENCY_GLOBS:
+        paths, blocked = doc_currency_list(vault, pattern)
+        unlistable.extend(b for b in blocked if b not in unlistable)
+        for path in paths:
+            if path in seen:
+                continue
+            seen.add(path)
+            if not path.is_file():
+                if path.is_symlink() and not path.exists():
+                    out.append((path, None, 'broken symlink'))
+                continue
+            try:
+                fm = split_frontmatter(_doc_currency_read(path))
+            except OSError as exc:
+                out.append((path, None, exc.__class__.__name__))
+                continue
+            if fm is None or doc_currency_scalar(fm, 'type') not in DOC_CURRENCY_TYPES:
+                continue
+            if (doc_currency_scalar(fm, 'state') or '').strip() == 'inactive':
+                continue
+            if not customer_mode and (doc_currency_scalar(fm, 'extraction_scope') or '').strip() != 'ship':
+                continue
+            out.append((path, fm, None))
+    return out, unlistable
+
+
+def doc_currency_population(vault: Path, customer_mode: bool = False) -> list[Path]:
+    """The paths doc_currency_candidates returns, unreadable files included."""
+    return [path for path, _fm, _problem in doc_currency_candidates(vault, customer_mode)[0]]
+
+
+def doc_currency_classify(fm: str, studio: Optional[tuple[int, int, int]],
+                          window: Optional[int]) -> tuple[str, str]:
+    """(state, detail) for one document's frontmatter. States: within, older, ahead,
+    unverified, partial, unreadable, unjudged (fields valid but no window or no Studio
+    version to judge them against)."""
+    values = {k: doc_currency_scalar(fm, k) for k in DOC_CURRENCY_FIELDS}
+    present = [k for k, v in values.items() if v not in (None, '')]
+    if not present:
+        return 'unverified', 'not verified against a release'
+    if len(present) < len(DOC_CURRENCY_FIELDS):
+        missing = ', '.join(k for k in DOC_CURRENCY_FIELDS if k not in present)
+        return 'partial', f'partial verification record (missing: {missing})'
+    verified = doc_currency_parse_release(values['verified_against_release'])
+    if verified is None:
+        return 'unreadable', (f"unreadable verified_against_release {values['verified_against_release']!r} "
+                              "(expected a quoted 'X.Y.Z')")
+    # A malformed date or name is not a verification either (review 208): a record that reads
+    # 'on not-a-date by []' must never count as within the window.
+    if not doc_currency_valid_at(values['verified_at']):
+        return 'unreadable', (f"unreadable verified_at {values['verified_at']!r} "
+                              "(expected a quoted ISO date 'YYYY-MM-DD')")
+    if not doc_currency_valid_by(values['verified_by']):
+        return 'unreadable', (f"unreadable verified_by {values['verified_by']!r} "
+                              "(names no one: expected an agent generation such as orpheus-o40, or a person)")
+    label = f"v{'.'.join(map(str, verified))} on {values['verified_at']} by {values['verified_by']}"
+    if studio is None or window is None:
+        return 'unjudged', f'verified against {label}; age not judged'
+    behind = doc_currency_releases_behind(studio, verified)
+    studio_label = 'v' + '.'.join(map(str, studio))
+    if behind is None and verified[0] > studio[0]:
+        return 'ahead', f'verified against {label}, a release this Studio ({studio_label}) has not reached'
+    if behind is None:
+        return 'older', f'verified against {label}, an earlier major than the Studio ({studio_label})'
+    if behind < 0:
+        return 'ahead', f'verified against {label}, a release this Studio ({studio_label}) has not reached'
+    if behind > window:
+        return 'older', f'verified against {label}, {behind} minor releases behind {studio_label} (window {window})'
+    return 'within', f'verified against {label}, {behind} behind {studio_label}'
+
+
+def check_documentation_release_currency(vault: Path, customer_mode: bool = False) -> tuple[list[str], dict]:
+    """Documentation release currency (v1.102, dev-spec f01531595fbb). WARN-only, always.
+
+    Returns (lines, counts). `lines` are the per-document and input-problem lines; each starts
+    with [WARN] (source mode) or [INFO] (customer and release mode), none is fail-class, so the
+    section cannot change the validator's exit code (1 only when a printed line starts with
+    [FAIL] or [ERROR]; see _EnumerableTee). `counts['summary_warn']` is the ONE customer-mode
+    WARN, or None: the owner of a box cannot edit our guides, so a warning per guide would be
+    noise they cannot act on. The runner prints it above the per-document lines, so the
+    display cap can never hide it.
+    """
+    lines: list[str] = []
+    window, window_problem = doc_currency_window(vault)
+    studio, studio_problem = doc_currency_studio_version(vault)
+    problems = [p for p in (window_problem, studio_problem) if p]
+    counts: dict = {k: 0 for k in ('within', 'older', 'ahead', 'unverified', 'partial', 'unreadable', 'unjudged')}
+    per_doc: list[str] = []
+    candidates, unlistable = doc_currency_candidates(vault, customer_mode)
+    for path, fm, read_problem in candidates:
+        rel = path.relative_to(vault).as_posix()
+        if read_problem is not None:
+            counts['unreadable'] += 1
+            per_doc.append(f'{rel} — unreadable file ({read_problem}): unavailable, its type could not '
+                           'be read, so it is counted in case it is a shipped document')
+            continue
+        state, detail = doc_currency_classify(fm or '', studio, window)
+        counts[state] += 1
+        # A complete, readable stamp that cannot be judged because the WINDOW or the Studio
+        # version is broken is not this document's defect: the one input-problem line already
+        # names the cure. It is counted in the summary, never warned per document (contract
+        # items 2 and 3: one WARN).
+        if state == 'unjudged':
+            continue
+        if state != 'within':
+            per_doc.append(f'{rel} — {detail}')
+    counts['total'] = sum(counts.values())
+    # Folders, not documents: how many documents a folder that cannot be listed holds is unknown,
+    # so it is never added to the total. It is said out loud instead, ahead of the per-document
+    # lines so the display cap cannot hide it (review 210).
+    counts['unlistable'] = len(unlistable)
+    not_current = counts['total'] - counts['within']
+    level = 'INFO' if customer_mode else 'WARN'
+    for problem in problems:
+        lines.append(f'[{level}] documentation release currency: {problem}; age not judged')
+    for folder, exc_name in unlistable:
+        lines.append(f'[{level}] documentation release currency: {folder}/ could not be listed ({exc_name}); '
+                     'every document under it is unavailable and was not counted')
+    lines.extend(f'[{level}] {entry}' for entry in per_doc)
+    counts['summary_warn'] = None
+    if customer_mode and (not_current or problems or unlistable):
+        unlisted = (f'; {len(unlistable)} folder(s) could not be listed, so the documents in them were not counted'
+                    if unlistable else '')
+        counts['summary_warn'] = (
+            f"[WARN] documentation release currency: {not_current} of {counts['total']} shipped documents "
+            'are older than the window, not verified against a release, or could not be judged'
+            f'{unlisted} (listed below as INFO)')
+    counts['window'] = window
+    counts['studio'] = ('v' + '.'.join(map(str, studio))) if studio else None
+    return lines, counts
+
+
+def run_documentation_release_currency_section(vault: Path, customer_mode: bool = False) -> int:
+    """Print the section and return the number of WARN lines it printed. Never raises and never
+    prints a fail-class line: an exception inside the check becomes ONE WARN carrying its reason,
+    and the summary says the population was unavailable (AC4)."""
+    print('\n--- Documentation Release Currency (f01531595fbb; WARN-only) ---')
+    try:
+        lines, counts = check_documentation_release_currency(vault, customer_mode)
+    except Exception as exc:  # noqa: BLE001 — the advisory section must not move the exit code
+        print(f'[WARN] documentation release currency could not run: {exc.__class__.__name__}: {exc}')
+        print('[INFO] documentation release currency: population unavailable; nothing was judged')
+        return 1
+    window = counts.get('window')
+    print(f"[INFO] documentation release currency: {counts['total']} shipped documents against "
+          f"{counts.get('studio') or 'an unknown Studio version'} "
+          f"(window {window if window is not None else 'undeclared'} minor releases): "
+          f"{counts['within']} within, {counts['older']} older, {counts['unverified']} not verified, "
+          f"{counts['partial']} partial, {counts['unreadable']} unreadable, {counts['ahead']} ahead, "
+          f"{counts['unjudged']} not judged"
+          + (f"; {counts['unlistable']} folder(s) could not be listed" if counts.get('unlistable') else ''))
+    warn_count = 0
+    if counts.get('summary_warn'):
+        print(counts['summary_warn'])
+        warn_count += 1
+    shown = _cap(lines, 20)
+    for line in shown:
+        print(f'  {line}')
+        if line.startswith('[WARN]'):
+            warn_count += 1
+    if _cut(lines, 20):
+        print(f'  ... and {len(lines) - len(shown)} more (run with -v for full list)')
+    return warn_count
 
 
 #: Ceiling for a kernel pointer stub, per S4 dev-spec 22289459. Named, and read
@@ -10175,10 +10513,21 @@ def count_records_without_state(vault: Path) -> tuple[int, int, list]:
 def check_agent_memory_bound(vault: Path) -> tuple[list[str], int, int]:
     """v1.79 S1 — Memory-bound gate for v3 agent-memory surfaces.
 
-    For every agents/*/.tropo-capsule/memory/agent-memory.md with spec_version 3.0:
-    - ERROR when §Top-of-Mind exceeds 15 entries (capsule A1 bound)
-    - WARN at >16 KB file size
-    - ERROR at >32 KB file size
+    For every agents/*/.tropo-capsule/memory/ index surface (memory.md, falling back to
+    agent-memory.md) that has a "## §Top-of-Mind" heading and spec_version 3.0 OR no
+    spec_version at all (C7 AC6 as amended by A201's ruling 1685: a missing field is a
+    WARN and the surface is still checked; an explicit other version is skipped with a
+    [INFO] line; no Top-of-Mind heading is a WARN, unclassifiable; nothing is skipped
+    without a line):
+    - ERROR when §Top-of-Mind exceeds TOP_OF_MIND_HARD_MAX pins (15, the capsule's "5–15")
+    - WARN when it exceeds TOP_OF_MIND_TARGET pins (12, the fold rule's target); never a defect
+    - WARN past SURFACE_WARN_BYTES (16 KB); ERROR past SURFACE_HARD_BYTES (32 KB)
+    A pin is any list item at the start of a line, numbered OR bullet (`^(?:\\d+\\.|[-*])[ \\t]`),
+    from the §Top-of-Mind heading to the next "## " heading, under a "###" or not. The four
+    bounds live in lib/memory_surfaces.py only (C7 f0151ea6799c AC6, AC7). Two things are left
+    as they were, on purpose, per the C7 builder guidance: the caller's section header string
+    (which names the numbers in prose) and the freshness tool's BYTE_WARN_FLOOR, which is not
+    one of the four bounds.
 
     Emission traced to the summary counter (the M2 lesson — the tally is the gate).
     References: dev-spec 5bd3d7f0 S1; tropo-memory.capsule A1; A123 groom precedent.
@@ -10200,12 +10549,18 @@ def check_agent_memory_bound(vault: Path) -> tuple[list[str], int, int]:
     if not agents_dir.is_dir():
         return findings, checked, defects
 
-    TOP_OF_MIND_MAX = 15
-    WARN_SIZE = 16 * 1024    # 16 KB
-    ERROR_SIZE = 32 * 1024   # 32 KB
+    # C7 f0151ea6799c AC7: the four bounds have ONE home, lib/memory_surfaces.py.
+    # No literal of a bound lives in this function (a test walks its AST).
+    TOP_OF_MIND_MAX = memory_surfaces.TOP_OF_MIND_HARD_MAX      # ERROR past it
+    TOP_OF_MIND_TARGET = memory_surfaces.TOP_OF_MIND_TARGET     # WARN past it
+    WARN_SIZE = memory_surfaces.SURFACE_WARN_BYTES
+    ERROR_SIZE = memory_surfaces.SURFACE_HARD_BYTES
 
-    # Matches numbered list entries at the start of a line inside §Top-of-Mind
-    tom_entry_re = _re.compile(r'^\d+\.[ \t]', _re.MULTILINE)
+    # C7 AC6: every pin counts, numbered OR bullet, from the §Top-of-Mind heading to
+    # the next "## " heading, under a "###" or not. Until C7 this matched only
+    # numbered items, so surfaces of 16-27 bullet pins read as 0. The trailing space
+    # or tab is required: without it, italic notes, bold lines and "---" rules count.
+    tom_entry_re = _re.compile(r'^(?:\d+\.|[-*])[ \t]', _re.MULTILINE)
     tom_section_re = _re.compile(r'## §Top-of-Mind(.*?)(?=\n## |\Z)', _re.DOTALL)
 
     for agent_folder in sorted(agents_dir.iterdir()):
@@ -10219,42 +10574,66 @@ def check_agent_memory_bound(vault: Path) -> tuple[list[str], int, int]:
         memory_file = memory_surfaces.resolve(
             agent_folder / '.tropo-capsule' / 'memory', memory_surfaces.AGENT_INDEX_NAMES)
         if not memory_file.exists():
+            if memory_file.is_symlink():  # a link to nowhere at the surface's name is a skip too
+                findings.append(f'[WARN] {memory_file.relative_to(vault)} — agent-memory surface is a '
+                                f'dangling symlink; not checked (a skip is never silent — C7 AC6)')
             continue
 
+        rel = memory_file.relative_to(vault)
         try:
             text = memory_file.read_text(errors='replace')
-        except Exception:
+        except Exception as exc:
+            findings.append(f'[WARN] {rel} — agent-memory surface could not be read ({exc}); '
+                            f'not checked (a skip is never silent — C7 AC6)')
             continue
 
-        # Only check v3 surfaces (spec_version: "3.0")
+        # C7 AC6 as amended (A201 ruling 1685; Mike's yes, 2026-09-28): WHICH surfaces are
+        # checked. Until the amendment only spec_version 3.0 was read, and fold rule 7
+        # (f01543be8238) drops that field, so a surface folded by the rule left this gate
+        # without a word. Now:
+        #   - a Top-of-Mind heading and spec_version 3.0: checked, as before;
+        #   - a Top-of-Mind heading and NO spec_version: checked, with a WARN naming the field;
+        #   - an explicit spec_version other than 3.0: skipped, and the skip prints a line;
+        #   - no Top-of-Mind heading: WARN unclassifiable (a 3.0 surface keeps its size gate).
         fm_raw = split_frontmatter(text)
-        if fm_raw is None:
+        spec_version = (get_scalar(fm_raw, 'spec_version') or '').strip() if fm_raw is not None else ''
+        tom_match = tom_section_re.search(text)
+        if spec_version and spec_version != '3.0':
+            # [INFO], the vocabulary every reader of this output already knows: reported,
+            # never a defect (studio_debt_classes.FINDING_RE).
+            findings.append(f'[INFO] {rel} — skipped: spec_version {spec_version} is not 3.0; '
+                            f'not checked (a skip is never silent — C7 AC6)')
             continue
-        spec_version = get_scalar(fm_raw, 'spec_version')
-        if str(spec_version) != '3.0':
-            continue
+        if tom_match is None:
+            findings.append(f'[WARN] {rel} — no "## §Top-of-Mind" heading, so its pins cannot be '
+                            f'counted (unclassifiable — C7 AC6)')
+            if not spec_version:
+                continue  # neither a version nor a Top-of-Mind: nothing to check it as
+        if not spec_version:
+            # "readable": a BOM, a blank line before the fence or a `...` close also leave
+            # split_frontmatter with nothing, and the surface is then checked, loudly.
+            findings.append(f'[WARN] {rel} — frontmatter has no readable spec_version; checked as a v3 '
+                            f'surface (fold rule 7, f01543be8238, should keep the field — C7 AC6)')
 
         checked += 1
-        rel = memory_file.relative_to(vault)
         file_size = memory_file.stat().st_size
 
         # File-size gate (checked before entry count — size is the cheaper signal)
         if file_size > ERROR_SIZE:
             findings.append(
                 f'[ERROR] {rel} — agent-memory surface is {file_size:,} bytes '
-                f'(>{ERROR_SIZE:,}B 32 KB ERROR bound; capsule A1 memory bound exceeded; '
+                f'(>{ERROR_SIZE:,}B {ERROR_SIZE // 1024} KB ERROR bound; capsule A1 memory bound exceeded; '
                 f'sa.memory-curator dispatch REQUIRED — v1.79 S1)'
             )
             defects += 1
         elif file_size > WARN_SIZE:
             findings.append(
                 f'[WARN] {rel} — agent-memory surface is {file_size:,} bytes '
-                f'(>{WARN_SIZE:,}B 16 KB warn threshold; capsule A1 approaching — v1.79 S1)'
+                f'(>{WARN_SIZE:,}B {WARN_SIZE // 1024} KB warn threshold; capsule A1 approaching — v1.79 S1)'
             )
             # WARN-band, not ERROR-class — does not increment defects (see v0.1 fix note)
 
-        # §Top-of-Mind entry count gate
-        tom_match = tom_section_re.search(text)
+        # §Top-of-Mind entry count gate (tom_match was read above, with the selection)
         if tom_match:
             tom_section = tom_match.group(1)
             entries = tom_entry_re.findall(tom_section)
@@ -10266,6 +10645,13 @@ def check_agent_memory_bound(vault: Path) -> tuple[list[str], int, int]:
                     f'sa.memory-curator dispatch REQUIRED; tally is the gate — v1.79 S1)'
                 )
                 defects += 1
+            elif entry_count > TOP_OF_MIND_TARGET:
+                findings.append(
+                    f'[WARN] {rel} — §Top-of-Mind has {entry_count} entries '
+                    f'(>{TOP_OF_MIND_TARGET} fold-rule target, within the {TOP_OF_MIND_MAX} cap; '
+                    f'fold at your next close — C7 f0151ea6799c)'
+                )
+                # WARN-band: adds nothing to defects, so nothing to total_fails (C7 AC6)
 
     return findings, checked, defects
 
@@ -12103,6 +12489,12 @@ def check_dev_spec_composed_path_ac(vault: Path, customer_mode: bool = False) ->
 
 _PLANNED_IDENTIFIER_RE = re.compile(r'^[a-z][a-z0-9.-]*$')
 _ROOT_FILENAME_RE = re.compile(r'^[A-Za-z0-9._-]+\.[A-Za-z0-9]+$')
+#: A mapping flattened into one string: a `key:` token at the start or after whitespace,
+#: followed by whitespace (`target: vault/x.py change_class: AMENDED ...`). No path has it.
+_FLATTENED_MAPPING_RE = re.compile(r'(?:^|\s)[A-Za-z_][A-Za-z0-9_]*:\s')
+#: The longest target read as a path: the OS limit on ONE path component. Measured
+#: 2026-09-27: no committed_substrate target without a flattened mapping exceeds 210.
+_SANE_TARGET_MAX = 255
 
 
 def _parse_capsule_version(raw: Any) -> Optional[tuple[int, ...]]:
@@ -12121,9 +12513,17 @@ def _parse_capsule_version(raw: Any) -> Optional[tuple[int, ...]]:
 def _classify_substrate_target(target: str) -> str:
     """Spec-family substrate-ref classification, in the capsule's own
     strict order (tropo-dev-spec.capsule.md v1.5 §Substrate Reference
-    Syntax): uid / path / planned / malformed."""
+    Syntax): uid / path / planned / malformed.
+
+    A target that cannot be a path is `malformed` before the path test sees its
+    slash (f015fbbf2910): a flattened mapping, or longer than _SANE_TARGET_MAX. Joined
+    to the Studio root, be1979b6's 920-character flattened entry passed PATH_MAX only
+    when the root was deep, so the check crashed or reported depending on where the
+    Studio lived on disk."""
     if UID_RE.match(target):
         return 'uid'
+    if len(target) > _SANE_TARGET_MAX or _FLATTENED_MAPPING_RE.search(target):
+        return 'malformed'
     if '/' in target or _ROOT_FILENAME_RE.match(target):
         return 'path'
     if _PLANNED_IDENTIFIER_RE.match(target):
@@ -12139,7 +12539,9 @@ def _scan_committed_substrate_at_done(vault: Path) -> tuple[list[dict], int]:
     planned committed_substrate target.
 
     Row shape: {'uid', 'filename', 'capsule_version_raw', 'unresolved',
-    'planned', 'deprecated_later'}.
+    'planned', 'unreadable', 'commitment_date', 'deprecated_later'}. `unreadable`
+    maps a path target whose existence probe raised to the error (f015fbbf2910);
+    the target is in `unresolved` too, so every verdict reads it as not resolving.
 
     DEPRECATED LATER IS HISTORY, NOT A DEFECT (v1.100, metis-g145's ruling on
     the orphan question, built by argus-a193 2026-09-23). A done spec's
@@ -12210,6 +12612,7 @@ def _scan_committed_substrate_at_done(vault: Path) -> tuple[list[dict], int]:
 
         unresolved: list[str] = []
         planned: list[str] = []
+        unreadable: dict[str, str] = {}
         for entry in substrate:
             # Legacy (pre-v1.8) shape is a bare string; current shape is an
             # object with a `target` key. Both are legal per the capsule's
@@ -12234,7 +12637,13 @@ def _scan_committed_substrate_at_done(vault: Path) -> tuple[list[dict], int]:
             elif kind == 'path':
                 clean = target.rstrip('/')
                 p = vault / clean
-                exists = p.is_dir() if target.endswith('/') else p.is_file()
+                try:
+                    exists = p.is_dir() if target.endswith('/') else p.is_file()
+                except OSError as exc:
+                    # f015fbbf2910: a probe that cannot run here (ENAMETOOLONG under a
+                    # deep root, EACCES) does not resolve, and is named, never a crash.
+                    exists = False
+                    unreadable[target] = f"{type(exc).__name__}: {exc.strerror or exc}"
                 if not exists:
                     unresolved.append(target)
             elif kind == 'planned':
@@ -12252,6 +12661,7 @@ def _scan_committed_substrate_at_done(vault: Path) -> tuple[list[dict], int]:
                 'capsule_version_raw': fm.get('capsule_version'),
                 'unresolved': unresolved,
                 'planned': planned,
+                'unreadable': unreadable,
                 'commitment_date': commitment_date,
             })
 
@@ -12479,6 +12889,16 @@ def check_committed_substrate_resolves_at_done(
                 f"[WARN] {uid} ({fname}) — committed_substrate names target(s) that a "
                 f"LATER locked-or-done dev-spec deprecated: history of what that cycle "
                 f"touched, not a live path (v1.100 orphan ruling): {shown}"
+            )
+
+        if row.get('unreadable'):
+            # f015fbbf2910: named, never a crash. The targets are graded below with the
+            # rest of `unresolved`; this line says why they could not be checked here.
+            shown = '; '.join(f"{target} ({error})"
+                              for target, error in sorted(row['unreadable'].items()))
+            findings.append(
+                f"[WARN] {uid} ({fname}) — committed_substrate path target(s) this "
+                f"filesystem could not check, read as not resolving: {shown}"
             )
 
         if row['planned']:
@@ -15135,6 +15555,12 @@ def main() -> int:
             total_warnings += remaining
             print(f'  ... and {remaining} more (run with -v for full list)')
 
+    # --- Documentation Release Currency (v1.102, dev-spec f01531595fbb; WARN-only) ---
+    # Self-contained and exception-proof: it prints no fail-class line in any case, so it can
+    # never change the exit code (AC4). The display counter follows the lines it printed.
+    total_warnings += run_documentation_release_currency_section(
+        vault, customer_mode=bool(getattr(args, 'customer', False) or getattr(args, 'release', False)))
+
     # --- Governance-Contract Typing (v1.20.0 NEW; capsule 7901662b) ---
     print('\n--- Governance-Contract Typing (v1.20.0 Stream A; capsule 7901662b) ---')
     gc_findings, gc_checked, gc_defects = check_governance_contract_typing(vault)
@@ -17165,8 +17591,14 @@ def main() -> int:
         amb_findings, amb_checked, amb_defects = check_agent_memory_bound(vault)
         if amb_checked == 0:
             print('[INFO] No v3 agent-memory surfaces found — skipping')
+            for line in amb_findings:  # C7 AC6: a skip prints its line, even here
+                print(f'  {line}')
         elif amb_defects == 0:
-            label = 'all within capsule A1 bounds' if not amb_findings else f'{len(amb_findings)} approaching-bound WARN(s), 0 ERROR'
+            # Count by severity: since C7 AC6 the findings also carry [INFO] skip lines.
+            n_warn = sum(1 for line in amb_findings if line.startswith('[WARN]'))
+            n_skip = sum(1 for line in amb_findings if line.startswith('[INFO]'))
+            label = ('all within capsule A1 bounds' if not amb_findings
+                     else f'{n_warn} WARN(s), {n_skip} skipped with a line, 0 ERROR')
             print(f'[PASS] {amb_checked} v3 agent-memory surface(s) checked — {label}')
             total_passes += 1
             for line in amb_findings:

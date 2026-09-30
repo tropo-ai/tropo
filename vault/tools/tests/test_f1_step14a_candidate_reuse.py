@@ -40,6 +40,8 @@ from lib import release_package  # noqa: E402
 BUILD = TOOLS / "tropo-build-release.py"
 CBOX = TOOLS / "tropo-build-candidate-box.py"
 LANE = STUDIO / ".github" / "workflows" / "candidate.yml"
+#: The one lane step this file asserts but never executes (f0159ebc3e7b); see TheWiring.
+ZERO_CHANGE_REBUILD = "The zero-change rebuild of the last shipped release"
 
 
 def _load(name: str, path: Path):
@@ -563,15 +565,28 @@ class TheWiring(unittest.TestCase):
         self.assertEqual(len(hits), 1, prefix)
         return hits[0]
 
-    def _bash_e(self, script: str, runner_temp: Path, path_prefix: Path | None = None) -> subprocess.CompletedProcess:
+    def _bash_e(self, script: str, runner_temp: Path, path_prefix: Path | None = None,
+                cwd: Path = STUDIO) -> subprocess.CompletedProcess:
         """The step's own shell, the way Actions runs `run:` with no shell named: bash -e,
-        NO pipefail. That is the shell under which the seal's refusal used to vanish."""
-        env = dict(os.environ, RUNNER_TEMP=str(runner_temp),
-                   GITHUB_STEP_SUMMARY=str(runner_temp / "summary.md"))
+        NO pipefail. That is the shell under which the seal's refusal used to vanish.
+
+        GUARDED (f0159ebc3e7b): a step shell runs in a real repository, so the repository's
+        shallow state and .git/config must be the same after it as before, checked in a
+        `finally` so a step that times out after doing the damage still fails by assertion.
+        The environment drops GIT_*, so the step's git operates on `cwd`, the repository the
+        guard reads (git_env's containment rule), and carries the tool-log telemetry pair."""
+        env = git_env.child_env_keeping_telemetry(strip=("GIT_",))
+        env.update(RUNNER_TEMP=str(runner_temp), GITHUB_STEP_SUMMARY=str(runner_temp / "summary.md"))
         if path_prefix is not None:
             env["PATH"] = f"{path_prefix}{os.pathsep}{env.get('PATH', '')}"
-        return subprocess.run(["bash", "--noprofile", "--norc", "-e", "-c", script],
-                              cwd=STUDIO, env=env, capture_output=True, text=True, timeout=300)
+        before = git_env.repository_state(cwd)
+        try:
+            return subprocess.run(["bash", "--noprofile", "--norc", "-e", "-c", script],
+                                  cwd=cwd, env=env, capture_output=True, text=True, timeout=300)
+        finally:
+            self.assertEqual(git_env.repository_state(cwd), before,
+                             f"f0159ebc3e7b: a workflow step's shell changed the shallow state or "
+                             f".git/config of the repository at {cwd}")
 
     @staticmethod
     def _sealed_fixture(tmp: Path, cbox) -> Path:
@@ -665,11 +680,19 @@ class TheWiring(unittest.TestCase):
         before = self._snapshot(out)
         zip_before = (out / cbox.ARCHIVE_NAME).read_bytes()
         manifest_before = (out / cbox.MANIFEST_NAME).read_bytes()
-        ran = []
+        ran, not_run = [], []
         for step in self._lane_segment():
+            if step["name"] == ZERO_CHANGE_REBUILD:
+                # Asserted structurally, never executed here (f0159ebc3e7b): it fetches --depth 1
+                # into the repository it runs in and builds a whole release. Named, and the skip
+                # is asserted below, so a renamed step runs (and meets the guard) rather than
+                # vanishing.
+                not_run.append(step["name"])
+                continue
             proc = self._bash_e(step["run"], tmp, shim)
             ran.append(step["name"])
             self.assertEqual(proc.returncode, 0, f"{step['name']}: {proc.stdout}{proc.stderr}")
+        self.assertEqual(not_run, [ZERO_CHANGE_REBUILD], ran)
         self.assertTrue(any("--verify-sealed" in s["run"] for s in self._lane_segment()))
         # the gate ran, and wrote, on the scratch copy only
         gated = (tmp / "gate.log").read_text(encoding="utf-8").split()
@@ -693,6 +716,56 @@ class TheWiring(unittest.TestCase):
         self.assertTrue(delta["bytecode_not_kept"], "bytecode is named, not kept")
         self.assertFalse(any(k.endswith(".pyc") for k in delta["kept"]))
         self.assertIn("VERIFIED", (tmp / "summary.md").read_text(encoding="utf-8"))
+
+    def test_the_zero_change_rebuild_is_asserted_in_the_segment_not_executed(self):
+        """f0159ebc3e7b: the rebuild step fetches `--depth 1` into whatever repository it runs
+        in, which writes .git/shallow even into a full clone, and then builds a whole release.
+        The lane's own nightly leg runs it for real; here it is pinned by structure: present
+        once, inside the segment between the box build and the trigger, and under pipefail."""
+        segment = self._lane_segment()
+        names = [s["name"] for s in segment]
+        self.assertEqual(names.count(ZERO_CHANGE_REBUILD), 1, names)
+        run = segment[names.index(ZERO_CHANGE_REBUILD)]["run"]
+        self.assertEqual(run.lstrip().splitlines()[0].strip(), "set -o pipefail",
+                         "the step's shell must be under pipefail before its first pipe")
+        # Why it is not executed here. If the fetch is ever removed, executing it may be
+        # right again: revisit the skip rather than keep it by habit.
+        self.assertIn("fetch --depth 1", run)
+
+    def test_the_repository_guard_fails_a_step_shell_that_changes_the_repository(self):
+        """The guard's own pair, offline, in throwaway repositories: a shell that touches no git
+        passes; a real `git fetch --depth 1` into a FULL clone (from a local bare origin, the
+        exact mechanism of f0159ebc3e7b) fails it by assertion, and really did shallow the
+        clone; a config write fails it too; a directory that is no repository passes."""
+        tmp = Path(tempfile.mkdtemp(prefix="f1-s14a-guard-")).resolve()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        seed = git_env.init_repo(tmp / "seed")
+        for message in ("one", "two"):
+            git_env.git_run("commit", "--allow-empty", "-m", message, cwd=seed)
+        origin = tmp / "origin.git"
+        git_env.git_run("clone", "--bare", str(seed), str(origin), cwd=tmp)
+
+        def full_clone(name: str) -> Path:
+            work = tmp / name
+            git_env.git_run("clone", str(origin), str(work), cwd=tmp)
+            self.assertEqual(git_env.repository_state(work)[0], "false", "fixture premise: a full clone")
+            return work
+
+        work = full_clone("fetch")
+        self._bash_e("true", tmp, cwd=work)  # control: nothing changed, nothing raised
+        head = git_env.git_run("rev-parse", "HEAD", cwd=work).stdout.strip()
+        with self.assertRaises(AssertionError) as caught:
+            self._bash_e(f"git fetch --depth 1 origin {head}", tmp, cwd=work)
+        self.assertIn("f0159ebc3e7b", str(caught.exception))
+        self.assertEqual(git_env.repository_state(work)[0], "true", "the fetch really shallowed the clone")
+
+        work = full_clone("config")
+        with self.assertRaises(AssertionError):
+            self._bash_e("git config tropo.guardprobe 1", tmp, cwd=work)
+
+        plain = tmp / "not-a-repository"
+        plain.mkdir()
+        self._bash_e("true", tmp, cwd=plain)
 
     def test_the_lane_scratch_copy_step_refuses_a_copy_that_is_not_the_sealed_tree(self):
         """The gates must judge the sealed bytes. The copy step's exact shell proves its copy

@@ -182,5 +182,74 @@ class FreshnessGateTests(unittest.TestCase):
             self.assertEqual(row["verdict"], "unresolvable")
 
 
+#: A PINNED lineage snapshot (C7 AC5): committed with the test, never the live lineage,
+#: which moves with every birth. Five births, the shape of Metis G143 -> G147.
+PINNED_LINEAGE = [
+    {"t": "born", "gen": "G143", "at": "2026-09-19T00:00:00Z", "by": "mike"},
+    {"t": "born", "gen": "G144", "at": "2026-09-20T00:00:00Z", "by": "mike"},
+    {"t": "born", "gen": "G145", "at": "2026-09-21T00:00:00Z", "by": "mike"},
+    {"t": "born", "gen": "G146", "at": "2026-09-22T00:00:00Z", "by": "mike"},
+    {"t": "born", "gen": "G147", "at": "2026-09-23T00:00:00Z", "by": "mike"},
+]
+
+
+def pinned_studio(tmp: Path, frontmatter: str) -> Path:
+    root = tmp / "studio"
+    (root / "vault" / "tools").mkdir(parents=True)
+    memory = root / "agents" / SLUG / ".tropo-capsule" / "memory"
+    memory.mkdir(parents=True)
+    (root / "agents" / SLUG / "lineage.jsonl").write_text(
+        "\n".join(json.dumps(r) for r in PINNED_LINEAGE) + "\n", encoding="utf-8")
+    (memory / "agent-memory.md").write_text(
+        "---\nagent: vela\n" + frontmatter + "last_curated: '2026-09-20'\n---\n\n# memory\n",
+        encoding="utf-8")
+    return root
+
+
+class FoldGenerationTruth(unittest.TestCase):
+    """C7 f0151ea6799c AC5: generations-since-fold counts from the FOLD's generation.
+
+    A sweep that folds another agent's surface writes the LIVE generation into
+    `generation:` (the V84 sweep: G143 -> G147 while the fold moved G143 -> G146), so
+    reading `generation:` reports a surface as freshly folded when it is not.
+    """
+
+    def row(self, frontmatter: str) -> dict:
+        with tempfile.TemporaryDirectory() as tmp:
+            proc = run_tool(pinned_studio(Path(tmp), frontmatter))
+            self.assertIn(proc.returncode, (0, 1), proc.stdout + proc.stderr)
+            return json.loads(proc.stdout)["rows"][0]
+
+    def test_stale_count_from_fold_generation(self):
+        # live generation G147 in generation:, fold at G144: three births since the fold
+        row = self.row("generation: G147\nlast_curated_generation: G144\n")
+        self.assertEqual(row["generations_since_fold"], 3)
+        self.assertEqual(row["verdict"], "STALE")
+        self.assertEqual(row["folded_at_generation"], "G144")
+        self.assertEqual(row["fold_generation_basis"], "last_curated_generation")
+        self.assertFalse(row["approximate"])
+        self.assertNotIn("approximate", row["detail"])
+
+    def test_fallback_is_labelled_approximate(self):
+        row = self.row("generation: G145\n")
+        self.assertEqual(row["generations_since_fold"], 2)
+        self.assertTrue(row["approximate"])
+        self.assertIn("approximate", row["fold_generation_basis"])
+        self.assertIn("approximate", row["detail"])
+
+    def test_inline_comment_does_not_make_it_unreadable(self):
+        row = self.row("generation: G147  # the live generation, written by a sweep\n"
+                       "last_curated_generation: G146  # folded after the close\n")
+        self.assertNotEqual(row["verdict"], "unresolvable", row["detail"])
+        self.assertEqual(row["folded_at_generation"], "G146")
+        self.assertEqual(row["generations_since_fold"], 1)
+
+    def test_a_quoted_value_keeps_its_hash(self):
+        # YAML starts a comment only at a '#' after whitespace, and never inside quotes
+        row = self.row("last_curated_generation: 'G14#6'\n")
+        self.assertEqual(row["folded_at_generation"], "G14#6")
+        self.assertEqual(row["verdict"], "unresolvable")   # no such generation: read, not mangled
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

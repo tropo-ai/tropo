@@ -258,7 +258,8 @@ def classify(status: str) -> str:
 def render_row(agent: dict) -> str:
     """One markdown table row for an agent."""
     name = agent['slug'].capitalize() if not agent['slug'].startswith('d.') else agent['slug']
-    gen = f"**{agent['generation']}**"
+    # An empty generation (Silas's entry carries generation: '') rendered as a bare `****`.
+    gen = f"**{agent['generation']}**" if agent['generation'] else '—'
     last = agent['last_session']
     status = agent['status']
     sc_uid = agent['status_card_uid']

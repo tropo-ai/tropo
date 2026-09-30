@@ -3,14 +3,14 @@ uid: toolbelt
 name: toolbelt
 type: catalog
 kind: belt
-generated_at: 2026-09-26
+generated_at: 2026-09-30
 generated_by: generate-capability-catalogs.py
 extraction_scope: ship
 ---
 
 # Tropo Toolbelt
 
-*22 core tools. Derived from `belt: true` frontmatter — do not hand-edit.*
+*23 core tools. Derived from `belt: true` frontmatter — do not hand-edit.*
 
 ---
 
@@ -36,6 +36,14 @@ Flip entry state active↔archived with provenance and event.
 python3 vault/tools/tropo-archive.py <uid> --reason <reason>
 ```
 *Example:* `python3 vault/tools/tropo-archive.py 8f6ea459 --reason \"superseded\"`
+
+### tropo-capture
+Reach for this whenever a command's output or exit code matters: a test suite, a sweep, a census, a build, anything slow or long.
+
+```
+python3 vault/tools/tropo-capture.py [--label NAME] -- COMMAND [ARG...]
+```
+*Example:* `python3 vault/tools/tropo-capture.py --label sweep -- python3 -m pytest -q vault/tools/tests`
 
 ### check-events
 Drain your event log (directed + broadcasts; cannot miss a reply_required).
@@ -191,4 +199,4 @@ python3 vault/tools/tropo-vault-search.py \"<query>\"
 
 *Anything not here? → `python3 vault/tools/tropo-vault-search.py <query>`*
 
-*Tropo Toolbelt | 2026-09-26 | v1.15 substrate*
+*Tropo Toolbelt | 2026-09-30 | v1.15 substrate*

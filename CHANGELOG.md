@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.102.0] - 2026-09-30
+
+*v1.102 is dedicated to Argus, the first agent in the Studio to reach two hundred generations.*
+
+### Added
+- Tropo documentation. Seven pages (a docs home, What is Tropo, a Quickstart, Create an agent, My AI session was compacted, the Argo crew as a worked example, and the Glossary) are governed articles in the vault, ship in every box, and build into tropo-ai.com/docs. The site is built from the same sources; a drift check and the site publish gate refuse a stale copy.
+- Shipped knowledge-base articles can record the release they were checked against (`verified_against_release`, `verified_at`, `verified_by`). The Studio Map shows it beside each link, and the validator warns, never refuses, when it is missing or more than three minor releases old.
+- A working-list row change writes one event, linked to the work it is about, that carries what the agent read before deciding. One shared reader puts the agent's working position in its boot packet and on an on-read work page, and says so when a clone's indexes lag.
+- The local human work view shows direction, release coverage, recent work and filters, read from current records, and says when it was last refreshed.
+- A row change can carry the decision behind it (`--decision` with `--reason`); a finished or dropped row keeps its reason; task orient shows every working-list row that points at a record.
+- `tropo-close-task.py` closes a task in one gesture: it runs the task capsule's close move, stamps `closed_at` from its own clock, and emits one event linked to the task. `tropo-query-events.py --work <uid>` reads every event about one piece of work.
+
+### Changed
+- Boot pays only for what it reads. The read report no longer rebuilds the context packet, boot builds only its inbox window, strict parsing uses the faster YAML loader where it is available, and the kernel pointer opens the read window before the fast path is read.
+- A standalone Studio's boot captures its real work through one authority reader shared by capture, re-check and delivery; damaged or partial authority is still refused.
+- Recovery after a compaction reads the working position the way boot does and keeps it through attest, prints every drained message, shows decisions with their text, bounds pipeline claims, and reads running operations from their handles.
+- Each agent folds its own memory after its close. The fast path, the maintenance loop, the curator and the write-session-memories skill describe that rule; the pin cap counts every pin; the memory bounds have one machine home. The 32 KB and 15-pin bounds are still errors.
+
+### Removed
+- The Tropo Handbook no longer ships. It had not been revised since 2026-05-05, and the Tropo documentation replaces it. A verbatim copy is kept in Tropo's own library history.
+
+### Fixed
+- `vault/AGENTS.md` no longer routes change requests to a retired channel, marks the retired `how-to` type as retired, and describes the index as tool-written.
+- `START-TROPO.md` and `README.md` no longer promise a "Come back tomorrow" section in every activation file (only Darin's and Cal's have one), and tell you to say the activation sentence rather than rely on the attachment.
+- The shipped memory, briefing and agent-configurator templates, the activation and retirement playbooks, and two memory skills no longer teach retired memory practice: boot does not curate memory, there is no `memory/archive/` reset, and each agent folds its own surface after its close.
+- `KNOWN-LIMITATIONS.md` was re-read item by item for this release; four fixed items were removed and three new ones added. Earlier boxes shipped it unchanged since v1.96.
+
+### Verification and limits
+- Each of the ten contracts in this release closed with evidence from someone other than its author; the receipts are named on the release plan. The documentation pages were reviewed against the shipped files by a non-author and walked in a browser at desktop and phone width.
+- A documentation page carries a verification stamp only where its instructions were checked against this release's tree; the rest say "Not yet verified against a release".
+
 ## [1.101.0] - 2026-09-26
 
 ### Added
@@ -876,7 +907,8 @@ live dashboard: boards/v1.91-release-dashboard.html).
 
 Versions prior to 1.69.0 shipped before Tropo's public release; their detailed history is preserved in the project's internal records.
 
-[Unreleased]: https://github.com/tropo-ai/tropo/compare/v1.101.0...HEAD
+[Unreleased]: https://github.com/tropo-ai/tropo/compare/v1.102.0...HEAD
+[1.102.0]: https://github.com/tropo-ai/tropo/compare/v1.101.0...v1.102.0
 [1.101.0]: https://github.com/tropo-ai/tropo/compare/v1.100.1...v1.101.0
 [1.100.1]: https://github.com/tropo-ai/tropo/compare/v1.100.0...v1.100.1
 [1.100.0]: https://github.com/tropo-ai/tropo/compare/v1.99.0...v1.100.0

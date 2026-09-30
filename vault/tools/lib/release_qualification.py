@@ -153,12 +153,11 @@ def _governed_path(files_dir: Path, uid: str) -> Optional[Path]:
     except (OSError, ValueError):
         return None
     for candidate in candidates:
-        try:
-            head = candidate.read_text(encoding="utf-8", errors="replace")[:65536]
-        except OSError:
-            continue
-        if re.search(rf"^uid:\s*['\"]?{re.escape(uid)}['\"]?\s*$", head,
-                     flags=re.MULTILINE):
+        # The closed frontmatter decides, through the one identity reader
+        # (f0151743324e): a 64 KB window here missed a longer record, and a
+        # `uid:` line anywhere in the window, body included, could confirm one.
+        # Its FrontmatterTooLong is a named error, never a None read as "absent".
+        if governed_path._frontmatter_uid(candidate) == uid:
             return candidate
     return None
 

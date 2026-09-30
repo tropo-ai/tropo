@@ -162,12 +162,60 @@ def sessions_live():
     return live
 
 
+def lock_state(lock_path=LOCK):
+    """f0150240df92 (vela-v86): classify the night lock as 'absent', 'live', or
+    'stale:<why>'. The existence-only guard this replaces skipped silently on any
+    leftover file: a crashed 2026-09-25/26 run left an EMPTY lock (hard kill
+    between open-truncate and write, past the finally), and three nights of sweeps
+    SKIPped while disk filled ~53 GB. Live-owner exclusion is preserved: a pid
+    that answers os.kill(0) with a fresh mtime is 'live' and still SKIPs; only
+    empty/garbage/unreadable, dead-pid, or >26h-aged locks recover."""
+    if not os.path.exists(lock_path):
+        return 'absent'
+    try:
+        with open(lock_path) as f:
+            text = f.read().strip()
+        age_h = (time.time() - os.path.getmtime(lock_path)) / 3600.0
+    except OSError as exc:
+        return 'stale:unreadable(%s)' % type(exc).__name__
+    if not text:
+        return 'stale:empty(age=%.1fh)' % age_h
+    if not text.isdigit():
+        return 'stale:garbage(%r, age=%.1fh)' % (text[:16], age_h)
+    if age_h > 26.0:
+        # legs are LEG_TIMEOUT-bound; a whole sweep cannot legitimately run 26h.
+        # Belt against a dead sweep whose pid an unrelated process recycled.
+        return 'stale:aged(pid=%s, %.1fh)' % (text, age_h)
+    try:
+        os.kill(int(text), 0)
+    except ProcessLookupError:
+        return 'stale:pid-dead(%s, age=%.1fh)' % (text, age_h)
+    except PermissionError:
+        return 'live'  # live process under another uid — conservative read
+    return 'live'
+
+
 def main():
-    if os.path.exists(LOCK):
-        stamp('SKIP: previous night run still holds the lock (' + LOCK + ')')
+    # An option is refused before anything is written. It lives HERE, inside the tool_run call, and not in
+    # the __main__ guard: the telemetry coverage census (test_tool_run_telemetry T7Coverage) requires that
+    # no path through the guard ends without a record, and a refusal ahead of the wrapper did (f0153453e447
+    # follow-up: my 6806d21ea put it in the guard and turned that census red).
+    refusal = argv_refusal(sys.argv)
+    if refusal:
+        print(refusal[1], file=sys.stderr if refusal[0] else sys.stdout)
+        return refusal[0]
+    state = lock_state()
+    if state == 'live':
+        stamp('SKIP: a live night run holds the lock (' + LOCK + ')')
         return 0
+    if state.startswith('stale:'):
+        stamp('stale lock recovered (%s) — removed, proceeding' % state[7:])
+        try:
+            os.remove(LOCK)
+        except OSError:
+            pass
     with open(LOCK, 'w') as f:
-        f.write(str(os.pathpid()))
+        f.write(str(os.getpid()))
     try:
         notes = []
 
@@ -210,7 +258,7 @@ def main():
             except ValueError:
                 notes.append('census: ran but output unparseable (rc 0)')
         else:
-            notes.append('census: FAILED (%s)' % out.strip()[:80])
+            notes.append('census: FAILED (%s)' % out.strip()[:400])  # f0151a3b79e6: 80 chars lost the traceback (09:14Z census failure un-diagnosable from its own record)
 
         # Leg 1b — the ratified disk rule: remove clean+merged retired/idle copies.
         # Rule ratified 2026-09-16 (Mike via metis-g135); census classifies, this
@@ -226,7 +274,7 @@ def main():
             except ValueError:
                 notes.append('disk-rule sweep: ran, output unparseable (rc 0)')
         else:
-            notes.append('disk-rule sweep: FAILED (%s) — named, not silent' % out.strip()[:80])
+            notes.append('disk-rule sweep: FAILED (%s) — named, not silent' % out.strip()[:400])  # f0151a3b79e6: same cure — stamp() caps at 400, so this fits the row whole
 
         # Leg 2 — backstop (only in a quiet studio; its own contract re-checks too)
         # Mike-ruled 2026-09-19: the gate is FILE QUIESCENCE inside the tool, not
@@ -269,6 +317,22 @@ def main():
             os.remove(LOCK)
         except OSError:
             pass
+
+
+USAGE = 'usage: tropo-fleet-ops-night.py [STUDIO_DIR]   (or set TROPO_NIGHT_STUDIO); takes no options'
+
+
+def argv_refusal(argv):
+    """The exit code and message for an argument that is an option, else None.
+
+    argv[1] is a Studio path, so `--help` used to be taken for one: the 2026-09-29 run of it
+    created a folder named `--help` at the Studio root (vault/studio-ops/logs and an
+    event-writer seed inside it) and the commit backstop landed that folder. The import-time
+    STUDIO stays tolerant (tests load this module under a runner's own argv); only the
+    command line is refused, before anything is written."""
+    if len(argv) > 1 and argv[1].startswith('-'):
+        return (0, USAGE) if argv[1] in ('-h', '--help') else (2, 'unknown option %r; %s' % (argv[1], USAGE))
+    return None
 
 
 if __name__ == '__main__':

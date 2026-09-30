@@ -527,8 +527,11 @@ class TestLongRunningProcessFilterIsTheWiredDriver(unittest.TestCase):
             _git(root, 'init', '-q', '.')
             (root / '.gitattributes').write_text(
                 'vault/files/*.md filter=navblockstrip\n', encoding='utf-8')
+            # The command --install actually writes, to a script that exists. The relative
+            # PROCESS_COMMAND named a script this temp repo does not have, so git would die
+            # on every filtered file here; verify now says so (f0153556a395, talos-t94).
             _git(root, 'config', 'filter.navblockstrip.process',
-                 STRIP_TOOL.PROCESS_COMMAND)
+                 STRIP_TOOL.PROCESS_COMMAND_ABSOLUTE)
 
             ok, findings = STRIP_TOOL.verify_install(root)
             self.assertTrue(ok, f'process-only clone should pass: {findings}')

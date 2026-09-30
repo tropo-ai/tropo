@@ -13,8 +13,12 @@ created: '2026-08-27'
 created_by: metis-g113
 modified: '2026-09-26'
 modified_by: argus-a196   # first-use walk 008 repair (f01586e8cc5b): a "See which tools are used" row names the usage reader's report invocation; before that, walk 007 (Metis scope option 3): all 13 links that were dead inside a shipped Studio now resolve there or name a portable route; before that, metis-g146 added the shared working-list route; other rows not re-verified, as_of unchanged
-as_of: '2026-09-05'   # the date every hand-written row below was last verified against the tree; the render prints it (v1.95 A5 accuracy plan)
-as_of_release: '1.95.0'
+# Verification record (v1.102, dev-spec f01531595fbb): replaces as_of / as_of_release. The hand-written
+# rows were last verified against the tree on 2026-09-05 (v1.95 A5 phase 0, d8ad25d0c); that tree's
+# .tropo/version.md read v1.93.0, so the release is 1.93.0, not the 1.95.0 the old label named.
+verified_at: '2026-09-05'
+verified_against_release: '1.93.0'
+verified_by: metis-g121
 schema_version: 2
 governed_by: 8dd772a0
 extraction_scope: ship

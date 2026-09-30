@@ -3,13 +3,17 @@ uid: 4cb20382
 name: kb-article
 type: capsule-definition
 extends: document
-version: '1.1'
+version: '1.2'
 tier: os
 author: argus-a55
 created: 2026-05-11
 created_by: argus-a55
-modified: "2026-09-10"
-modified_by: "argus-a177"
+modified: "2026-09-27"
+modified_by: "orpheus-o40"
+v1_2_note: 'v1.2 (dev-spec f01531595fbb, v1.102): optional verification fields verified_against_release / verified_at / verified_by, defined once in section 2 for kb-article and, by pointer, how-to; the age window below is their one home. Warn-only (deb77758). Prior modification: argus-a177, 2026-09-10.'
+# The one home of the documentation age window (f01531595fbb). The validator and the Studio Map
+# renderer read this key; neither carries a second copy of the number. Units: minor releases.
+verification_window_releases: 3
 v1_1_completion_note: 'v1.1 member_of DISAMBIGUATE completed 2026-06-06 by Argus A101 per spec 6f5bb2cb (Mike-A100-approved 9 lock-breaks) + core.capsule v1.5 Rule 9. The v1.1 §2 table swap (subsystem_hub carries hub membership; member_of = true parent only) was applied but the body §4 ERROR validation rule + §5 Composes-With prose were left keyed on member_of-as-hub. A101 finished the reconciliation so the body matches the table. Data already conforms (all 26 kb-articles use subsystem_hub). No version re-bump: same v1.1 logical change, applied across two passes (table prior gen; body+check A101).'
 status: active
 enforced_enums:
@@ -94,6 +98,18 @@ Recommended (not required) frontmatter:
 | `tags` | list[string] | searchable tags |
 | `supersedes` | string (UID per core check 1) | if this article replaces a prior one |
 
+Optional verification fields (v1.2, dev-spec `f01531595fbb`). **This table is their one definition**; the how-to capsule points here. All three together or none:
+
+| Field | Type | Notes |
+|---|---|---|
+| `verified_against_release` | quoted string `'X.Y.Z'` | The Studio version (`.tropo/version.md`, leading `v` dropped) of the tree against which the document's operative instructions were checked. Never a release nobody checked against. Quote it: an unquoted `1.10` is a YAML float and reads as unreadable |
+| `verified_at` | quoted ISO date | The date of that check |
+| `verified_by` | string | The agent generation (e.g. `orpheus-o40`) or person who did the check |
+
+**The bar for writing these fields:** the document's operative instructions (the tools, paths, commands, fields and procedures it tells a reader to use) were checked against that tree and held. Recency, agreement with another document, or a check of an incidental detail does not qualify. A stamp is metadata about a past check: writing it leaves `modified` and `modified_by` alone.
+
+**Age window:** `verification_window_releases` in this capsule's frontmatter (3). Releases behind = the Studio's minor minus the verified minor within one major; patch releases do not count; a different major is outside the window.
+
 Body structure (3 sections; agent-read performant):
 
 ```markdown
@@ -147,6 +163,7 @@ No back-transitions. Archived articles stay archived (historical record). Revisi
 - Body has at least an `## Intent` h2 section OR an equivalent intent-teaching opener (italic-gloss subtitle line followed by opening paragraph that names what the article teaches; common pre-v1.18.0 convention preserved during grace window). v1.18.0+ articles SHOULD use canonical `## Intent`; legacy articles using equivalent openers (e.g., italic subtitle + leading paragraph) satisfy the WARN rule.
 - `audience:` field declared (recommended for performant agent retrieval)
 - `category:` field declared (recommended for body-shape consistency per §2)
+- Documentation release currency (v1.2, `f01531595fbb`): a shipped article without the three verification fields, with only some of them, with an unreadable value, or verified more than `verification_window_releases` behind the Studio version. Warn-only in every mode; never changes the validator's exit code. In a customer or release run the per-document lines are INFO and the section adds at most one summary WARN
 
 **INFO-severity** (logged; informational only):
 

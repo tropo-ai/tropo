@@ -196,8 +196,8 @@
     },
     {
       "capsule_path": "vault/capsules/tropo-events.capsule.md",
-      "capsule_sha256": "023dd21f390b6973dbd4f2e9d9c89dffdb04010d2cc3a4fa730c5d268766a2b6",
-      "capsule_version": "1.15",
+      "capsule_sha256": "c6d32682a45e076c48738e8482a4a6183736a0c25412181d091f0ff5b3271d49",
+      "capsule_version": "1.16",
       "mint_mode": "disabled",
       "type": "events"
     },
@@ -224,15 +224,15 @@
     },
     {
       "capsule_path": "vault/capsules/tropo-how-to.capsule.md",
-      "capsule_sha256": "63583ca342b89c88a6fe841793c144a5372a7f28986ff1bc310714c1f3e6f990",
+      "capsule_sha256": "fc02644cdee0deb695630c23a850fc69fe120fc2a3f2b4944507353dcc8e976d",
       "capsule_version": "1.5",
       "mint_mode": "disabled",
       "type": "how-to"
     },
     {
       "capsule_path": "vault/capsules/tropo-kb-article.capsule.md",
-      "capsule_sha256": "daeff3ca2ffbde35b5f286a13a095d3582ffdb7d470cda0b0560b4ac2fdae509",
-      "capsule_version": "1.1",
+      "capsule_sha256": "8abca6087b6700c26cd14f203c4ddc762244b38b63e2461b8b55441b704cc85c",
+      "capsule_version": "1.2",
       "mint_mode": "disabled",
       "type": "kb-article"
     },
@@ -245,13 +245,13 @@
     },
     {
       "capsule_path": "vault/capsules/tropo-list.capsule.md",
-      "capsule_sha256": "31ab300774abf33ce2cea1f7383f51c86be9eb1566924dbad30b0fd2f8563d61",
+      "capsule_sha256": "d17fcf6d10c9667311c2984d78e08232d17423ceb5a7d33082e939c85d82ba59",
       "capsule_version": "1.0",
       "mint_mode": "human",
       "mint_output_home": "vault/files",
       "mint_template": "vault/capsules/templates/list.template.md",
-      "mint_template_sha256": "b7f626ded6cfb283c4c1d8924837c0c7a64a6e386f5204bd2540e63514cf2a2c",
-      "mint_template_version": "1.0",
+      "mint_template_sha256": "e7bf0cba0a0db4ca8336c6f74e6626cb080f9523972b9b3f18fd52d1738aec76",
+      "mint_template_version": "1.1",
       "type": "list"
     },
     {
@@ -451,8 +451,8 @@
     },
     {
       "capsule_path": "vault/capsules/tropo-task.capsule.md",
-      "capsule_sha256": "1ea3ddb9f6fcac2afdbfd26b50c74b4ec03c73cdd1e9c58246f9648c5f11c0d7",
-      "capsule_version": "4.9",
+      "capsule_sha256": "452ced771fef7fea52e9a637f7926c92f745e09787b3635451926bed797c9f58",
+      "capsule_version": "4.10",
       "mint_mode": "human",
       "mint_output_home": "vault/files",
       "mint_template": "vault/capsules/templates/task.template.md",

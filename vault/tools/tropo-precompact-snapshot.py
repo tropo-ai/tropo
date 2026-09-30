@@ -115,6 +115,9 @@ TOOLS_DIR = Path(__file__).resolve().parent
 # cannot turn a hook-fired tool into a slow directory walk.
 PIPELINE_RUN_SCAN_LIMIT = 60
 RECENT_COMMIT_LIMIT = 8
+#: How recent this generation's last action in a run must be for the run to read CURRENT
+#: (v1.102 C3, f01507b9f314 AC5). One named constant; older is history.
+PIPELINE_CURRENT_MAX_AGE_HOURS = 24
 
 # --------------------------------------------------------------------------- #
 # The attempt record (f015cdfd8a8a AC3)                                        #
@@ -291,7 +294,43 @@ def open_reply_required(root: Path, slug: str, check_events_mod) -> dict:
 # Pipeline work — best-effort: which run was this agent most recently touching #
 # --------------------------------------------------------------------------- #
 
-def current_pipeline_work(root: Path, slug: str, generation: Optional[str]) -> dict:
+def _parse_ts(value) -> Optional[datetime]:
+    """A run row's stamp in UTC, or None. A date-only stamp is the start of its UTC day."""
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+            return datetime.strptime(text, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+        stamp = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return (stamp if stamp.tzinfo else stamp.replace(tzinfo=timezone.utc)).astimezone(timezone.utc)
+
+
+def _born(root: Path, slug: str, generation: Optional[str]) -> dict:
+    """The live generation's born row, through compact-continue's ONE born-row reader (the
+    sibling import this tool already uses for the identity card), never a second reader."""
+    compact_mod = _load_sibling(root, "tropo-compact-continue.py", "compact_continue_for_born")
+    if compact_mod is None:
+        return {"known": False, "born_at": None, "born_at_text": None, "date_only": False,
+                "why": "tropo-compact-continue.py not found; born_at unknown"}
+    return compact_mod.born_row(root, slug, generation)
+
+
+def current_pipeline_work(root: Path, slug: str, generation: Optional[str], *,
+                          born: Optional[dict] = None) -> dict:
+    """Which pipeline run this generation is working, bounded (v1.102 C3, f01507b9f314 AC5).
+
+    A run is CURRENT only when this agent's last action in it came after this generation's
+    born_at AND within PIPELINE_CURRENT_MAX_AGE_HOURS. `resolved` means a current run and
+    nothing else. When runs name the agent but none is current, `history` names the one
+    with the agent's NEWEST action (never the most recently modified file) with its age and
+    the bound it failed. Every candidate is read: the scan never stops at the first run by
+    mtime, because another actor's newer write can put a predecessor's run ahead of the one
+    this generation acted on an hour ago. T96, born 2026-09-27T17:05Z, was reported working
+    dev-pipeline-f015d20e9bf8, last acted 2026-09-26T14:00Z; that is history.
+    """
     result: dict[str, Any] = {
         "resolved": False,
         "run_folder": None,
@@ -299,10 +338,17 @@ def current_pipeline_work(root: Path, slug: str, generation: Optional[str]) -> d
         "current_step": None,
         "eligible_steps": [],
         "last_actor_event_ts": None,
-        "note": "best-effort: the most recently modified run.jsonl naming this "
-                "agent's slug or slug-generation as actor in its own recent "
-                "rows, scanned local-only and bounded — not an index",
+        "history": None,
+        "born_at": None,
+        "max_age_hours": PIPELINE_CURRENT_MAX_AGE_HOURS,
+        "note": "best-effort: runs naming this agent's slug or slug-generation as actor in "
+                "their own recent rows, scanned local-only and bounded — not an index; "
+                f"current means acted on after this generation's born_at and within "
+                f"{PIPELINE_CURRENT_MAX_AGE_HOURS} h",
     }
+    born = born if born is not None else _born(root, slug, generation)
+    result["born_at"] = {"at": born.get("born_at_text"), "known": bool(born.get("known")),
+                         "date_only": bool(born.get("date_only")), "why": born.get("why")}
     runs_dir = root / "vault" / "pipeline-runs"
     if not runs_dir.is_dir():
         result["note"] = "no vault/pipeline-runs/ directory"
@@ -315,6 +361,9 @@ def current_pipeline_work(root: Path, slug: str, generation: Optional[str]) -> d
     )[:PIPELINE_RUN_SCAN_LIMIT]
     slug_l = slug.lower()
     gen_actor = f"{slug_l}-{generation.lower()}" if generation else None
+    now = datetime.now(timezone.utc)
+    born_at = born.get("born_at") if born.get("known") else None
+    named: list = []
     for run_dir in candidates:
         journal = run_dir / "run.jsonl"
         if not journal.is_file():
@@ -334,23 +383,49 @@ def current_pipeline_work(root: Path, slug: str, generation: Optional[str]) -> d
                 last_match_ts = row.get("ts") or row.get("timestamp") or last_match_ts
         if last_match_ts is None:
             continue
-        state_path = run_dir / "run.state.json"
-        state: dict = {}
-        if state_path.is_file():
-            try:
-                state = json.loads(state_path.read_text(encoding="utf-8")) or {}
-            except (OSError, ValueError):
-                state = {}
-        result.update({
-            "resolved": True,
-            "run_folder": str(run_dir.relative_to(root)),
-            "run_status": state.get("run_status"),
-            "current_step": state.get("current_step"),
-            "eligible_steps": state.get("eligible_steps") or [],
-            "last_actor_event_ts": last_match_ts,
-        })
+        stamp = _parse_ts(last_match_ts)
+        age = round((now - stamp).total_seconds() / 3600, 1) if stamp else None
+        if born_at is None:
+            bound = "this generation's born_at is unknown, so no run reads current"
+        elif stamp is None:
+            bound = f"its last action's stamp {last_match_ts!r} does not parse"
+        elif stamp < born_at:
+            bound = f"acted before this generation's born_at ({born.get('born_at_text')})"
+        elif age > PIPELINE_CURRENT_MAX_AGE_HOURS:
+            bound = f"acted more than {PIPELINE_CURRENT_MAX_AGE_HOURS} h ago"
+        else:
+            bound = None
+        named.append({"run_dir": run_dir, "ts": last_match_ts, "stamp": stamp, "age": age,
+                      "bound": bound})
+    if not named:
+        result["note"] += "; no run in the scanned set names this agent as actor"
         return result
-    result["note"] += "; no run in the scanned set names this agent as actor"
+    oldest = datetime.min.replace(tzinfo=timezone.utc)
+    current = [c for c in named if c["bound"] is None]
+    if not current:
+        newest = max(named, key=lambda c: c["stamp"] or oldest)
+        result["history"] = {"run_folder": str(newest["run_dir"].relative_to(root)),
+                             "last_actor_event_ts": newest["ts"], "age_hours": newest["age"],
+                             "bound": newest["bound"]}
+        result["note"] += (f"; {len(named)} run(s) name this agent and none is current: the "
+                           f"newest action is history")
+        return result
+    chosen = max(current, key=lambda c: c["stamp"] or oldest)
+    state_path = chosen["run_dir"] / "run.state.json"
+    state: dict = {}
+    if state_path.is_file():
+        try:
+            state = json.loads(state_path.read_text(encoding="utf-8")) or {}
+        except (OSError, ValueError):
+            state = {}
+    result.update({
+        "resolved": True,
+        "run_folder": str(chosen["run_dir"].relative_to(root)),
+        "run_status": state.get("run_status"),
+        "current_step": state.get("current_step"),
+        "eligible_steps": state.get("eligible_steps") or [],
+        "last_actor_event_ts": chosen["ts"],
+    })
     return result
 
 

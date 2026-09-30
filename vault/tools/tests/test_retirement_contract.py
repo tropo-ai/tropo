@@ -736,10 +736,29 @@ class TestLifecycleSyncAndWarnings(unittest.TestCase):
         return uid
 
     def _lineage(self, *args):
+        # The fixture is its own Studio. The running session's TROPO_BOOT_READ_* variables
+        # name a different Studio and a real agent. `retire` consults that observed binding
+        # only when no --generation is named, and then refuses with "unsupported or
+        # mismatched observed session/root", so without this the bare-retire test below
+        # would measure the harness it runs in rather than the tool (measured by
+        # talos-t94, f015a9101b87). Retires that name their generation never read it.
+        env = {k: v for k, v in os.environ.items() if not k.startswith("TROPO_BOOT_READ_")}
         p = subprocess.run(
             [sys.executable, str(self.LINEAGE), "--root", str(self.studio), *args],
-            capture_output=True, text=True, timeout=90)
+            capture_output=True, text=True, timeout=90, env=env)
         return p.returncode, p.stdout, p.stderr
+
+    def _born(self):
+        """Birth `probe` and return the generation the lineage issued."""
+        code, out, err = self._lineage("born", "--agent", "probe", "--by", "mike")
+        self.assertEqual(code, 0, err)
+        return json.loads(out)["generation"]
+
+    def _retire(self, generation, letter):
+        """The close, as the playbook states it: the retiring generation is named. The
+        tool never guesses the newest one (e2c7d185), and these tests predated that."""
+        return self._lineage("retire", "--agent", "probe", "--generation", generation,
+                             "--letter", str(letter))
 
     def _field(self, uid, name):
         text = (self.studio / "vault" / "agents" / f"{uid}.md").read_text()
@@ -763,12 +782,11 @@ class TestLifecycleSyncAndWarnings(unittest.TestCase):
 
     def test_retire_converges_the_card_and_never_touches_voice(self):
         uid = self._plant_entry(status="active", generation="T0")
-        self._lineage("born", "--agent", "probe", "--by", "mike")
+        gen = self._born()
         letter = self.studio / "letter.md"
         letter.write_text("the letter\n", encoding="utf-8")
-        code, _, _ = self._lineage("retire", "--agent", "probe",
-                                   "--letter", str(letter))
-        self.assertEqual(code, 0)
+        code, _, err = self._retire(gen, letter)
+        self.assertEqual(code, 0, err)
         self.assertEqual(self._field(uid, "status"), "retired")
         text = (self.studio / "vault" / "agents" / f"{uid}.md").read_text()
         self.assertIn("## §Soul", text)
@@ -776,14 +794,13 @@ class TestLifecycleSyncAndWarnings(unittest.TestCase):
 
     def test_an_unwritable_card_warns_but_the_close_lands(self):
         uid = self._plant_entry(status="active", generation="T0")
-        self._lineage("born", "--agent", "probe", "--by", "mike")
+        gen = self._born()
         target = self.studio / "vault" / "agents" / f"{uid}.md"
         os.chmod(target, 0o444)
         letter = self.studio / "letter.md"
         letter.write_text("the letter\n", encoding="utf-8")
         try:
-            code, _, err = self._lineage("retire", "--agent", "probe",
-                                         "--letter", str(letter))
+            code, _, err = self._retire(gen, letter)
         finally:
             os.chmod(target, 0o644)
         self.assertEqual(code, 0, "a read-only card never unwinds a retirement")
@@ -797,11 +814,10 @@ class TestLifecycleSyncAndWarnings(unittest.TestCase):
         the existing empty-transfer test guards the retired tropo-retire.py
         (metis-g108 moderate item 1)."""
         uid = self._plant_entry(status="active", generation="T0")
-        self._lineage("born", "--agent", "probe", "--by", "mike")
+        gen = self._born()
         letter = self.studio / "letter.md"
         letter.write_text("   \n", encoding="utf-8")  # whitespace-only
-        code, _, err = self._lineage("retire", "--agent", "probe",
-                                     "--letter", str(letter))
+        code, _, err = self._retire(gen, letter)
         self.assertNotEqual(code, 0, "an empty letter must refuse the close")
         self.assertIn("empty", err.lower())
         self.assertFalse((self.studio / "agents" / "probe" / "transfers").is_dir(),
@@ -809,10 +825,11 @@ class TestLifecycleSyncAndWarnings(unittest.TestCase):
 
     def test_ceremony_gaps_warn_and_never_error(self):
         uid = self._plant_entry(status="active", generation="T0")
-        self._lineage("born", "--agent", "probe", "--by", "mike")
+        gen = self._born()
         letter = self.studio / "letter.md"
         letter.write_text("the letter\n", encoding="utf-8")
-        self._lineage("retire", "--agent", "probe", "--letter", str(letter))
+        code, _, err = self._retire(gen, letter)
+        self.assertEqual(code, 0, f"the close must land before its gaps can be observed: {err}")
         findings, checked, defects = self._check_completeness()
         self.assertGreater(checked, 0)
         self.assertEqual(defects, 0, "completeness may WARN, never fail")
@@ -821,13 +838,12 @@ class TestLifecycleSyncAndWarnings(unittest.TestCase):
 
     def test_an_honest_artifact_shrinks_the_warning_set(self):
         uid = self._plant_entry(status="active", generation="T0")
-        self._lineage("born", "--agent", "probe", "--by", "mike")
+        gen = self._born()
         letter = self.studio / "letter.md"
         letter.write_text("the letter\n", encoding="utf-8")
-        self._lineage("retire", "--agent", "probe", "--letter", str(letter))
+        code, _, err = self._retire(gen, letter)
+        self.assertEqual(code, 0, f"the close must land before its gaps can be observed: {err}")
         before, _, _ = self._check_completeness()
-        gen = json.loads((self.studio / "agents" / "probe" / "lineage.jsonl")
-                         .read_text().splitlines()[0])["gen"]
         refl = self.studio / "agents" / "probe" / "reflections"
         refl.mkdir(parents=True)
         (refl / f"{gen.lower()}-reflection.md").write_text(
@@ -835,6 +851,24 @@ class TestLifecycleSyncAndWarnings(unittest.TestCase):
         after, _, _ = self._check_completeness()
         self.assertLess(len(after), len(before),
                         "recovery must be worth doing or nobody does it")
+
+    def test_a_retire_without_a_generation_is_refused_and_writes_nothing(self):
+        """The refusal the five tests above used to hit by accident, pinned on purpose: with
+        no --generation and no observed session, the close names the missing target and
+        appends nothing, because guessing the newest generation is the one destructive move
+        (e2c7d185 §the close)."""
+        self._plant_entry(status="active", generation="T0")
+        self._born()
+        lineage = self.studio / "agents" / "probe" / "lineage.jsonl"
+        before = lineage.read_bytes()
+        letter = self.studio / "letter.md"
+        letter.write_text("the letter\n", encoding="utf-8")
+        code, _, err = self._lineage("retire", "--agent", "probe", "--letter", str(letter))
+        self.assertNotEqual(code, 0)
+        self.assertIn("target needed", err)
+        self.assertEqual(lineage.read_bytes(), before, "a refused close appends no lineage row")
+        self.assertFalse((self.studio / "agents" / "probe" / "transfers").is_dir(),
+                         "and places no letter")
 
 
 if __name__ == "__main__":

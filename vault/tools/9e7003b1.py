@@ -745,10 +745,17 @@ def write_vault_entry(uid: str, frontmatter: dict, body: str, *, atomic: bool = 
         print(f"[WARN] {_vocab_warn}", file=sys.stderr)
     existing = None
     try:
-        from lib.governed_path import resolve_governed_path  # noqa: PLC0415
-
-        existing = resolve_governed_path(uid, VAULT_ROOT, home="vault/files")
-    except Exception:  # noqa: BLE001
+        from lib import governed_path as _gp  # noqa: PLC0415
+    except ImportError:
+        _gp = None
+    try:
+        existing = (_gp.resolve_governed_path(uid, VAULT_ROOT, home="vault/files")
+                    if _gp is not None else None)
+    except Exception as exc:  # noqa: BLE001
+        if _gp is not None and isinstance(exc, _gp.FrontmatterTooLong):
+            # f0151743324e: a real file whose identity was not read is not absent. Falling
+            # back to the bare name would write a second file for one uid, so the write stops.
+            raise
         #: A resolver problem must never stop a write that would otherwise
         #: succeed — ambiguity is surfaced by the READ path, which refuses
         #: loudly. Falling back to the bare name here preserves the historical

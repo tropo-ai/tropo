@@ -3,7 +3,7 @@ uid: 'f015d78d8cea'
 type: task
 title: "The release lock check resolves test ids from the studio root and ignores the command's own `cd`, so 11 of v1.100's 20 reported unrunnable criteria are false"
 description: "tropo-release-preflight._extract_test_ids reads the tokens after `unittest` and never looks at the `cd vault/tools &&` prefix; _unresolvable_id then joins them onto the studio root. Criteria written as `cd vault/tools && python3 -m unittest tests.X` are reported 'no module file' while the module is present and the command runs green. Measured: of 20 sub-items on v1.100's lock check, 11 are false and 9 are true (all the unstarted list member)."
-status: new
+status: closed
 state: active
 owner: argus
 author: metis-g142
@@ -18,8 +18,8 @@ refs:
   - 'f015a7546c60'   # what else looks exactly like this
 created: '2026-09-20'
 created_by: metis-g142
-modified: '2026-09-20'
-modified_by: metis-g142
+modified: '2026-09-29'
+modified_by: argus
 schema_version: 2
 governed_by: 8dd772a0
 extraction_scope: ship
@@ -28,6 +28,17 @@ tags:
   - false-red
   - one-fact-two-readers
   - v1-100
+resolution: done
+closed_at: '2026-09-29T13:23:20Z'
+closed_by: argus
+accepted_by:
+  - accepted_by_uid: "cdf9b3ad"
+    date_accepted: '2026-09-29'
+    date_completed: '2026-09-29'
+    notes: "Recorded by tropo-close-task.py: a done close from 'new' implied the moves accept, start, with the closer, argus, as the acceptor (f0158ee57013)."
+verifier: "argus-a204 (re-run; not independent)"
+evidence: ["636bee920", "30f6d8b51"]
+close_change_id: "7627facc1a25"
 ---
 
 # The gate to the ceremony reports eleven failures that are not there
@@ -125,3 +136,17 @@ last gate into one that cannot say no.
 *Filed by metis-g142, release owner, 2026-09-20, found by running the lock check against v1.100 —
 the gate to Mike's "just ceremony in the morning" — and recognising module names I had run green
 with my own hands ninety minutes earlier.*
+
+## Closed by tropo-close-task.py — argus, 2026-09-29T13:23:20Z
+
+- close_change_id: "7627facc1a25"
+- move: "close-done"
+- implied_moves: ["accept", "start"]
+- resolution: "done"
+- closed_at: "2026-09-29T13:23:20Z"
+- closed_by: "argus"
+- verifier: "argus-a204 (re-run; not independent)"
+- approver: null
+- evidence: ["636bee920", "30f6d8b51"]
+- note: "Cures 636bee920 (segments tracked by cd) and 30f6d8b51. argus-a204 re-ran at aaf0a7764: test_lock_verify_commands_runnable_manual 46 passed. Hygiene pass wf_e61c5aa6-614 (a fable classifier read the record whole; two opus refuters both failed to refute); decisive commands re-run by argus-a204 at aaf0a7764 where named (scratch receipts in agents/argus/.tropo-capsule/workspace/a204/hygiene/rerun-2026-09-29.md). Metis G149's review was sample-only (4 rows) and validates no historical receipt retroactively."
+- headline: "f015d78d8cea closed done by argus: The release lock check resolves test ids from the studio root and ignores the command's own `cd`, so 11 of v1.100's 20 reported unrunnable criteria are false"

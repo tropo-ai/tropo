@@ -618,7 +618,11 @@ class T6InertRecorder(_Tmp):
 
 # ---------------------------------------------------------------------------------
 class T7Coverage(_Tmp):
-    """AC6: static coverage accounts for all 140 top-level scripts; the live pair holds."""
+    """AC6: static coverage accounts for every top-level script; the live pair holds.
+
+    The 140 is the v1.101 migration RECORD, frozen (f015b667013a). The live rule is 0
+    unwrapped with no count pinned on the directory, because a count pinned on a
+    growing directory turns every new tool into a hand edit no gate announces."""
 
     DRAIN = TOOLS / "tropo-drain-tool-telemetry.py"
     NAMED_EXCEPTIONS = {"vault/tools/loop_metering_gateway.py",
@@ -636,12 +640,18 @@ class T7Coverage(_Tmp):
         except ValueError:
             self.fail(f"not JSON (rc={proc.returncode}): {proc.stdout[-300:]!r} {proc.stderr[-600:]}")
 
-    def test_static_coverage_accounts_for_all_140_and_names_any_unwrapped(self):
+    def test_static_coverage_pins_the_140_record_and_names_any_unwrapped(self):
+        from lib import guard_codemod as gc
         proc = run(self.DRAIN, child_env(self.root), "coverage", "--json")
         cov = self._json(proc)
         self.assertEqual([u["path"] for u in cov["unwrapped"]], [],
                          f"UNWRAPPED top-level scripts: {cov['unwrapped']}")
-        self.assertEqual((cov["total"], cov["wrapped"]), (140, 136))
+        record = json.loads((STUDIO / gc.MANIFEST_REL).read_text(encoding="utf-8"))
+        self.assertEqual((record["population_size"], record["counts"]["wrapped"]), (140, 136),
+                         "the v1.101 migration record is frozen history; it never grows")
+        born = cov["manifest"]["born_wrapped"]
+        self.assertEqual(cov["total"], len(record["scripts"]) + len(born))
+        self.assertEqual(cov["wrapped"], record["counts"]["wrapped"] + len(born))
         self.assertEqual(set(cov["named_exceptions"]), self.NAMED_EXCEPTIONS)
         self.assertEqual(cov["missing_named_exceptions"], [])
         self.assertEqual(cov["non_degrading"], [], "a wrapped guard cannot run without lib/")
@@ -730,12 +740,13 @@ class T7Coverage(_Tmp):
                         self.assertNotIn("tool_run", names, f"{path.name}: module-level tool_run import")
 
     def test_codemod_twice_first_reproduces_the_tree_second_changes_nothing(self):
-        """On a surrogate copy of all 140 scripts with the 129 codemod guards UNWRAPPED back
-        to their manifest dialect: --apply reproduces this checkout byte for byte, and a
-        second --apply changes nothing."""
-        import re
+        """On a surrogate copy of every top-level script with the 129 codemod guards
+        UNWRAPPED back to their manifest dialect: --apply reproduces this checkout byte for
+        byte, and a second --apply changes nothing. The record's rows are looked up by
+        path, so a tool born after the record is copied as it is and never raises."""
         from lib import guard_codemod as gc
         manifest = json.loads((STUDIO / gc.MANIFEST_REL).read_text(encoding="utf-8"))
+        recorded = {r["path"]: r for r in manifest["scripts"]}
         root = self.tmp / "studio"
         (root / "vault" / "tools").mkdir(parents=True)
         (root / gc.MANIFEST_REL).parent.mkdir(parents=True)
@@ -745,8 +756,8 @@ class T7Coverage(_Tmp):
         unwrapped = 0
         for src in sorted(TOOLS.glob("*.py")):
             text = src.read_text(encoding="utf-8")
-            row = next(r for r in manifest["scripts"] if r["path"] == f"vault/tools/{src.name}")
-            if row["wrapped_by"] == "codemod":
+            row = recorded.get(f"vault/tools/{src.name}")
+            if row is not None and row["wrapped_by"] == "codemod":
                 # Unwrap the degrade block back to its else branch: the original statement.
                 self.assertEqual(text.count(gc.IMPORT_LINE), 1, src.name)
                 guard = gc._guards(ast.parse(text))[0]
@@ -780,6 +791,61 @@ class T7Coverage(_Tmp):
         self.assertEqual(check.returncode, 0, check.stdout[-800:])
         self.assertIn("RECONCILED: 85 + 33 + 13 + 2 = 133 rewritable (132 wrapped + 0 pending", check.stdout)
         self.assertIn("1 guarded named exception never wrapped (tropo-navblock-strip.py)", check.stdout)
+
+    BORN_HEAD = "import sys\n\ndef main():\n    return 0\n\nif __name__ == \"__main__\":\n"
+    BORN_WRAPPED = BORN_HEAD + ("    try:\n        from lib import tool_run\n    except ImportError:\n"
+                                "        tool_run = None\n    if tool_run:\n"
+                                "        tool_run.run(main, __file__)\n    else:\n        sys.exit(main())\n")
+    BORN_UNWRAPPED = BORN_HEAD + "    sys.exit(main())\n"
+
+    def test_a_tool_born_after_the_record_is_reported_when_wrapped_and_refused_when_not(self):
+        """f015b667013a's pair control, on both readers of the record (the codemod's
+        --check and the drainer's coverage), in a surrogate holding this checkout's
+        scripts and record: a new tool born wrapped passes and is named BORN, and the
+        record is untouched; a new tool with an unwrapped sys.exit(main()) guard is
+        refused by both."""
+        from lib import guard_codemod as gc
+        root = self.tmp / "studio"
+        (root / "vault" / "tools").mkdir(parents=True)
+        (root / gc.RECORD_DIR_REL).mkdir(parents=True)
+        for rel in (gc.MANIFEST_REL, gc.BASELINE_REL):
+            shutil.copy2(STUDIO / rel, root / rel)
+        for src in sorted(TOOLS.glob("*.py")):
+            shutil.copy2(src, root / "vault" / "tools" / src.name)
+        record_before = (root / gc.MANIFEST_REL).read_bytes()
+        codemod = [sys.executable, "-B", str(TOOLS / "lib" / "guard_codemod.py"), "--root", str(root)]
+        cover = [sys.executable, "-B", str(self.DRAIN), "coverage", "--json", "--studio-root", str(root)]
+        env = child_env(self.root)
+        born = root / "vault" / "tools" / "t94-born-tool.py"
+
+        born.write_text(self.BORN_WRAPPED, encoding="utf-8")
+        check = subprocess.run(codemod + ["--check"], capture_output=True, text=True, timeout=300, env=env)
+        self.assertEqual(check.returncode, 0, check.stdout[-1500:])
+        self.assertIn("BORN    vault/tools/t94-born-tool.py  [run]", check.stdout)
+        self.assertIn("manifest vault/tools/lib/guard_codemod_record/guard-manifest.json: current",
+                      check.stdout)
+        cov = self._json(subprocess.run(cover, capture_output=True, text=True, timeout=300, env=env))
+        # Membership, never equality: real tools born after the record are copied too.
+        self.assertIn("vault/tools/t94-born-tool.py", cov["manifest"]["born_wrapped"])
+        self.assertEqual(cov["manifest"]["drift"], [])
+        self.assertTrue(cov["covered"])
+        self.assertEqual((root / gc.MANIFEST_REL).read_bytes(), record_before, "the record grew")
+
+        born.write_text(self.BORN_UNWRAPPED, encoding="utf-8")
+        check = subprocess.run(codemod + ["--check"], capture_output=True, text=True, timeout=300, env=env)
+        self.assertEqual(check.returncode, 1, check.stdout[-1500:])
+        self.assertIn("REFUSED: vault/tools/t94-born-tool.py: not in the v1.101 record and not wrapped",
+                      check.stdout)
+        proc = subprocess.run(cover, capture_output=True, text=True, timeout=300, env=env)
+        cov = self._json(proc)
+        self.assertEqual(proc.returncode, 1, "an unwrapped born tool must fail coverage")
+        self.assertEqual([u["path"] for u in cov["unwrapped"]], ["vault/tools/t94-born-tool.py"])
+        self.assertFalse(cov["covered"])
+        # Argus A197's G2: an unwrapped born tool is never listed as born-wrapped, and it
+        # reads as drift. Without these, dropping the drainer's `and live[path] == "wrapped"`
+        # left this pair green while coverage printed "BORN ... wrapped at birth".
+        self.assertNotIn("vault/tools/t94-born-tool.py", cov["manifest"]["born_wrapped"])
+        self.assertIn("vault/tools/t94-born-tool.py", [d["path"] for d in cov["manifest"]["drift"]])
 
     def test_the_git_process_filter_is_never_wrapped_and_a_checkout_writes_no_line(self):
         """T91 evt 602 / Argus ruling: tropo-navblock-strip.py is this repository's git

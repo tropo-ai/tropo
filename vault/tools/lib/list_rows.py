@@ -40,8 +40,11 @@ refuse them rather than quietly overwriting.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any, Iterable, Mapping
+
+from lib.governed_path import UID_HEX_PATTERN
 
 __all__ = [
     "ROW_FIELDS", "TOOL_WRITTEN_ROW_FIELDS", "LIST_HEADER_FIELDS",
@@ -64,11 +67,20 @@ ROW_FIELDS: tuple[str, ...] = (
     "item_answer",
     "item_type", "item_tags", "item_parent",          # §9 tracker gaps
     "item_added_date", "item_added_by", "item_done_date",
+    "item_basis", "item_changed_at", "item_change_id",  # v1.102 slice f015ead18727
+    "item_change_context",                               # what the write knew (Argus A199, 1585)
+    "item_close_reason",  # f0151830c105: why a finished row finished (tool-written at done/drop)
+    "item_handle",        # f0151830c105: what a waiting row waits on (caller-writable)
 )
 
 #: Written by the tool from the clock and the caller. Never accepted from a caller.
+#: The slice's four (f015ead18727, contract item 6): what the agent acted on, when the
+#: row last changed, the identity of that change and what the write knew. Then the close
+#: reason (f0151830c105 item 7), which only done and drop write, from --reason.
 TOOL_WRITTEN_ROW_FIELDS: frozenset[str] = frozenset(
-    {"item_added_date", "item_added_by", "item_done_date"}
+    {"item_added_date", "item_added_by", "item_done_date",
+     "item_basis", "item_changed_at", "item_change_id", "item_change_context",
+     "item_close_reason"}
 )
 
 #: Every `list_` header name the template offers. Fixed, for the same reason.
@@ -310,25 +322,71 @@ def working_list(vault_root: Path, agent: str) -> dict:
     return {"outcome": "found", "uid": uid, "rows": rows}
 
 
+def _index_list_wrappers(root: Path) -> list[Path] | None:
+    """Paths of every list wrapper the CURRENT index knows, or None without an index.
+
+    The index FINDS (9 ms on this Studio against 243 ms reading all 6,106 records);
+    each wrapper's own front matter still ASSERTS owner and kind (contract item 8:
+    no per-call read of every record)."""
+    index = Path(root) / "vault" / "00-index.jsonl"
+    if not index.is_file():
+        return None
+    paths: list[Path] = []
+    try:
+        with index.open(encoding="utf-8") as stream:
+            for raw in stream:
+                if '"list"' not in raw:
+                    continue
+                row = json.loads(raw)
+                if row.get("type") == "list" and row.get("path"):
+                    paths.append(Path(root) / row["path"])
+    except (OSError, ValueError):
+        return None
+    return paths
+
+
 def _working_candidates(root: Path, agent: str) -> list[tuple[str, Path]]:
-    """(uid, data_path) for every `list_kind: working` list this agent owns."""
+    """(uid, data_path) for every `list_kind: working` list this agent owns.
+
+    The index names the candidates. ABSENCE IS NEVER TAKEN FROM THE INDEX, though:
+    an index that lags a fetch would call a list that exists "absent", and the cure
+    for absent is to create a working list, which makes a second one beside the
+    agent's real one (the colliding state `working_list` exists to prevent). So when
+    the index finds none, every record is read before answering absent.
+    """
+    indexed = _index_list_wrappers(root)
+    if indexed is not None:
+        found = _assert_working(root, agent, sorted(indexed))
+        if found:
+            return found
     files = Path(root) / "vault" / "files"
+    return _assert_working(root, agent, sorted(files.glob("*.md")) if files.is_dir() else [])
+
+
+def _front_scalars(text: str) -> dict[str, str]:
+    """Top-level scalars of a list wrapper's front matter. A `#` line is a comment, never a
+    field, so the commented `# list_kind: working` every template-minted list keeps is not
+    a kind. The one copy: _assert_working, iter_list_wrappers and _scan_working_wrappers all
+    read a wrapper here (f0151830c105; sa.skeptic 223, note 5, found three)."""
+    head = text.split("---", 2)[1] if text.startswith("---") else ""
+    fields: dict[str, str] = {}
+    for line in head.splitlines():
+        if ":" in line and not line.lstrip().startswith("#"):
+            key, _, value = line.partition(":")
+            fields[key.strip()] = value.split("#")[0].strip().strip("'\"")
+    return fields
+
+
+def _assert_working(root: Path, agent: str, paths) -> list[tuple[str, Path]]:
     found: list[tuple[str, Path]] = []
-    if not files.is_dir():
-        return found
-    for path in sorted(files.glob("*.md")):
+    for path in paths:
         try:
             text = path.read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
         if "type: list" not in text or "list_kind: working" not in text:
             continue
-        head = text.split("---", 2)[1] if text.startswith("---") else ""
-        fields: dict[str, str] = {}
-        for line in head.splitlines():
-            if ":" in line and not line.lstrip().startswith("#"):
-                key, _, value = line.partition(":")
-                fields[key.strip()] = value.split("#")[0].strip().strip("'\"")
+        fields = _front_scalars(text)
         if (fields.get("type") == "list" and fields.get("list_kind") == "working"
                 and str(fields.get("owner") or "") == agent):
             uid = str(fields.get("uid") or path.stem)
@@ -450,12 +508,7 @@ def iter_list_wrappers(vault_root: Path):
             continue
         if "type: list" not in text:
             continue
-        head = text.split("---", 2)[1] if text.startswith("---") else ""
-        fields: dict[str, str] = {}
-        for line in head.splitlines():
-            if ":" in line and not line.lstrip().startswith("#"):
-                key, _, value = line.partition(":")
-                fields[key.strip()] = value.split("#")[0].strip().strip("'\"")
+        fields = _front_scalars(text)
         if fields.get("type") != "list":
             continue
         uid = str(fields.get("uid") or path.stem)
@@ -538,3 +591,809 @@ def query_mine(conn, agent: str) -> list[dict]:
     )
     keys = ("list_uid", "item_id", "item_rank", "item_status", "item_owner", "item_record")
     return [dict(zip(keys, row)) for row in cursor.fetchall()]
+
+
+# ---------------------------------------------------------------------------
+# v1.102 slice f015ead18727 — THE BASIS: what the agent acted on (contract item 4).
+#
+# A row records the agent's next action; the basis records what that action was
+# decided against, so a later reader can tell "still current" from "the world
+# moved under it". It is a READABLE string, never a hash: a warning must be able
+# to name the field that changed, old to new, and a hash can only say "different".
+#
+# WHAT IS IN IT, and the two directions it can be wrong in:
+#   * the record's status, state, owner and assignee — its state tuple, NOT the
+#     whole file. A roadmap placement rewrites `target_release:` and `modified:`
+#     stamps move constantly; a whole-file hash would read every placed row stale
+#     at once and turn the mark into noise (false stale).
+#   * each dependency target's status and state (a dependency closing matters);
+#   * the latest ruling or decision on the record, its member_of chain, or a
+#     dependency — a ruling on the parent that reverses the task must mark the row
+#     stale (false current, if left out). The vault-entity's inbox project is
+#     excluded: 311 records sit in it, and a decision there governs none of them.
+# ---------------------------------------------------------------------------
+
+#: How far up member_of the judgment scope reaches. The builder's choice (the spec
+#: leaves it open): four covers task -> project -> program -> release plan with one
+#: level to spare, and a cycle is visited once whatever the depth.
+MEMBER_OF_DEPTH = 4
+
+#: Which events are judgments, and which events are ABOUT a scope, are answered in
+#: lib/work_activity (dev-spec f0151830c105 item 3): `is_judgment` (a ruling, a decision,
+#: or a row change that carries one), its raw-line hint set, and `about_any`. This module
+#: keeps no type list and no join of its own.
+
+#: A governed uid inside free dependency text, whole. The shape is the authority's
+#: (lib.governed_path's extraction pattern), never written here: the text is lower-cased
+#: before the match, and test_uid_shape_has_one_home found this line carrying the lengths
+#: itself (talos-t100, 2026-09-29; the literal was talos-t95's).
+_UID_RE = re.compile(rf"(?<![0-9a-z])(?:{UID_HEX_PATTERN})(?![0-9a-z])")
+#: A row-id reference (r12). Out of the slice's scope, and the token says so.
+_ROW_ID_RE = re.compile(r"(?<![0-9a-z])r\d+(?![0-9a-z])")
+
+BASIS_NONE = "none"
+BASIS_SOURCES = ("agent", "write-time")
+
+
+def dependency_uids(value) -> tuple[list[str], bool]:
+    """(governed uids in order, whether any row-id dependency was present).
+
+    `item_depends_on` is stored in several shapes in the wild — a list, JSON in a
+    string, prose — so the uids are taken from whatever is there and the rest is
+    ignored. Row ids (r12) are reported, not resolved: the slice leaves them out
+    and the token records that it did.
+    """
+    if value is None or value == "":
+        return [], False
+    if isinstance(value, (list, tuple)):
+        text = " ".join(str(v) for v in value)
+    else:
+        text = str(value)
+    seen: list[str] = []
+    for match in _UID_RE.findall(text.lower()):
+        if match not in seen:
+            seen.append(match)
+    return seen, bool(_ROW_ID_RE.search(text.lower()))
+
+
+class _Records:
+    """Record front matter, read from source, with the directory listed once.
+
+    `record_facts` globs `vault/files` per call; a basis touches the record, its
+    dependencies and its member_of chain, so one listing per computation keeps
+    that to a single directory read (contract item 8: no per-call walk of every
+    record's contents).
+    """
+
+    def __init__(self, vault_root: Path):
+        self.root = Path(vault_root)
+        files = self.root / "vault" / "files"
+        self._names = sorted(p.name for p in files.glob("*.md")) if files.is_dir() else []
+        self._cache: dict[str, dict] = {}
+
+    def path(self, uid: str) -> Path | None:
+        for name in self._names:
+            if uid in name:
+                return self.root / "vault" / "files" / name
+        return None
+
+    def front(self, uid: str) -> dict:
+        """The record's front matter, PARSED AS YAML, with a `_read` state.
+
+        `_read` is `ok`, `missing` (no file for the uid) or `unreadable` (a file whose
+        front matter does not parse to a mapping). A line scan was here first and
+        was wrong in exactly the way that matters: `member_of:` followed by an
+        indented flow list (`["cd1fcd25"]`, the shape the dev-spec template writes)
+        read as no parents, so a ruling on the parent read as no judgment at all
+        (Metis G147 probe, events 803 and 805; Argus A198's route 1575). Real records
+        use block, flow and quoted forms; only a parser reads them alike.
+        """
+        if uid in self._cache:
+            return self._cache[uid]
+        path = self.path(uid) if uid else None
+        facts: dict[str, Any] = {"_read": "missing"}
+        if path is not None:
+            facts = {"_read": "unreadable"}
+            try:
+                text = path.read_text(encoding="utf-8")
+            except (OSError, UnicodeError):
+                text = ""
+            if text.startswith("---") and "\n---" in text[3:]:
+                from lib import fast_yaml
+                try:
+                    parsed = fast_yaml.safe_load(text[4:text.index("\n---", 3)])
+                except Exception:  # noqa: BLE001 — any parser failure is "unreadable", named
+                    parsed = None
+                if isinstance(parsed, dict):
+                    facts = dict(parsed)
+                    facts["_read"] = "ok"
+        self._cache[uid] = facts
+        return facts
+
+    def scalar(self, uid: str, key: str) -> str | None:
+        """One front-matter value as text, or None when absent."""
+        value = self.front(uid).get(key)
+        return None if value is None else str(value)
+
+    def parents(self, uid: str) -> list[str] | None:
+        """`member_of` as uids; [] when there is none; None when it is not a list or a
+        single uid (a shape nothing can walk)."""
+        value = self.front(uid).get("member_of")
+        if value is None or value == "":
+            return []
+        if isinstance(value, str):
+            return [value.strip()] if value.strip() else []
+        if isinstance(value, (list, tuple)):
+            return [str(v).strip() for v in value if str(v).strip()]
+        return None
+
+
+def inbox_project_uid(vault_root: Path) -> str | None:
+    """The vault-entity's declared inbox project, or None.
+
+    The index FINDS the vault-entity; its own front matter ASSERTS the field
+    (Mike's rule of 2026-08-27, and the minter's own route). With no index, the
+    entity is found by reading source files that name `subtype: vault-entity`.
+    """
+    root = Path(vault_root)
+    candidates: list[Path] = []
+    index = root / "vault" / "00-index.jsonl"
+    if index.is_file():
+        try:
+            for raw in index.read_text(encoding="utf-8").splitlines():
+                if '"vault-entity"' not in raw:
+                    continue
+                row = json.loads(raw)
+                if row.get("subtype") == "vault-entity" and row.get("path"):
+                    candidates.append(root / row["path"])
+        except (OSError, ValueError):
+            candidates = []
+    if not candidates:
+        files = root / "vault" / "files"
+        for path in sorted(files.glob("*.md")) if files.is_dir() else []:
+            try:
+                text = path.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            if "subtype: vault-entity" in text:
+                candidates.append(path)
+    declared = []
+    from lib import fast_yaml
+    for path in candidates:
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            continue
+        if not text.startswith("---") or "\n---" not in text[3:]:
+            continue
+        try:
+            facts = fast_yaml.safe_load(text[4:text.index("\n---", 3)])
+        except Exception:  # noqa: BLE001 — an unparseable entity declares nothing
+            continue
+        if not isinstance(facts, dict) or facts.get("subtype") != "vault-entity":
+            continue
+        if str(facts.get("state") or "active").lower() in ("archived", "retired", "deprecated", "cancelled"):
+            continue
+        if facts.get("inbox_project"):
+            declared.append(str(facts["inbox_project"]))
+    return declared[0] if len(set(declared)) == 1 else None
+
+
+#: The member_of chain's reading, named in the token. Only `complete` can ever be
+#: current: a chain the walk could not finish is not evidence that no ruling
+#: governs the row (Argus A198's route 1575: unreadable, depth-limited and absent
+#: are distinct and never read as current).
+CHAIN_COMPLETE = "complete"
+
+
+def walk_scope(vault_root: Path, record_uid: str, depends_on=None, *,
+               records: _Records | None = None, depth: int = MEMBER_OF_DEPTH,
+               exclude: str | None | object = ...) -> tuple[list[str], str]:
+    """(scope, chain) — the uids whose rulings govern a row, and how the walk went.
+
+    Scope: the record, its member_of chain to `depth` (the inbox project excluded,
+    a cycle visited once and never raised), and the dependency targets.
+    Chain: `complete`; `missing:<uid>` (a uid in the chain has no file);
+    `unreadable:<uid>` (its front matter does not parse, or its member_of is not a
+    list); or `depth-limited` (parents remained past `depth`). The first failure
+    in walk order is the one named.
+    """
+    records = records or _Records(vault_root)
+    inbox = inbox_project_uid(vault_root) if exclude is ... else exclude
+    scope: list[str] = []
+    chain = CHAIN_COMPLETE
+
+    def keep(uid: str) -> bool:
+        if not uid or uid in scope or uid == inbox:
+            return False
+        scope.append(uid)
+        return True
+
+    def note(state: str) -> None:
+        nonlocal chain
+        if chain == CHAIN_COMPLETE:
+            chain = state
+
+    keep(record_uid)
+    frontier = [record_uid] if record_uid else []
+    for _ in range(depth):
+        nxt: list[str] = []
+        for uid in frontier:
+            read = records.front(uid)["_read"]
+            if read != "ok":
+                note(f"{read}:{uid}")
+                continue
+            parents = records.parents(uid)
+            if parents is None:
+                note(f"unreadable:{uid}")
+                continue
+            for parent in parents:
+                if keep(parent):
+                    nxt.append(parent)
+        frontier = nxt
+        if not frontier:
+            break
+    else:
+        # The loop ran out of depth, not of parents: anything still waiting to be
+        # walked has parents of its own the scope never saw.
+        if any(records.parents(uid) for uid in frontier if records.front(uid)["_read"] == "ok"):
+            note("depth-limited")
+        for uid in frontier:
+            if records.front(uid)["_read"] != "ok":
+                note(f"{records.front(uid)['_read']}:{uid}")
+    for dep in dependency_uids(depends_on)[0]:
+        keep(dep)
+    return scope, chain
+
+
+def judgment_scope(vault_root: Path, record_uid: str, depends_on=None, **kwargs) -> list[str]:
+    """The scope alone; see `walk_scope` for how the walk went."""
+    return walk_scope(vault_root, record_uid, depends_on, **kwargs)[0]
+
+
+def read_judgments(vault_root: Path, scope: Iterable[str], *, own_row=None) -> dict:
+    """The latest ruling or decision on any uid in `scope`, FROM THE STREAM FILES.
+
+    Returns `{"status": "ok", "latest": event | None}` or
+    `{"status": "unavailable", "reason": ...}`. Unavailable is never read as
+    "no judgment": a basis computed over it reads unconfirmed, never current.
+
+    Source (contract item 5 as ruled by argus-a198, evt_b51c083be28ac6fe_00001573):
+    the committed event files, ALWAYS, through the Studio's one raw line reader,
+    substring-filtered to the two judgment types and parsed only where they match.
+    The events index is never a basis source. Item 5 as locked fell back to the
+    streams only when the index was incomplete, and AC6 then asserted
+    "unconfirmed" with the index deleted: two verdicts for one state. A full scan
+    of this Studio's 18 MB of streams takes 0.074 s, so the index buys nothing
+    here, and a clone's lagging index can no longer make a basis read wrong.
+    """
+    return latest_judgment(load_judgments(vault_root), scope, own_row=own_row)
+
+
+def load_judgments(vault_root: Path) -> dict:
+    """Every judgment on the committed bus, read ONCE: `{"status": "ok", "events":
+    [...]}` or `{"status": "unavailable", "reason": ...}`. A reader over many rows loads
+    once and asks `latest_judgment` per row.
+
+    A judgment is what `work_activity.is_judgment` says it is: a ruling, a decision, or
+    a row change that carries a decision (f0151830c105). The raw prefilter is its hint
+    set, the three type names, so every row change reaches the payload gate."""
+    from lib import event_identity
+    from lib.work_activity import JUDGMENT_TYPE_HINTS, is_judgment
+    events = []
+    try:
+        for _source_path, raw in event_identity.iter_raw_event_lines(Path(vault_root)):
+            if not any(hint in raw for hint in JUDGMENT_TYPE_HINTS):
+                continue
+            event = json.loads(raw)
+            if isinstance(event, dict) and is_judgment(event):
+                events.append(event)
+    except (OSError, UnicodeError, ValueError) as exc:
+        return {"status": "unavailable", "reason": f"{type(exc).__name__}: {exc}"}
+    return {"status": "ok", "events": events}
+
+
+def own_row_key(list_uid, row: Mapping) -> tuple[str, str]:
+    """The identity a row's own decisions carry: its list's WRAPPER uid and its item id
+    (f0151830c105 item 5). Keyed on what no later gesture moves: generated item ids are
+    never reused, while item_change_id is rewritten by every change."""
+    return (str(list_uid or ""), str(row.get("item_id") or ""))
+
+
+def _is_own_row_change(event, own_row) -> bool:
+    """A row event on this very row: never a change to the row, only its basis."""
+    data = event.get("data")
+    return (own_row is not None and event.get("type") == "tropo.list.row_changed"
+            and isinstance(data, dict)
+            and (str(data.get("list") or ""), str(data.get("row") or "")) == tuple(own_row))
+
+
+def latest_judgment(loaded: dict, scope: Iterable[str], *, own_row=None) -> dict:
+    """The latest loaded judgment ABOUT a uid in scope (work_activity.about_any: a work
+    reference or a legacy key, never an addressed subject); `{"status", "latest"}` in
+    `read_judgments`' shape. `own_row`, from `own_row_key`, skips the row's own decisions,
+    which are its basis and never a change to it (f0151830c105 item 5)."""
+    if loaded.get("status") != "ok":
+        return {"status": "unavailable", "reason": loaded.get("reason")}
+    from lib import event_identity
+    from lib.work_activity import about_any
+    latest = None
+    for event in about_any(loaded["events"], scope):
+        if _is_own_row_change(event, own_row):
+            continue
+        key = (str(event.get("time") or ""), event_identity.immutable_event_uid(event))
+        if latest is None or key > latest[0]:
+            latest = (key, event)
+    return {"status": "ok", "latest": latest[1] if latest else None}
+
+
+def _clean(value) -> str:
+    """A token value: never empty, never carrying the token's own separators."""
+    text = "" if value is None else str(value).strip()
+    return (text or "-").replace(";", ",").replace("=", ":").replace("\n", " ")
+
+
+def basis_token(vault_root: Path, row: Mapping, *, source: str = "write-time",
+                records: _Records | None = None, judgments: dict | None = None,
+                loaded: dict | None = None, inbox: str | None | object = ...,
+                own_row=None) -> str:
+    """The readable basis for a row: `<source>:v=1;record=...;status=...;...`.
+
+    `none` for a row without a record: there is nothing to be current against,
+    and the row still leaves history (its event), just no stale mark. `own_row`
+    (`own_row_key`) keeps the row's own decisions out of its judgment; a caller that
+    omits it gets the first slice's behavior.
+    """
+    if source not in BASIS_SOURCES:
+        raise ValueError(f"basis source must be one of {BASIS_SOURCES}, not {source!r}")
+    record = str(row.get("item_record") or "").strip()
+    if not record:
+        return BASIS_NONE
+    records = records or _Records(vault_root)
+    facts = records.front(record)
+    pairs: list[tuple[str, str]] = [("v", "1"), ("record", record)]
+    if facts["_read"] != "ok":
+        pairs.append(("record.read", facts["_read"]))
+    for key in ("status", "state", "owner"):
+        pairs.append((key, _clean(records.scalar(record, key))))
+    pairs.append(("assignee", _clean(records.scalar(record, "assigned_to")
+                                     or records.scalar(record, "requested_of"))))
+    deps, row_deps = dependency_uids(row.get("item_depends_on"))
+    for dep in deps:
+        read = records.front(dep)["_read"]
+        pairs.append((f"dep.{dep}", read if read != "ok" else
+                      f"{_clean(records.scalar(dep, 'status'))}/{_clean(records.scalar(dep, 'state'))}"))
+    if row_deps:
+        pairs.append(("dep.rows", "not-covered"))
+    scope, chain = walk_scope(vault_root, record, row.get("item_depends_on"), records=records,
+                              exclude=inbox)
+    pairs.append(("chain", chain))
+    if judgments is None:
+        judgments = (latest_judgment(loaded, scope, own_row=own_row) if loaded is not None
+                     else read_judgments(vault_root, scope, own_row=own_row))
+    if judgments.get("status") != "ok":
+        pairs.append(("judgment", "unavailable"))
+    elif judgments.get("latest") is None:
+        pairs.append(("judgment", "none"))
+    else:
+        from lib import event_identity
+        pairs.append(("judgment", event_identity.immutable_event_uid(judgments["latest"])))
+    return f"{source}:" + ";".join(f"{k}={v}" for k, v in pairs)
+
+
+def parse_basis(token: str | None) -> tuple[str | None, dict]:
+    """(source, ordered fields). `none` and empty give (None, {})."""
+    text = str(token or "").strip()
+    if not text or text == BASIS_NONE:
+        return None, {}
+    source, _, body = text.partition(":")
+    if source not in BASIS_SOURCES:
+        return None, {}
+    fields: dict[str, str] = {}
+    for part in body.split(";"):
+        key, sep, value = part.partition("=")
+        if sep:
+            fields[key] = value
+    return source, fields
+
+
+def basis_diff(old: str | None, new: str | None) -> list[str]:
+    """Each field that differs between two tokens, old to new, in token order.
+
+    The source prefix (agent / write-time) is not a difference in the world, so it
+    is not reported; `v` changing is. An empty list means the same world.
+    """
+    _s1, a = parse_basis(old)
+    _s2, b = parse_basis(new)
+    changes = []
+    for key in list(a) + [k for k in b if k not in a]:
+        if a.get(key) != b.get(key):
+            changes.append(f"{key}: {a.get(key, '(absent)')} -> {b.get(key, '(absent)')}")
+    return changes
+
+
+def same_basis(old: str | None, new: str | None) -> bool:
+    """Equal worlds: every field equal, whatever the source prefix."""
+    return parse_basis(old)[1] == parse_basis(new)[1] and bool(parse_basis(old)[1])
+
+
+# ---------------------------------------------------------------------------
+# v1.102 slice, contract items 5 and 8: THE ONE POSITION READER (AC6).
+#
+# Boot, the work page and (in a later contract) recovery all ask "what is this
+# agent doing next, on what basis, and who said so?" — through this function, so
+# they cannot disagree. HONEST PROVENANCE OVER APPARENT FRESHNESS: a position whose
+# basis cannot be confirmed says "unconfirmed"; it never reads "current" because a
+# source it needed was missing.
+# ---------------------------------------------------------------------------
+
+BASIS_CURRENT = "current"
+BASIS_STALE = "stale"
+BASIS_UNCONFIRMED = "unconfirmed"
+BASIS_NO_RECORD = "none"
+
+
+def _newer_readable_judgment(before: str | None, after: str | None, loaded: dict | None) -> bool:
+    """Prove a newly observed judgment despite incomplete parent discovery.
+
+    A surviving older event is not evidence that the latest ruling disappeared.
+    Compare the same event ordering as latest_judgment, using the already-read bus.
+    """
+    if not after or after in ("none", "unavailable"):
+        return False
+    if before == "none":
+        return True
+    if not loaded or loaded.get("status") != "ok":
+        return False
+    from lib import event_identity
+    keys = {event_identity.immutable_event_uid(event):
+            (str(event.get("time") or ""), event_identity.immutable_event_uid(event))
+            for event in loaded["events"]}
+    return before in keys and after in keys and keys[after] > keys[before]
+
+
+def basis_state(stored: str | None, now: str, *, loaded: dict | None = None) -> tuple[str, list[str]]:
+    """(state, what changed) for a row's stored basis against one computed now.
+
+    * `none` — the row has no record: nothing to be current against.
+    * `stale` — a field the world could read differs (status, owner, a dependency,
+      a newer ruling…). A difference is evidence whatever the token's source.
+    * `unconfirmed` — no stored basis; or the world could not be read completely now
+      (judgment unavailable, a member_of chain not `complete`, or the record or a
+      required dependency unreadable/missing)
+      and no readable field differs; or the stored token is `write-time:` (the agent
+      never said what it read).
+    * `current` — the agent passed what it read, and every field equals the world
+      read completely now.
+    """
+    if now == BASIS_NONE:
+        return BASIS_NO_RECORD, []
+    source, stored_fields = parse_basis(stored)
+    if not stored_fields:
+        return BASIS_UNCONFIRMED, ["no basis stored on this row"]
+    _s, now_fields = parse_basis(now)
+    dependency_gaps = {key: value for key, value in now_fields.items()
+                       if key.startswith("dep.") and value in ("missing", "unreadable")}
+    incomplete = (now_fields.get("judgment") == "unavailable"
+                  or now_fields.get("chain", CHAIN_COMPLETE) != CHAIN_COMPLETE
+                  or "record.read" in now_fields or bool(dependency_gaps))
+    changes = basis_diff(stored, now)
+    if incomplete:
+        # A failed read is not a new field value. Keep differences in facts we
+        # did read (including a newer judgment), but do not turn unknown data
+        # into either a confirmed basis or a fabricated change.
+        unreadable_fields = {"chain", "record.read", *dependency_gaps}
+        if now_fields.get("judgment") == "unavailable":
+            unreadable_fields.add("judgment")
+        if (now_fields.get("chain", CHAIN_COMPLETE) != CHAIN_COMPLETE
+                and not _newer_readable_judgment(stored_fields.get("judgment"),
+                                                 now_fields.get("judgment"), loaded)):
+            unreadable_fields.add("judgment")
+        if "record.read" in now_fields:
+            unreadable_fields.update(("status", "state", "owner", "assignee"))
+        changes = [c for c in changes if c.split(":", 1)[0] not in unreadable_fields]
+        gaps = []
+        if now_fields.get("judgment") == "unavailable":
+            gaps.append("judgment=unavailable")
+        if now_fields.get("chain", CHAIN_COMPLETE) != CHAIN_COMPLETE:
+            gaps.append(f"chain={now_fields['chain']}")
+        if "record.read" in now_fields:
+            gaps.append(f"record.read={now_fields['record.read']}")
+        gaps.extend(f"{key}={value}" for key, value in dependency_gaps.items())
+        explanation = f"could not read the world completely: {', '.join(gaps)}"
+        return (BASIS_STALE, changes + [explanation]) if changes else (BASIS_UNCONFIRMED, [explanation])
+    if changes:
+        return BASIS_STALE, changes
+    if source != "agent":
+        return BASIS_UNCONFIRMED, ["basis written at write time; the agent did not pass what it read"]
+    return BASIS_CURRENT, []
+
+
+def load_row_changes(vault_root: Path) -> dict:
+    """Every tropo.list.row_changed on the committed bus, by change id, EARLIEST
+    event kept (one change re-sent from two clones has two events; readers take the
+    earliest). `{"status": "ok", "by_change": {...}}` or unavailable."""
+    from lib import event_identity
+    by_change: dict[str, dict] = {}
+    try:
+        for _source, raw in event_identity.iter_raw_event_lines(Path(vault_root)):
+            if "tropo.list.row_changed" not in raw:
+                continue
+            event = json.loads(raw)
+            data = event.get("data") if isinstance(event, dict) else None
+            if event.get("type") != "tropo.list.row_changed" or not isinstance(data, dict):
+                continue
+            change = str(data.get("change_id") or "")
+            key = (str(event.get("time") or ""), event_identity.immutable_event_uid(event))
+            if change and (change not in by_change or key < by_change[change][0]):
+                by_change[change] = (key, event)
+    except (OSError, UnicodeError, ValueError) as exc:
+        return {"status": "unavailable", "reason": f"{type(exc).__name__}: {exc}"}
+    return {"status": "ok", "by_change": {k: v[1] for k, v in by_change.items()}}
+
+
+def provenance(row: Mapping, changes: dict) -> dict:
+    """Who recorded this row's current state, when, on what basis — or which kind of
+    nothing: `recorded`, `unrecorded change` (the row changed and no event carries
+    it), `none recorded` (the row predates the event), or `unavailable`."""
+    change = str(row.get("item_change_id") or "")
+    if changes.get("status") != "ok":
+        return {"state": "unavailable", "change_id": change or None, "why": changes.get("reason")}
+    if not change:
+        return {"state": "none recorded", "change_id": None}
+    event = changes["by_change"].get(change)
+    if event is None:
+        return {"state": "unrecorded change", "change_id": change,
+                "changed_at": row.get("item_changed_at")}
+    from lib import event_identity
+    data = event.get("data") or {}
+    source = str(event.get("source") or "")
+    event_uid = event_identity.immutable_event_uid(event)
+    result = {"state": "recorded", "change_id": change, "event": event_uid,
+              "author": source.rsplit("/", 1)[-1] if source.startswith("/agents/") else source,
+              "time": event.get("time"), "changed_at": data.get("changed_at"),
+              "basis": data.get("basis")}
+    # f0151830c105 item 8a: the decision the row's current recorded change carries.
+    decision = data.get("decision")
+    if isinstance(decision, dict) and str(decision.get("call") or "").strip():
+        result["decision"] = {"call": decision.get("call"), "reason": decision.get("reason"),
+                              "made_by": decision.get("made_by"), "event": event_uid}
+    return result
+
+
+def open_position(vault_root: Path, agent: str, cap: int | None = None) -> dict:
+    """An agent's unfinished working-list rows, in list order, each joined live.
+
+    `{"outcome": found|absent|unreadable, "uid", "rows": [...], "open_count": n,
+    "cap", "omitted"}`. Each row: its own words and ids, its record's live facts,
+    `record_closed` (closed or archived; THE ROW STAYS LISTED, because a follow-up row
+    is not finished by its record closing — Metis 791), `basis_state` with what
+    changed, and `provenance`. A row with no `item_status` is open (the capsule makes
+    status optional, and `add` stamps none).
+    """
+    root = Path(vault_root)
+    found = working_list(root, agent)
+    result = {"outcome": found["outcome"], "uid": found.get("uid"), "rows": [],
+              "open_count": 0, "cap": cap, "omitted": 0}
+    if found["outcome"] != "found":
+        if found.get("reason"):
+            result["reason"] = found["reason"]
+        return result
+    open_rows = order_rows([r for r in found["rows"]
+                            if str(r.get("item_status") or "") not in FINISHED_STATUSES],
+                           "item_rank")
+    result["open_count"] = len(open_rows)
+    shown = open_rows if cap is None else open_rows[:max(cap, 0)]
+    result["omitted"] = len(open_rows) - len(shown)
+    records = _Records(root)
+    inbox = inbox_project_uid(root)
+    loaded = load_judgments(root)
+    changes = load_row_changes(root)
+    for row in shown:
+        result["rows"].append(_position_entry(root, found["uid"], row, records=records,
+                                              loaded=loaded, changes=changes, inbox=inbox))
+    return result
+
+
+#: Row fields a position entry carries only when the row holds a value (f0151830c105
+#: item 8a): C3's recovery and the full boot packet read them from this one reader.
+POSITION_OPTIONAL_FIELDS = ("item_note", "item_evidence", "item_handle")
+
+
+def _position_entry(root: Path, list_uid, row: Mapping, *, records: _Records, loaded: dict,
+                    changes: dict, inbox) -> dict:
+    """One row as the position reader shows it, joined live: the ONE per-row helper
+    under open_position and rows_pointing_at (f0151830c105 item 8a). A row holding none
+    of the optional fields and no decision projects exactly as the first slice's did."""
+    from lib.open_work import is_closed
+    record = str(row.get("item_record") or "").strip()
+    now = basis_token(root, row, records=records, loaded=loaded, inbox=inbox,
+                      own_row=own_row_key(list_uid, row))
+    state, why = basis_state(row.get("item_basis"), now, loaded=loaded)
+    entry = {"item_id": row.get("item_id"), "item_rank": row.get("item_rank"),
+             "item_status": row.get("item_status"), "item_text": row.get("item_text"),
+             "item_why": row.get("item_why"), "item_depends_on": row.get("item_depends_on"),
+             "item_record": record or None, "item_basis": row.get("item_basis"),
+             "basis_now": now, "basis_state": state, "basis_changes": why,
+             "provenance": provenance(row, changes)}
+    for field in POSITION_OPTIONAL_FIELDS:
+        if row.get(field) not in (None, "", [], {}):
+            entry[field] = row.get(field)
+    if record:
+        read = records.front(record)["_read"]
+        facts = {k: records.scalar(record, k) for k in ("title", "type", "status", "state", "owner")}
+        entry["record"] = {"read": read, **{k: v for k, v in facts.items() if v is not None}}
+        entry["record_closed"] = read == "ok" and is_closed(
+            {"status": facts.get("status") or "", "state": facts.get("state") or ""})
+    return entry
+
+
+# ---------------------------------------------------------------------------
+# f0151830c105 item 8b: WHOSE ROWS POINT AT THIS RECORD. Read from the list files
+# themselves, never from vault/00-index.jsonl or the rows index, which lag every
+# other clone's lists after a fetch. Every owner's working lists; finished rows and
+# rows on any other kind of list are not pointing rows.
+# ---------------------------------------------------------------------------
+
+BASIS_WITHHELD = "withheld"
+REBUILD_COMMAND = "python3 vault/tools/tropo-rebuild-index.py --apply"
+_POINTING_BASIS_FIELDS = ("item_basis", "basis_now", "basis_changes")
+
+
+def _scan_working_wrappers(root: Path) -> list[dict]:
+    """Every working list wrapper in vault/files/*.md, each asserted from its own front
+    matter, for every owner: `{"uid", "owner", "data_path"}`. A file whose read raises
+    OSError is `{"path", "error"}`, named by its path and never skipped, because a list
+    that could not be read is not a list with no rows."""
+    files = root / "vault" / "files"
+    found: list[dict] = []
+    for path in sorted(files.glob("*.md")) if files.is_dir() else []:
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError as exc:
+            found.append({"path": path.relative_to(root).as_posix(),
+                          "error": f"{type(exc).__name__}: {exc}"})
+            continue
+        if "type: list" not in text or "list_kind" not in text:
+            continue
+        fields = _front_scalars(text)
+        if fields.get("type") != "list" or fields.get("list_kind") != "working":
+            continue
+        uid = str(fields.get("uid") or path.stem)
+        found.append({"uid": uid, "owner": str(fields.get("owner") or ""),
+                      "data_path": root / fields.get("data_path", f"vault/lists/{uid}.jsonl")})
+    return found
+
+
+def _basis_sources(root: Path, row: Mapping, *, records: _Records, inbox) -> set[str]:
+    """The uids a row's basis reads, gathered as the work page gathers them: the record,
+    its judgment scope and its dependency uids (tropo-render-roadmap.py, the basis
+    sources of a working-position row)."""
+    record = str(row.get("item_record") or "").strip()
+    if not record:
+        return set()
+    sources = {record, *judgment_scope(root, record, row.get("item_depends_on"),
+                                       records=records, exclude=inbox)}
+    sources.update(dependency_uids(row.get("item_depends_on"))[0])
+    return sources
+
+
+def rows_pointing_at(root: Path, record_uid: str, *, cap: int = 20, visible=None,
+                     indexed=None) -> dict:
+    """Every unfinished working-list row, whoever owns the list, whose item_record is
+    `record_uid` (f0151830c105 item 8b, AC7).
+
+    `{outcome, rows, omitted, unreadable_lists, withheld, unindexed, reason}`:
+      found        at least one such row exists: shown, withheld or unindexed
+      unavailable  none found, and a list the caller may see could not be read
+      none         every list the caller may see was read, and none points here
+    Each row is exactly open_position's entry for it plus `owner` and `list`, ordered by
+    owner, list uid, then list order; the cap applies after withholding.
+
+    `visible(uids)` returns the visible subset, or None when visibility cannot be known
+    (the work page's ViewerContext.visible). Given none, every list may be seen and
+    nothing is withheld. Given one:
+      * it cannot answer, or it hides the record: `unavailable`, no rows, no counts, no
+        list named;
+      * a list it cannot see is named nowhere; its rows are counted in `withheld`, and
+        a hidden list's read failure never makes the outcome unavailable;
+      * a list outside `indexed` (the uids the caller's visibility source holds) is
+        withheld the same way but counted in `unindexed`, and `reason` names the
+        rebuild command, never the list;
+      * a shown row with a hidden or unindexed basis source reads basis_state
+        `withheld` and carries none of its basis fields, and a row whose dependency
+        names a hidden uid carries no item_depends_on.
+    """
+    # `root`, as the frozen interface (item 8b) and C5's quoted call name it: a keyword call
+    # must work (sa.skeptic 223, note 3).
+    root = Path(root)
+    record_uid = str(record_uid or "").strip()
+    result = {"outcome": "none", "rows": [], "omitted": 0, "unreadable_lists": [],
+              "withheld": 0, "unindexed": 0, "reason": None}
+    indexed_set = None if indexed is None else set(indexed)
+
+    def hidden(uids) -> set[str]:
+        """The uids the viewer may not see (unindexed ones included); empty with no viewer."""
+        uids = set(uids)
+        if visible is None or not uids:
+            return set()
+        seen = visible(uids)
+        return uids if seen is None else uids - set(seen)
+
+    if visible is not None:
+        seen = visible([record_uid])
+        if seen is None or record_uid not in set(seen):
+            result.update(outcome="unavailable", reason=(
+                "viewer visibility could not be resolved" if seen is None
+                else "the record is not visible to this viewer"))
+            return result
+
+    shown: list[dict] = []
+    records = loaded = changes = inbox = None
+    for wrapper in _scan_working_wrappers(root):
+        if "error" in wrapper:
+            if visible is None:   # given a viewer, an unreadable wrapper cannot be shown visible
+                result["unreadable_lists"].append(
+                    {"list": wrapper["path"], "owner": None, "reason": wrapper["error"]})
+            continue
+        list_uid = wrapper["uid"]
+        unindexed_list = visible is not None and indexed_set is not None and list_uid not in indexed_set
+        hidden_list = visible is not None and (unindexed_list or bool(hidden([list_uid])))
+        try:
+            rows = read_rows(wrapper["data_path"])
+        except ListRowError as exc:
+            if not hidden_list:
+                result["unreadable_lists"].append(
+                    {"list": list_uid, "owner": wrapper["owner"], "reason": str(exc)})
+            continue
+        pointing = [row for row in rows
+                    if str(row.get("item_record") or "").strip() == record_uid
+                    and str(row.get("item_status") or "") not in FINISHED_STATUSES]
+        if not pointing:
+            continue
+        if unindexed_list:
+            result["unindexed"] += len(pointing)
+            continue
+        if hidden_list:
+            result["withheld"] += len(pointing)
+            continue
+        if records is None:
+            records, inbox = _Records(root), inbox_project_uid(root)
+            loaded, changes = load_judgments(root), load_row_changes(root)
+        for row in order_rows(pointing, "item_rank"):
+            entry = _position_entry(root, list_uid, row, records=records, loaded=loaded,
+                                    changes=changes, inbox=inbox)
+            if visible is not None:
+                sources = _basis_sources(root, row, records=records, inbox=inbox)
+                outside = {uid for uid in sources if indexed_set is not None and uid not in indexed_set}
+                # Ruling 1749 (argus-a202, from sa.skeptic 223): a source outside the index is
+                # withheld for the index only when a file carries it. A uid no file carries is
+                # the chain's own `missing` (the records reader's word), which the basis already
+                # states and no rebuild can supply: it neither withholds nor asks for one.
+                unindexed_sources = {uid for uid in outside if records.path(uid) is not None}
+                if unindexed_sources or hidden(sources - outside):
+                    for field in _POINTING_BASIS_FIELDS:
+                        entry.pop(field, None)
+                    entry["basis_state"] = BASIS_WITHHELD
+                    if isinstance(entry.get("provenance"), dict):
+                        entry["provenance"] = {k: v for k, v in entry["provenance"].items() if k != "basis"}
+                    if unindexed_sources:
+                        result["reason"] = (f"rows or basis sources outside this index were withheld; "
+                                            f"run {REBUILD_COMMAND}")
+                deps = dependency_uids(row.get("item_depends_on"))[0]
+                if deps and hidden(deps):
+                    entry.pop("item_depends_on", None)
+            shown.append({**entry, "owner": wrapper["owner"], "list": list_uid})
+    shown.sort(key=lambda entry: (entry["owner"], entry["list"]))
+    kept = shown[:max(cap, 0)] if cap is not None else shown
+    result["rows"], result["omitted"] = kept, len(shown) - len(kept)
+    if result["unindexed"]:
+        result["reason"] = (f"{result['unindexed']} row(s) on lists this index has not caught up "
+                            f"with were withheld; run {REBUILD_COMMAND}")
+    if shown or result["withheld"] or result["unindexed"]:
+        result["outcome"] = "found"
+    elif result["unreadable_lists"]:
+        result["outcome"] = "unavailable"
+        result["reason"] = (f"{len(result['unreadable_lists'])} working list(s) could not be read: "
+                            + ", ".join(str(item["list"]) for item in result["unreadable_lists"]))
+    return result

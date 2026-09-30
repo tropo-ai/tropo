@@ -205,12 +205,14 @@ class BoundedBootView(BootFixture):
         view = json.loads(self.bounded())
         from lib import orient_boot_current as boot
         whole, lean = full['evidence']['current_boot'], view['evidence']['current_boot']
-        # One fact, two readers: every current_boot field agrees; open-work rows and the letter are the
+        # One fact, two readers: every current_boot field agrees; open-work rows, the letter and the
+        # working position (v1.102 slice f015ead18727: its rows without their two basis tokens) are the
         # named projections (the letter's is held in test_boot_packet_f015f142e521.py, view /2).
-        projected = ('open_work', 'letter')
+        projected = ('open_work', 'letter', 'working_position')
         self.assertEqual({k: v for k, v in whole.items() if k not in projected},
                          {k: v for k, v in lean.items() if k not in projected})
         self.assertEqual([boot._lean_work(row, self.root) for row in whole['open_work']], lean['open_work'])
+        self.assertEqual(boot._lean_position(whole['working_position'], 500), lean['working_position'])
         self.assertIn('feature_evidence', whole['open_work'][0])
         self.assertNotIn('feature_evidence', lean['open_work'][0])
 

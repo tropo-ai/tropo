@@ -12,8 +12,11 @@ never --force — swapping the lease turns SiteRefCASTests red.
 """
 from __future__ import annotations
 
+import argparse
+import hashlib
 import importlib.util
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -259,126 +262,68 @@ class ManifestUrlResolutionTests(unittest.TestCase):
             "insufficiency shipped 1.87 and 1.88 with no update package")
 
 
+#: The act sites the fire itself journals: f01509d2252a AC9, Argus A183 ruling 4.
+#: run_published_event, closure, scorecard and completion_verification read a pipeline
+#: run that a release folder does not have, so they left the fire. Their adapters remain,
+#: and WiringTests above still proves all eight at the adapter layer. Pinned literally
+#: here, so a silent change to FIRE_WIRED_CHECKPOINTS goes red instead of redefining
+#: what this suite proves.
+FIRE_FOUR = ("site_prepare", "release_entry_projection", "site_ref", "site_endpoint")
+
+
 class FireIntegrationTests(unittest.TestCase):
-    """AC1's real-path half — cmd_fire itself journals the eight act sites.
+    """AC1's real-path half — cmd_fire itself journals every act site it wires.
 
     The WiringTests classes above prove the adapter layer invoked directly.
-    These prove the FIRE SEQUENCE invokes it: cmd_fire, driven end to end
-    with provider edges mocked at the boundary (GitHub, Supabase, badge,
-    publish-state), must land a saga observation for every one of the eight
-    checkpoints with context taken from the live fire, and must refuse its
-    success exit when any observation is missing. Red at birth by design:
-    until the wiring lands, cmd_fire performs its acts with no journal.
+    These prove the FIRE SEQUENCE invokes it. cmd_fire is driven end to end from a
+    real release folder: a zip, and a proof of its bytes (f01509d2252a AC9: version,
+    then folder, then proof). Provider edges are mocked at the boundary: GitHub,
+    Supabase, badge, publish-state. The fire must land a saga observation for each
+    act site it wires, with context taken from the live fire, and must refuse its
+    success exit when any observation is missing.
+
+    f015dbf0551c (talos-t96, 2026-09-27): this harness errored from 2026-09-17,
+    when T83's AC9 removed three functions it patched. Re-derived against the
+    current cmd_fire:
+    - eight act sites became four (FIRE_FOUR, ruling 4);
+    - the removed-call-site mutation moved from `closure`, which is no longer
+      wired, to `site_endpoint`;
+    - the invalid-scorecard control was retired with its subject, because the
+      fire no longer produces or reads a scorecard.
     """
 
-    def _drive_cmd_fire(self, *, skip_checkpoint=None, stub_adapter=None,
-                        invalid_scorecard=False):
-        """One full cmd_fire run against real fixture git and mocked edges.
+    def _drive_cmd_fire(self, *, skip_checkpoint=None, stub_adapter=None):
+        """One full cmd_fire run against a real release folder, real fixture git
+        and mocked provider edges. Returns (exit_code, journal, zip_sha256, tip).
 
-        Returns (exit_code, journal, run_uid). `skip_checkpoint` simulates a
-        removed wire_checkpoint call site (the AC1 integration mutation);
-        `stub_adapter` simulates a no-op adapter (the WiringTests mutation,
-        applied on the real path); `invalid_scorecard` makes the producer emit
-        a well-formed-JSON but schema-INVALID card, which is the shape that used
-        to satisfy completion_verification and let a fire report LIVE over a
-        measurement nobody could trust.
+        `skip_checkpoint` simulates a removed wire_checkpoint call site (the AC1
+        integration mutation); `stub_adapter` simulates a no-op adapter (the
+        WiringTests mutation, applied on the real path).
         """
         publisher = _load_publisher()
         tmp, clone, tip = _cas_fixture("fireint")
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
         # The fire pushes the staged tag after main; the fixture's commit is
         # the staged release, so the tag points at it.
         subprocess.run(["git", "-C", str(clone), "tag", "v1.90.0"], check=True)
         releases = tmp / "releases"
-        releases.mkdir()
-        # 8-hex, because that is what the scorecard schema's `pipeline_run_uid`
-        # and `saga_id` patterns require. The old placeholder ("run-v190-fireint")
-        # violated both and nothing said so — the structural fallback skipped
-        # `pattern` entirely. The strict fallback caught it the first time it ran.
-        run_uid = "a190f1e7"
+        folder = releases / "v1.90.0"
+        folder.mkdir(parents=True)
+        zip_bytes = b"the fixture release's zip\n"
+        (folder / "tropo-os-v1.90.0.zip").write_bytes(zip_bytes)
+        zip_sha256 = hashlib.sha256(zip_bytes).hexdigest()
+        (folder / publisher.PROOF_FILE_NAME).write_text(json.dumps({
+            "version": "1.90.0", "zip_sha256": zip_sha256, "release_commit": tip,
+            "checks": []}), encoding="utf-8")
         state = {
             "version": "1.90.0", "tag": "v1.90.0", "staged_sha": tip,
-            "staged_at": "2026-08-21T00:00:00Z", "activation_uid": run_uid,
+            "staged_at": "2026-08-21T00:00:00Z", "zip_sha256": zip_sha256,
             "remote": str(tmp / "remote.git"), "clone_dir": str(clone),
+            # An explicit deployment fact, so _site_endpoint_url never falls back to
+            # the public default: the endpoint read stays at the mocked boundary.
+            "site_endpoint_url": "https://example.invalid/badge.svg",
         }
-        state_file = releases / "v1.90.0" / "publish-state.json"
-        state_file.parent.mkdir(parents=True)
-        state_file.write_text(json.dumps(state), encoding="utf-8")
-
-        ac7 = {"package_sha256": "a" * 64, "identity": type(
-            "I", (), {"activation_uid": run_uid, "run_uid": run_uid})()}
-
-        # THE SEAM THIS TEST EXISTS TO HOLD, wired the way production wires it.
-        #
-        # Two fixture gaps used to make the eight-act-site contract unsatisfiable
-        # here, and together they hid a real deadlock for a full release cycle:
-        #
-        #   1. `identity` carried no `run_uid`, so `_run_journal_folder` returned
-        #      None and the scorecard path could not even be computed.
-        #   2. No `scorecard_producer` was injected, so nothing could write the
-        #      card that `completion_verification` observes.
-        #
-        # The fix is NOT to pre-plant a scorecard — that would encode "a first
-        # fire cannot complete" as intended behaviour. It is to inject the
-        # producer the orchestrator injects, so this drives the real seam:
-        # publisher calls producer, producer writes a real card, publisher
-        # validates it, completion is observed. Remove the producer call from
-        # cmd_fire and this test goes red, which is the whole point of it.
-        run_folder = tmp / "pipeline-runs" / f"release-{run_uid}"
-        run_folder.mkdir(parents=True)
-
-        def _fixture_scorecard_producer(fired_version: str) -> None:
-            """Stands in for the release facade's _write_real_fire_scorecard (that tool is deleted)."""
-            if invalid_scorecard:
-                # Exactly the shape a real fire produced before this cycle: a
-                # card naming no release, with a null required timestamp. Valid
-                # JSON, invalid measurement.
-                target = publisher.release_metrics.scorecard_path(
-                    run_folder, publisher.release_metrics.REAL_FIRE)
-                target.write_text(json.dumps({
-                    "schema_version": 1,
-                    "mode": publisher.release_metrics.REAL_FIRE,
-                    "saga_id": f"release:{run_uid}",
-                    "pipeline_run_uid": run_uid,
-                    "release_version": "",
-                    "gestures": {"count": 0, "target": 3, "met": False,
-                                 "inputs": []},
-                    "timestamps": {"scope_locked_at": None,
-                                   "orchestrator_started_at": None,
-                                   "primary_live_at": None,
-                                   "all_targets_live_at": None},
-                    "elapsed": {"lock_to_all_targets_live_seconds": None,
-                                "active_machine_seconds": None},
-                    "refusals": {"recorded": False},
-                    "verdict": "fail",
-                }, indent=2) + "\n", encoding="utf-8")
-                return
-            card = publisher.release_metrics.build_scorecard(
-                mode=publisher.release_metrics.REAL_FIRE,
-                saga_id=f"release:{run_uid}",
-                pipeline_run_uid=run_uid,
-                release_version=fired_version,
-                principal_inputs=[
-                    {"input": "release_scope_locked", "at": "2026-08-21T00:00:00Z"},
-                    {"input": "release_orchestrator_invoked",
-                     "at": "2026-08-21T00:05:00Z"},
-                    {"input": "release_fire_authorized", "at": "2026-08-21T00:10:00Z"},
-                ],
-                timestamps={
-                    "scope_locked_at": "2026-08-21T00:00:00Z",
-                    "orchestrator_started_at": "2026-08-21T00:05:00Z",
-                    "primary_live_at": "2026-08-21T00:10:00Z",
-                    "all_targets_live_at": "2026-08-21T00:12:00Z",
-                },
-                active_machine_seconds=None,
-                observed_refusals=[],
-                baseline={"baseline_version": "1", "composite_sha256": "b" * 64,
-                          "classifier_version": "1", "classes": []},
-                refusal_coverage=["tropo-build-release.py"],
-            )
-            target = publisher.release_metrics.scorecard_path(
-                run_folder, publisher.release_metrics.REAL_FIRE)
-            target.write_text(json.dumps(card, indent=2, sort_keys=True) + "\n",
-                              encoding="utf-8")
+        (folder / publisher.STATE_FILE_NAME).write_text(json.dumps(state), encoding="utf-8")
         vstate = {
             "status": "verified", "expect": "1.90.0", "tag": "v1.90.0",
             "expected_sha": tip, "remote_main_sha": tip, "remote_tag_sha": tip,
@@ -391,8 +336,15 @@ class FireIntegrationTests(unittest.TestCase):
             return real_wire(journal, checkpoint_id, context)
 
         patches = [
-            mock.patch.object(publisher, "_read_state", return_value=state),
-            mock.patch.object(publisher, "_confirm_tty", return_value=True),
+            # The folder, the proof and the publish-state are REAL files under this
+            # root, read by the real _require_named_record and _require_proof.
+            mock.patch.object(publisher.tropo_roots, "RELEASES_DIR", releases),
+            # Edges that read the live Studio rather than the folder: the re-publication
+            # disclosure reads the Studio's release receipts, and the release entry is a
+            # vault record. Each has its own suite.
+            mock.patch.object(publisher, "_refuse_if_published"),
+            mock.patch.object(publisher, "_find_release_entry",
+                              return_value=(Path("v190-fixture-entry.md"), {"uid": "00000001"})),
             # S3 AC1 (176a8995): cmd_fire now runs the whole pre-outward-fire
             # preflight (transport probe, gh/Supabase credentials, zip + sealed
             # notes, release entry, badge target) BEFORE its confirm. This
@@ -400,29 +352,29 @@ class FireIntegrationTests(unittest.TestCase):
             # preflight is one more edge here — its own suites prove it
             # (test_publish_preflight_v191, test_transport_preflight_v191).
             mock.patch.object(publisher, "run_fire_preflight", return_value=0),
-            mock.patch.object(publisher, "require_release_authorization"),
-            mock.patch.object(publisher, "_release_entry_uid_for",
-                              return_value="00000001"),
-            mock.patch.object(publisher, "require_ac7_receipt_set",
-                              return_value=ac7),
+            mock.patch.object(publisher, "_confirm_tty", return_value=True),
+            # The real suite classifier reads this folder, which carries no suite
+            # evidence, so the fire asks for a reason; the operator gives one.
+            mock.patch.object(publisher, "_ask_suite_reason",
+                              return_value="fixture: the harness folder carries no suite evidence"),
             mock.patch.object(publisher, "_require_pinned_remote",
                               return_value=state["remote"]),
             mock.patch.object(publisher, "_require_clone_origin"),
             mock.patch.object(publisher, "_view_release_object",
                               return_value={"tag": "v1.90.0"}),
-            mock.patch.object(publisher.tropo_roots, "RELEASES_DIR", releases),
             mock.patch.object(publisher, "_upload_supabase_zip"),
             mock.patch.object(publisher, "_verify_sealed_briefing_notes"),
             mock.patch.object(publisher, "_stamp_os_release_badge"),
             mock.patch.object(publisher, "_flip_release_entry_to_shipped"),
             mock.patch.object(publisher, "_upload_update_manifest"),
-            mock.patch.object(publisher, "_verify_published_update_manifest"),
+            mock.patch.object(publisher, "verify_channel"),
             mock.patch.object(publisher, "_run_publish_state",
                               return_value=vstate),
             mock.patch.object(publisher, "_complete_verified_publication",
                               return_value=({"receipt": {}}, "r" * 64, "t48")),
-            mock.patch.object(publisher, "_initiate_release_closure",
-                              return_value={"ok": True, "closed": ["x"]}),
+            # Closes the release's run after live verification; never changes the
+            # fire's verdict (f015a38bde4e item 3), and it acts on the live Studio.
+            mock.patch.object(publisher, "_post_publish_close"),
             mock.patch.object(publisher, "_observe_public_asset",
                               return_value="a" * 64),
         ]
@@ -440,74 +392,52 @@ class FireIntegrationTests(unittest.TestCase):
             stub_patch.start()
             self.addCleanup(stub_patch.stop)
 
-        run_folder_patch = mock.patch.object(
-            publisher, "_run_journal_folder", return_value=run_folder)
-        run_folder_patch.start()
-        self.addCleanup(run_folder_patch.stop)
+        exit_code = publisher.cmd_fire(argparse.Namespace(version="1.90.0"))
+        # The fire's journal lives in the release folder, and its saga id derives from
+        # the proof's zip digest, never minted (_fire_journal).
+        journal = saga.SagaJournal.open(folder / "release-saga.jsonl",
+                                        saga.saga_id_for(zip_sha256[:12]))
+        return exit_code, journal, zip_sha256, tip
 
-        import argparse as _argparse
-        args = _argparse.Namespace(
-            version="1.90.0",
-            scorecard_producer=_fixture_scorecard_producer,
-        )
-        exit_code = publisher.cmd_fire(args)
-        journal = saga.SagaJournal.open(
-            releases / "v1.90.0" / "release-saga.jsonl",
-            saga.saga_id_for(run_uid))
-        return exit_code, journal, run_uid, tip
+    def test_the_fire_wires_exactly_the_four_ruling_4_left_it(self) -> None:
+        """A change to what the fire journals must be a decision this suite sees."""
+        publisher = _load_publisher()
+        self.assertEqual(tuple(publisher.FIRE_WIRED_CHECKPOINTS), FIRE_FOUR)
+        self.assertTrue(set(FIRE_FOUR) < set(UNWIRED_EIGHT),
+                        "every fire act site is one of the eight the adapters wire")
 
-    def test_an_invalid_scorecard_does_not_satisfy_completion(self) -> None:
-        """The false-green control, and the reason existence is not the bar.
-
-        Before this cycle the completion adapter asked only whether a file was
-        at the path. So a card naming no release, with four null timestamps and
-        no recorded refusals, satisfied the act site — and the fire printed
-        LIVE and returned 0 over a measurement that was structurally incapable
-        of being trusted. Here the same card must NOT satisfy it.
-
-        Paired deliberately with the green case above: together they prove the
-        gate discriminates on VALIDITY. A control that only ever sees an invalid
-        card cannot tell "rejects bad" from "rejects everything".
-        """
-        exit_code, journal, run_uid, tip = self._drive_cmd_fire(
-            invalid_scorecard=True)
-        self.assertNotEqual(exit_code, 0,
-                            "an invalid measurement must not report a clean fire")
-        self.assertIsNone(
-            journal.observed("completion_verification"),
-            "completion may not be observed from a schema-invalid scorecard")
-
-    def test_cmd_fire_journals_all_eight_act_sites(self) -> None:
-        exit_code, journal, run_uid, tip = self._drive_cmd_fire()
+    def test_cmd_fire_journals_every_wired_act_site(self) -> None:
+        exit_code, journal, zip_sha256, tip = self._drive_cmd_fire()
         self.assertEqual(
             exit_code, 0,
             "the driven fire must succeed with every provider edge green")
-        observed = {
-            c for c in UNWIRED_EIGHT if journal.observed(c) is not None}
+        observed = {c for c in FIRE_FOUR if journal.observed(c) is not None}
         self.assertEqual(
-            observed, set(UNWIRED_EIGHT),
+            observed, set(FIRE_FOUR),
             f"cmd_fire performed acts without saga observations: "
-            f"{sorted(set(UNWIRED_EIGHT) - observed)} — the fire sequence, "
+            f"{sorted(set(FIRE_FOUR) - observed)} — the fire sequence, "
             f"not the adapter layer, is unwired (AC1's real-path half)")
         # The observations carry LIVE context, not fixture constants: the
-        # site_commit is the clone's real tip and the saga id derives from
-        # the staged activation uid.
+        # site_commit is the clone's real tip, and the saga id derives from the
+        # proof's zip digest.
         site_ref = journal.observed("site_ref")
         self.assertEqual(site_ref["fact"]["site_commit"], tip)
-        self.assertEqual(journal.saga_id, f"release:{run_uid}")
+        self.assertEqual(journal.saga_id, saga.saga_id_for(zip_sha256[:12]))
 
     def test_removed_wire_call_site_refuses_success_exit(self) -> None:
         """The AC1 integration mutation: deleting one wire_checkpoint call
-        from cmd_fire leaves its observation missing and the fire must not
-        return success over a journal that cannot describe it."""
+        from cmd_fire leaves its observation missing, and the fire must not
+        return success over a journal that cannot describe it. `site_endpoint`
+        is the observation-style site the success gate alone catches (a skipped
+        site_prepare or site_ref refuses earlier, on its own line)."""
         exit_code, journal, _, _ = self._drive_cmd_fire(
-            skip_checkpoint="closure")
+            skip_checkpoint="site_endpoint")
         self.assertNotEqual(
             exit_code, 0,
             "cmd_fire returned success with an unjournalled act site — "
             "a fire the saga cannot describe is not a successful fire")
         self.assertIsNone(
-            journal.observed("closure"),
+            journal.observed("site_endpoint"),
             "the skipped checkpoint somehow observed — the mutation "
             "simulation is broken, not the wiring")
 

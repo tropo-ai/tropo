@@ -45,7 +45,7 @@ RUNTIME_VERDICTS = ("pass", "fail", "error", "unknown")
 #: vocabularies and both orderings equal, so the next new verdict goes red until
 #: it has visited every reader.
 TROPO_VERIFY_VERDICTS = ("vacuous", "blind", "unverified", "not-yet", "interrupted",
-                         "not-run", "partial")
+                         "not-run", "partial", "unmeasured")
 VERDICTS = RUNTIME_VERDICTS + TROPO_VERIFY_VERDICTS
 
 #: The only verdict that reads as a pass.
@@ -134,8 +134,8 @@ def is_pass(receipt_data: Optional[Dict[str, Any]]) -> bool:
 
 
 #: Worst first. `rollup` returns the first of these any criterion carries.
-_ROLLUP_ORDER = ("error", "fail", "interrupted", "not-run", "blind", "vacuous", "partial",
-                 "unverified", "not-yet")
+_ROLLUP_ORDER = ("error", "fail", "interrupted", "not-run", "unmeasured", "blind", "vacuous",
+                 "partial", "unverified", "not-yet")
 
 
 def rollup(per_criterion: List[Dict[str, Any]]) -> str:

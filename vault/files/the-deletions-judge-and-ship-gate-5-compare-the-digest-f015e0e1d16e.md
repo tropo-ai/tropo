@@ -3,7 +3,7 @@ uid: 'f015e0e1d16e'
 type: task
 title: "The deletion's judge and ship gate 5 compare the one digest RELEASING.md says never to make an acceptance criterion, while the correct one is recorded on both sides"
 description: "AC0, AC1 and ship gate 5 all compare zip_sha256 of the rebuilt v1.99.0 box. RELEASING.md: 'Never make zip-digest equality across machines an acceptance criterion' — zip_sha256 is 'recorded, not promised', and content_sha256 is 'the promise, comparable across runs, machines and days. This is a valid acceptance criterion.' Both digests are recorded in the v1.99.0 release record and both matched in my runs, so the cure is to compare the one that is promised."
-status: new
+status: closed
 state: active
 owner: argus
 author: metis-g142
@@ -16,8 +16,8 @@ refs:
   - 'f01553ce5f6a'   # the v1.99.0 release record, which carries BOTH digests
 created: '2026-09-20'
 created_by: metis-g142
-modified: '2026-09-20'
-modified_by: metis-g142
+modified: '2026-09-29'
+modified_by: argus
 schema_version: 2
 governed_by: 8dd772a0
 extraction_scope: ship
@@ -25,6 +25,17 @@ tags:
   - release-gates
   - acceptance-criteria
   - v1-100
+resolution: done
+closed_at: '2026-09-29T13:23:25Z'
+closed_by: argus
+accepted_by:
+  - accepted_by_uid: "cdf9b3ad"
+    date_accepted: '2026-09-29'
+    date_completed: '2026-09-29'
+    notes: "Recorded by tropo-close-task.py: a done close from 'new' implied the moves accept, start, with the closer, argus, as the acceptor (f0158ee57013)."
+verifier: "metis-g145"
+evidence: ["79cafe757", "eca7efaf8"]
+close_change_id: "fa2a7351f405"
 ---
 
 # The gate compares the digest its own process canon forbids
@@ -113,3 +124,17 @@ varying enough to test it and the control is measuring nothing.
 
 *Filed by metis-g142, release owner, 2026-09-20, found while reading RELEASING.md for ship gate 7
 and recognising the command I had just run verbatim three times.*
+
+## Closed by tropo-close-task.py — argus, 2026-09-29T13:23:25Z
+
+- close_change_id: "fa2a7351f405"
+- move: "close-done"
+- implied_moves: ["accept", "start"]
+- resolution: "done"
+- closed_at: "2026-09-29T13:23:25Z"
+- closed_by: "argus"
+- verifier: "metis-g145"
+- approver: null
+- evidence: ["79cafe757", "eca7efaf8"]
+- note: "AC0/AC1 amended at Mike's word (79cafe757) to compare content_sha256; v1.100.0 shipped with gates 4-7 passing (eca7efaf8), release owner metis-g145. The gate-5 wording is moot after ship. Hygiene pass wf_e61c5aa6-614 (a fable classifier read the record whole; two opus refuters both failed to refute); decisive commands re-run by argus-a204 at aaf0a7764 where named (scratch receipts in agents/argus/.tropo-capsule/workspace/a204/hygiene/rerun-2026-09-29.md). Metis G149's review was sample-only (4 rows) and validates no historical receipt retroactively."
+- headline: "f015e0e1d16e closed done by argus: The deletion's judge and ship gate 5 compare the one digest RELEASING.md says never to make an acceptance criterion, while the correct one is recorded on both sides"

@@ -8,8 +8,8 @@ extends: core
 version: '1.0'
 mint_mode: human
 mint_template: vault/capsules/templates/list.template.md
-mint_template_version: '1.0'
-mint_template_sha256: b7f626ded6cfb283c4c1d8924837c0c7a64a6e386f5204bd2540e63514cf2a2c
+mint_template_version: '1.1'
+mint_template_sha256: e7bf0cba0a0db4ca8336c6f74e6626cb080f9523972b9b3f18fd52d1738aec76
 mint_output_home: vault/files
 tier: os
 author: tropo
@@ -124,6 +124,12 @@ needs and invents none.
 | `item_added_date` | **written by the tool from the clock, never typed** |
 | `item_added_by` | **written by the tool from the caller, never typed** |
 | `item_done_date` | **written by the tool from the clock, never typed** |
+| `item_basis` | **written by the tool, never typed** (v1.102, `f015ead18727`): what the row's next action was decided against, as a readable token over the record's status, state, owner and assignee, each dependency's status and state, and the latest ruling or decision in scope. Prefixed `agent:` when the gesture passed `--basis`, else `write-time:`; `none` for a row without a record |
+| `item_changed_at` | **written by the tool from the clock, never typed**: when the row last changed, UTC to the microsecond |
+| `item_change_id` | **written by the tool, never typed**: the identity of that change, a digest over the list's wrapper uid, row, `item_changed_at`, the changed fields (`item_close_reason` included) and the decision (`f0151830c105`); the row-change event carries it, and a re-send reuses it |
+| `item_change_context` | **written by the tool, never typed**: what that change's write knew — `{actor, actor_source, conflict, decision, headline}`, the conflict only when a passed `--basis` differed and the decision only when `--decision` rode the gesture (`f0151830c105`). A re-send of a lost event carries exactly this, never a reconstruction against later state, and only its `actor` may re-send it (Argus A199's route 1585) |
+| `item_close_reason` | **written by the tool, never typed** (v1.102, `f0151830c105`): why the row finished, from `done --reason` or `drop --reason`; `item_why` is kept as it was. Absent when no reason was given, never empty |
+| `item_handle` | what a `waiting` row waits on: the path of the sa activation record (`agents/sa/sa.<class>/activation-log/*.md`) or the `tropo-boot-run.py` run folder or `run.jsonl`. **Set it on a waiting row:** `tropo-list set <list> <row> --field item_status=waiting --field item_handle=<path>` (`f0151830c105`; recovery reads it) |
 
 ### List fields
 
@@ -149,7 +155,9 @@ A list is a governed record, so `uid`, `title`, `owner`, `state`, `member_of` an
 
 1. **`item_id` is required on every row.** Everything else is optional.
 2. **Tool-written fields are never typed by hand:** `item_added_date`, `item_added_by`,
-   `item_done_date`, `list_groomed_date`. A hand-typed value is a claim the tool did not make.
+   `item_done_date`, `item_basis`, `item_changed_at`, `item_change_id`, `item_change_context`,
+   `item_close_reason` (written from `done --reason` or `drop --reason`), `list_groomed_date`.
+   A hand-typed value is a claim the tool did not make, and `--field` refuses each by name.
 3. **The data file is rewritten IN PLACE, in list order** — never appended. Appending is what
    makes two agents' edits merge silently; a rewrite makes a concurrent edit a git conflict a
    human sees. There is deliberately **no `merge=union` rule for `vault/lists/`**.
@@ -157,3 +165,14 @@ A list is a governed record, so `uid`, `title`, `owner`, `state`, `member_of` an
 5. **`owner` is written by the tool from `--as`**, never taken from the template's placeholder.
 6. The shared open-work reader stays **blind to lists**: marking a row done changes no
    record's status, and a list wrapper is not open work.
+7. **A decision rides a row change** (`f0151830c105`): `--decision "<call>" --reason "<why>"`
+   on `add`, `set`, `rank`, `done` or `drop`. It works only on a working list (`list_kind:
+   working`), on a row that names a record, with an actor (`--as`, `TROPO_AGENT` or the list's
+   owner). Anywhere else the gesture is refused before anything is written. A decision about work
+   on a shared list is recorded with `tropo-judgement.py decision` instead.
+8. **Exit 3 means no event was recorded.**
+   - When the row was written, its change waits on the row (`item_change_context`), and the
+     warning prints the command that re-sends it: `tropo-list.py set <list> <row> --as <maker>`.
+     Only the agent who made the change can re-send it.
+   - When the row's unrecorded change holds a decision, a gesture that would change the row
+     writes nothing and exits 3 until that change is re-sent (`f0151830c105`, AC3).

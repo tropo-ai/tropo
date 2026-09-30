@@ -1367,10 +1367,23 @@ def lock_dev_spec(dev_spec_uid: str, locked_by: str, pipeline_uid: str = DEFAULT
                 pair_path = bare_pair
                 if not pair_path.is_file():
                     try:
-                        from lib.governed_path import resolve_governed_path as _rgp
-                        _resolved = _rgp(pair_uid, files_dir.parent.parent)
-                    except Exception:
-                        _resolved = None
+                        from lib import governed_path as _gp
+                    except ImportError:
+                        _gp = None
+                    _resolved = None
+                    if _gp is not None:
+                        try:
+                            _resolved = _gp.resolve_governed_path(pair_uid, files_dir.parent.parent)
+                        except _gp.FrontmatterTooLong as exc:
+                            # f0151743324e: a pair whose frontmatter is still open at
+                            # the identity reader's ceiling is unknown, not absent, so
+                            # it is refused by name, never as "does not resolve".
+                            return 1, (f"ERROR: paired test-spec {pair_uid!r} named by "
+                                       f"{dev_spec_uid!r} could not be identified: {exc}. "
+                                       "REFUSING THE LOCK — its identity was not read, "
+                                       "which is not the same as absent.")
+                        except Exception:
+                            _resolved = None
                     if _resolved is not None:
                         pair_path = Path(_resolved)
                 if not pair_path.is_file():

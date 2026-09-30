@@ -128,6 +128,7 @@ import os
 import re
 
 from lib.governed_path import (
+    FrontmatterTooLong,
     is_governed_uid_shape,
     parse_anchored_uid,
     resolve_governed_path,
@@ -148,6 +149,10 @@ def _governed_fp(uid: str, files_dir: Path) -> Path:
         return bare
     try:
         resolved = resolve_governed_path(uid, files_dir.parent.parent)
+    except FrontmatterTooLong:
+        # f0151743324e: a record whose identity was not read is not missing. The bare path
+        # would make callers treat a real record as brand-new, so the named error goes on.
+        raise
     except Exception:
         return bare
     if resolved is not None:
@@ -4994,14 +4999,23 @@ def _apply_gardener_to_fresh_record(
     backfill, segment, wall-clock age, decay, and inbound-live-edge fields.
 
     Reuse the SAME ``apply_gardener_pass`` over the current+archive union with
-    this UID replaced by its freshly parsed source record.  This is O(index)
-    in memory (no source-tree scan) and preserves Law 3: one transform, N
-    consumers.  The private sidecar is not written on an incremental freshen;
-    the row fields are still exactly the shared pass's result.
+    this UID replaced by its freshly parsed source record, and preserve Law 3:
+    one transform, N consumers.  The private sidecar is not written on an
+    incremental freshen; the row fields are still exactly the shared pass's
+    result.
+
+    WHAT IT READS (f015e11d3817).  The index union, in memory, and this record's
+    own source file.  The closure-review derivation's pruning evaluation is
+    scoped to this UID: until then it ran ``check_pruning_vault`` over every
+    eligible source file, which was two thirds of a list gesture's cost, although
+    this docstring already said "no source-tree scan".  Only this record's row is
+    written, so the scope is exact for everything this path writes.
     """
+    uid = str(rec.get("uid") or "")
     records, gardener_stats, _changed = _apply_gardener_to_fresh_records(
         [rec],
         vault_root,
+        pruning_scope={uid} if uid else None,
     )
     return records[0], gardener_stats
 
@@ -5009,8 +5023,15 @@ def _apply_gardener_to_fresh_record(
 def _apply_gardener_to_fresh_records(
     fresh_records: list[dict],
     vault_root: Path,
+    *,
+    pruning_scope=None,
 ) -> tuple[list[dict], dict[str, Any], list[dict]]:
-    """Run one coherent Gardener pass with the complete fresh batch installed."""
+    """Run one coherent Gardener pass with the complete fresh batch installed.
+
+    `pruning_scope` (a set of UIDs) scopes the pass's pruning evaluation. Records
+    outside it lose their closure-review candidate in memory, so with a scope the
+    returned `changed` list is limited to the scope; a caller that writes any
+    other record must not pass one (the `--batch` path passes none)."""
     from lib.gardener import apply_gardener_pass
 
     fresh_by_uid = {
@@ -5047,6 +5068,7 @@ def _apply_gardener_to_fresh_records(
         vault_root,
         candidate_union,
         apply_writes=False,
+        pruning_uids=pruning_scope,
     )
     transformed = {
         str(candidate.get("uid")): candidate
@@ -5061,7 +5083,8 @@ def _apply_gardener_to_fresh_records(
     changed = [
         record
         for record in candidate_union
-        if before_by_uid.get(str(record.get("uid"))) != json.dumps(
+        if (pruning_scope is None or str(record.get("uid") or "") in pruning_scope)
+        and before_by_uid.get(str(record.get("uid"))) != json.dumps(
             record,
             separators=(",", ":"),
             sort_keys=True,
@@ -8897,9 +8920,12 @@ def main() -> int:
                              'Use when a downstream caller (rebuild-vault.py) handles rehydrate '
                              'separately, or for CI splitting.')
     parser.add_argument('--only', metavar='UID',
-                        help='Incremental freshen: re-derive + upsert ONLY this entry into the '
-                             'live vault/00-index.sqlite (row + outbound edges + FTS), no full '
-                             'rebuild. Non-authoritative + self-healing per fc114e57 v1.6 '
+                        help='Incremental freshen, and it WRITES without --apply (it is never a '
+                             'preview): re-derive + upsert ONLY this entry into every derived '
+                             'index surface (vault/00-index.jsonl and vault/00-index.sqlite: '
+                             'row + outbound edges + FTS), no full rebuild. The cure the boot '
+                             'packet names for one unindexed source (f015c532bd56). '
+                             'Non-authoritative + self-healing per fc114e57 v1.6 '
                              '(brief d7b3f1a9 §4 — the L2 cockpit-reflect-on-edit gate). '
                              'Requires the source file to still exist (re-derives from it).')
     parser.add_argument('--remove', metavar='UID',

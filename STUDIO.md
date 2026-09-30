@@ -68,9 +68,8 @@ Key locations in this vault:
 - Folder owner only, unless CAPSULE.md specifies a broader `write_access` list.
 
 ### Index Maintenance
-- Every folder with files should have a `00-index.md` listing its contents.
-- Index format: four columns (`Path | Type | Status | Description`) per `.tropo/schema/index-standard.md`.
-- When you create, modify, or remove a file, update the folder's `00-index.md`.
+- The Studio's index is `vault/00-index.jsonl`, generated from the governed files themselves by `vault/tools/tropo-rebuild-index.py`. Do not keep hand-written per-folder index files.
+- After you create or change a governed file, freshen its row with `python3 vault/tools/tropo-rebuild-index.py --only <uid>` (it writes; no `--apply` needed).
 
 ### Default Read Access
 - All agents may read all folders unless CAPSULE.md restricts `read_access`.
@@ -89,7 +88,7 @@ Key locations in this vault:
 ### Data Safety
 - No credentials, API keys, tokens, or secrets in any file.
 - No PII in filenames.
-- Archive instead of delete. Move files to `archive/` rather than removing them. A fresh Studio ships no `archive/` folder — create it the first time you archive something.
+- Archive or recycle instead of delete. Retire a record that is finished but worth keeping with `python3 vault/tools/tropo-archive.py <uid> --reason "…"` (it stays in place and moves to the archive index). Remove one with `python3 vault/tools/tropo-recycle.py <uid> --reason "…"`, which is a recoverable soft delete. Never `rm` a governed file, and do not move files into an `archive/` folder.
 
 ### Audit Trail
 - All file modifications recorded to the event log via `vault/tools/tropo-emit-event.py`, carrying the acting agent, the action, and the path. Read them back with `vault/tools/tropo-query-events.py`.

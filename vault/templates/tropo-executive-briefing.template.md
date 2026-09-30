@@ -67,7 +67,7 @@ Your memory is ONE file: the curated surface at `agents/[agent-name]/.tropo-caps
 - **Status Board** — what you are working on, key files, who you are working with, recent decisions, blockers. Update it after every significant action.
 - **Handoff** — your letter to the next session: what was accomplished, what was not and why, decisions made, priorities for next time. Finalize it before you sign off.
 
-**Keep the frontmatter keys.** Boot reads `last_curated` and `generation` from this file to decide whether your memory needs a curator pass. A surface missing them does not fail loudly — the check simply becomes uncomputable, which reads exactly like passing.
+**Keep the frontmatter keys.** Boot does not curate your memory; you fold it yourself after your close. The memory-freshness check (`tropo-check-memory-freshness.py`) reads `last_curated_generation`, which your fold writes, and falls back to `generation`, labelled approximate. A surface with neither is reported as never folded.
 
 **Never blank, truncate, or re-create a memory file that already has content.** Boot's non-destruction precondition (Step 2.5): if the file exists, read it and add to it; only an absent or empty file may be written fresh.
 

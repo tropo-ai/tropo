@@ -63,6 +63,16 @@ MUTATIONS = [
     ('unmark deleted', 'lib/scoped_commit.py',
      "undo = _unmark(root, marked, deadline)", "undo = ''",
      'Contention.test_a_refused_commit_takes_back_its_marks', ''),
+    # P1 f01510831290, argus-a202's re-verification item 1: the landed-deletion relaxation.
+    ('landed relaxation given to every caller (the state A202 found)', 'lib/scoped_commit.py',
+     "for p in missing if p in landed_ok)", "for p in missing)",
+     'LandedDeletions.test_a_typo_matching_a_long_deleted_path_refuses_without_the_flag', ''),
+    ('landed deletion read from every ref, not HEAD', 'lib/scoped_commit.py',
+     "'--no-renames', 'HEAD', '--', path)", "'--no-renames', '--all', '--', path)",
+     'LandedDeletions.test_a_deletion_on_another_branch_is_not_a_landed_deletion', ''),
+    ('landed NOTE dropped', 'lib/scoped_commit.py',
+     "already = [f'already landed (deleted in {sha}): {path}' for path, sha in landed]", "already = []",
+     'LandedDeletions.test_a_landed_deletion_named_with_the_flag_is_reported_not_refused', ''),
     ('retirement close back to add + bare commit', 'tropo-lineage.py',
      "done = scoped_commit.commit_paths(root, existing, message)",
      "git('add', '--', *existing); git('commit', '-q', '-m', message); "

@@ -368,10 +368,13 @@ def _capture_inventory_locked(root, agent, principal, *, include_uids=(), projec
     excluded = {}
     records, roots, diagnostics, assigned_roots = _scope_records(
         root, agent, principal, projection, viewer, include_uids, excluded)
-    resolver = projection._resolver
-    if resolver is None:
+    # One authority accessor for capture, re-check and delivery (f0156e8eb805):
+    # standalone mode reads 'standalone'; a damaged footprint keeps today's
+    # typed refusal and this diagnostic.
+    try:
+        authority = projection.authority_revision()
+    except Exception:
         raise ValueError('current authority unavailable')
-    authority = str(resolver.revision)
     permitted = projection.visible_segments(viewer)
     if not permitted.ok:
         raise ValueError('current authority unavailable')
@@ -418,7 +421,7 @@ def _capture_inventory_locked(root, agent, principal, *, include_uids=(), projec
         if _hash(path.read_bytes()) != digest:
             raise ValueError('source changed during capture')
     refreshed = vp.ViewerProjection.from_repo_root(root)
-    if str(refreshed._resolver.revision) != authority:
+    if refreshed.authority_revision() != authority:
         raise ValueError('authority changed during capture')
     again, again_roots, _, again_assigned = _scope_records(root, agent, principal, refreshed, viewer, include_uids)
     # The re-check covers BOTH blocks. Adding a second scope without adding it
@@ -583,6 +586,44 @@ def predecessor_letter(root, agent, predecessor_gen, predecessor):
     return dict(status='unavailable', reason='; '.join(attempts))
 
 
+#: How a successor must read the predecessor's scratch receipt (Argus A196, event 1512,
+#: condition 6): it is a list of places at retire, never a state census.
+SCRATCH_LABEL = 'places at retire; run tropo-scratch.py for state'
+
+
+def predecessor_scratch(root, predecessor_gen, predecessor):
+    """The predecessor's scratch places from its retire line's receipt, sha-checked (f0158eb7bc6f).
+
+    A receipt nobody reads is a declared primitive with no caller, so the boot packet
+    reads it. It says which places existed at retire; it says nothing about whether
+    each is clean, pushed or how big, and the label says so."""
+    root = Path(root).resolve()
+    if not predecessor_gen:
+        return {'status': 'no-predecessor'}
+    ref = (predecessor or {}).get('scratch_receipt')
+    if not isinstance(ref, dict):
+        return {'status': 'not-recorded',
+                'reason': 'the predecessor retirement row carries no scratch_receipt'}
+    if ref.get('status') != 'captured':
+        return {'status': 'unavailable', 'reason': 'recorded at retire as unavailable: '
+                + str(ref.get('reason') or ref.get('status'))}
+    try:
+        path, raw = _read(root, ref['path'])
+    except (OSError, KeyError, ValueError) as error:
+        return {'status': 'unavailable', 'reason': f"receipt {ref.get('path')} unreadable: {error}"}
+    if _hash(raw) != ref.get('sha256'):
+        return {'status': 'unavailable',
+                'reason': f"receipt {ref['path']} does not match the sha256 on the retire line; not used"}
+    try:
+        receipt = json.loads(raw)
+    except ValueError as error:
+        return {'status': 'unavailable', 'reason': f"receipt {ref['path']} is not JSON: {error}"}
+    return {'status': 'available', 'label': SCRATCH_LABEL, 'path': str(path.relative_to(root)),
+            'sha256': ref['sha256'], 'measured': receipt.get('measured'),
+            'not_measured': receipt.get('not_measured'), 'state_from': receipt.get('state_from'),
+            'places': receipt.get('places') or []}
+
+
 def orient_current_boot(root, *, agent, generation=None, principal=None, k=8, body_budget=400000,
                         projection=None, ranking_time=None):
     root = Path(root).resolve()
@@ -599,6 +640,7 @@ def orient_current_boot(root, *, agent, generation=None, principal=None, k=8, bo
     predecessor = next((r for r in lifecycle_target.rows(root/'agents'/agent/'lineage.jsonl')
                         if r.get('t')=='retired' and r.get('gen')==predecessor_gen), None)
     letter = predecessor_letter(root, agent, predecessor_gen, predecessor)
+    scratch = predecessor_scratch(root, predecessor_gen, predecessor)
     try:
         # The open work comes from this capture, so it waits out an ordinary
         # index write (a single-record rebuild takes seconds); the re-check
@@ -607,9 +649,16 @@ def orient_current_boot(root, *, agent, generation=None, principal=None, k=8, bo
         current = capture_inventory(root, agent, principal, projection=projection, wait_seconds=20)
     except Exception as error:
         current = dict(status='unavailable', reason=str(error), roots=[], diagnostics=[str(error)])
+    # C4 f01591b39b87 contract item 3: the ONE eligibility set for the boot's activity,
+    # each half from one named source. The packet takes it as read_context_activity's
+    # inputs, and current_boot carries it, so bounded_boot_view renders from the same
+    # sets rather than recomputing them (the rendered rows and the inputs cannot drift).
+    addressed, unreadable_agents = _addressed_uids(root, agent, principal)
+    activity_scope = dict(work=sorted(set(current.get('roots') or []) | set(current.get('assigned_roots') or [])),
+                          addressed=sorted(addressed), unreadable_agent_records=unreadable_agents)
     packet = oc.assemble_packet(root, question='current open work for ' + agent, principal=principal,
         include_uids=current.get('roots', []), k=k, body_budget=body_budget, projection=projection, viewer=viewer,
-        ranking_time=ranking_time)
+        ranking_time=ranking_time, activity_scope=activity_scope)
     if current['status'] in ('complete', 'partial'):
         # Warn-safe (deb77758, f015cb737702; task f015f142e521 item 3). In a
         # folder several agents share, another agent saving a record or holding
@@ -679,7 +728,8 @@ def orient_current_boot(root, *, agent, generation=None, principal=None, k=8, bo
         # task assigned to the booting agent was invisible in its own packet.
         assigned_work=[{**row, 'source':current.get('sources',{}).get(row['uid'])}
                        for row in evidence['inventory'] if row['uid'] in current.get('assigned_roots',[])],
-        predecessor_generation=predecessor_gen, letter=letter, soul=boot_identity.resolve_soul(root, agent).to_dict(),
+        predecessor_generation=predecessor_gen, letter=letter, predecessor_scratch=scratch,
+        soul=boot_identity.resolve_soul(root, agent).to_dict(),
         memory=dict(agent=str(memory_surfaces.agent_index(root, agent)), studio=str(memory_surfaces.studio_index(root))),
         endpoint=comparison, current_inventory_status=current['status'],
         # roots and sources are counted here so an EMPTY inventory that reads
@@ -688,10 +738,64 @@ def orient_current_boot(root, *, agent, generation=None, principal=None, k=8, bo
                              sources=len(current.get('sources') or {}),
                              excluded_by_design=current.get('excluded_by_design')),
         inventory_identity=_hash(_json({k:current.get(k) for k in ('scope','roots','declared_uids','principal','authority_revision','sources')}).encode()),
+        authority_revision=current.get('authority_revision'),
         diagnostics=(list(current.get('diagnostics') or ([] if current['status'] == 'complete' else [current.get('reason')]))
-                     + _work_diagnostics))
+                     + _work_diagnostics),
+        working_position=_working_position(root, agent),
+        activity_scope=activity_scope)
     encoded = _json(evidence)
     return oc.ContextPacket(encoded, packet.observations_json, orient_usage._issue_snapshot(root, encoded))
+
+
+#: How many working-list rows the boot block carries (v1.102 slice f015ead18727,
+#: contract item 9); the rest are counted and the cut is stated.
+WORKING_POSITION_CAP = 20
+
+
+def _working_position(root, agent):
+    """The boot block: this agent's unfinished working-list rows, from the ONE shared
+    reader (`list_rows.open_position`), so boot, the work page and recovery cannot
+    disagree about what comes next. Before it, only compaction recovery read the
+    list; a fresh generation's packet carried no next action at all (case 1
+    baseline, boards/talos/v1102/case1-baseline.md). Never raises into boot: a
+    reader failure is an `unavailable` block that says why."""
+    try:
+        from lib import list_rows
+        position = list_rows.open_position(Path(root), agent, cap=WORKING_POSITION_CAP)
+    except Exception as error:  # noqa: BLE001 — boot must not fail on this block
+        return dict(outcome='unavailable', rows=[], reason=f'{type(error).__name__}: {error}'[:300])
+    if position.get('omitted'):
+        position['cut'] = (f"{position['omitted']} more unfinished row(s) not shown; read them with "
+                           f"python3 vault/tools/tropo-list.py show {position.get('uid')}")
+    position['source'] = 'lib/list_rows.open_position: rows from the list file, records from source front matter, judgments and provenance from the committed stream files'
+    return position
+
+
+#: What the bounded view keeps of a working-position row. Everything else a full row
+#: carries is withheld (today the two basis TOKENS, which are long, and `basis_changes`
+#: already names what differs); the full packet carries all of it.
+WORKING_POSITION_ROW_FIELDS = ('item_id', 'item_rank', 'item_status', 'item_text', 'item_why',
+                               'item_depends_on', 'item_record', 'record', 'record_closed',
+                               'basis_state', 'basis_changes', 'provenance')
+
+
+def _lean_position(position, text_chars):
+    """The bounded view's working-position block: every row, fewer fields per row.
+
+    `row_fields_withheld` is DERIVED from the rows, never a hand list: every key a full row
+    carries that the view does not keep, in the rows' own key order. A field the position
+    reader adds later is then reported withheld with no second edit here (argus-a202, RA4:
+    spec A f0151830c105 adds item_note, item_evidence and item_handle to the full rows)."""
+    if not isinstance(position, dict):
+        return position
+    rows, withheld = [], []
+    for row in position.get('rows') or []:
+        lean = {k: row[k] for k in WORKING_POSITION_ROW_FIELDS if k in row}
+        withheld += [k for k in row if k not in WORKING_POSITION_ROW_FIELDS and k not in withheld]
+        if isinstance(lean.get('item_text'), str) and len(lean['item_text']) > text_chars:
+            lean['item_text'] = lean['item_text'][:text_chars] + '…'
+        rows.append(lean)
+    return {**position, 'rows': rows, 'row_fields_withheld': withheld}
 
 
 BOUNDED_VIEW = 'orient-boot-bounded/2'  # /2: letter text, chunk uid lists and row bookkeeping withheld (f015f142e521)
@@ -761,7 +865,7 @@ def _compact_event(event, text_chars, ref_cap):
     row['content'] = content
     if truncated:
         row['content_truncated_from_chars'] = truncated
-    refs = list(event.get('record_refs') or ())
+    refs = list(row.get('record_refs') or ())
     if len(refs) > ref_cap:
         row['record_refs'] = refs[:ref_cap]
         row['record_refs_total'] = len(refs)
@@ -858,11 +962,18 @@ def bounded_boot_view(root, packet, *, open_work_cap=120, diagnostic_cap=50, pen
             # carries and this view drops is invisible exactly where it was
             # needed — which is how the defect this fixes stayed unseen.
             'assigned_work': [_lean_work(row, root) for row in assigned_rows[:open_work_cap]],
-            'diagnostics': diagnostics[:diagnostic_cap], 'letter': letter}
+            'diagnostics': diagnostics[:diagnostic_cap], 'letter': letter,
+            'working_position': _lean_position(full_boot.get('working_position'), text_chars)}
     activity = evidence.get('activity') or {}
     principal = evidence['viewer']['principal_uid']
-    addressed, unreadable = _addressed_uids(root, full_boot['agent'], principal)
-    work = {row['uid'] for row in work_rows} | {row['uid'] for row in assigned_rows}
+    scope = full_boot.get('activity_scope')
+    if isinstance(scope, dict):
+        # C4 f01591b39b87: the sets the packet was assembled with, never recomputed here.
+        addressed, unreadable = set(scope.get('addressed') or ()), list(scope.get('unreadable_agent_records') or ())
+        work = set(scope.get('work') or ())
+    else:  # a packet from before C4 carries no scope: derive it the way this view always did
+        addressed, unreadable = _addressed_uids(root, full_boot['agent'], principal)
+        work = {row['uid'] for row in work_rows} | {row['uid'] for row in assigned_rows}
     since_gen, since_at, since = _window_start(root, full_boot['agent'], full_boot['generation'],
                                                full_boot.get('predecessor_generation'))
     events = activity.get('events') or []
@@ -879,7 +990,9 @@ def bounded_boot_view(root, packet, *, open_work_cap=120, diagnostic_cap=50, pen
         'view': dict(kind=BOUNDED_VIEW,
             full_packet='run the same command without --bounded for the full packet; this view omits inventory, '
                         'blocks, the letter text, chunk uid lists, open-work rank, relation, source revision and '
-                        'ranking evidence, and activity outside the window',
+                        'ranking evidence, and activity outside the window. Activity is boot-scoped in both: the '
+                        'full boot packet also holds only events about this agent\'s work or addressed to it, plus '
+                        'their correlated replies (C4 f01591b39b87), so it adds no activity from outside that scope',
             current_boot=dict(open_work_total=len(work_rows), open_work_returned=len(boot['open_work']),
                               # Counted and NAMED, so an empty assigned block reads as
                               # 'nothing is assigned to you' and never as 'this view does
@@ -895,17 +1008,28 @@ def bounded_boot_view(root, packet, *, open_work_cap=120, diagnostic_cap=50, pen
                               inventory_status_meanings=dict(INVENTORY_STATUS_MEANINGS),
                               open_work_fields=list(OPEN_WORK_FIELDS), open_work_withheld=list(OPEN_WORK_WITHHELD),
                               open_work_order='rank order, best first',
-                              diagnostics_total=len(diagnostics), diagnostics_returned=len(boot['diagnostics'])),
+                              diagnostics_total=len(diagnostics), diagnostics_returned=len(boot['diagnostics']),
+                              # Named here so an absent block can never read as "nothing next".
+                              working_position_outcome=(full_boot.get('working_position') or {}).get('outcome', 'not in packet'),
+                              working_position_open=(full_boot.get('working_position') or {}).get('open_count'),
+                              working_position_returned=len((full_boot.get('working_position') or {}).get('rows') or [])),
             omitted=dict(inventory_rows=len(inventory), blocks=len(evidence.get('blocks') or []),
                          open_work_rows=len(work_rows) - len(boot['open_work']),
                          assigned_work_rows=len(assigned_rows) - len(boot['assigned_work']),
                          diagnostics=len(diagnostics) - len(boot['diagnostics']),
                          letter_text_chars=letter_chars, chunk_uids=chunk_uids,
-                         activity_events=len(events) - min(len(pending), pending_cap) - min(len(recent), recent_cap))),
+                         activity_events=len(events) - min(len(pending), pending_cap) - min(len(recent), recent_cap),
+                         activity_events_meaning='the packet\'s activity events (total_count) less the pending and '
+                                                 'recent rows shown: events outside the window, over its caps, or '
+                                                 'older than its start')),
         'evidence': {
             'schema_version': evidence.get('schema_version'),
             'current_boot': boot,
-            'activity': dict(status=activity.get('status'), reason=activity.get('reason'), total_count=activity.get('count'),
+            'activity': dict(status=activity.get('status'), reason=activity.get('reason'),
+                scope=activity.get('scope'), scope_meaning=activity.get('scope_meaning'),
+                total_count=activity.get('count'),
+                total_count_meaning='every event in the packet\'s activity: on the boot path, the boot-scoped '
+                                    'events and their correlated replies, before this window selects and caps',
                 window=dict(addressed_uids=sorted(addressed), since_generation=since_gen, since=since_at,
                     basis='events addressed to the principal or agent root, or referencing open work; '
                           'unanswered requests at any age, then events since the predecessor birth, newest first',
@@ -934,7 +1058,7 @@ def record_boot_delivery(root, packet):
     record = dict(schema='orient-boot-delivery/1', root=str(root), agent=boot['agent'],
         generation=boot['generation'], request_id=obs['request_id'], snapshot=ev['snapshot']['identity'],
         source_revisions={row['locator']: row['revision_sha256'] for row in ev['blocks']},
-        authority_revision=(ev.get('chunk_mapping') or {}).get('authority_revision'),
+        authority_revision=boot['authority_revision'],
         inventory_identity=boot['inventory_identity'],
         # What was delivered, said as it was: a receipt for an unverified or
         # partial inventory says so (sa.skeptic 175, finding 7).
@@ -948,54 +1072,113 @@ def record_boot_delivery(root, packet):
     return record
 
 
-def ensure_boot_delivery(root, agent, generation=None, completed=True):
-    """Check exact target, then one bounded recovery; always a diagnostic result.
+#: The one command that builds a boot packet. Every delivery result that is not
+#: `delivered` carries it, filled in, so the agent reading the line can act on it.
+RERUN_COMMAND = 'python3 vault/tools/tropo-orient.py --boot --as {agent} --generation {generation} --packet --bounded'
 
-    `completed` is passed through to lifecycle_target.resolve unchanged. The
-    default keeps its meaning of a complete boot; only a caller that runs inside
-    the boot it reports on (the closing boot-read report, before Agent Active is
-    written) passes False (task f015f15fbdd4).
+#: The fields of a delivery record that must match the world for `delivered`, in the
+#: order a `stale` result names them. Source paths follow, from the record's own keys.
+_MATCHED_FIELDS = ('inventory_identity', 'authority_revision')
+
+#: What a `stale` line says when only the agent's own work or its sources moved.
+ORDINARY_STALE = ("information, not a failure: this agent's work or its sources changed after the packet "
+                  "was built, which is ordinary once it claims work during its boot; the boot already read "
+                  "its packet, so rerun only for a current view")
+
+
+def ensure_boot_delivery(root, agent, generation=None, completed=True):
+    """The delivery record's state, read and compared; it never builds a packet.
+
+    C4 f01591b39b87 AC1. This used to take "one bounded recovery" on any mismatch:
+    it ran the UNBOUNDED `tropo-orient.py --boot --packet` under a 30 s cap, which on
+    this Studio took 42 s and 26 MB (f015664dc168), so the report read "unavailable:
+    timed out" for live generations, and it handed back a payload no reader used
+    (review 202 confirmed boot_reads was the only production caller). Now there is no
+    packet assembly and no orient subprocess here, and `recovery_attempted` is always
+    False. The result is one of:
+
+    - `delivered`: the record matches this Studio root, agent and generation, and its
+      inventory identity, authority revision and every source digest match the world;
+    - `stale`: the record exists and `moved` names each field that differs: `root`
+      (a record written for another Studio root), `inventory_identity`,
+      `authority_revision`, and each source path, from the record's own keys.
+      `stale (inventory_identity)` is the ordinary Group 5 line once an agent claims
+      work during its boot: information, never a failure, and when only the agent's work
+      or its sources moved the result carries a `note` saying exactly that;
+    - `absent`: there is no record for this target;
+    - `unavailable`, with its reason: the target cannot be resolved, the record cannot
+      be read, or the inventory capture could not run. A held index lock is its own
+      named cause (`cause: index-lock-held`), with the lock and its holder in the
+      reason; it is never read as absent or stale.
+
+    Every result but `delivered` carries `rerun`: the command that builds the packet.
+    `completed` is passed through to lifecycle_target.resolve unchanged. The default
+    keeps its meaning of a complete boot; only a caller that runs inside the boot it
+    reports on (the closing boot-read report, before Agent Active is written) passes
+    False (task f015f15fbdd4).
     """
-    import subprocess
     root = Path(root).resolve()
-    attempted = False
+
+    def result(status, **fields):
+        out = dict(status=status, **fields)
+        if status != 'delivered':
+            out['rerun'] = RERUN_COMMAND.format(agent=agent, generation=generation or '<generation>')
+        out.update(recovery_attempted=False, observed_reads=False, use=None)
+        return out
+
     try:
         identity = lifecycle_target.resolve(root, agent, generation, completed=completed,
                                             use_binding=not bool(generation))
         generation = identity['gen']
-        path = _delivery_path(root, agent, generation)
-        try:
-            if path.is_file():
-                record = json.loads(path.read_text())
-                if record.get('root') == str(root) and record.get('agent') == agent and record.get('generation') == generation:
-                    revisions = record.get('source_revisions')
-                    projection = vp.ViewerProjection.from_repo_root(root)
-                    authority = str(projection._resolver.revision) if projection._resolver else None
-                    inventory = capture_inventory(root, agent, principal_for(root, agent), projection=projection)
-                    inventory_identity = _hash(_json({k:inventory.get(k) for k in ('scope','roots','declared_uids','principal','authority_revision','sources')}).encode())
-                    if revisions and inventory_identity == record.get('inventory_identity') and authority == record.get('authority_revision') and all(
-                            _hash(Path(p).read_bytes()) == digest for p, digest in revisions.items()):
-                        return dict(status='delivered', request_id=record['request_id'], recovery_attempted=False,
-                                    observed_reads=False, use=None)
-        except (OSError, ValueError, KeyError, TypeError):
-            pass  # Unverifiable receipt: take the same bounded recovery door.
-        command = [sys.executable, '-B', str(Path(__file__).resolve().parents[1]/'tropo-orient.py'),
-                   '--root', str(root), '--boot', '--as', agent, '--generation', generation, '--packet']
-        attempted = True
-        result = subprocess.run(command, capture_output=True, text=True, timeout=30)
-        if result.returncode != 0:
-            # NOT 'bounded': the command above is the UNBOUNDED --packet form, and
-            # this message claimed otherwise for as long as it has existed — a
-            # reader debugging it was told the bounded path failed when the bounded
-            # path was never invoked (f015664dc168, filed by talos-t88).
-            # The message is what was wrong, not the command: talos-t88 MEASURED
-            # --bounded at 46s against --packet's 42s. It bounds output, not
-            # computation, so switching the command would have made this slower
-            # while appearing to cure the timeout. Fixed by talos-t89 2026-09-23.
-            raise ValueError('orient boot-packet recovery failed (unbounded --packet form): '
-                             + (result.stderr or result.stdout)[-1200:])
-        payload = json.loads(result.stdout)
-        return dict(status='recovered', recovery_attempted=True, observed_reads=False, use=None,
-                    packet=payload, request_id=payload['observations']['request_id'])
     except Exception as error:
-        return dict(status='unavailable', reason=str(error), recovery_attempted=attempted, observed_reads=False, use=None)
+        return result('unavailable', reason=str(error))
+    path = _delivery_path(root, agent, generation)
+    shown = path.relative_to(root).as_posix()
+    if not path.is_file():
+        return result('absent', reason=f'no delivery record at {shown}')
+    try:
+        record = json.loads(path.read_text())
+        if not isinstance(record, dict):
+            raise ValueError('the record is not a JSON object')
+    except (OSError, ValueError) as error:
+        return result('unavailable', reason=f'the delivery record {shown} cannot be read: {error}')
+    request_id = record.get('request_id')
+    # A record for another Studio root names paths in that root: nothing below compares.
+    if record.get('root') != str(root):
+        return result('stale', moved=['root'], request_id=request_id)
+    moved = [key for key, want in (('agent', agent), ('generation', generation)) if record.get(key) != want]
+    revisions = record.get('source_revisions')
+    if not isinstance(revisions, dict) or not revisions:
+        return result('unavailable', request_id=request_id,
+                      reason=f'the delivery record {shown} names no source revisions, so it cannot be compared')
+    try:
+        projection = vp.ViewerProjection.from_repo_root(root)
+        authority = projection.authority_revision()
+        inventory = capture_inventory(root, agent, principal_for(root, agent), projection=projection)
+    except index_surfaces.IndexLockTimeout:
+        # Its own named cause, with the lock and its holder, in words that are not a timeout
+        # of the delivery (AC1: the line never reads a timeout; sa.skeptic 219, note 5).
+        return result('unavailable', request_id=request_id, cause='index-lock-held',
+                      reason=f'the index lock {index_surfaces.INDEX_LOCK_RELATIVE_PATH.as_posix()} is held '
+                             f'by {_lock_holder(root)}, so the inventory could not be captured to compare')
+    except Exception as error:
+        return result('unavailable', request_id=request_id,
+                      reason=f'the inventory capture could not run: {type(error).__name__}: {error}')
+    current = dict(inventory_identity=_hash(_json({k: inventory.get(k) for k in (
+                       'scope', 'roots', 'declared_uids', 'principal', 'authority_revision', 'sources')}).encode()),
+                   authority_revision=authority)
+    moved += [key for key in _MATCHED_FIELDS if current[key] != record.get(key)]
+    for source_path, digest in sorted(revisions.items()):
+        try:
+            unchanged = _hash(Path(source_path).read_bytes()) == digest
+        except OSError:
+            unchanged = False  # a source that is gone has moved
+        if not unchanged:
+            moved.append(source_path)
+    if moved:
+        if not set(moved) & {'agent', 'generation', 'authority_revision'}:
+            # Only this agent's work or its sources moved: ordinary once it claims work during
+            # its boot, so the line says it is information (contract item 1; sa.skeptic 219, 4).
+            return result('stale', moved=moved, request_id=request_id, note=ORDINARY_STALE)
+        return result('stale', moved=moved, request_id=request_id)
+    return result('delivered', request_id=request_id)

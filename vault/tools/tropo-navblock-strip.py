@@ -22,10 +22,10 @@ input:
       description: "SUPERSEDED spawn-per-file filter entry point (stdin -> stdout). No longer registered: it cost ~53ms of interpreter startup PER FILE, ~3.1 min per git add/status after a rebuild. Kept as the byte-level strip primitive and for --migrate. The wired driver is --process."
     install:
       type: boolean
-      description: "Bootstrap: register this script as filter.navblockstrip.process in the LOCAL repo's git config, and remove any superseded .clean wiring. .git/config is never committed, so every fresh clone/studio must re-run this once — same class of gap as the D2 merge driver (vault/tools/federation/README.md)."
+      description: "Bootstrap: register this script as filter.navblockstrip.process in the LOCAL repo's git config, and remove any superseded .clean wiring. .git/config is never committed, so every fresh clone/studio must re-run this once — same class of gap as the D2 merge driver (vault/tools/federation/README.md). In a LINKED WORKTREE (git worktree add) there is no config of its own: the write lands in the main checkout's .git/config and every checkout reads it, so the worktree's own copy is never registered (it would dangle when the worktree is removed); the main checkout's copy is, or nothing is written when it already is (f0153556a395)."
     verify-install:
       type: boolean
-      description: "Diagnostic: confirm BOTH .gitattributes declares the filter over vault/files/*.md AND the local git config has the clean command wired. Exit 0 if fully wired, 1 otherwise. No-argument default."
+      description: "Diagnostic: confirm BOTH .gitattributes declares the filter over vault/files/*.md AND the local git config has the process command wired, to a script that exists. Exit 0 if fully wired, 1 otherwise; a registered script inside a linked worktree is a WARN. No-argument default."
     check:
       type: array
       items:
@@ -47,7 +47,7 @@ output:
 destructive: false
 audit_required: false
 writes_scope:
-- .git/config (local only, via --install; git config is never a tracked/committed file)
+- .git/config (local only, via --install; git config is never a tracked/committed file; from a linked worktree this is the MAIN checkout's .git/config, shared by every worktree)
 governance_category: lifecycle
 description: 'Sentinel-bounded, idempotent, byte-safe strip of the machine-derived <!-- nav-block:start -->...<!-- nav-block:end --> region built for dev-spec 6ec30708, closing a signed I5 (dd16c90c, derived-never-syncs) violation: an index-derived, viewer-relative Navigation render was being committed inside governed vault/files/*.md bodies. Reuses (never reinvents) vault/tools/tropo-generate-relations-header.py''s strip_nav_block()/_NAV_BLOCK_RE — the same sentinel-strip the renderer, the export tool, and the FTS indexer already use. Serves two callers: the git clean filter (Option A, live now) and the deferred Option-B/Phase-F migration (a direct body rewrite, not used by this build).'
 domain_tags:
@@ -358,15 +358,114 @@ def cmd_process(stdin=None, stdout=None) -> int:
         stdout.flush()
 
 
-def cmd_install(vault_root: Path) -> int:
-    r = subprocess.run(
-        ['git', 'config', f'filter.{FILTER_NAME}.process', PROCESS_COMMAND_ABSOLUTE],
-        cwd=str(vault_root), capture_output=True, text=True,
-    )
+# ---------------------------------------------------------------------------
+# Where the registration lives, and what it runs (f0153556a395)
+#
+# A `git worktree add` checkout has no config of its own: `git config` run there
+# writes the MAIN checkout's .git/config, which every worktree reads. Run in a
+# worktree, the installer used to register that worktree's copy of this script
+# for everyone and print "LOCAL only". Removing the worktree then broke git for
+# every checkout: measured by talos-t94, `git add` on a filtered file dies with
+# "fatal: the remote end hung up unexpectedly" (rc 128) when the registered
+# script does not exist.
+# ---------------------------------------------------------------------------
+
+def _rev_parse_path(vault_root: Path, flag: str) -> Optional[Path]:
+    r = subprocess.run(['git', 'rev-parse', flag], cwd=str(vault_root),
+                       capture_output=True, text=True)
+    out = r.stdout.strip()
+    return (vault_root / out).resolve() if r.returncode == 0 and out else None
+
+
+def _is_linked_worktree(vault_root: Path) -> bool:
+    git_dir = _rev_parse_path(vault_root, '--git-dir')
+    common = _rev_parse_path(vault_root, '--git-common-dir')
+    return git_dir is not None and common is not None and git_dir != common
+
+
+def _worktrees(vault_root: Path) -> List[Path]:
+    """Every checkout of this repository, main first (`git worktree list` order).
+    Empty when git cannot say; a bare main repository is left out."""
+    r = subprocess.run(['git', 'worktree', 'list', '--porcelain'], cwd=str(vault_root),
+                       capture_output=True, text=True)
     if r.returncode != 0:
-        print(f'[FAIL] git config install failed: {r.stderr.strip()}', file=sys.stderr)
-        return 1
-    print(f'[OK] filter.{FILTER_NAME}.process = {PROCESS_COMMAND_ABSOLUTE}  (absolute: worktree-safe)')
+        return []
+    found = []
+    for block in r.stdout.strip().split('\n\n'):
+        lines = block.splitlines()
+        if lines and lines[0].startswith('worktree ') and 'bare' not in lines[1:]:
+            found.append(Path(lines[0][len('worktree '):]).resolve())
+    return found
+
+
+def _within(path: Path, root: Path) -> bool:
+    try:
+        path.resolve().relative_to(root.resolve())
+        return True
+    except ValueError:
+        return False
+
+
+def _configured_script(vault_root: Path, command: str) -> Optional[Path]:
+    """The tropo-navblock-strip.py a configured filter command runs, or None when the
+    command names none. A relative path is git's: it resolves in the checkout."""
+    try:
+        tokens = _shlex.split(command)
+    except ValueError:
+        return None
+    for token in tokens:
+        if token.endswith('tropo-navblock-strip.py'):
+            path = Path(token)
+            return path if path.is_absolute() else vault_root / path
+    return None
+
+
+def _config_file(vault_root: Path, key: str) -> str:
+    """The file git actually holds `key` in, from `git config --show-origin`."""
+    r = subprocess.run(['git', 'config', '--show-origin', '--get', key], cwd=str(vault_root),
+                       capture_output=True, text=True)
+    origin = r.stdout.split('\t', 1)[0] if r.returncode == 0 and '\t' in r.stdout else ''
+    if origin.startswith('file:'):
+        return str((vault_root / origin[len('file:'):]).resolve())
+    return origin or 'an unknown git config file'
+
+
+def cmd_install(vault_root: Path) -> int:
+    key = f'filter.{FILTER_NAME}.process'
+    command = PROCESS_COMMAND_ABSOLUTE
+    linked = _is_linked_worktree(vault_root)
+    write = True
+    if linked:
+        # Never register this worktree's copy: removing the worktree would break git for
+        # every checkout. The main checkout's own copy is the one registration that is
+        # safe, compared by EQUALITY: a worktree can live inside the main checkout's
+        # folder (.claude/worktrees/...), so "within the main checkout" proves nothing.
+        checkouts = _worktrees(vault_root)
+        main = checkouts[0] if checkouts else None
+        main_script = main / 'vault' / 'tools' / Path(__file__).name if main else None
+        current = _git_config_value(vault_root, key)
+        current_script = _configured_script(vault_root, current) if current else None
+        if (main_script is not None and main_script.is_file() and current_script is not None
+                and current_script.is_file() and current_script.resolve() == main_script.resolve()):
+            write = False
+            print(f'[OK] this is a linked worktree; git config is shared with the main checkout '
+                  f'{main}, whose filter is already installed: {current}. Nothing written.')
+        else:
+            if main_script is None or not main_script.is_file():
+                print(f'[FAIL] this is a linked worktree and no main checkout copy of '
+                      f'{Path(__file__).name} was found (main: {main}). Registering this '
+                      f"worktree's own copy would break git for every checkout of this repository "
+                      f'once the worktree is removed. Run --install from the main checkout.',
+                      file=sys.stderr)
+                return 1
+            command = f"python3 {_shlex.quote(str(main_script.resolve()))} --process"
+    if write:
+        r = subprocess.run(['git', 'config', key, command], cwd=str(vault_root),
+                           capture_output=True, text=True)
+        if r.returncode != 0:
+            print(f'[FAIL] git config install failed: {r.stderr.strip()}', file=sys.stderr)
+            return 1
+        print(f'[OK] {key} = {command}  (absolute: worktree-safe)')
     # Retire the slow wiring in the same gesture. git prefers `process` when
     # both are present, so a leftover `.clean` would not change behaviour --
     # but it would sit in every existing clone looking correct, and the next
@@ -376,11 +475,11 @@ def cmd_install(vault_root: Path) -> int:
         ['git', 'config', '--unset-all', f'filter.{FILTER_NAME}.clean'],
         cwd=str(vault_root), capture_output=True, text=True,
     )
-    print(
-        f'[OK] filter.{FILTER_NAME}.process installed in {vault_root}/.git/config '
-        f'(LOCAL only; .git/config is never committed — re-run this on every fresh '
-        f'clone/studio).'
-    )
+    if write:
+        shared = (' — the MAIN checkout\'s config, shared by every worktree of this repository'
+                  if linked else '')
+        print(f'[OK] {key} installed in {_config_file(vault_root, key)}{shared}. '
+              f'.git/config is never committed: re-run this on every fresh clone/studio.')
     if removed.returncode == 0:
         print(
             f'[OK] removed the superseded filter.{FILTER_NAME}.clean wiring '
@@ -456,12 +555,44 @@ def verify_install(vault_root: Path) -> Tuple[bool, List[str]]:
             f"`python3 vault/tools/tropo-navblock-strip.py --install`, which installs the "
             f"long-running process protocol and removes this line (6ec30708 line 113)."
         )
-    return (ga_ok and process_ok and not stale_clean), findings
+    # A registration is only wired if what it runs exists (f0153556a395). Set-but-dangling
+    # read as wired here, while every git add, checkout or status that filters
+    # vault/files/*.md died with "the remote end hung up unexpectedly" (measured).
+    dangling = False
+    if process_ok:
+        command = _git_config_value(vault_root, f'filter.{FILTER_NAME}.process')
+        script = _configured_script(vault_root, command)
+        if script is None:
+            findings.append(
+                f"[WARN] git config filter.{FILTER_NAME}.process runs `{command}`, which names no "
+                f"tropo-navblock-strip.py; whether it exists was not checked."
+            )
+        elif not script.is_file():
+            dangling = True
+            findings.append(
+                f"[FAIL] git config filter.{FILTER_NAME}.process runs {script}, which does not "
+                f"exist: every git add, checkout or status that filters vault/files/*.md dies "
+                f"with 'the remote end hung up unexpectedly'. Re-run `python3 "
+                f"vault/tools/tropo-navblock-strip.py --install` from the main checkout."
+            )
+        else:
+            for linked in _worktrees(vault_root)[1:]:
+                if _within(script, linked):
+                    findings.append(
+                        f"[WARN] git config filter.{FILTER_NAME}.process runs a copy inside the "
+                        f"linked worktree {linked}: removing that worktree will break git for "
+                        f"every checkout of this repository. Re-run `python3 "
+                        f"vault/tools/tropo-navblock-strip.py --install` from the main checkout."
+                    )
+                    break
+    return (ga_ok and process_ok and not stale_clean and not dangling), findings
 
 
 def cmd_verify_install(vault_root: Path) -> int:
     ok, findings = verify_install(vault_root)
     if ok:
+        for f in findings:                       # warnings only: the verdict still passes
+            print(f, file=sys.stderr)
         print(f'[PASS] nav-block clean filter fully wired ({vault_root}).')
         return 0
     for f in findings:

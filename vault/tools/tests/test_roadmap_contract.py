@@ -358,7 +358,9 @@ class ReleasePlanMint(unittest.TestCase):
 class PlanningLabelDeclarations(unittest.TestCase):
     def test_labels_are_optional_and_existing_companion_bytes_are_unchanged(self):
         import hashlib
-        for type_name, version in (("task", "4.9"), ("design-brief", "3.7"),
+        # task moved to 4.10 at spec B f0153c38450b (the close fields); the
+        # label this test is about is unchanged.
+        for type_name, version in (("task", "4.10"), ("design-brief", "3.7"),
                                    ("design-spec", "2.2")):
             with self.subTest(type_name=type_name):
                 capsule = ROOT / "vault/capsules" / f"tropo-{type_name}.capsule.md"

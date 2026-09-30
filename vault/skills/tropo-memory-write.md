@@ -15,8 +15,8 @@ status: active
 owner: talos
 created: 2026-07-03
 created_by: talos-t24
-modified: 2026-09-09
-modified_by: metis-g128
+modified: 2026-09-28
+modified_by: talos-t97
 governed_by: a5b3c891
 capsule_version: '1.5'
 extraction_scope: ship
@@ -106,6 +106,8 @@ Use this whenever you want to pin a memory. One call routes to the right Tropo t
    - <YYYY-MM-DD> · [<uid>](entries/<uid>.md) · <subtype> · "<the rule, in one line>"
    ```
 
+   **A pin is born as one line of at most 280 characters:** the rule, stated as an instruction, with at most one clause of why. The story, the quotes and the evidence live in the entry file the pin links to (the fold rule's concision rule 1, `f01543be8238` §3; C7 `f0151ea6799c`). A pin that needs a second line is two lessons or a story. Split it, or move the story into the entry.
+
    The date is not decoration. A companion's own surface tells it to "append a short **dated** line", and a successor reading an undated list cannot tell last night's learning from one a year old without opening every entry file — which is the digging this step exists to remove. Measured 2026-09-08: an undated line sent a day-2 reader into the entry file to answer "when", and it reported the memory as not-carried on those grounds.
 
    **The surface depends on the scope you chose in step 1:**
@@ -120,7 +122,7 @@ Use this whenever you want to pin a memory. One call routes to the right Tropo t
 
    **Why this step exists.** The canonical playbook sets the boot read to the curated surface and, two lines later, sends your pins to `entries/<uid>.md`. Following only the second instruction writes a perfect memory nothing ever reads. Measured on a real box 2026-09-08: a companion recorded a day-1 learning exactly as instructed, and the day-2 boot of that same agent — following the box's own steps — saw nothing. Storage is not memory until something reads it back.
 
-   Executives: this is a Top-of-Mind slot and the tier is bounded (5–15); if it is full, that is a curation decision, not a reason to skip the line.
+   Executives: this is a Top-of-Mind slot and the tier is bounded (the validator warns past 12 pins and fails past 15); if it is full, that is a curation decision, not a reason to skip the line.
 
 6. **Register in the vault index.** Run `python3 vault/tools/tropo-rebuild-index.py --apply` (or the full `python3 vault/tools/tropo-rebuild-vault.py --apply` for a comprehensive refresh). The rebuild automatically scans `.tropo-studio/memory/entries/` (studio scope) and `agents/*/.tropo-capsule/memory/entries/` (agent scope) since v1.79 — no manual index entry required.
 

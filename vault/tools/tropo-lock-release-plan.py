@@ -66,7 +66,7 @@ VAULT_FILES = VAULT_ROOT / "vault" / "files"
 PIPELINE_RUNS = VAULT_ROOT / "vault" / "pipeline-runs"
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from lib import fan_in, ignition, lock_transaction as lt  # noqa: E402
+from lib import fan_in, governed_path, ignition, lock_transaction as lt  # noqa: E402
 # AC13 §382: the lock's graph-traceability probe asks the SAME question the
 # runtime's `graph: work-chain/1 activation` criterion asks, through the same
 # evaluator. Two spellings of "can this member's primary intent be resolved?"
@@ -146,11 +146,9 @@ def _resolve_path(uid: str, files_dir: Path) -> Optional[Path]:
     if bare.is_file():
         return bare
     for cand in sorted(files_dir.glob(f"*-{uid}.md")):
-        try:
-            head = cand.read_text(encoding="utf-8", errors="replace")[:65536]
-        except OSError:
-            continue
-        if re.search(rf"^uid:\s*['\"]?{re.escape(uid)}['\"]?\s*$", head, flags=re.MULTILINE):
+        # Through the one identity reader (f0151743324e): closed frontmatter
+        # decides, read to its fence; FrontmatterTooLong is named, never None.
+        if governed_path._frontmatter_uid(cand) == uid:
             return cand
     return None
 
@@ -160,11 +158,15 @@ def read_entry(uid: str, files_dir: Path = VAULT_FILES) -> Optional[dict]:
     if path is None or not path.is_file():
         return None
     raw = path.read_text(encoding="utf-8")
-    parts = raw.split("---", 2)
-    if len(parts) < 3:
+    # The ONE fence rule (governed_path.split_frontmatter, f0159e057c18). `raw.split("---", 2)` cut a
+    # record at a `---` quoted inside a YAML scalar (C7 f0151ea6799c, line 60), before its
+    # acceptance_evidence, and `lock --check` then reported that key empty. A block still open at the
+    # ceiling raises FrontmatterTooLong here as it does in the resolver: named, never None.
+    split = governed_path.split_frontmatter(raw)
+    if split is None:
         return None
     try:
-        fm = _yaml_load(parts[1]) or {}
+        fm = _yaml_load(split.body) or {}
     except Exception:
         return None
     if not isinstance(fm, dict):
@@ -524,10 +526,10 @@ def _patch_plan_frontmatter(raw: str, fields: dict) -> str:
     A full YAML re-serialization would reformat a live hand-authored plan's
     quoting and ordering, producing a diff where almost nothing changed.
     """
-    parts = raw.split("---", 2)
-    if len(parts) < 3:
+    split = governed_path.split_frontmatter(raw)   # the one fence rule; a `---` inside a scalar is not a fence
+    if split is None:
         raise LockRefused("release-plan has no parseable frontmatter block")
-    body_lines = parts[1].strip("\n").split("\n")
+    body_lines = split.body.strip("\n").split("\n")
 
     managed = set(fields) | {"status", "locked_by", "locked_at"}
 
@@ -574,7 +576,7 @@ def _patch_plan_frontmatter(raw: str, fields: dict) -> str:
 
     rendered = "\n".join(out)
     _refuse_duplicate_keys(rendered)
-    return "---\n" + rendered + "\n---" + parts[2]
+    return "---\n" + rendered + "\n---" + split.rest
 
 
 def _patch_plan_ship_gates(raw: str, summary_lines: list) -> str:
@@ -1514,9 +1516,9 @@ def _assert_run_binding_verifies(run_uid: str, run_text: str) -> None:
     `release_capsule_contract.check_run_policy_binding`, so the lock refuses a
     run whose policy binding would not verify rather than committing one.
     """
-    parts = run_text.split("---", 2)
     try:
-        fm = _yaml_load(parts[1]) if len(parts) >= 3 else None
+        split = governed_path.split_frontmatter(run_text)   # the one fence rule (f0159e057c18)
+        fm = _yaml_load(split.body) if split is not None else None
     except Exception as exc:  # noqa: BLE001 — a run we cannot parse is a refusal
         raise LockRefused(
             f"the rendered pipeline-run {run_uid} frontmatter does not parse "
@@ -1548,9 +1550,9 @@ def _assert_entry_projection_verifies(entry_uid: str, entry_text: str,
     Nothing has been written yet, so this refusal costs nothing.
     """
     def _frontmatter(text: str, uid: str, what: str) -> dict:
-        parts = text.split("---", 2)
         try:
-            fm = _yaml_load(parts[1]) if len(parts) >= 3 else None
+            split = governed_path.split_frontmatter(text)   # the one fence rule (f0159e057c18)
+            fm = _yaml_load(split.body) if split is not None else None
         except Exception as exc:  # noqa: BLE001 — unparseable is a refusal
             raise LockRefused(
                 f"the rendered {what} {uid} frontmatter does not parse "

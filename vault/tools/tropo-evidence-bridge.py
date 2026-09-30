@@ -77,6 +77,7 @@ import re
 import subprocess
 import sys
 
+from lib import criterion_controls
 from lib.governed_path import is_governed_uid_shape, new_uid_is_valid_shape
 
 TOOLS = os.path.dirname(os.path.abspath(__file__))
@@ -118,18 +119,36 @@ def plan_members(plan_uid: str) -> list[str]:
     return uids
 
 
+def _read_record(uid: str) -> dict:
+    """A paired record from the live vault, for lib.criterion_controls."""
+    path = _entry(uid)
+    if not path:
+        raise LookupError("no record in this vault")
+    return _frontmatter(path)
+
+
 def criteria(spec_uid: str) -> list[dict]:
+    """Each criterion, and whether a control decides it.
+
+    Controls resolve through lib.criterion_controls, the resolver tropo-verify uses
+    too (f0155a6cf829): the criterion's own `verify.control`, else every paired
+    test-spec control naming it. Reading `verify.control` alone made every C6
+    criterion read uncontrolled while its test-spec declares six controls."""
     path = _entry(spec_uid)
     if not path:
         raise SystemExit(f"evidence-bridge: no record for {spec_uid}")
+    fm = _frontmatter(path)
     out = []
-    for c in (_frontmatter(path).get("acceptance_criteria") or []):
+    for c in (fm.get("acceptance_criteria") or []):
         if not isinstance(c, dict) or "id" not in c:
             continue
         v = c.get("verify") or {}
+        found = criterion_controls.resolve(c, fm, spec_uid, _read_record)
         out.append({"id": str(c["id"]),
                     "method": str(v.get("method") or "automated").strip().lower(),
-                    "controlled": bool(v.get("control"))})
+                    "controlled": bool(found.controls),
+                    "control_source": found.describe(),
+                    "unresolved": list(found.unresolved)})
     return out
 
 
@@ -173,6 +192,11 @@ def judge(crits: list[dict], by_criterion: dict, cited: dict) -> dict:
             else:
                 rows.append((ac, c["method"], "recorded (not machine-verified)", ptr, ""))
             continue
+        if c.get("unresolved"):
+            # Named, never read as "no controls anywhere" (f0155a6cf829): a declared
+            # source nobody could read is missing evidence, not an absent claim.
+            blockers.append(f"{ac}: declared control source(s) could not be read: "
+                            f"{'; '.join(c['unresolved'])}")
         if not r:
             rows.append((ac, "automated", "NO RECEIPT", "", ""))
             blockers.append(f"{ac}: no receipt")
@@ -338,6 +362,12 @@ def self_test() -> int:
         ("no controls anywhere (vacuous)", [C("AC1")], {"AC1": rec()}, {}, "fail"),
         ("central claim only unverified", [C("AC1", True)], {"AC1": rec(verdict="unverified")}, {}, "fail"),
         ("a partial elsewhere", [C("AC1", True), C("AC2")], {"AC1": rec(), "AC2": rec(verdict="partial")}, {}, "fail"),
+        # f015f5a2b4bf (Metis 878): an unmeasured run is not "command passed, no control".
+        ("an unmeasured elsewhere", [C("AC1", True), C("AC2")], {"AC1": rec(), "AC2": rec(verdict="unmeasured")}, {}, "fail"),
+        # f0155a6cf829: an unreadable declared control source blocks, even beside a
+        # controlled pass (so the no-controls guard cannot be what refuses it).
+        ("an unreadable control source elsewhere", [C("AC1", True), dict(C("AC2"), unresolved=["f015deadbeef: absent"])],
+         {"AC1": rec(), "AC2": rec(verdict="unverified")}, {}, "fail"),
         ("a fail elsewhere", [C("AC1", True), C("AC2")], {"AC1": rec(), "AC2": rec(verdict="fail")}, {}, "fail"),
         ("a missing receipt", [C("AC1", True), C("AC2")], {"AC1": rec()}, {}, "fail"),
         ("author-line verifier", [C("AC1", True)], {"AC1": rec(verifier_is_author_line=True)}, {}, "fail"),

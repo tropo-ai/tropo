@@ -12,7 +12,7 @@ spawnable_by:
   - all-executives
 transport: cli
 implementation_kind: python-script
-cli_command: "python3 vault/tools/tropo-compact-continue.py --agent <slug> [--generation GEN] [--activation-run PATH] [--json] [--studio PATH] [--attest|--bind-session]"
+cli_command: "python3 vault/tools/tropo-compact-continue.py --agent <slug> [--generation GEN] [--activation-run PATH] [--json] [--studio PATH] [--attest|--bind-session|--print-drained {history,overflow}]"
 script_path: vault/tools/tropo-compact-continue.py
 belt: true
 belt_invocation: "python3 vault/tools/tropo-compact-continue.py --agent <slug>"
@@ -159,6 +159,10 @@ TRIGGER_SURFACES: dict = {
     ".tropo/playbooks/agent-retire.playbook.md": "markdown",
     "vault/playbooks/99341618.md": "markdown",
     "vault/playbooks/e2c7d185.md": "markdown",
+    # The docs page a reader lands on after a compaction (dev-spec f015da656468 AC12): it
+    # quotes the line for people and ships in every box, so a reworded copy there is a
+    # validator failure like any other surface. Added 2026-09-29 by talos-t101.
+    "vault/files/my-ai-session-was-compacted-f015c99b27b1.md": "markdown",
 }
 
 # Wording that would route a compacted session into a new generation. A surface
@@ -415,52 +419,147 @@ def git_state(root: Path) -> dict:
     return state
 
 
-def recent_commits(root: Path, slug: str, generation: str, limit: int = RECENT_COMMIT_DEFAULT) -> list:
-    """Self-attributed commits, rendered as data.
+def commit_is_self(subject: str, slug: str, generation: str) -> bool:
+    """This generation's commit, by its subject alone (C3 AC5): the crew's form
+    `<slug> <GEN>:` (368 of the last 400 subjects on 2026-09-28) or the older
+    `<slug>-<gen>:`, compared case-insensitively. No trailer is read: every trailer in
+    the last 400 commits names a Claude model, and every author is Maz."""
+    head = subject.lower()
+    return any(head.startswith(form.lower()) for form in
+               (f"{slug} {generation}:", f"{slug}-{generation}:"))
 
-    Subjects are never interpolated into a shell. When no commit carries this
-    generation's prefix, repository-recent commits are shown labelled
-    ``ownership: unresolved`` rather than claimed.
+
+def read_commits(root: Path, slug: str, generation: str,
+                 limit: int = RECENT_COMMIT_DEFAULT) -> tuple:
+    """(commits, outcome). Commits carry their author as data; subjects are never
+    interpolated into a shell. When no commit is this generation's, repository-recent
+    commits are shown labelled ``ownership: unresolved`` rather than claimed.
+
+    outcome is `{"state": found|none|absent|failed, "why"}`, four distinct answers
+    where a failed `git log` used to return [] and read like an empty history:
+    none is a work tree on an unborn branch, absent a root that is not a work tree,
+    failed a log that exits nonzero in a work tree that has commits.
     """
-    prefix = f"{slug}-{generation.lower()}:"
     proc = run(
-        ["git", "log", "-n", str(limit * 20), "--no-merges", "--format=%H%x00%s"],
+        ["git", "log", "-n", str(limit * 20), "--no-merges", "--format=%H%x00%an%x00%s"],
         root,
     )
     if proc.returncode != 0:
-        return []
+        inside = run(["git", "rev-parse", "--is-inside-work-tree"], root)
+        if inside.returncode != 0 or inside.stdout.strip() != "true":
+            return [], {"state": "absent", "why": f"{root} is not a git work tree"}
+        head = run(["git", "symbolic-ref", "-q", "HEAD"], root)
+        if head.returncode == 0 and run(
+                ["git", "rev-parse", "-q", "--verify", head.stdout.strip()], root).returncode != 0:
+            return [], {"state": "none",
+                        "why": f"{head.stdout.strip()} has no commits yet (an unborn branch)"}
+        return [], {"state": "failed",
+                    "why": f"git log exited {proc.returncode}: "
+                           f"{(proc.stderr or proc.stdout).strip()[:300]}"}
     mine: list[dict] = []
     everything: list[dict] = []
     for line in proc.stdout.splitlines():
-        sha, _, subject = line.partition("\x00")
+        sha, _, rest = line.partition("\x00")
+        author, _, subject = rest.partition("\x00")
         if not sha:
             continue
-        entry = {"sha": sha[:8], "subject": subject, "ownership": "self"}
-        if subject.startswith(prefix):
+        entry = {"sha": sha[:8], "subject": subject, "author": author, "ownership": "self"}
+        if commit_is_self(subject, slug, generation):
             mine.append(entry)
             if len(mine) >= limit:
                 break
         elif len(everything) < limit:
             everything.append({**entry, "ownership": "unresolved"})
-    return mine if mine else everything
+    commits = mine if mine else everything
+    if not commits:
+        return [], {"state": "none", "why": "the log is empty"}
+    return commits, {"state": "found",
+                     "why": (f"{len(mine)} of this generation's own commits" if mine else
+                             f"none is {slug} {generation}'s; {len(everything)} recent commits "
+                             f"shown unresolved")}
+
+
+def recent_commits(root: Path, slug: str, generation: str, limit: int = RECENT_COMMIT_DEFAULT) -> list:
+    """The commits alone, for callers that keep a list (tropo-precompact-snapshot.py counts
+    a non-empty result as a resolved section); read_commits carries the outcome."""
+    return read_commits(root, slug, generation, limit)[0]
 
 
 # --------------------------------------------------------------------------- #
 # Event truth — fetch first, spool before later phases                          #
 # --------------------------------------------------------------------------- #
 
+_CHECK_EVENTS_MODULES: dict = {}
+
+
+def check_events_module(root: Path):
+    """The Studio's own tropo-check-events.py, loaded once per path for the names this tool
+    imports rather than copies (C3 items 3 and 4): MESSAGING_TYPES, _BODY_FIELDS and
+    _renderable_body. The Studio's copy, never this file's neighbour, so a recovery run in
+    another Studio reads that Studio's fields.
+
+    Any failure to load it, a SystemExit at import included, is raised as ImportError naming
+    the file, so each caller's degraded branch handles it: a copy that is missing, broken or
+    exits on import must cost a recovery one section, never the whole report (sa.skeptic 227,
+    finding 3)."""
+    path = _tool(root, "tropo-check-events.py")
+    key = str(path)
+    if key not in _CHECK_EVENTS_MODULES:
+        spec = importlib.util.spec_from_file_location(
+            f"check_events_for_recovery_{len(_CHECK_EVENTS_MODULES)}", path)
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = module
+        try:
+            spec.loader.exec_module(module)
+        except KeyboardInterrupt:
+            raise
+        except BaseException as exc:  # noqa: BLE001 - a SystemExit at import too
+            sys.modules.pop(spec.name, None)
+            raise ImportError(f"{path} could not be loaded: {type(exc).__name__}: {exc}") from exc
+        _CHECK_EVENTS_MODULES[key] = module
+    return _CHECK_EVENTS_MODULES[key]
+
+
+def event_text(root: Path, data) -> str:
+    """An event's text through check-events' shared body fields, IN FULL: that tool's own
+    renderer cuts at 120 characters, and a recovery must never cut a drained message."""
+    if isinstance(data, str):
+        return data
+    if not isinstance(data, dict):
+        return ""
+    try:
+        renderer = check_events_module(root)._renderable_body
+    except Exception as exc:  # noqa: BLE001 - a missing renderer must not lose a drained message
+        # The Studio's check-events is missing or will not load (sa.skeptic 227, finding 3).
+        # The event was drained, so it is still shown, whole, as its raw data, and says why.
+        return (f"(check-events' renderer unavailable: {type(exc).__name__}: {exc}; raw data "
+                f"follows) {json.dumps(data, sort_keys=True)}")
+    return renderer(data)
+
+
+def drained_entry(root: Path, event: dict) -> dict:
+    """What a recovery shows of one drained event: sender, time and full text."""
+    data = event.get("data") if isinstance(event.get("data"), dict) else {}
+    return {"id": event.get("id", ""), "type": event.get("type", ""),
+            "from": data.get("from") or event.get("source_uid") or event.get("source") or "?",
+            "time": event.get("time", ""), "reply_required": bool(data.get("reply_required")),
+            "text": event_text(root, event.get("data"))}
+
+
 def drain_events(root: Path, slug: str, *, local_only: bool) -> tuple[dict, dict]:
     """Run the shipped drain once and return (summary, raw packet).
 
-    Returned raw output is spooled by the caller BEFORE later phases run: a
-    parent crash after draining must not be able to hide a message that the
-    drain already marked seen.
+    The caller spools the raw new events BEFORE any step that can refuse (C3 AC3): a
+    parent crash or a refusal after draining must not be able to hide a message the
+    drain already marked seen. `drained_events` is every NEWLY drained event with its
+    sender, time and full text; an unanswered request seen before is a debt, never new.
     """
     tool = _tool(root, "tropo-check-events.py")
     summary: dict[str, Any] = {
         "state": "local-only" if local_only else "current",
         "drain_status": "ok",
         "new_events": 0,
+        "drained_events": [],
         "unanswered_reply_required": 0,
         "debts": [],
         "error": "",
@@ -481,7 +580,9 @@ def drain_events(root: Path, slug: str, *, local_only: bool) -> tuple[dict, dict
         summary["error"] = str(exc)[:200]
         return summary, {}
     unanswered = raw.get("unanswered_reply_required") or []
-    summary["new_events"] = len(raw.get("new_events") or [])
+    new_events = [e for e in raw.get("new_events") or [] if isinstance(e, dict)]
+    summary["drained_events"] = [drained_entry(root, e) for e in new_events]
+    summary["new_events"] = len(summary["drained_events"])
     summary["unanswered_reply_required"] = len(unanswered)
     for event in unanswered[:20]:
         data = event.get("data") or {}
@@ -493,6 +594,402 @@ def drain_events(root: Path, slug: str, *, local_only: bool) -> tuple[dict, dict
             }
         )
     return summary, raw
+
+
+# --------------------------------------------------------------------------- #
+# The drained-events spool (C3 AC3): one file per open continuation, appended by   #
+# every continue run, printed and cleared only by an attested --attest.          #
+# --------------------------------------------------------------------------- #
+
+SPOOL_NAME = "drained-events.jsonl"
+#: Where an attested attest's clear MOVES the lines its report named (history, overflow), one
+#: {"class", "event"} record per line, so the --print-drained command that report printed
+#: still prints them once the spool is cleared (sa.skeptic 231, ruling 1). Git-ignored with
+#: the spool: the ignore line is drained-events*.jsonl.
+WITHHELD_NAME = "drained-events.withheld.jsonl"
+
+
+def spool_path(root: Path, activation: dict) -> Path:
+    return root / activation["path"] / "continuation" / SPOOL_NAME
+
+
+#: The spool's own lock (sa.skeptic 231, ruling 2: design A with the graft the builder ruled in
+#: sa.skeptic 235). append_spool and clear_after_print's spool IO serialise on it, so no line
+#: appended here lands on a file the clear then replaces or unlinks. It is NOT recovery.lock:
+#: attest holds recovery.lock across emit_broadcast's tropo-emit-event subprocess, and a continue
+#: run holds it across its whole packet build, so an append waiting on that lock could wait
+#: seconds with what the drain consumed only in this process's memory. Every holder of
+#: spool.lock holds it across file IO only: never across a subprocess, an emit or the journal
+#: clear. Lock order: the clear takes recovery.lock, then spool.lock; the append takes
+#: spool.lock alone and waits on nothing while it holds it, so there is no cycle.
+SPOOL_LOCK_NAME = "spool.lock"
+#: How long a spool.lock taker waits before it goes on without the lock. Design B measured
+#: the spool's critical sections on a kept 2.9 MB fresh-clone flood spool (plans.json r2-sidecar
+#: and the race judges, sa.skeptic 235): read_spool 49 ms, the append 18 ms, the reclaim (design
+#: B's clear) 16 ms. 5 s is two orders of magnitude over the longest, so only a holder that
+#: is stopped (SIGSTOP, a debugger), never one that is working, runs it out. Past it the append
+#: still appends and says so, because it runs before any step that can refuse (C3 AC3) and so
+#: this lock must not refuse; the clear keeps the whole spool for the next attest and says so.
+#: A repeat at worst, never a lost line and never a hang.
+SPOOL_LOCK_WAIT = 5.0
+SPOOL_LOCK_POLL = 0.05
+
+
+def spool_lock_path(root: Path, activation: dict) -> Path:
+    return root / activation["path"] / "continuation" / SPOOL_LOCK_NAME
+
+
+def _flock_now(handle) -> bool:
+    """One try at the lock `handle` is open on, without blocking: False when another holder
+    has it. Through the lib's own guarded fcntl, the primitive file_lock takes."""
+    try:
+        targets.fcntl.flock(handle, targets.fcntl.LOCK_EX | targets.fcntl.LOCK_NB)
+    except BlockingIOError:
+        return False
+    return True
+
+
+def acquire_spool_lock(root: Path, activation: dict, *, wait: float) -> tuple:
+    """spool.lock: `(handle, "")` once held, else `(None, why)`. It polls for at most `wait`
+    seconds and never raises: a lock it cannot take costs the lock, never the caller's work.
+    flock is per open file, so it excludes a holder in this process as in another."""
+    path = spool_lock_path(root, activation)
+    if getattr(targets, "fcntl", None) is None:
+        return None, f"this host has no fcntl, so {path.name} cannot be taken"
+    handle = None
+    deadline = time.monotonic() + wait
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        handle = path.open("a+")
+        while not _flock_now(handle):
+            if time.monotonic() >= deadline:
+                handle.close()
+                return None, f"another run held {path.name} for more than {wait:g}s"
+            time.sleep(SPOOL_LOCK_POLL)
+    except OSError as exc:
+        if handle is not None:
+            handle.close()
+        return None, f"{path.name} could not be locked: {type(exc).__name__}: {exc}"
+    return handle, ""
+
+
+def release_spool_lock(handle) -> None:
+    if handle is not None:
+        try:
+            targets.fcntl.flock(handle, targets.fcntl.LOCK_UN)
+        finally:
+            handle.close()
+
+
+def append_spool(root: Path, activation: dict, raw: dict) -> tuple:
+    """Append each newly drained raw event, by id, never replacing what is there: a second
+    continue run before attest resumes the same continuation and keeps the first run's
+    events. Created if absent, even when this drain brought nothing.
+
+    Under spool.lock, which clear_after_print holds from its read of the spool to its replace
+    or unlink, so no line appended here is lost to a clear (sa.skeptic 231, ruling 2). The wait
+    is SPOOL_LOCK_WAIT and never refuses: past it the events are appended without the lock, and
+    the run says so. Returns `(path, unlocked)`: unlocked is "" when the lock was held, else why
+    it was not. The lock is let go before this returns."""
+    lock, unlocked = acquire_spool_lock(root, activation, wait=SPOOL_LOCK_WAIT)
+    try:
+        path = _append_spool(root, activation, raw)
+    finally:
+        release_spool_lock(lock)
+    return path, unlocked
+
+
+def _append_spool(root: Path, activation: dict, raw: dict) -> Path:
+    """The append itself, under append_spool's lock."""
+    path = spool_path(root, activation)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    seen = set()
+    if path.is_file():
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            try:
+                seen.add(json.loads(line).get("id"))
+            except (ValueError, AttributeError):
+                continue
+    fresh = [e for e in (raw or {}).get("new_events") or []
+             if isinstance(e, dict) and e.get("id") not in seen]
+    with path.open("a", encoding="utf-8") as handle:
+        for event in fresh:
+            handle.write(json.dumps(event, sort_keys=True) + "\n")
+    return path
+
+
+def read_spool(root: Path, activation: dict) -> dict:
+    """`{outcome: events|none|absent|malformed, events, path, why, bad_lines}`. Absent is the
+    shape of a continuation the old tool opened, which never wrote one. A line that does not
+    parse is skipped and NAMED in `bad_lines`, and every event around it is still read: one
+    torn line must not hide the events after it, and the line stays in the spool, since
+    clear_after_print removes only what an attest printed (sa.skeptic 227, finding 2).
+    Malformed is a spool with no readable event and at least one bad line, or one that cannot
+    be read at all."""
+    path = spool_path(root, activation)
+    rel = path.relative_to(root).as_posix()
+    result = {"outcome": "absent", "events": [], "path": rel, "why": "", "bad_lines": []}
+    if not path.exists():
+        result["why"] = (f"no spool at {rel}: a continuation the old tool opened never wrote "
+                         f"one, so what its drain consumed is not on disk")
+        return result
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError as exc:
+        result.update(outcome="malformed", why=f"{rel} could not be read: {type(exc).__name__}: {exc}")
+        return result
+    events = []
+    for number, line in enumerate(lines, 1):
+        if not line.strip():
+            continue
+        try:
+            event = json.loads(line)
+        except ValueError as exc:
+            result["bad_lines"].append(f"{rel}:{number} does not parse ({exc})")
+            continue
+        if isinstance(event, dict):
+            events.append(event)
+        else:
+            result["bad_lines"].append(f"{rel}:{number} is not an event object")
+    result["events"] = [drained_entry(root, e) for e in events]
+    if events:
+        result["outcome"] = "events"
+    elif result["bad_lines"]:
+        result.update(outcome="malformed", why="; ".join(result["bad_lines"]))
+    else:
+        result.update(outcome="none",
+                      why=f"{rel} holds no events: the continue drain brought nothing new")
+    return result
+
+
+def delete_spool(root: Path, activation: dict) -> None:
+    spool_path(root, activation).unlink(missing_ok=True)
+
+
+def withheld_path(root: Path, activation: dict) -> Path:
+    return root / activation["path"] / "continuation" / WITHHELD_NAME
+
+
+def read_withheld(root: Path, activation: dict, name: str) -> dict:
+    """`{path, exists, events, bad_lines}`: the events of class `name` that attested attests
+    moved out of the spool, each shown as the spool's are. A line that does not parse is named
+    in `bad_lines`, never hidden. A pure read."""
+    path = withheld_path(root, activation)
+    rel = path.relative_to(root).as_posix()
+    result = {"path": rel, "exists": path.is_file(), "events": [], "bad_lines": []}
+    if not result["exists"]:
+        return result
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError as exc:
+        result["bad_lines"].append(f"{rel} could not be read: {type(exc).__name__}: {exc}")
+        return result
+    for number, line in enumerate(lines, 1):
+        if not line.strip():
+            continue
+        try:
+            record = json.loads(line)
+        except ValueError as exc:   # worded apart from read_spool's line on purpose
+            result["bad_lines"].append(f"{rel}:{number} is not JSON ({exc})")
+            continue
+        if not isinstance(record, dict) or not isinstance(record.get("event"), dict):
+            result["bad_lines"].append(f"{rel}:{number} is not a moved event")
+        elif record.get("class") == name:
+            result["events"].append(drained_entry(root, record["event"]))
+    return result
+
+
+# --------------------------------------------------------------------------- #
+# The print rule (C3 AC3, bounded amendment of 2026-09-28, argus-a204 on Mike's word). #
+# --------------------------------------------------------------------------- #
+
+#: The most drained events of this generation a recovery prints in full. One named constant.
+DRAINED_PRINT_CAP = 100
+
+#: The two classes a recovery names instead of printing; never merged. Read through
+#: withheld_why, which fills in the cap in force when the report is built.
+WITHHELD_WHY = {
+    "history": ("dated before this generation's born_at: drain receipts are per clone and "
+                "git-ignored, so the first drain in a fresh clone, a new worktree or a "
+                "re-provisioned VM delivers every event ever addressed to the agent"),
+    "overflow": "this generation's events beyond the newest {cap}",
+}
+
+
+def withheld_why(name: str) -> str:
+    """Why a class is named and not printed. The overflow sentence names DRAINED_PRINT_CAP as it
+    is when the report is built, never as it was at import: an f-string here said "beyond the
+    newest 100" beside a cap of 2 (sa.skeptic 231, overflow-why-text-baked-at-import)."""
+    return WITHHELD_WHY[name].format(cap=DRAINED_PRINT_CAP)
+
+
+def event_stamp(event: dict):
+    """A drained event's time as a UTC datetime, or None when it does not read. A withheld
+    class is ordered and dated by this, never by the raw string: an offset stamp beside a Z
+    stamp, or a fractional second beside a whole one, sorts wrong as text, and a time that does
+    not read is no time at all (sa.skeptic 231, history-order-raw-string-sort)."""
+    return parse_stamp(event.get("time"))[0]
+
+
+def drained_command(slug: str, generation: str, activation: dict) -> str:
+    """The command that prints a withheld class of this continuation's spool, whole."""
+    return (f"python3 vault/tools/tropo-compact-continue.py --agent {slug} --generation "
+            f"{generation} --activation-run {activation['path']} --print-drained")
+
+
+def bound_drained(entries: list, born: dict, spool_rel: str, command: str) -> dict:
+    """What every exit path prints of the drained events: the continue run, attest, both
+    refusal shapes and the escaping error (C3 AC3, bounded amendment of 2026-09-28).
+
+    Printed in full: events dated at or after this generation's born_at (born_row), newest
+    first, up to DRAINED_PRINT_CAP. Named, never printed: events dated before born_at
+    (history) and this generation's events over the cap (overflow), each one line with its
+    count, oldest and newest time, the spool path and the command that prints it. An event
+    whose time does not read is never history and never the first over the cap: it cannot be
+    shown to be older than any other, so the cap withholds the oldest dated events before it,
+    and it is printed after the dated ones. When
+    born_at is unknown every event is eligible, and the result says so. A clone with no drain
+    receipts delivered 2,592 events to talos and 4,079 to argus on 2026-09-28; printed whole
+    they were 2.1 MB of report after a compaction.
+
+    `{printed, withheld, born_known, born, accounted}`: `accounted` is every id the report
+    accounts for, printed or named, which an attested attest clears from the spool."""
+    born_at = born.get("born_at") if born.get("known") else None
+    history, dated, undated = [], [], []
+    for index, entry in enumerate(entries):
+        stamp, _date_only = parse_stamp(entry.get("time"))
+        if stamp is None:
+            undated.append(entry)
+        elif born_at is not None and stamp < born_at:
+            history.append(entry)
+        else:
+            dated.append((stamp, index, entry))
+    dated.sort(key=lambda item: (item[0], item[1]), reverse=True)   # newest first
+    eligible = [entry for _stamp, _index, entry in dated] + undated
+    # The cap withholds the oldest DATED events first: an undated event keeps its slot, printed
+    # after the dated ones (sa.skeptic 231, undated-first-withheld-and-named-by-garbage).
+    timed, untimed = eligible[:len(dated)], eligible[len(dated):]
+    room = max(DRAINED_PRINT_CAP - len(untimed), 0)
+    printed = timed[:room] + untimed[:DRAINED_PRINT_CAP]
+    overflow = timed[room:] + untimed[DRAINED_PRINT_CAP:]
+    withheld = []
+    for name, events in (("history", history), ("overflow", overflow)):
+        if not events:
+            continue
+        # Oldest and newest by the parsed stamp; a time that does not read names nothing.
+        stamped = sorted((e for e in events if event_stamp(e) is not None), key=event_stamp)
+        withheld.append({"class": name, "count": len(events),
+                         "oldest": stamped[0].get("time") if stamped else None,
+                         "newest": stamped[-1].get("time") if stamped else None,
+                         "spool": spool_rel, "command": f"{command} {name}",
+                         "why": withheld_why(name)})
+    history.sort(key=event_stamp, reverse=True)
+    return {"printed": printed, "withheld": withheld, "born_known": born_at is not None,
+            "born_text": born.get("born_at_text") if born_at is not None else born.get("why"),
+            "accounted": [e.get("id") for e in entries if e.get("id")],
+            # For --print-drained and the attest's move; never copied into a packet or a refusal.
+            "members": {"history": history, "overflow": overflow}}
+
+
+def print_withheld(root: Path, slug: str, generation, activation_run, name: str,
+                   as_json: bool = False) -> int:
+    """`--print-drained history|overflow`: one class a report named, whole, newest first. A pure
+    read of this continuation's spool, by the same print rule, and of the withheld file: an
+    attested attest MOVES the lines its report named out of the spool into that file, so the
+    command the report printed still prints them after the clear (sa.skeptic 231, ruling 1).
+    With --json, one JSON document (ruling 6)."""
+    slug = slug.strip().lower()
+    identity = read_live_generation(root, slug, generation, activation_run)
+    generation = str(identity["gen"]).strip()
+    activation = identity["activation_run"]
+    spool = read_spool(root, activation)
+    members = []
+    if spool["outcome"] == "events":
+        bounded = bound_drained(spool["events"], born_row(root, slug, generation), spool["path"],
+                                drained_command(slug, generation, activation))
+        members = list(bounded["members"][name])
+    sources = [spool["path"]] if members else []
+    moved = read_withheld(root, activation, name)
+    seen = {e.get("id") for e in members if e.get("id")}
+    for event in moved["events"]:
+        if event.get("id") and event.get("id") in seen:
+            continue   # a clear interrupted after its move leaves a line in both: shown once
+        seen.add(event.get("id"))
+        members.append(event)
+        if moved["path"] not in sources:
+            sources.append(moved["path"])
+    from datetime import datetime, timezone
+    floor = datetime.min.replace(tzinfo=timezone.utc)   # an undated event sorts last
+    # Newest first by the parsed stamp (sa.skeptic 231, history-order-raw-string-sort): this
+    # sort, over the spool's class and the withheld file together, decides the printed order.
+    members.sort(key=lambda e: event_stamp(e) or floor, reverse=True)
+    held = {"events": f"holds no {name} event", "none": "is empty", "absent": "does not exist"}
+    none = "" if members else (
+        f"{spool['path']} {held.get(spool['outcome']) or 'does not read: ' + spool['why']}; "
+        f"{moved['path']} " + (f"holds no {name} event" if moved["exists"] else "does not exist"))
+    if as_json:
+        print(json.dumps({"class": name, "count": len(members), "why": withheld_why(name),
+                          "sources": sources, "none": none, "unreadable": moved["bad_lines"],
+                          "events": members}, indent=2, sort_keys=True))
+        return 0
+    if members:
+        print(f"{name.upper()}: {len(members)} drained event(s), {withheld_why(name)}; from "
+              f"{' and '.join(sources)}, newest first:")
+    else:
+        print(f"No drained events to print ({name}): {none}")
+    for event in members:
+        print(f"  - {event.get('time')} from {event.get('from')} [{event.get('type')}] {event.get('id')}")
+        for line in _indented(event.get("text") or "(no text in any shared body field)", "      "):
+            print(line)
+    for bad in moved["bad_lines"]:
+        print(f"  unreadable:  {bad} — kept in the withheld file, never printed")
+    return 0
+
+
+def withheld_lines(bounded: dict) -> list:
+    """The report's lines for what was drained and not printed, or that nothing was."""
+    lines = []
+    if not bounded.get("born_known"):
+        lines.append(f"  born_at:     UNKNOWN ({bounded.get('born_text')}): every drained event is "
+                     f"eligible to print, none is history")
+    for group in bounded.get("withheld") or []:
+        label = "HISTORY" if group["class"] == "history" else "OVER THE CAP"
+        lines.append(f"  withheld:    {label}: {group['count']} event(s) {group['why']}; oldest "
+                     f"{group['oldest']}, newest {group['newest']}; all in {group['spool']} (an "
+                     f"attested attest moves them to {WITHHELD_NAME} beside it); "
+                     f"print them: {group['command']}")
+    if not bounded.get("withheld") and bounded.get("printed"):
+        lines.append("  withheld:    none: every drained event is printed above")
+    return lines
+
+
+_BUS_LINE = re.compile(r"^bus: (?:quiet|(\d+) new for \S+, (\d+) reply_required unanswered)\s*$")
+
+
+def arrivals_since(root: Path, slug: str) -> dict:
+    """What arrived since the continue drain, read-only (`tropo-check-events.py --count-only`
+    writes nothing). `{outcome: counted|quiet|absent|failed, new, unanswered, command, why}`.
+    The count comes from the `bus:` line: run_count_only exits 0 on both of its lines, so a
+    nonzero exit or no bus: line is a FAILED read, never quiet."""
+    tool = _tool(root, "tropo-check-events.py")
+    result = {"outcome": "failed", "new": None, "unanswered": None,
+              "command": f"python3 vault/tools/tropo-check-events.py --as {slug}", "why": ""}
+    if not tool.is_file():
+        result.update(outcome="absent", why=f"{tool.name} not found; arrivals since are not known")
+        return result
+    proc = run([sys.executable, tool, "--as", slug, "--count-only"], root, timeout=180)
+    lines = [ln for ln in proc.stdout.splitlines() if ln.startswith("bus:")]
+    match = _BUS_LINE.match(lines[-1]) if lines else None
+    if proc.returncode != 0 or match is None:
+        result["why"] = (f"--count-only exited {proc.returncode} with "
+                         f"{'no bus: line' if not lines else repr(lines[-1])}: "
+                         f"{(proc.stderr or '').strip()[:200]}")
+        return result
+    if match.group(1) is None:
+        result.update(outcome="quiet", new=0, unanswered=0)
+    else:
+        result.update(outcome="counted", new=int(match.group(1)), unanswered=int(match.group(2)))
+    return result
 
 
 # --------------------------------------------------------------------------- #
@@ -643,7 +1140,7 @@ def snapshot_state(snapshot: dict, attempt: dict) -> dict:
     }
 
 
-def continuation_kind(snapshot: dict, continuation_uid: str) -> dict:
+def continuation_kind(snapshot: dict, attempt: dict, continuation_uid: str) -> dict:
     """Did this continuation follow a COMPACTION, or only a resume?
 
     The tool cannot observe a compaction; its own docstring says so. But the
@@ -661,26 +1158,50 @@ def continuation_kind(snapshot: dict, continuation_uid: str) -> dict:
     Consumption matters: a snapshot from last week's compaction must not make
     today's resume look like one. The first continuation to read a snapshot
     stamps its own uid into it; later runs see it consumed and say `resume`.
+
+    AND IT SAYS `unknown` WHEN IT CANNOT KNOW (C3 AC7). The attempt record is a
+    required argument, read by the continue run and by attest alike. The capture
+    tool writes it before capturing, rewrites it failed on an error and clears it
+    only on success, so a record on disk means the PreCompact hook fired and the
+    capture did not finish: evidence of a compaction whose snapshot is missing, never
+    a resume. Beside a snapshot consumed by another continuation it is from a later
+    capture (a success would have cleared it). Nothing consumes the record, so later
+    resumes in the same run read the same unknown until a successful capture clears
+    it. With neither a snapshot nor a record there is no evidence either way.
     """
-    if not snapshot.get("present"):
-        return {
-            "kind": "resume",
-            "why": snapshot.get("reason") or "no precompact snapshot on disk",
-            "evidence": None,
-        }
-    data = snapshot.get("data") or {}
+    data = (snapshot.get("data") or {}) if snapshot.get("present") else {}
     consumed_by = data.get("consumed_by")
-    if consumed_by and consumed_by != continuation_uid:
+    if snapshot.get("present") and not (consumed_by and consumed_by != continuation_uid):
+        return {
+            "kind": "compaction",
+            "why": f"precompact snapshot written_at {data.get('written_at')} "
+                   f"(trigger={data.get('trigger')}), not yet consumed",
+            "evidence": data.get("written_at"),
+        }
+    if attempt.get("present"):
+        record = attempt.get("record") or {}
+        beside = (f"beside a snapshot consumed by continuation {consumed_by[:12]}, so it "
+                  f"comes from a later capture" if snapshot.get("present") else "with no snapshot")
+        return {
+            "kind": "unknown",
+            "why": f"a precompact attempt record ({record.get('outcome') or 'unknown'}, "
+                   f"attempted_at {record.get('attempted_at')}) is on disk {beside}: the hook "
+                   f"fired and the capture did not finish, so whether this continuation "
+                   f"follows that compaction is not knowable",
+            "evidence": record.get("attempted_at"),
+        }
+    if snapshot.get("present"):
         return {
             "kind": "resume",
             "why": f"snapshot already consumed by continuation {consumed_by[:12]}",
             "evidence": data.get("written_at"),
         }
     return {
-        "kind": "compaction",
-        "why": f"precompact snapshot written_at {data.get('written_at')} "
-               f"(trigger={data.get('trigger')}), not yet consumed",
-        "evidence": data.get("written_at"),
+        "kind": "unknown",
+        "why": "neither a precompact snapshot nor an attempt record was found"
+               + (f" ({snapshot.get('reason')})" if snapshot.get("reason") else "")
+               + ": no evidence either way",
+        "evidence": None,
     }
 
 
@@ -727,6 +1248,67 @@ def _frontmatter(path: Path) -> dict:
         if m:
             fields[m.group(1)] = m.group(2).strip().strip("\"'")
     return fields
+
+
+def parse_stamp(value) -> tuple:
+    """(datetime in UTC or None, date_only). A date-only stamp is the start of its UTC day."""
+    from datetime import datetime, timezone
+
+    text = str(value or "").strip()
+    if not text:
+        return None, False
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+        try:
+            return datetime.strptime(text, "%Y-%m-%d").replace(tzinfo=timezone.utc), True
+        except ValueError:
+            return None, False
+    try:
+        stamp = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None, False
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=timezone.utc)
+    return stamp.astimezone(timezone.utc), False
+
+
+def born_row(root: Path, slug: str, generation) -> dict:
+    """The live generation's `born` row in lineage, read ONCE for every reader of it (C3 item 5).
+
+    `{row, born_at, born_at_text, date_only, known, why}`. The identity card reads the
+    sleeve from `row`; the pipeline bound and the session trail read `born_at`. A date-only
+    `at` (the live shape of po P1, stratus G1, cosmo C11 and tropo T1) is the start of its
+    UTC day and says so; a born row with no `at`, or no born row, leaves `born_at` unknown.
+    tropo-precompact-snapshot.py reaches this through its sibling import of this tool.
+    """
+    result = {"row": None, "born_at": None, "born_at_text": None, "date_only": False,
+              "known": False, "why": ""}
+    lineage_file = root / "agents" / slug / "lineage.jsonl"
+    try:
+        lines = lineage_file.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError as exc:
+        result["why"] = f"lineage unreadable ({type(exc).__name__}); born_at unknown"
+        return result
+    for line in lines:
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(row, dict) and row.get("t") == "born" and str(row.get("gen")) == str(generation):
+            result["row"] = row
+    row = result["row"]
+    if row is None:
+        result["why"] = f"no born row for {generation} in lineage; born_at unknown"
+        return result
+    stamp, date_only = parse_stamp(row.get("at"))
+    result.update(born_at_text=row.get("at"), date_only=date_only)
+    if stamp is None:
+        result["why"] = (f"{generation}'s born row carries no readable at "
+                         f"({row.get('at')!r}); born_at unknown")
+        return result
+    result.update(born_at=stamp, known=True,
+                  why=(f"born {row.get('at')}, a date-only stamp read as the start of that UTC day"
+                       if date_only else f"born {row.get('at')}"))
+    return result
 
 
 def identity_card(root: Path, slug: str, identity: dict) -> dict:
@@ -779,20 +1361,7 @@ def identity_card(root: Path, slug: str, identity: dict) -> dict:
             card["agent_root_uid"] = efm.get("agent_root_uid")
             # Sleeve belongs to the requested birth, not the shared successor entry.
     if not card["sleeve"]:
-        lineage_file = root / "agents" / slug / "lineage.jsonl"
-        if lineage_file.is_file():
-            for line in lineage_file.read_text(
-                encoding="utf-8", errors="replace"
-            ).splitlines():
-                try:
-                    row = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                if row.get("t") == "born" and str(row.get("gen")) == str(
-                    card["generation"]
-                ):
-                    card["sleeve"] = row.get("model")
-                    break
+        card["sleeve"] = (born_row(root, slug, card["generation"]).get("row") or {}).get("model")
     card["emit_shape"] = (
         "tropo-emit-event.py --as <slug> --subject <party-uid> "
         "--correlationid <event-id> --final|--not-final"
@@ -883,6 +1452,8 @@ def derive_read_list(root: Path, slug: str, identity: dict, card: dict) -> tuple
     letter_rel = (
         f"agents/{slug}/transfers/{predecessor}.md" if predecessor else None
     )
+    surfaces = _memory_surfaces()
+    studio_rel = surfaces.studio_index(root).relative_to(root).as_posix()
     read_list: list = []
     if card.get("unified_entry"):
         read_list.append(
@@ -897,13 +1468,30 @@ def derive_read_list(root: Path, slug: str, identity: dict, card: dict) -> tuple
             "why": "§Top-of-Mind carries the binding memory doctrine",
         }
     )
+    # C3 AC6: the studio memory index, at the path the resolver chooses (never a literal
+    # name: memory-current.md is being renamed). Attested with drift like any read-list
+    # file: several agents write it, so a crewmate's write after attest re-outstands it.
+    read_list.append(
+        {
+            "path": studio_rel,
+            "role": "studio-index",
+            "why": "the studio memory index — crew-class pins every executive shares "
+                   "(attested with drift: a crewmate's write after attest makes it outstanding)",
+        }
+    )
     if letter_rel:
         present = (root / letter_rel).is_file()
+        # C3 AC6: OPTIONAL at a same-generation recovery, the only case this tool runs
+        # (derive_read_list's two callers are continue_session and attest_reads). The
+        # letter at a generation's birth is boot's (orient_boot_current.predecessor_letter).
         read_list.append(
             {
                 "path": letter_rel,
+                "optional": True,
+                "attest": False,
                 "why": (
-                    "your predecessor's handover letter"
+                    "your predecessor's handover letter — optional at a same-generation "
+                    "recovery, and not attested"
                     if present
                     else "predecessor letter unavailable; read "
                     "§Living-Transfer-from-Predecessor in the memory "
@@ -917,6 +1505,7 @@ def derive_read_list(root: Path, slug: str, identity: dict, card: dict) -> tuple
             "why": "the binding doctrine digest (fingerprint-gated)",
         }
     )
+    read_list.append(session_trail(root, slug, identity))
     mem_dir = f"agents/{slug}/.tropo-capsule/memory"
     # Derived from ROLLBACK_SURFACES and from what is actually on disk, so a
     # restructured capsule and an un-migrated one both report truthfully. Naming
@@ -932,11 +1521,109 @@ def derive_read_list(root: Path, slug: str, identity: dict, card: dict) -> tuple
                     "why": "v1/v2 legacy — retained rollback, never boot-read",
                 })
     for item in read_list:
-        item['present'] = (root / item['path']).is_file()
+        state, reason = source_state(root / item['path'])
+        item['state'] = state
+        item['present'] = state == "present"
         if not item['present']:
-            item['unavailable_reason'] = 'source file is absent; it cannot be read or attested'
-            item['why'] = f"unavailable — {item['unavailable_reason']}; expected role: {item['why']}"
+            item['unavailable_reason'] = reason
+            label = "UNREADABLE" if state == "unreadable" else "unavailable"
+            item['why'] = f"{label} — {reason}; expected role: {item['why']}"
     return read_list, not_to_read
+
+
+def source_state(path: Path) -> tuple:
+    """("present"|"absent"|"unreadable", reason). A path that exists and raises on read is
+    UNREADABLE, never absent: a reader told "absent" goes looking for a file it already has."""
+    if not path.exists():
+        return "absent", "source file is absent; it cannot be read or attested"
+    try:
+        with path.open("rb") as handle:
+            handle.read(1)
+    except OSError as exc:
+        return "unreadable", (f"source exists and could not be read "
+                              f"({type(exc).__name__}: {exc}); name it, never read it as absent")
+    return "present", ""
+
+
+def carries_attestation(item: dict) -> bool:
+    """THE ONE RULE for which read-list entries are attested (C3 AC6), read in all four
+    places: write_attestation's hashes, reads_outstanding, refresh_state (which reads the
+    source lines write_attestation writes) and the broadcast's attested_sources. An absent
+    file carries no duty; the predecessor letter is optional at recovery; the session trail
+    is shown and never attested, because the agent appends to its own log mid-session."""
+    return bool(item.get("present", True)) and item.get("attest", True) is not False
+
+
+#: Lines the trail shows at most; the count of the rest is stated.
+TRAIL_LINE_CAP = 40
+
+
+def session_trail(root: Path, slug: str, identity: dict) -> dict:
+    """The agent's own episodic lines of THIS generation (C3 AC6), riding on the agent log's
+    read-list entry. Shown, never attested.
+
+    A line carrying a `generation` field is selected by it, whatever its stamp: T97 and T98
+    both wrote date-only lines stamped 2026-09-28, which no born_at rule separates. born_at
+    bounds only a line without one. A line neither can place (no generation field and a
+    date-only stamp on the birth day, or any stamp when born_at is unknown) is shown under
+    a label saying so, never merged into the bounded lines and never dropped.
+    """
+    log = _memory_surfaces().agent_log(root, slug)
+    rel = log.relative_to(root).as_posix()
+    gen = str(identity.get("gen") or "")
+    entry = {"path": rel, "role": "trail", "attest": False, "outcome": "absent",
+             "lines": [], "unplaced": [], "omitted": 0, "born_at": None,
+             "why": "your session trail — this generation's own lines (shown, never attested)"}
+    if not log.exists():
+        return entry
+    try:
+        raw_lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError as exc:
+        entry.update(outcome="unreadable", error=f"{type(exc).__name__}: {exc}")
+        return entry
+    born = born_row(root, slug, gen)
+    entry["born_at"] = {"at": born.get("born_at_text"), "known": born["known"],
+                        "date_only": born["date_only"], "why": born["why"]}
+    selected, unplaced = [], []
+    for raw in raw_lines:
+        try:
+            line = json.loads(raw)
+        except ValueError:
+            continue
+        if not isinstance(line, dict):
+            continue
+        stamp_text = line.get("ts") or line.get("at")
+        shown = {"at": stamp_text, "generation": line.get("generation"),
+                 "text": str(line.get("text") or line.get("note") or "")}
+        if line.get("generation") not in (None, ""):
+            if str(line["generation"]).upper() == gen.upper():
+                selected.append(shown)
+            continue
+        placed = _since_born(stamp_text, born)
+        if placed is True:
+            selected.append(shown)
+        elif placed is None:
+            unplaced.append(shown)
+    entry["omitted"] = max(len(selected) - TRAIL_LINE_CAP, 0)
+    entry["lines"] = selected[-TRAIL_LINE_CAP:]
+    entry["unplaced"] = unplaced[-TRAIL_LINE_CAP:]
+    entry["outcome"] = "found" if selected else "none"
+    return entry
+
+
+def _since_born(stamp_text, born: dict):
+    """True after born_at, False before it, None when the two cannot be ordered."""
+    if not born["known"]:
+        return None
+    stamp, date_only = parse_stamp(stamp_text)
+    if stamp is None:
+        return None
+    born_at = born["born_at"]
+    if date_only or born["date_only"]:
+        if stamp.date() == born_at.date():
+            return None if date_only and not born["date_only"] else stamp >= born_at
+        return stamp.date() > born_at.date()
+    return stamp >= born_at
 
 
 def _file_sha(path: Path) -> Optional[str]:
@@ -957,6 +1644,7 @@ def reads_outstanding(root: Path, slug: str, read_list: list, identity, continua
     """
     attest = recovery_path(root, identity, "attestation.md")
     attested: dict = {}
+    other_continuation = False
     if attest.is_file():
         text = attest.read_text(encoding="utf-8", errors="replace")
         try:
@@ -965,8 +1653,10 @@ def reads_outstanding(root: Path, slug: str, read_list: list, identity, continua
             raise ContinueRefusal('invalid attestation identity')
         if not valid_artifact(artifact, identity) or not artifact.get('continuation_uid'):
             raise ContinueRefusal('attestation identity mismatch')
-        if artifact.get('continuation_uid') != continuation_uid:
-            return sum(_file_sha(root / item['path']) is not None for item in read_list)
+        # An attestation of ANOTHER continuation covers nothing here: every present read
+        # is outstanding, as before. Its hashes are still read, so the report can name
+        # what CHANGED since that attest (C3 AC6: a crewmate's write to the studio index).
+        other_continuation = artifact.get('continuation_uid') != continuation_uid
         # Paired lines: `source: <rel>` (what refresh_state parses) beside
         # `source_hash: <rel> <sha256>` (what the outstanding-check parses).
         # The bare form stays authoritative for presence; the hash line adds
@@ -978,12 +1668,19 @@ def reads_outstanding(root: Path, slug: str, read_list: list, identity, continua
         )
     outstanding = 0
     for item in read_list:
+        if not carries_attestation(item):
+            continue  # absent, optional or shown-only: no attestation duty (the one rule)
         rel = item["path"]
         digest = _file_sha(root / rel)
         if digest is None:
             continue  # absent-with-reason entries carry no attestation duty
-        if attested.get(rel) != digest:
+        if other_continuation or attested.get(rel) != digest:
             outstanding += 1
+            # C3 AC6: the report NAMES what is outstanding, and which changed.
+            item["outstanding"] = (
+                "changed since the last attest" if rel in attested and attested[rel] != digest
+                else "not yet attested by this continuation" if other_continuation
+                else "not yet attested")
     return outstanding
 
 
@@ -1062,7 +1759,7 @@ def broadcast_exists(root: Path, continuation_uid: str) -> bool:
     return False
 
 
-def emit_broadcast(root: Path, slug: str, packet: Packet) -> tuple[str, str]:
+def emit_broadcast(root: Path, slug: str, packet: Packet, attempt: dict) -> tuple[str, str]:
     """Emit the one crew event. Failure is warn-safe, never fatal.
 
     Only ever called from the attest gesture — a continuation run alone
@@ -1081,9 +1778,9 @@ def emit_broadcast(root: Path, slug: str, packet: Packet) -> tuple[str, str]:
     tool = _tool(root, "tropo-emit-event.py")
     if not tool.is_file():
         return "pending", f"{tool} not found"
-    kind = continuation_kind(packet.snapshot or {}, packet.continuation_uid)
+    kind = continuation_kind(packet.snapshot or {}, attempt, packet.continuation_uid)
     unavailable_sources = [item['path'] for item in packet.read_list if not item.get('present', True)]
-    attested_sources = [item['path'] for item in packet.read_list if item.get('present', True)]
+    attested_sources = [item['path'] for item in packet.read_list if carries_attestation(item)]
     read_claim = ('reads attested for available sources; '
                   f'{len(unavailable_sources)} unavailable')
     payload = {
@@ -1109,6 +1806,9 @@ def emit_broadcast(root: Path, slug: str, packet: Packet) -> tuple[str, str]:
         "headline": (
             f"{slug} {packet.generation} compacted and re-anchored ({read_claim})"
             if kind["kind"] == "compaction"
+            else f"{slug} {packet.generation} re-anchored; compaction not determinable "
+                 f"({read_claim}); {kind['why']}"
+            if kind["kind"] == "unknown"
             else f"{slug} {packet.generation} re-anchored on resume — NO compaction "
                  f"detected ({read_claim}); {kind['why']}"
         ),
@@ -1182,6 +1882,9 @@ def _attestation_header_and_body(
     body: list = []
     fingerprint_material: list[str] = []
     for item in read_list:
+        if item.get("present", True) and not carries_attestation(item):
+            body.append(f"# shown, not attested (no attestation duty): {item['path']}")
+            continue
         digest = _file_sha(root / item["path"])
         if digest is None:
             body.append(f"# absent (no attestation duty): {item['path']}")
@@ -1211,6 +1914,121 @@ def write_attestation(root, slug, identity, read_list, continuation_uid):
     return path
 
 
+def rebuild_position(root: Path, slug: str, identity: dict, generation: str) -> tuple:
+    """(working_position, recent_commits, commits outcome, snapshot_state, pointers) for an
+    attest, from the SAME functions the continue run uses (C3 AC2): attest used to write a
+    packet with none of them, and the on-disk packets of T92, G147 and T96 read
+    working_position {} and 0 commits. Called before the lifecycle lock is taken."""
+    card = identity_card(root, slug, identity)
+    position = working_position(root, slug, card, generation)
+    commits, outcome = read_commits(root, slug, generation)
+    state = snapshot_state(read_snapshot(root, slug, identity),
+                           read_attempt_record(root, slug, identity))
+    return position, commits, outcome, state, recovery_pointers(
+        slug, generation, identity["activation_run"])
+
+
+def attest_events(root: Path, activation: dict, arrivals: dict, journal: dict, *,
+                  slug: str, generation: str) -> dict:
+    """What an attest reports of the bus, having drained nothing (C3 AC3): the continue
+    runs' spool by the print rule (this generation in full up to the cap, the rest named),
+    and the read-only count of what arrived since. The unanswered count comes from that count
+    when it could be read, else from the continue drain the journal kept, and says which, so
+    the broadcast's debts is never a silent 0. `accounted` is every spool id the report
+    accounts for, printed or named, which an attested attest clears."""
+    spool = read_spool(root, activation)
+    bounded = bound_drained(spool["events"], born_row(root, slug, generation), spool["path"],
+                            drained_command(slug, generation, activation))
+    continued = journal.get("events_summary") or {}
+    counted = arrivals.get("outcome") in ("counted", "quiet")
+    # A continue drain that could not read the bus appends nothing, so its spool reads empty:
+    # that is "not known", never "nothing new" (sa.skeptic 227, finding 1). The journal keeps
+    # the drain's own status and error, and attest says which drain failed and why.
+    drain = continued.get("drain_status")
+    drain_failed = ""
+    if drain and drain != "ok":
+        drain_failed = (f"the continue drain did not read the bus ({drain}"
+                        + (f": {continued.get('error')}" if continued.get("error") else "")
+                        + "), so what it would have consumed is not known")
+        if spool["outcome"] == "none":
+            spool.update(outcome="drain-failed", why=drain_failed)
+    return {
+        "state": continued.get("state") or "unknown",
+        "drain_status": "not-drained-at-attest",
+        "drained_events": bounded["printed"],
+        "drained_withheld": bounded["withheld"],
+        "drained_born_known": bounded["born_known"],
+        "drained_born": bounded["born_text"],
+        "accounted": bounded["accounted"],
+        # Each NAMED id with its class: the clear moves those lines to the withheld file.
+        "named": {e.get("id"): name for name, events in bounded["members"].items()
+                  for e in events if e.get("id")},
+        "new_events": len(spool["events"]),
+        "spool": {**{k: spool[k] for k in ("outcome", "path", "why")},
+                  "bad_lines": spool.get("bad_lines") or [], "drain_failed": drain_failed},
+        "arrivals": arrivals,
+        "unanswered_reply_required": (arrivals["unanswered"] if counted
+                                      else continued.get("unanswered_reply_required") or 0),
+        "unanswered_source": "count-only (live)" if counted else "the continue drain (journal)",
+        "debts": continued.get("debts") or [],
+        "error": "",
+    }
+
+
+def clear_after_print(root: Path, packet: Packet) -> None:
+    """After an attested attest's report is printed: clear the journal, and remove from the
+    spool exactly the events that report accounted for, printed or named (a continue run
+    racing this one may have appended more after attest read the spool, and those stay for
+    the next attest). A NAMED line is moved, not dropped: appended to the withheld file BEFORE
+    the spool is rewritten, so the --print-drained command the report printed still prints
+    it, and a clear interrupted between the two leaves it in both, never in neither
+    (sa.skeptic 231, ruling 1). Under the recovery lock; the spool's own IO (the read, the move
+    and the replace or unlink) also under spool.lock, which append_spool takes, so a line a
+    continue run appends meanwhile lands before the read or after the replace, never between
+    (ruling 2). spool.lock is never held across the journal clear. A clear that cannot take it
+    within SPOOL_LOCK_WAIT removes nothing and says so: the next attest prints or names every
+    line again."""
+    printed = set(getattr(packet, "accounted_to_clear", None) or [])
+    named = getattr(packet, "named_to_move", None) or {}
+    activation = packet.activation_run
+    lock = acquire_lock(root, packet.agent, packet.generation, activation=activation)
+    spool_lock = None
+    try:
+        clear_journal(root, packet.agent, packet.generation, activation)
+        path = spool_path(root, activation)
+        # spool.lock around the spool's IO only (ruling 2): from here to the replace or unlink.
+        spool_lock, unlocked = acquire_spool_lock(root, activation, wait=SPOOL_LOCK_WAIT)
+        if unlocked:   # the whole spool stays for the next attest: a repeat, never a loss
+            print(f"SPOOL NOT CLEARED: {path.relative_to(root).as_posix()} ({unlocked}); every "
+                  f"line stays for the next attest, which prints or names it again", file=sys.stderr)
+            return
+        if not path.is_file():
+            return
+        kept, moved = [], []
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            try:
+                event = json.loads(line)
+                event_id = event.get("id")
+            except (ValueError, AttributeError):
+                event, event_id = None, None
+            if line.strip() and event_id not in printed:
+                kept.append(line)
+            elif event_id in named:
+                moved.append(json.dumps({"class": named[event_id], "event": event}, sort_keys=True))
+        if moved:
+            with withheld_path(root, activation).open("a", encoding="utf-8") as handle:
+                handle.write("\n".join(moved) + "\n")
+        if kept:
+            targets.atomic_write(path, "\n".join(kept) + "\n")
+        else:
+            delete_spool(root, activation)
+    finally:
+        try:
+            release_spool_lock(spool_lock)
+        finally:
+            release_lock(lock)
+
+
 def attest_reads(root: Path, slug: str, generation=None, activation_run=None) -> Packet:
     """`--attest`: record the reads, then and only then emit the broadcast.
 
@@ -1223,7 +2041,12 @@ def attest_reads(root: Path, slug: str, generation=None, activation_run=None) ->
     activation = identity["activation_run"]
 
     prepared_git = git_state(root)
-    prepared_events = drain_events(root, slug, local_only=prepared_git['fetch_status'] != 'fetched')
+    # C3 AC3: attest performs NO second consuming drain. What the continue run drained is in
+    # its spool and is printed from there; what arrived since is counted read-only.
+    arrivals = arrivals_since(root, slug)
+    # C3 AC2: the position is rebuilt from the same functions the continue run uses, and
+    # OUTSIDE the lifecycle-locked section, so the lock retirement waits on is not lengthened.
+    rebuilt = rebuild_position(root, slug, identity, generation)
     lifecycle = targets.lifecycle_lock(root, slug)
     lifecycle.__enter__()
     lock = None
@@ -1233,6 +2056,7 @@ def attest_reads(root: Path, slug: str, generation=None, activation_run=None) ->
         if not journal_path(root, slug, generation, activation).is_file():
             raise ContinueRefusal('no pending continuation to attest; run the target continuation first')
         snapshot = read_snapshot(root, slug, identity)
+        attempt = read_attempt_record(root, slug, identity)
         journal = load_or_open_journal(root, slug, generation, activation["run_uid"], activation)
         packet = Packet(
             agent=slug,
@@ -1253,14 +2077,20 @@ def attest_reads(root: Path, slug: str, generation=None, activation_run=None) ->
         write_attestation(root, slug, identity, packet.read_list, packet.continuation_uid)
         packet.refresh = refresh_state(root, slug, identity, packet.continuation_uid)
         packet.reads_outstanding = reads_outstanding(root, slug, packet.read_list, identity, packet.continuation_uid)
+        packet.events = attest_events(root, activation, arrivals, journal,
+                                      slug=slug, generation=generation)
+        # The ids the report accounts for stay off the packet (4,079 of them in a fresh clone
+        # would bloat it again) and on the object, for the clear after print.
+        accounted = packet.events.pop("accounted", [])
+        named = packet.events.pop("named", {})
+        (packet.working_position, packet.recent_commits, packet.git["commits"],
+         packet.snapshot_state, packet.pointers) = rebuilt
         if packet.reads_outstanding:
             packet.status = "attest-refused-drift"
             packet.broadcast = "held"
             return packet
 
-        summary, _raw = prepared_events
-        packet.events = summary
-        state, detail = emit_broadcast(root, slug, packet)
+        state, detail = emit_broadcast(root, slug, packet, attempt)
         packet.broadcast = state
         if state == "emitted":
             # Claim the snapshot so a later resume cannot inherit this
@@ -1268,7 +2098,15 @@ def attest_reads(root: Path, slug: str, generation=None, activation_run=None) ->
             # happened. Stamped only after the broadcast actually lands.
             mark_snapshot_consumed(root, slug, packet.continuation_uid, identity)
             packet.status = "attested"
-            clear_journal(root, slug, generation, activation)
+            # C3 AC3: the journal and the spool are cleared by main, only AFTER this
+            # attest's report is printed: a render that fails leaves both for the next
+            # attest, which prints the same events and then clears them. Every line the
+            # report ACCOUNTED for is cleared, printed or named: clearing only the printed
+            # would leave named history to drip into every later report (bounded amendment).
+            # A NAMED line is moved, not dropped, so the --print-drained command the report
+            # printed still prints it after the clear (sa.skeptic 231, ruling 1).
+            packet.named_to_move = dict(named)
+            packet.accounted_to_clear = list(accounted)
         else:
             packet.status = "attested-degraded"
             journal["broadcast_pending"] = detail
@@ -1529,7 +2367,8 @@ def pipeline_position(root: Path, slug: str, generation: str) -> dict:
     module for its own pure functions — importing eagerly in both directions
     is a cycle.
     """
-    result: dict[str, Any] = {"status": "unavailable", "why": None, "run": None}
+    result: dict[str, Any] = {"status": "unavailable", "outcome": "unavailable", "why": None,
+                              "run": None}
     tool = _tool(root, "tropo-precompact-snapshot.py")
     if not tool.is_file():
         result["why"] = f"{tool.name} not found; pipeline position not derivable"
@@ -1540,15 +2379,40 @@ def pipeline_position(root: Path, slug: str, generation: str) -> dict:
         module = importlib.util.module_from_spec(spec)
         sys.modules[spec.name] = module
         spec.loader.exec_module(module)
-        work = module.current_pipeline_work(root, slug, generation)
+        work = module.current_pipeline_work(root, slug, generation,
+                                            born=born_row(root, slug, generation))
     except Exception as exc:  # noqa: BLE001 — a degraded section, never a failed recovery
         result["why"] = f"pipeline scan failed: {exc}"[:300]
         return result
-    result["status"] = "read" if work.get("resolved") else "read-empty"
+    # C3 AC5: `read` only for a CURRENT run (resolved means current, nothing else); a run
+    # that names this agent but failed a bound is history, which is not a position.
     result["run"] = work
-    if not work.get("resolved"):
-        result["why"] = work.get("note")
+    if work.get("resolved"):
+        result.update(status="read", outcome="current")
+    else:
+        result.update(status="read-empty",
+                      outcome="history" if work.get("history") else "none",
+                      why=work.get("note"))
     return result
+
+
+def pipeline_sentence(work: dict) -> str:
+    """ONE rendering of a pipeline claim, for the fresh position and for the precompact
+    snapshot's pipeline_work alike (C3 AC5), so neither prints a raw dict."""
+    work = work or {}
+    born = work.get("born_at") or {}
+    born_note = (" (born_at unknown)" if born and not born.get("known") else
+                 " (the born stamp is date-only, read as the start of its UTC day)"
+                 if born.get("date_only") else "")
+    if work.get("resolved"):
+        return (f"{work.get('run_folder')} step={work.get('current_step')} "
+                f"(last acted {work.get('last_actor_event_ts')}; current){born_note}")
+    history = work.get("history")
+    if history:
+        return (f"no current pipeline; history: {history.get('run_folder')} last acted "
+                f"{history.get('last_actor_event_ts')}, {history.get('age_hours')} h ago — "
+                f"{history.get('bound')}{born_note}")
+    return f"none found — {work.get('note')}"
 
 
 def recent_decisions(root: Path, slug: str, identity: dict) -> dict:
@@ -1562,37 +2426,55 @@ def recent_decisions(root: Path, slug: str, identity: dict) -> dict:
     cleanly and look like an answer, which is the case most likely to be got
     wrong.
 
-    HONEST LIMIT, and it is named in the output rather than papered over: until
-    its sibling contract f0152aba5a10 lands, an event does not carry the work
-    it is about. So this returns what was SAID and cannot reliably return what
-    it was said ABOUT. metis-g139 ruled the degrade (open item 1): degrade, and
-    say so. This does.
+    WHAT IS ADMITTED (C3 AC4): what the agent SAID or DECIDED, never its own row
+    gestures, which would crowd the capped list. The messaging types are
+    tropo-check-events.py's MESSAGING_TYPES, imported; a judgment is
+    work_activity.is_judgment (a ruling, a decision, or a row change carrying one);
+    a close is tropo.task.closed, spec B's frozen type name. A judgment's text is its
+    call and reason (or a ruling's words) through work_activity.judgements; every other
+    item's text comes through check-events' shared body fields, so no close-specific key
+    is read. The work reference comes from event_types.references(), each with the join
+    kind that made it: an addressing subject is never shown as what an item was ABOUT.
     """
     result: dict[str, Any] = {
         "status": "unavailable",
+        "outcome": None,
         "why": None,
         "items": [],
+        "unreadable_streams": [],
         "work_reference": {
-            "available": False,
-            "why": "events do not yet name the work they are about; that is "
-                   "sibling contract f0152aba5a10, unbuilt. These rows are "
-                   "what was SAID, not what it was said ABOUT.",
+            "available": True,
+            "why": "each item's references come from event_types.references(), with the "
+                   "join kind that made each one (work-reference, legacy-key, or an "
+                   "addressed-subject that is never what the item was about)",
         },
     }
     party = identity.get("party_uid")
     streams = root / "vault" / "events" / "streams"
     if not streams.is_dir():
-        result["why"] = "no vault/events/streams/ — no bus history on this machine"
+        result.update(outcome="absent",
+                      why="no vault/events/streams/ — no bus history on this machine")
         return result
     if not party:
-        result["why"] = "party uid unresolved; cannot tell this agent's emissions from anyone's"
+        result.update(outcome="unresolved",
+                      why="party uid unresolved; cannot tell this agent's emissions from anyone's")
+        return result
+    try:
+        messaging = check_events_module(root).MESSAGING_TYPES
+        from lib import event_types, work_activity  # noqa: PLC0415
+    except Exception as exc:  # noqa: BLE001 — a degraded section, never a failed recovery
+        result.update(outcome="unavailable",
+                      why=f"the decision readers could not be loaded ({type(exc).__name__}: {exc})"[:300])
         return result
     rows: list = []
     try:
         for stream in sorted(streams.glob("*.jsonl")):
             try:
                 lines = stream.read_text(encoding="utf-8", errors="replace").splitlines()
-            except OSError:
+            except OSError as exc:
+                result["unreadable_streams"].append(
+                    {"stream": stream.relative_to(root).as_posix(),
+                     "error": f"{type(exc).__name__}: {exc}"[:200]})
                 continue
             for line in lines[-400:]:
                 try:
@@ -1608,40 +2490,70 @@ def recent_decisions(root: Path, slug: str, identity: dict) -> dict:
                 # returned rows from four months earlier and looked right.
                 # That is this spec's own named risk (a recovery that fills
                 # gaps plausibly) reproduced inside the cure for it.
+                if not isinstance(event, dict):
+                    continue
                 origin = str(event.get("source_uid") or "")
                 source = str(event.get("source") or "")
                 if origin != party and f"/agents/{slug.lower()}" != source.lower():
                     continue
-                data = event.get("data")
-                if isinstance(data, str):
-                    # Some rows carry `data` as a repr string rather than an
-                    # object. Recovering a headline from it is not worth a
-                    # parser; the row still counts and says so.
-                    headline = data[:140]
-                else:
-                    data = data or {}
-                    headline = str(data.get("headline") or data.get("subject") or "")[:140]
                 stamp = str(event.get("time") or "")
                 if not stamp:
                     continue
-                rows.append({
-                    "id": event.get("id", ""),
-                    "at": stamp,
-                    "type": event.get("type", ""),
-                    "headline": headline,
-                })
+                item = decision_item(root, event, messaging, work_activity, event_types)
+                if item is not None:
+                    rows.append({"id": event.get("id", ""), "at": stamp, **item})
     except OSError as exc:
-        result["why"] = f"stream read failed: {exc}"[:200]
+        result.update(outcome="unreadable", why=f"stream read failed: {exc}"[:200])
         return result
     rows.sort(key=lambda r: r.get("at") or "", reverse=True)
-    result["items"] = rows[:RECENT_DECISION_CAP]
-    result["status"] = "read" if rows else "read-empty"
-    if not rows:
-        result["why"] = "no emissions found for this party in the scanned stream tails"
+    items = rows[:RECENT_DECISION_CAP]
+    result["items"] = items
+    unreadable = ", ".join(s["stream"] for s in result["unreadable_streams"])
+    if items and not any(str(item.get("text") or "").strip() for item in items):
+        result.update(status="unavailable", outcome="empty-text",
+                      why=f"{len(items)} item(s) found, and every one's text is empty in every "
+                          f"shared field")
+    elif items:
+        result.update(status="read", outcome="found",
+                      why=(f"stream(s) that could not be read: {unreadable}" if unreadable else None))
+    elif unreadable:
+        result.update(status="unavailable", outcome="unreadable",
+                      why=f"no decisions read, and stream(s) could not be read: {unreadable}")
+    else:
+        result.update(status="read-empty", outcome="none",
+                      why="no messages, judgments or closes by this party in the scanned stream tails")
     return result
 
 
-WORKING_TODO_CAP = 25
+#: spec B's frozen close type (f0153c38450b), consumed by name only.
+TASK_CLOSED = "tropo.task.closed"
+
+
+def decision_item(root: Path, event: dict, messaging, work_activity, event_types) -> Optional[dict]:
+    """One admitted emission, with its text and its references, or None when not admitted."""
+    event_type = event.get("type", "")
+    judgment = work_activity.is_judgment(event)
+    if not (event_type in messaging or judgment or event_type == TASK_CLOSED):
+        return None
+    item: dict[str, Any] = {"type": event_type,
+                            "kind": "judgment" if judgment else "close" if event_type == TASK_CLOSED
+                            else "message"}
+    if judgment:
+        found = work_activity.judgements([event])
+        found = found[0] if found else {}
+        if found.get("words") is not None:
+            item["words"] = found.get("words")
+            item["text"] = str(found.get("words") or "")
+        else:
+            item.update(call=found.get("call"), reason=found.get("reason"),
+                        made_by=found.get("made_by"))
+            item["text"] = " — because ".join(
+                str(part) for part in (found.get("call"), found.get("reason")) if part)
+    else:
+        item["text"] = event_text(root, event.get("data"))
+    item["references"] = [{"uid": uid, "join": join}
+                          for uid, join in event_types.references(event).items()]
+    return item
 
 
 def working_todo(root: Path, slug: str = "") -> dict:
@@ -1687,9 +2599,13 @@ def working_todo(root: Path, slug: str = "") -> dict:
                 "why": "no agent slug was resolved, so no working list could be "
                        "looked up"}
     try:
-        sys.path.insert(0, str(Path(root) / "vault" / "tools"))
-        from lib import list_rows  # noqa: PLC0415
-        result = list_rows.working_list(Path(root), slug)
+        tools_dir = str(Path(root) / "vault" / "tools")
+        if tools_dir not in sys.path:
+            sys.path.insert(0, tools_dir)
+        from lib import list_rows, operation_handles  # noqa: PLC0415
+        # C3 AC1: ONE cap, boot's own, imported by name (a read of that module, not an edit).
+        from lib.orient_boot_current import WORKING_POSITION_CAP  # noqa: PLC0415
+        result = list_rows.open_position(Path(root), slug, cap=WORKING_POSITION_CAP)
     except Exception as exc:  # noqa: BLE001 — see the docstring: never raise here
         return {"status": "unavailable", "items": [],
                 "why": f"the working-list reader could not be used "
@@ -1715,40 +2631,41 @@ def working_todo(root: Path, slug: str = "") -> dict:
                    f"your rows are in that file; repair it.",
         }
 
-    # A row with NO `item_status` counts as OPEN, deliberately. `item_status` is
-    # optional by the capsule and `add` does not stamp one, so "unstated" is the
-    # normal state of a just-added row — found by adding seven real rows and
-    # watching every one come back with no status. Erring the other way would
-    # hide work an agent had just written down, which is the whole failure this
-    # source exists to prevent.
-    rows = result.get("rows") or []
-    finished = {"done", "dropped"}
-    open_rows = [r for r in rows if str(r.get("item_status") or "") not in finished]
-    try:
-        open_rows = list_rows.order_rows(open_rows, "item_rank")
-    except Exception:  # noqa: BLE001 — ordering is a nicety, never a failure
-        pass
-    items = [
-        {k: v for k, v in (
-            ("item_id", r.get("item_id")),
-            ("item_rank", r.get("item_rank")),
-            ("item_status", r.get("item_status")),
-            ("item_text", str(r.get("item_text") or "")[:220]),
-            ("item_record", r.get("item_record")),
-        ) if v is not None}
-        for r in open_rows[:WORKING_TODO_CAP]
-    ]
+    # THE ADAPTER (C3 AC1): the rows are open_position's, the reader boot uses, with no
+    # private finished set here (list_rows.FINISHED_STATUSES decides) and boot's cap, so
+    # the same list read by boot and by recovery gives the same rows in the same order,
+    # each joined live with its basis_state, provenance, item_note, item_evidence and
+    # item_handle. A row with no `item_status` is open, as open_position says.
+    items = [with_handle_state(Path(root), row, operation_handles)
+             for row in result.get("rows") or []]
+    cut = int(result.get("omitted") or 0)
     return {
         "status": "read" if items else "read-empty",
         "outcome": "found",
         "uid": result.get("uid"),
         "items": items,
-        "open_count": len(open_rows),
-        "total_rows": len(rows),
+        "open_count": result.get("open_count", len(items)),
+        "cap": WORKING_POSITION_CAP,
+        "cut": cut,
         "why": "" if items else
-               f"{slug}'s working list {result.get('uid')} has {len(rows)} row(s) "
-               f"and none of them are open — the finished ones are still there.",
+               f"{slug}'s working list {result.get('uid')} has no open row — the finished "
+               f"ones are still there.",
     }
+
+
+def with_handle_state(root: Path, row: dict, operation_handles) -> dict:
+    """A position row plus where its operation stands (C3 AC8): a row naming an item_handle
+    carries the handle's state and sentence; a waiting row naming none says so; any other
+    row gains nothing."""
+    entry = dict(row)
+    handle = str(row.get("item_handle") or "").strip()
+    if handle:
+        state = operation_handles.read(root, handle)
+        entry["handle_state"] = state
+        entry["handle_sentence"] = operation_handles.sentence(state)
+    elif str(row.get("item_status") or "") == "waiting":
+        entry["handle_sentence"] = operation_handles.NO_HANDLE
+    return entry
 
 
 def working_position(root: Path, slug: str, identity: dict, generation: str) -> dict:
@@ -1790,6 +2707,34 @@ def working_position(root: Path, slug: str, identity: dict, generation: str) -> 
 # The gesture                                                                   #
 # --------------------------------------------------------------------------- #
 
+def recovery_pointers(slug: str, generation: str, activation: dict) -> dict:
+    """The pointers a recovery prints, built by one function for continue and attest."""
+    return {
+        "retirement_playbook": RETIREMENT_PLAYBOOK,
+        "event_mechanics": EVENT_MECHANICS_POINTER,
+        "attest_command": (
+            f"python3 vault/tools/tropo-compact-continue.py "
+            f"--agent {slug} --generation {generation} --activation-run {shlex.quote(activation['path'])} --attest"
+        ),
+    }
+
+
+def print_drained(drained: list, stream, bounded: dict | None = None) -> None:
+    """What a drain consumed, by the print rule, on the given stream: used on every exit path
+    after the drain, so a message is never consumed without being accounted for (C3 AC3):
+    `drained` is what the rule prints in full, `bounded` names the rest."""
+    withheld = sum(g["count"] for g in (bounded or {}).get("withheld") or [])
+    print(f"DRAINED ({len(drained) + withheld} event(s) consumed from the bus; "
+          f"{len(drained)} shown in full, {withheld} named, so none is lost):", file=stream)
+    for event in drained:
+        print(f"  - {event.get('time')} from {event.get('from')} [{event.get('type')}] "
+              f"{event.get('id')}", file=stream)
+        for line in str(event.get("text") or "(no text in any shared body field)").splitlines() or [""]:
+            print(f"      {line}", file=stream)
+    for line in withheld_lines(bounded) if bounded else []:
+        print(line, file=stream)
+
+
 def continue_session(root: Path, slug: str, generation=None, activation_run=None) -> Packet:
     slug = slug.strip().lower()
     identity = read_live_generation(root, slug, generation, activation_run)
@@ -1798,6 +2743,75 @@ def continue_session(root: Path, slug: str, generation=None, activation_run=None
 
     prepared_git = git_state(root)
     prepared_events = drain_events(root, slug, local_only=prepared_git['fetch_status'] != 'fetched')
+    # C3 AC3: from here on the drain has CONSUMED messages, so every exit shows them. The
+    # protection opens at once and the spool is written first, before any other step, so an
+    # interruption anywhere after the drain finds every consumed message durable in the spool.
+    # It opened after the print rule until metis-g149's 1054: a KeyboardInterrupt at
+    # bound_drained marked a message consumed and neither printed nor spooled it (sa.skeptic
+    # 238's window; argus-a204's 1915). A refusal carries what was drained to main, which
+    # prints it in the mode's shape; any other error prints it to stderr before it propagates
+    # (a corrupt pending.json raises past main's handler).
+    summary = prepared_events[0]
+    spool = bounded = None
+    try:
+        spool, unlocked = append_spool(root, activation, prepared_events[1])
+        if unlocked:  # sa.skeptic 231, ruling 2: appended all the same, and said on every exit
+            print(f"SPOOL APPENDED WITHOUT {SPOOL_LOCK_NAME}: {spool.relative_to(root).as_posix()} "
+                  f"({unlocked}); a clear rewriting the spool at that moment could drop these "
+                  f"lines, and this run's report prints or names every one of them", file=sys.stderr)
+        # The print rule decides what every exit below shows: this generation's drained events
+        # in full up to the cap, history and overflow named (the bounded amendment of AC3).
+        bounded = _drain_bound(summary, root, slug, generation, activation)
+        summary.update(drained_events=bounded["printed"], drained_withheld=bounded["withheld"],
+                       drained_born_known=bounded["born_known"], drained_born=bounded["born_text"])
+        return _continue_after_drain(root, slug, generation, identity, activation,
+                                     prepared_git, prepared_events, spool, unlocked)
+    except (ContinueRefusal, targets.TargetError) as exc:
+        bounded = bounded or _drain_bound(summary, root, slug, generation, activation)
+        exc.drained_events = bounded["printed"]
+        exc.drained_bounded = bounded
+        raise
+    except BaseException:
+        _print_on_escape(bounded, spool, prepared_events, root, slug, generation, activation)
+        raise
+
+
+def _drain_bound(summary: dict, root: Path, slug: str, generation: str, activation: dict) -> dict:
+    """The print rule over what this run's drain consumed (bounded amendment of AC3)."""
+    return bound_drained(summary.get("drained_events") or [], born_row(root, slug, generation),
+                         spool_path(root, activation).relative_to(root).as_posix(),
+                         drained_command(slug, generation, activation))
+
+
+def _print_on_escape(bounded, spool, prepared_events: tuple, root: Path, slug: str,
+                     generation: str, activation: dict) -> None:
+    """What an error escaping continue_session prints of the drain, wherever after it it
+    struck. The consumed messages reach the spool first: an append the error interrupted is
+    tried once more (append_spool skips an id already there). Then the print rule, computed
+    here if the error came before it; if it cannot be computed, one line says where the
+    events are and that the next attest prints them. Never raises a second error of its own."""
+    rel = spool_path(root, activation).relative_to(root).as_posix()
+    if spool is None:
+        try:
+            append_spool(root, activation, prepared_events[1])
+        except Exception as exc:  # noqa: BLE001 - the original error still propagates
+            print(f"SPOOL NOT WRITTEN: {rel} ({type(exc).__name__}: {exc})", file=sys.stderr)
+    if bounded is None:
+        try:
+            bounded = _drain_bound(prepared_events[0], root, slug, generation, activation)
+        except Exception:  # noqa: BLE001
+            bounded = None
+    if bounded is not None:
+        print_drained(bounded["printed"], sys.stderr, bounded)
+        return
+    count = len(prepared_events[0].get("drained_events") or [])
+    print(f"DRAINED BEFORE THE ERROR: {count} event(s) the drain consumed are in {rel}; the "
+          f"next attest prints them", file=sys.stderr)
+
+
+def _continue_after_drain(root: Path, slug: str, generation: str, identity: dict,
+                          activation: dict, prepared_git: dict, prepared_events: tuple,
+                          spool: Path, spool_unlocked: str = "") -> Packet:
     lifecycle = targets.lifecycle_lock(root, slug)
     lifecycle.__enter__()
     lock = None
@@ -1831,23 +2845,31 @@ def continue_session(root: Path, slug: str, generation=None, activation_run=None
             "path": str(journal_path(root, slug, generation, activation).parent
                         .relative_to(root)),
             "what": "a continuation journal for this run",
-            "why": "it is the durable spool --attest picks up; a crash after "
-                   "the drain must not be able to hide a message already "
-                   "marked seen",
+            "why": "it is what --attest resumes: this continuation's uid and phases",
             "lineage": "untouched",
+        }, {
+            "path": spool.relative_to(root).as_posix(),
+            "what": "the drained-events spool for this continuation",
+            "why": "the durable copy --attest prints: every event a continue run drained, "
+                   "appended before any step that can refuse, so a crash or a refusal "
+                   "after the drain cannot hide a message already marked seen",
+            "lineage": "untouched",
+            "lock": f"not held: {spool_unlocked}" if spool_unlocked else "held",
         }]
         packet.git = prepared_git
         journal["phases"].append("git")
         save_journal(root, slug, generation, journal, activation)
 
-        summary, raw = prepared_events
-        # Durable spool BEFORE any later phase can crash the process.
-        journal["events_raw"] = raw
+        summary, _raw = prepared_events
+        # The spool (written before the locks) replaces the journal's events_raw, which
+        # nothing read. The journal keeps the counts and debts attest reports beside it.
+        journal["events_summary"] = {k: summary.get(k) for k in (
+            "state", "drain_status", "error", "new_events", "unanswered_reply_required", "debts")}
         journal["phases"].append("events")
         save_journal(root, slug, generation, journal, activation)
         packet.events = summary
 
-        packet.recent_commits = recent_commits(root, slug, generation)
+        packet.recent_commits, packet.git["commits"] = read_commits(root, slug, generation)
         packet.identity = identity_card(root, slug, identity)
         # AC1: "what was I doing", from the Studio's own records. Derived AFTER
         # the identity card because it needs the resolved party uid, and
@@ -1859,14 +2881,7 @@ def continue_session(root: Path, slug: str, generation=None, activation_run=None
         )
         packet.reads_outstanding = reads_outstanding(root, slug, packet.read_list, identity, packet.continuation_uid)
         packet.refresh = refresh_state(root, slug, identity, packet.continuation_uid)
-        packet.pointers = {
-            "retirement_playbook": RETIREMENT_PLAYBOOK,
-            "event_mechanics": EVENT_MECHANICS_POINTER,
-            "attest_command": (
-                f"python3 vault/tools/tropo-compact-continue.py "
-                f"--agent {slug} --generation {generation} --activation-run {shlex.quote(activation['path'])} --attest"
-            ),
-        }
+        packet.pointers = recovery_pointers(slug, generation, activation)
 
         # Item 3 (f015fcaf29b9): the broadcast is HELD until --attest. A run
         # that only names pointers has not re-anchored anything; the crew is
@@ -1971,6 +2986,225 @@ def save_recovery_packet(root: Path, packet: "Packet") -> list[dict]:
                  "lineage": "untouched"}]
 
 
+# --------------------------------------------------------------------------- #
+# Rendering (C3). Every source prints each of its outcomes in its OWN fixed words, so a     #
+# reader who masks the variable parts (uids, paths, numbers, times, the reasons) still     #
+# tells "could not read" from "nothing there" (f0156ff72bc9, studio memory f015fd3a22e7).  #
+# --------------------------------------------------------------------------- #
+
+def _indented(text: str, prefix: str) -> list:
+    return [f"{prefix}{line}" for line in (str(text).splitlines() or [""])]
+
+
+def render_events(events: dict) -> list:
+    """The Events section: the continue drain's outcome, or attest's spool and arrivals, then
+    every drained event in full, then the debts, labelled as debts."""
+    lines = []
+    status = events.get("drain_status")
+    drained = events.get("drained_events") or []
+    unanswered = events.get("unanswered_reply_required", 0)
+    if status == "not-drained-at-attest":
+        spool, arrivals = events.get("spool") or {}, events.get("arrivals") or {}
+        lines.append("Events:        attest drains nothing; it prints the continue runs' spool")
+        outcome = spool.get("outcome")
+        if outcome == "events":
+            lines.append(f"  spool:       {events.get('new_events', len(drained))} event(s) the continue "
+                         f"drain consumed: {len(drained)} shown below, newest first"
+                         + (", the rest named" if events.get("drained_withheld") else "")
+                         + f" ({spool.get('path')})")
+        elif outcome == "none":
+            lines.append(f"  spool:       present and empty — {spool.get('why')}")
+        elif outcome == "drain-failed":
+            lines.append(f"  spool:       EMPTY BECAUSE THE DRAIN FAILED, not zero — {spool.get('why')}")
+        elif outcome == "absent":
+            lines.append(f"  spool:       NEVER WRITTEN — {spool.get('why')}")
+        else:
+            lines.append(f"  spool:       MALFORMED, not empty — {spool.get('why')}")
+        # Named on every spool outcome but the one whose own line says it: a torn line left by a
+        # crash makes an empty spool read malformed, and that must not hide that the bus was not
+        # read (sa.skeptic 231, edges/malformed-spool-masks-failed-drain).
+        if spool.get("drain_failed") and outcome != "drain-failed":
+            which = "a LATER" if outcome == "events" else "the last"
+            lines.append(f"  drain:       {which} continue drain failed — {spool.get('drain_failed')}")
+        for bad in (spool.get("bad_lines") or []) if outcome == "events" else []:
+            lines.append(f"  unreadable:  {bad} — kept in the spool, never printed, never cleared")
+        state = arrivals.get("outcome")
+        if state == "counted":
+            lines.append(f"  since:       {arrivals.get('new')} new, {arrivals.get('unanswered')} "
+                         f"reply_required unanswered — read them: {arrivals.get('command')}")
+        elif state == "quiet":
+            lines.append("  since:       quiet — nothing has arrived since the continue drain")
+        elif state == "absent":
+            lines.append(f"  since:       NOT KNOWN, the counter is missing — {arrivals.get('why')}")
+        else:
+            lines.append(f"  since:       COUNT FAILED, arrivals unknown — {arrivals.get('why')}")
+        lines.append(f"  unanswered:  {unanswered} reply_required ({events.get('unanswered_source')})")
+    elif status == "ok":
+        total = events.get("new_events", len(drained))
+        lines.append(f"Events:        {events.get('state', '?')} | "
+                     + ((f"{total} new: {len(drained)} shown below, newest first"
+                         + (", the rest named" if events.get("drained_withheld") else ""))
+                        if total else "none new")
+                     + f" | {unanswered} unanswered reply_required")
+    elif status == "unavailable":
+        lines.append(f"Events:        NOT DRAINED, the drain tool is missing — {events.get('error')}")
+    elif status == "failed":
+        lines.append(f"Events:        DRAIN FAILED, not zero — {events.get('error')}")
+    elif status == "unparseable":
+        lines.append(f"Events:        DRAIN OUTPUT UNPARSEABLE, not zero — {events.get('error')}")
+    else:
+        lines.append(f"Events:        drain status {status!r} — {events.get('error')}")
+    if events.get("state") == "local-only":
+        lines.append("               fetch failed: remote debt is NOT known to be zero")
+    for event in drained:
+        lines.append(f"  - {event.get('time')} from {event.get('from')} [{event.get('type')}] "
+                     f"{event.get('id')}")
+        lines += _indented(event.get("text") or "(no text in any shared body field)", "      ")
+    if "drained_withheld" in events:
+        lines += withheld_lines({"printed": drained, "withheld": events.get("drained_withheld"),
+                                 "born_known": events.get("drained_born_known", True),
+                                 "born_text": events.get("drained_born")})
+    for debt in (events.get("debts") or [])[:5]:
+        lines.append(f"  debt (a reply you still owe): {debt.get('id')} {debt.get('from')}: "
+                     f"{debt.get('headline')}")
+    return lines
+
+
+def render_commits(commits: list, outcome: dict) -> list:
+    state = (outcome or {}).get("state") or ("found" if commits else "none")
+    lines = ["Recent work:"]
+    if state == "found":
+        for commit in commits:
+            lines.append(f"                 {commit.get('sha')} [{commit.get('ownership')}] "
+                         f"{commit.get('author') or '?'}: {commit.get('subject')}")
+        if (outcome or {}).get("why"):
+            lines.append(f"                 ({outcome['why']})")
+    elif state == "none":
+        lines.append(f"  commits:     none yet — {outcome.get('why')}")
+    elif state == "absent":
+        lines.append(f"  commits:     NOT A GIT WORK TREE — {outcome.get('why')}")
+    else:
+        lines.append(f"  commits:     GIT LOG FAILED, not empty — {outcome.get('why')}")
+    return lines
+
+
+def render_todo(todo: dict) -> list:
+    """The working to-do, FIRST and never elided: the only source written BY the agent ABOUT
+    its own next move. From the top of the list down, each row with what open_position joined
+    to it, and the cap stated with what it cut."""
+    items = todo.get("items") or []
+    outcome = todo.get("outcome")
+    if todo.get("status", "").startswith("read") and not items:
+        return [f"  working to-do: your list is present and has NO OPEN ROW — "
+                f"{todo.get('why')}"]
+    if todo.get("status", "").startswith("read"):
+        lines = [f"  working to-do: {len(items)} open row(s), from the top in the list's own order "
+                 f"(item_rank) — YOUR OWN WORDS about your next move; cap {todo.get('cap')} "
+                 f"(boot's WORKING_POSITION_CAP), {todo.get('cut', 0)} of "
+                 f"{todo.get('open_count')} open row(s) cut"]
+        for item in items:
+            rec = f" [{item['item_record']}]" if item.get("item_record") else ""
+            text = str(item.get("item_text") or "")
+            lines.append(f"                 {item.get('item_id')}{rec} "
+                         f"[{item.get('item_status') or 'open'}] "
+                         f"{text[:300]}{'…' if len(text) > 300 else ''}")
+            provenance = item.get("provenance") or {}
+            lines.append(f"                   basis {item.get('basis_state')}; provenance "
+                         f"{provenance.get('state') if isinstance(provenance, dict) else provenance}")
+            if item.get("item_note"):
+                lines.append(f"                   note: {item['item_note']}")
+            if item.get("item_evidence"):
+                lines.append(f"                   evidence: {item['item_evidence']}")
+            if item.get("item_handle"):
+                lines.append(f"                   handle {item['item_handle']}: "
+                             f"{item.get('handle_sentence')}")
+            elif item.get("handle_sentence"):
+                lines.append(f"                   {item['handle_sentence']}")
+        return lines
+    if outcome == "absent":
+        return [f"  working to-do: NO WORKING LIST — {todo.get('why')}"]
+    if outcome == "unreadable":
+        return [f"  working to-do: YOUR LIST IS UNREADABLE — {todo.get('why')}"]
+    return [f"  working to-do: UNAVAILABLE — {todo.get('why')}"]
+
+
+def render_pipeline(pipeline: dict) -> str:
+    if pipeline.get("outcome") == "unavailable" or pipeline.get("status") == "unavailable":
+        return f"UNAVAILABLE, the scan did not run — {pipeline.get('why')}"
+    return pipeline_sentence(pipeline.get("run") or {})
+
+
+def render_decisions(decisions: dict) -> list:
+    outcome = decisions.get("outcome")
+    items = decisions.get("items") or []
+    if outcome == "found":
+        lines = [f"  you last said or decided ({len(items)} on the bus, already-seen history "
+                 f"included deliberately):"]
+        for item in items[:5]:
+            refs = item.get("references") or []
+            about = [f"{r['uid']} ({r['join']})" for r in refs if r.get("join") != "addressed-subject"]
+            addressed = [r["uid"] for r in refs if r.get("join") == "addressed-subject"]
+            text = str(item.get("text") or "")
+            lines.append(f"                 {item.get('at')} [{item.get('kind')}: {item.get('type')}] "
+                         f"{text[:240]}{'…' if len(text) > 240 else ''}"
+                         + (f" — about {', '.join(about)}" if about else "")
+                         + (f" — addressed to {', '.join(addressed)}" if addressed else ""))
+        if decisions.get("why"):
+            lines.append(f"                 (not read: {decisions['why']})")
+        return lines
+    words = {"none": "nothing — no message, judgment or close by you in the scanned stream tails",
+             "absent": "NO BUS HISTORY on this machine",
+             "unreadable": "STREAMS UNREADABLE, not silent",
+             "empty-text": "WORDS UNAVAILABLE, the items carry no text",
+             "unresolved": "WHOSE EMISSIONS IS UNKNOWN"}.get(outcome, "UNAVAILABLE")
+    return [f"  you last said: {words} — {decisions.get('why')}"]
+
+
+def render_read_list(packet: Packet) -> list:
+    lines = ["READ LIST — these specific files, in order (then attest):"]
+    for item in packet.read_list:
+        state = item.get("state") or ("present" if item.get("present", True) else "absent")
+        label = {"present": "read", "absent": "unavailable", "unreadable": "UNREADABLE"}.get(state, state)
+        if state == "present" and item.get("role") == "trail":
+            label = "shown"
+        elif state == "present" and item.get("optional"):
+            label = "optional"
+        lines.append(f"  {label}:    {item['path']}")
+        lines.append(f"           ({item['why']})")
+        if item.get("role") == "trail":
+            lines += render_trail(item)
+    for item in packet.not_to_read:
+        lines.append(f"  NOT read: {item['path']} — {item['why']}")
+    return lines
+
+
+def render_trail(trail: dict) -> list:
+    born = trail.get("born_at") or {}
+    born_note = ("born_at unknown" if born and not born.get("known") else
+                 f"born_at {born.get('at')}, date-only, read as the start of that UTC day"
+                 if born.get("date_only") else f"born_at {born.get('at')}")
+    outcome = trail.get("outcome")
+    lines = []
+    if outcome == "found":
+        lines.append(f"           this generation's lines ({len(trail.get('lines') or [])}"
+                     + (f"; {trail['omitted']} earlier not shown" if trail.get("omitted") else "")
+                     + f"; by generation field, else since {born_note}):")
+        for line in trail.get("lines") or []:
+            lines.append(f"             {line.get('at')} {str(line.get('text'))[:200]}")
+    elif outcome == "none":
+        lines.append(f"           no line of this generation yet (none since {born_note})")
+    elif outcome == "unreadable":
+        lines.append(f"           the trail EXISTS and could not be read — {trail.get('error')}")
+    elif outcome == "absent":
+        lines.append("           no session trail at this path")
+    if trail.get("unplaced"):
+        lines.append(f"           lines this trail CANNOT PLACE against born_at ({born_note}); "
+                     f"shown, not merged:")
+        for line in trail["unplaced"]:
+            lines.append(f"             {line.get('at')} {str(line.get('text'))[:200]}")
+    return lines
+
+
 def render_human(packet: Packet) -> str:
     git = packet.git
     ident = packet.identity or {}
@@ -1991,7 +3225,7 @@ def render_human(packet: Packet) -> str:
             lines.append(f"  open rr:       {json.dumps(open_rr)[:100]}")
         pipeline = data.get("pipeline_work")
         if pipeline:
-            lines.append(f"  pipeline:      {json.dumps(pipeline)[:100]}")
+            lines.append(f"  pipeline:      {pipeline_sentence(pipeline)}")
         lines.append(f"  full:          {snap.get('path')}")
         lines.append("  (the delta between this and the fresh state below is yours to read)")
     else:
@@ -2032,22 +3266,10 @@ def render_human(packet: Packet) -> str:
         f"               dirty {len(git.get('dirty_tracked', []))} tracked, "
         f"{len(git.get('untracked', []))} untracked",
         "",
-        f"Events:        {packet.events.get('state', '?')} | "
-        f"{packet.events.get('new_events', 0)} new | "
-        f"{packet.events.get('unanswered_reply_required', 0)} unanswered reply_required",
     ]
-    if packet.events.get("state") == "local-only":
-        lines.append(
-            "               fetch failed: remote debt is NOT known to be zero"
-        )
-    for debt in packet.events.get("debts", [])[:5]:
-        lines.append(f"                 - {debt['id']} {debt['from']}: {debt['headline']}")
+    lines += render_events(packet.events or {})
     lines.append("")
-    lines.append("Recent work:")
-    for commit in packet.recent_commits:
-        lines.append(
-            f"                 {commit['sha']} [{commit['ownership']}] {commit['subject']}"
-        )
+    lines += render_commits(packet.recent_commits, git.get("commits") or {})
     lines.append("")
     position = packet.working_position or {}
     if position:
@@ -2068,31 +3290,10 @@ def render_human(packet: Packet) -> str:
         # was invisible whenever it was working. Found the hard way: I compacted,
         # read this report, and got my own notes from the harness instead of from
         # here, where row r31 said READ FIRST AFTER COMPACT. [talos-t87, 2026-09-20]
-        todo_read = todo.get("status", "").startswith("read")
-        items = todo.get("items") or []
-        if todo_read and not items:
-            # FOUND-BUT-EMPTY is its own outcome and must not wear the found
-            # sentence with a zero in it ("0 row(s) — YOUR OWN WORDS about your
-            # next move" reads like a defect). The list answered; it is simply
-            # empty, and that is a different world from "no list" and from
-            # "unreadable". Same rule as f0156ff72bc9, one layer down: the three
-            # must not print alike, and neither must the fourth.
-            lines.append("  working to-do: your list is present and EMPTY — you recorded "
-                         "nothing before compacting. Nothing was lost; there was nothing "
-                         "to lose.")
-        elif todo_read:
-            # "in the list's own order" and not "newest last": the rows come back
-            # ordered by `item_rank`, which is the list's ordering and not a
-            # timestamp — r4 can legitimately follow r31. Labelling it chronological
-            # would be an unverified claim about ordering printed as a fact.
-            lines.append(f"  working to-do: {len(items)} row(s) — YOUR OWN WORDS about your "
-                         f"next move, in the list's own order (item_rank); last {min(len(items), 6)} shown")
-            for item in items[-6:]:
-                rec = f" [{item['item_record']}]" if item.get("item_record") else ""
-                lines.append(f"                 {item.get('item_id')}{rec} "
-                             f"{item.get('item_text')}")
-        else:
-            lines.append(f"  working to-do: UNAVAILABLE — {todo.get('why')}")
+        # C3 AC1: the rows come from the top of the list, in `item_rank` order (the list's
+        # own order, not a timestamp), each with what open_position joined to it; the
+        # preview used to slice the tail (items[-6:]).
+        lines += render_todo(todo)
 
         if work.get("status") == "read":
             lines.append(f"  open work:     {work.get('total', 0)} record(s) "
@@ -2104,20 +3305,8 @@ def render_human(packet: Packet) -> str:
                 lines.append(f"                 ({work['why']})")
         else:
             lines.append(f"  open work:     UNAVAILABLE — {work.get('why')}")
-        run = (pipeline.get("run") or {})
-        if pipeline.get("status") == "read":
-            lines.append(f"  pipeline:      {run.get('run_folder')} "
-                         f"step={run.get('current_step')} "
-                         f"(last acted {run.get('last_actor_event_ts')})")
-        else:
-            lines.append(f"  pipeline:      none found — {pipeline.get('why')}")
-        if decisions.get("status", "").startswith("read"):
-            lines.append(f"  you last said ({len(decisions.get('items') or [])} on the bus, "
-                         f"already-seen history included deliberately):")
-            for item in (decisions.get("items") or [])[:5]:
-                lines.append(f"                 {item.get('at')} {item.get('headline')}")
-        else:
-            lines.append(f"  recent bus:    UNAVAILABLE — {decisions.get('why')}")
+        lines.append(f"  pipeline:      {render_pipeline(pipeline)}")
+        lines += render_decisions(decisions)
         for gap in position.get("unavailable") or []:
             lines.append(f"  UNAVAILABLE:   {gap.get('source')} — {gap.get('why')}")
         lines.append("")
@@ -2127,18 +3316,15 @@ def render_human(packet: Packet) -> str:
             lines.append(f"  {written.get('path')} — {written.get('what')}")
             lines.append(f"           ({written.get('why')}; lineage {written.get('lineage')})")
         lines.append("")
-    lines.append("READ LIST — these specific files, in order (then attest):")
-    for item in packet.read_list:
-        label = 'read' if item.get('present', True) else 'unavailable'
-        lines.append(f"  {label}:    {item['path']}")
-        lines.append(f"           ({item['why']})")
-    for item in packet.not_to_read:
-        lines.append(f"  NOT read: {item['path']} — {item['why']}")
+    lines += render_read_list(packet)
     lines.append("")
     if packet.reads_outstanding:
         lines.append(
             f"NOT re-anchored: {packet.reads_outstanding} read(s) outstanding."
         )
+        for item in packet.read_list:
+            if item.get("outstanding"):
+                lines.append(f"  outstanding: {item['path']} ({item['outstanding']})")
         lines.append(
             "  The crew is NOT told you are re-anchored until they are done."
         )
@@ -2184,6 +3370,14 @@ def main(argv: Optional[list] = None) -> int:
             "the run never claims re-anchored."
         ),
     )
+    parser.add_argument(
+        "--print-drained",
+        choices=("history", "overflow"),
+        help=("print, whole, one class of drained events the report named instead of printing "
+              "(history: before born_at; overflow: over the cap). A pure read of the spool and "
+              "of the withheld file an attested attest moves named lines into; with --json, "
+              "one JSON document."),
+    )
     args = parser.parse_args(argv)
 
     if args.print_trigger:
@@ -2194,6 +3388,9 @@ def main(argv: Optional[list] = None) -> int:
 
     try:
         root = resolve_studio_root(args.studio)
+        if args.print_drained:
+            return print_withheld(root, args.agent, args.generation, args.activation_run,
+                                  args.print_drained, as_json=args.json)
         if args.bind_session:
             result = targets.bind(root, args.agent, args.generation, args.activation_run)
             # The durable half of the binding (f0159d2e3913): one session line in the
@@ -2216,9 +3413,25 @@ def main(argv: Optional[list] = None) -> int:
             else continue_session(root, args.agent, args.generation, args.activation_run)
         )
     except (ContinueRefusal, targets.TargetError) as exc:
+        # C3 AC3: a refusal AFTER the drain shows what the drain consumed, in the mode's own
+        # shape: with --json stdout stays ONE document (callers parse it whole) and the
+        # refusal carries drained_events; without it, the events and then REFUSED go to
+        # stderr. A refusal before the drain carries none and prints exactly as before.
+        drained = getattr(exc, "drained_events", None)
+        bounded = getattr(exc, "drained_bounded", None) or {}
         if args.json:
-            print(json.dumps({"status": "refused", "reason": str(exc)}, indent=2))
+            refusal = {"status": "refused", "reason": str(exc)}
+            if drained is not None:
+                refusal["drained_events"] = drained
+                refusal["drained_withheld"] = bounded.get("withheld") or []
+                # Whether born_at bounded the view, in the packet's own keys: without them an
+                # empty drained_withheld reads alike with born_at read and born_at unknown.
+                refusal["drained_born_known"] = bounded.get("born_known")
+                refusal["drained_born"] = bounded.get("born_text")
+            print(json.dumps(refusal, indent=2))
         else:
+            if drained is not None:
+                print_drained(drained, sys.stderr, bounded)
             print(f"REFUSED: {exc}", file=sys.stderr)
         return 2
 
@@ -2245,6 +3458,8 @@ def main(argv: Optional[list] = None) -> int:
         print(json.dumps(packet.to_dict(), indent=2, sort_keys=True))
     else:
         print(render_human(packet))
+    if getattr(packet, "accounted_to_clear", None) is not None:
+        clear_after_print(root, packet)  # attested, and only now that it has been printed
     return 0
 
 
