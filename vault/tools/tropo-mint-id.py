@@ -43,6 +43,7 @@ member_of:
   - "8dd772a0"
 schema_version: 2
 belt: true
+belt_moment: create and change records
 extraction_scope: ship
 trigger_description: "Mint a bare collision-checked identifier, list human typed bindings, or atomically birth a registry-bound human artifact."
 belt_invocation: "python3 vault/tools/tropo-mint-id.py"
@@ -152,6 +153,7 @@ if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 from lib import template_leg  # noqa: E402 -- must follow the sys.path insert above
 from lib import governed_path as gp  # noqa: E402 -- the shape authority (3d430852)
+from lib import mint_fill  # noqa: E402 -- the task's required slots from caller values (L3 f015a926c54e)
 
 _HEX8 = re.compile(r"^[0-9a-f]{8}$")
 #: Extraction follows every historical shape. In-hand identity values use
@@ -1109,6 +1111,26 @@ def _ground_member_of(root: Path, instance_text: str) -> str:
     return instance_text
 
 
+def _project_is_live_here(root: Path):
+    """A predicate for `mint_fill`'s --member-of check: is this uid a live project in THIS Studio's index?
+
+    The same test `_ground_member_of` applies to a template default, so the two cannot disagree about what live
+    means. With no index nothing is known and nothing can be refused: None, and the shape check alone applies."""
+    rows = _current_index_rows(root)
+    if not rows:
+        return None
+    by_uid = {str(r.get("uid")): r for r in rows if r.get("uid")}
+
+    def live(uid: str) -> bool:
+        target = by_uid.get(uid)
+        return (
+            target is not None
+            and target.get("type") == "project"
+            and str(target.get("state") or "active").lower() not in _TERMINAL_GROUNDING_STATES
+        )
+    return live
+
+
 def _indexed_activation_row(root: Path, activation_uid: str) -> dict:
     """Resolve one activation from exactly one current/archive index row."""
     matches: list[dict] = []
@@ -1481,6 +1503,239 @@ def _load_rebuild_index(root: Path):
     return module
 
 
+# ---------------------------------------------------------------------------
+# The front door (f015219a69e7 AC5): --type capsule-definition scaffolds a draft
+# capsule under the Studio's own prefix, never tropo-.
+# ---------------------------------------------------------------------------
+
+#: A Studio's capsule prefix: letters, digits and single hyphens, the start of a
+#: filename <prefix>-<type>.capsule.md (and never a path).
+_TYPE_PREFIX_SHAPE = re.compile(r"[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*")
+
+
+def _reserved_type_prefix(prefix: str) -> bool:
+    """`tropo`, in any case, is Tropo's own prefix (Mike's upgrade rule, f015e1ba1832):
+    a tropo-<type>.capsule.md is Tropo's file, and an upgrade overwrites it."""
+    folded = prefix.casefold()
+    return folded == "tropo" or folded.startswith("tropo-")
+
+
+def studio_type_prefix(studio_root: Path | None = None, override: str | None = None) -> str:
+    """The prefix a Studio's own capsule takes: --prefix when given, else the slug of
+    the studio-identity manifest's entity_name. Refuses, asking for --prefix, when no
+    entity name gives one; refuses tropo in any case, whichever way it arrived."""
+    if isinstance(override, str) and override.strip():
+        prefix = override.strip()
+        source = f"--prefix {prefix!r}"
+        if not _TYPE_PREFIX_SHAPE.fullmatch(prefix):
+            raise ValueError(
+                f"{source} is not a capsule prefix: use letters, digits and single hyphens, the start "
+                "of a filename <prefix>-<type>.capsule.md (for example --prefix acme); no capsule was written"
+            )
+    else:
+        try:
+            entity = _parse_manifest_frontmatter(_studio_identity_path(studio_root)).get("entity_name")
+        except StudioIdentityError as exc:
+            raise ValueError(
+                f"a Studio's own prefix is the slug of its entity name, and none can be read ({exc}); "
+                "pass --prefix <your-studio-prefix>; no capsule was written"
+            ) from exc
+        prefix = gp.slug_from_title(entity) if isinstance(entity, str) else None
+        source = f"the slug of this Studio's entity_name {entity!r} in {STUDIO_IDENTITY_REL.as_posix()}"
+        if prefix is None:
+            raise ValueError(
+                f"this Studio's identity manifest ({STUDIO_IDENTITY_REL.as_posix()}) carries no entity_name "
+                f"that gives a prefix (entity_name {entity!r}); pass --prefix <your-studio-prefix>, the name "
+                "your Studio's own types are filed under; no capsule was written"
+            )
+    if _reserved_type_prefix(prefix):
+        raise ValueError(
+            f"the prefix {prefix!r} ({source}) is Tropo's: a capsule named tropo-<type>.capsule.md is "
+            "Tropo's own file, and an upgrade overwrites it. A Studio's own type takes the Studio's own "
+            "prefix: pass --prefix <your-studio-prefix> (never tropo, in any case); no capsule was written"
+        )
+    return prefix
+
+
+def _front_door_checks(root: Path, studio_root: Path | None, title, prefix, target_dir: Path) -> str:
+    """Every refusal of the front door, before an identity is minted: the type name,
+    the prefix, a name a Tropo capsule (or any capsule) already declares, and a file
+    already at the destination. Returns the prefix the capsule takes."""
+    if not isinstance(title, str) or not title.strip():
+        raise ValueError(
+            "--type capsule-definition requires --title <type-name>: the name of the type the draft "
+            "capsule defines, as its records will carry it in type: (for example --title widget); no "
+            "capsule was written"
+        )
+    name = title.strip()
+    if gp.slug_from_title(name) != name:
+        raise ValueError(
+            f"--title {name!r} is not a type name: a type name is lowercase letters, digits and single "
+            "hyphens, as its records carry it in type: (for example --title "
+            f"{gp.slug_from_title(name) or 'widget'}); no capsule was written"
+        )
+    prefix = studio_type_prefix(studio_root, prefix)
+    discovery = template_leg.discover_capsules(root)
+    declaring = [decl for decl in discovery.declarations if decl.name == name]
+    tropo = [decl.rel for decl in declaring if decl.origin == template_leg.ORIGIN_TROPO]
+    if tropo:
+        raise ValueError(
+            f"type {name!r} is Tropo's: {tropo[0]} declares it. A Studio's own type takes a name no "
+            "Tropo type uses; choose another --title; no capsule was written"
+        )
+    if declaring:
+        raise ValueError(
+            f"type {name!r} is already declared by {', '.join(decl.rel for decl in declaring)}; a second "
+            "Studio capsule declaring it would stop registry generation for every type (two capsules of "
+            "one origin, f015219a69e7 AC2). Amend that capsule, or choose another --title; no capsule was "
+            "written"
+        )
+    destination = target_dir / template_leg.capsule_basename(prefix, name)
+    if destination.exists() or destination.is_symlink():
+        try:
+            shown = destination.relative_to(root).as_posix()
+        except ValueError:
+            shown = str(destination)
+        raise ValueError(
+            f"{shown} already exists; the front door never overwrites a capsule. Choose another --title "
+            "or --prefix; no capsule was written"
+        )
+    return prefix
+
+
+def _create_only_write(path: Path, text: str) -> None:
+    """Write a NEW file, atomically and never over an existing one: the bytes go to a
+    temporary file beside it, which is hard-linked into place (the link refuses a
+    name already taken) and then removed."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        try:
+            os.link(tmp_path, path)
+        except FileExistsError as exc:
+            raise RuntimeError(f"mint collision: {path} already exists; refusing overwrite") from exc
+        directory_fd = os.open(path.parent, os.O_RDONLY)
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
+    finally:
+        tmp_path.unlink(missing_ok=True)
+
+
+def _birth_capsule(root: Path, out_path: Path, text: str) -> None:
+    """The front door's canonical write. A Studio capsule lives in vault/capsules,
+    where the index freshener stages no births (it stages them in vault/files only),
+    so the draft is written create-only and the mint registry regenerated from it
+    (the mint refuses a stale registry for every type). Should the regeneration fail,
+    the capsule is removed and the committed registry is untouched.
+
+    Then the capsule's own index row is written through the one incremental door,
+    `tropo-rebuild-index.py --only <uid>`, called as a function (freshen_one), so
+    check-one and the uid collision check see the fresh scaffold at once, with no full
+    rebuild (f015a39b7c1d, absorbed into f015219a69e7 by argus-a211, 2026-10-07). The uid
+    is read from the capsule's own frontmatter with the index's own reader: it is the
+    identity the row is keyed by. Should the refresh fail, the capsule and the registry are
+    left as a failed regeneration leaves them: the capsule removed, and the registry put
+    back byte for byte (and its mode) as it was before this birth, or removed if there was
+    none. Each of freshen_one's refusals precedes its one journaled write, so a failed
+    refresh leaves no index row; the refusal says the capsule could not be indexed and
+    carries the refresh's own diagnostic."""
+    freshener = _load_rebuild_index(root)
+    registry_path = root / template_leg.MINT_REGISTRY_REL
+    try:
+        prior = registry_path.read_bytes()
+        prior_mode = stat.S_IMODE(registry_path.stat().st_mode)
+    except FileNotFoundError:
+        prior, prior_mode = None, None
+    _create_only_write(out_path, text)
+    try:
+        registry = template_leg.build_mint_registry_bytes(root)
+        _atomic_write_text(registry_path, registry.decode("utf-8"))
+    except BaseException:
+        out_path.unlink(missing_ok=True)
+        raise
+
+    def put_back() -> None:
+        out_path.unlink(missing_ok=True)
+        if prior is None:
+            registry_path.unlink(missing_ok=True)
+            return
+        fd, tmp_name = tempfile.mkstemp(prefix=f".{registry_path.name}.", dir=registry_path.parent)
+        try:
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(prior)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.chmod(tmp_name, prior_mode)
+            os.replace(tmp_name, registry_path)
+        finally:
+            Path(tmp_name).unlink(missing_ok=True)
+
+    uid = str(freshener.get_scalar(freshener.split_frontmatter(text) or "", "uid"))
+    said_out, said_err = io.StringIO(), io.StringIO()
+    raised = None
+    try:
+        with contextlib.redirect_stdout(said_out), contextlib.redirect_stderr(said_err):
+            code = freshener.freshen_one(uid, root)
+    except Exception as exc:  # noqa: BLE001 -- put back, then named in the refusal below
+        code, raised = None, exc
+    except BaseException:
+        put_back()
+        raise
+    if code != 0:
+        put_back()
+        try:
+            shown = out_path.relative_to(root).as_posix()
+        except ValueError:
+            shown = str(out_path)
+        said = (said_err.getvalue() or said_out.getvalue()).strip()
+        if raised is not None:
+            said = "\n".join(part for part in (said, f"{type(raised).__name__}: {raised}") if part)
+        raise RuntimeError(
+            f"the draft capsule {shown} could not be indexed, so the front door removed it and put "
+            "the mint registry back as it was: nothing was written. The index refresh "
+            f"(tropo-rebuild-index.py --only {uid}) said: {said or f'exit {code}, and nothing else'}"
+        ) from raised
+    if said_err.getvalue().strip():
+        # The uid stays the only line on stdout; a warning from a refresh that still
+        # succeeded is passed on, never swallowed.
+        print(said_err.getvalue().strip(), file=sys.stderr)
+
+
+def front_door_next_steps(name: str, capsule_rel: str, uid: str, author: str) -> list:
+    """What the front door prints after it scaffolds a draft: the sequence the capsule
+    of capsules advertises, as commands (f015219a69e7 AC5, AC9)."""
+    import shlex
+
+    author = shlex.quote(author) if author else "<your-agent-slug>"
+    return [
+        f"draft capsule for type {name!r} written at {capsule_rel} (status draft, mint_mode disabled), "
+        "the mint registry regenerated and the capsule indexed; it mints nothing until the Studio's "
+        "principal locks it.",
+        "next:",
+        f"  1. fill its three legs (schema, template, verifier) in {capsule_rel}; to plant-test it, declare "
+        "mint_mode: human and the four mint_ binding fields, with its companion under vault/capsules/templates/",
+        "  2. python3 vault/tools/tropo-generate-mint-registry.py   (after every edit of the capsule or its "
+        "companion: the mint refuses a stale registry for every type until it is regenerated)",
+        f"  3. python3 vault/tools/tropo-mint-id.py --type {name} --author {author} --output-dir "
+        "agents/<slug>/.tropo-capsule/workspace/<dir>   (the plant test: one instance into scratch, "
+        "nothing real minted)",
+        "  4. the Studio's principal locks it (status: locked, locked_by: <principal>, locked_at: <date>); "
+        "locked_by takes the slug or the uid from a human principal's record in vault/files (the founder's "
+        "record is the one tropo-mint-id.py --founder wrote), never its title; "
+        f"then steps 5 and 2 again, and --type {name} mints real records",
+        f"  5. python3 vault/tools/tropo-rebuild-index.py --only {uid}   (the lock is a hand edit, so the "
+        "capsule's index row still says draft until this refreshes it)",
+        f"  at any point: python3 vault/tools/tropo-check-one.py {uid} names each leg still unfilled",
+    ]
+
+
 class PreparedBirth:
     """A birth that has passed every check but has written nothing.
 
@@ -1498,15 +1753,20 @@ class PreparedBirth:
     test_roadmap_contract and test_activation_mint on first attempt.
     """
 
-    __slots__ = ("uid", "path", "text", "type_name", "studio_root", "is_scratch")
+    __slots__ = ("uid", "path", "text", "type_name", "studio_root", "is_scratch", "is_capsule")
 
-    def __init__(self, uid, path, text, type_name, studio_root, is_scratch):
+    def __init__(self, uid, path, text, type_name, studio_root, is_scratch, is_capsule=False):
         object.__setattr__(self, "uid", uid)
         object.__setattr__(self, "path", path)
         object.__setattr__(self, "text", text)
         object.__setattr__(self, "type_name", type_name)
         object.__setattr__(self, "studio_root", studio_root)
         object.__setattr__(self, "is_scratch", is_scratch)
+        # f015219a69e7 AC5: the front door's birth is a Studio capsule in
+        # vault/capsules, which the index freshener cannot create (it stages
+        # births in vault/files only); mint_file writes it create-only instead and
+        # regenerates the mint registry from it.
+        object.__setattr__(self, "is_capsule", is_capsule)
 
     def __setattr__(self, name, value):
         raise AttributeError(
@@ -1529,6 +1789,8 @@ def prepare_birth(
     activation_uid: str | None = None,
     output_dir: Path | None = None,
     studio_root: Path | None = None,
+    fill: dict | None = None,
+    prefix: str | None = None,
 ) -> PreparedBirth:
     """Run every birth check and stamp the bytes, WITHOUT persisting anything.
 
@@ -1583,7 +1845,13 @@ def prepare_birth(
     if stat.S_ISLNK(root_mode) or not stat.S_ISDIR(root_mode):
         raise ValueError("Studio root must be a real directory, not a symlink")
     root = logical_root.resolve(strict=True)
-    leg = template_leg.load_mint_template(root, type_name)
+    # f015219a69e7 AC4: an explicit scratch destination may plant-test a DRAFT, its
+    # binding read from the draft capsule itself; every other birth mints only a
+    # type whose capsule's declared mode holds (AC3), exactly as before.
+    if output_dir is not None:
+        leg = template_leg.load_scratch_template(root, type_name)
+    else:
+        leg = template_leg.load_mint_template(root, type_name)
     if leg.output_home is None:
         raise template_leg.TemplateLegError(
             f"mint binding for {type_name!r} has no output home"
@@ -1599,6 +1867,17 @@ def prepare_birth(
     resolved_output_dir: Path | None = None
     if output_dir is not None:
         resolved_output_dir = _scratch_output_dir(root, Path(output_dir))
+    if output_dir is not None:
+        assert resolved_output_dir is not None
+        target_dir = resolved_output_dir
+    else:
+        target_dir = canonical_target_dir
+    # f015219a69e7 AC5, the front door: a type whose capsule declares
+    # mint_basename: capsule (capsule-definition) is a Studio's own capsule, and
+    # every refusal of the front door runs here, before an identity is minted.
+    is_capsule = leg.basename == template_leg.MINT_BASENAME_CAPSULE
+    capsule_prefix = (_front_door_checks(root, studio_root, title, prefix, target_dir)
+                      if is_capsule else None)
 
     provenance_uid = _resolve_activation_provenance(
         root, author, activation_uid
@@ -1613,6 +1892,13 @@ def prepare_birth(
         activation_uid=provenance_uid,
         title=title,
     )
+    if fill:
+        # L3 f015a926c54e: the caller's own values go into the slots the stamp leaves. A refusal here is raised
+        # before anything is written. A member_of the caller named is checked live by the rule grounding uses, so the
+        # grounding below finds it live and leaves it alone.
+        instance_text = mint_fill.apply(
+            type_name, instance_text, fill, member_of_is_live=_project_is_live_here(root)
+        )
     instance_text = _ground_member_of(root, instance_text)
     _validate_stamped_instance(
         instance_text,
@@ -1621,15 +1907,13 @@ def prepare_birth(
         capsule_version=leg.capsule_version,
     )
 
-    if output_dir is not None:
-        assert resolved_output_dir is not None
-        target_dir = resolved_output_dir
-    else:
-        target_dir = canonical_target_dir
     # 612dcfea: THE writer entry point for the flag/filename rule, not a
     # hand-rolled f"{uid}.md" -- this writer never routed through here, so
-    # readable minting never took effect for it regardless of the flag.
-    out_path = target_dir / gp.mint_basename(uid, title, root)
+    # readable minting never took effect for it regardless of the flag. The leg
+    # applies it (lib/governed_path.mint_basename) for every type but one: a
+    # capsule declaring mint_basename: capsule (f015219a69e7 AC5).
+    out_path = target_dir / template_leg.output_basename(
+        leg, uid=uid, title=title, studio_root=root, prefix=capsule_prefix)
 
     return PreparedBirth(
         uid=uid,
@@ -1638,6 +1922,7 @@ def prepare_birth(
         type_name=type_name,
         studio_root=root,
         is_scratch=output_dir is not None,
+        is_capsule=is_capsule,
     )
 
 
@@ -1650,6 +1935,8 @@ def mint_file(
     output_dir: Path | None = None,
     studio_root: Path | None = None,
     freshen: bool = True,
+    fill: dict | None = None,
+    prefix: str | None = None,
 ) -> tuple[str, Path]:
     """Governed-cp birth from a registry-selected visible companion template.
 
@@ -1686,6 +1973,8 @@ def mint_file(
         activation_uid=activation_uid,
         output_dir=output_dir,
         studio_root=studio_root,
+        fill=fill,
+        prefix=prefix,
     )
     uid = prepared.uid
     out_path = prepared.path
@@ -1698,6 +1987,8 @@ def mint_file(
                 f"mint collision: {out_path} already exists; refusing overwrite"
             )
         _atomic_write_text(out_path, instance_text)
+    elif prepared.is_capsule:
+        _birth_capsule(root, out_path, instance_text)
     else:
         if not freshen:
             raise AssertionError("canonical no-freshen guard should have refused")
@@ -1755,7 +2046,23 @@ def mint_file(
             # Preserve the machine-readable UID on stdout. Report reconciliation
             # only after the canonical source and exact index row are verified.
             print(stderr.getvalue().strip(), file=sys.stderr)
+        if type_name == "release-plan":
+            _create_release_page(root, uid)
     return uid, out_path
+
+
+def _create_release_page(studio_root: Path, uid: str) -> None:
+    """A release plan is born with its page (dev-spec f015075f4be2, B4).
+
+    Only after a successful canonical birth (the freshen transaction verified the plan's
+    index row), never for the scratch `output_dir` route. Advisory: it never raises into
+    the mint and prints nothing on stdout, which carries the machine-readable uid."""
+    try:
+        from lib import release_board_refresh
+        release_board_refresh.refresh_after_write(studio_root, [uid], gesture="mint release-plan")
+    except Exception as exc:  # noqa: BLE001 - a release page is never the gate
+        print(f"release pages: not refreshed ({type(exc).__name__}); repair: "
+              f"python3 vault/tools/tropo-render-roadmap.py --refresh-releases --plan {uid}", file=sys.stderr)
 
 
 def _human_principal_uid(studio_root: Path, output_dir: Path | None = None) -> str | None:
@@ -1857,6 +2164,41 @@ def mint_founder_principal(
     return uid, path, True
 
 
+#: (value name, inline flag, file flag) for the slots whose text may come from a file.
+_FILL_TEXT_FLAGS = (
+    ("intent", "--intent", "--intent-file"),
+    ("what_to_do", "--what-to-do", "--what-to-do-file"),
+    ("verification", "--verification", "--verification-file"),
+)
+
+
+def _fill_from_args(args) -> dict:
+    """The fill values the caller supplied, by slot name; {} when none. Refuses (MintFillRefusal) an inline value
+    together with its file, an unreadable file, and an empty one. What a value must look like is `mint_fill`'s."""
+    fill: dict = {}
+    for name in ("requested_by", "requested_of", "verification_method", "priority"):
+        value = getattr(args, name)
+        if value is not None:
+            fill[name] = value
+    if args.member_of:
+        fill["member_of"] = list(args.member_of)
+    for name, inline, from_file in _FILL_TEXT_FLAGS:
+        text, path = getattr(args, name), getattr(args, name + "_file")
+        if text is not None and path is not None:
+            raise mint_fill.MintFillRefusal(f"{inline} and {from_file} both given; use one")
+        if path is not None:
+            try:
+                raw = Path(path).read_text(encoding="utf-8")
+            except (OSError, UnicodeError) as exc:
+                raise mint_fill.MintFillRefusal(f"{from_file}: cannot read {path}: {exc}") from exc
+            if not raw.strip():
+                raise mint_fill.MintFillRefusal(f"{from_file} {path} is empty")
+            fill[name] = raw
+        elif text is not None:
+            fill[name] = text
+    return fill
+
+
 def main() -> int:
     p = argparse.ArgumentParser(
         description=(
@@ -1877,7 +2219,12 @@ def main() -> int:
     )
     p.add_argument("--count", type=int, default=1, help="how many identifiers to mint (default 1)")
     p.add_argument("--reason", default="", help="advisory; for the caller's own log (not persisted)")
-    p.add_argument("--prefix", default="", help="optional namespace prefix (S8 seam); output is <prefix>-<uid>")
+    p.add_argument("--prefix", default="",
+                   help="with --type capsule-definition: the Studio's own capsule prefix, so the draft "
+                        "is vault/capsules/<prefix>-<type-name>.capsule.md (default: the slug of the "
+                        "studio-identity manifest's entity_name; tropo, in any case, is refused). "
+                        "Without --type it is the parked S8 namespace seam, which refuses; any other "
+                        "--type does not read it")
     p.add_argument("--kind", default="file", choices=VALID_KINDS,
                    help="identifier kind (ADR-050 Decision 3); file/agent/studio/vault live, event declared-not-built")
     p.add_argument("--segment", default="private", choices=("private", "team"),
@@ -1930,7 +2277,39 @@ def main() -> int:
                         "vault/files records (dev-spec, test-spec, audit uids, comma-"
                         "separated) and its exact legacy epoch. Omitted: no marker, "
                         "legacy mode exactly as before.")
+    fill_group = p.add_argument_group(
+        "fill (with --type; L3 f015a926c54e)",
+        "fill the type's required slots instead of leaving <!-- REQUIRED --> placeholders to rewrite. "
+        "Each is optional; with none the file is byte for byte what it was. An argument for a slot the "
+        "type's template does not carry is refused by name. Long text may come from a file instead "
+        "(--intent-file, --what-to-do-file, --verification-file), never both. Today only task has slots.")
+    fill_group.add_argument("--requested-by", default=None, metavar="UID", help="task: the entity uid requesting it")
+    fill_group.add_argument("--requested-of", default=None, metavar="UID", help="task: the entity uid asked to accept it")
+    fill_group.add_argument("--member-of", action="append", default=None, metavar="UID",
+                            help="task: the owning project (must be a live project here; repeat for more). "
+                                 "Replaces the grounded default")
+    fill_group.add_argument("--intent", default=None, metavar="TEXT", help="task: why it exists")
+    fill_group.add_argument("--intent-file", default=None, metavar="PATH", help="task: --intent read from a file")
+    fill_group.add_argument("--what-to-do", default=None, metavar="TEXT", help="task: the scope and steps")
+    fill_group.add_argument("--what-to-do-file", default=None, metavar="PATH", help="task: --what-to-do read from a file")
+    fill_group.add_argument("--verification", default=None, metavar="TEXT", help="task: the observable acceptance criteria")
+    fill_group.add_argument("--verification-file", default=None, metavar="PATH", help="task: --verification read from a file")
+    fill_group.add_argument("--verification-method", default=None, metavar="METHOD",
+                            help="task: " + ", ".join(mint_fill.VERIFICATION_METHODS))
+    fill_group.add_argument("--priority", default=None, metavar="P",
+                            help="accepted so it can be refused by name where the template has no priority slot "
+                                 "(the task template has none)")
     args = p.parse_args()
+
+    try:
+        fill = _fill_from_args(args)
+    except mint_fill.MintFillRefusal as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+    if fill and not args.type:
+        flags = ", ".join(mint_fill.flag_for(name) for name in sorted(fill))
+        print(f"ERROR: {flags} needs --type (a fill argument fills the slots of a minted artifact)", file=sys.stderr)
+        return 1
 
     if args.reissue_legacy_prefix:
         try:
@@ -2035,9 +2414,19 @@ def main() -> int:
                 ),
                 output_dir=Path(args.output_dir) if args.output_dir else None,
                 freshen=not args.no_freshen,
+                fill=fill or None,
+                prefix=args.prefix or None,
             )
             print(uid)
             print(f"path: {out_path}", file=sys.stderr)
+            if not args.output_dir and out_path.name.endswith(template_leg.CAPSULE_SUFFIX):
+                # f015219a69e7 AC5: the front door says what comes next.
+                try:
+                    shown = out_path.relative_to(VAULT_ROOT.resolve()).as_posix()
+                except ValueError:
+                    shown = str(out_path)
+                for line in front_door_next_steps(args.title.strip(), shown, uid, args.author):
+                    print(line, file=sys.stderr)
             if args.type in ('task', 'design-brief', 'dev-spec'):
                 print('SCOPING UNOBSERVED: native mint does not retrieve authoring context. '
                       'Use python3 vault/tools/tropo-scope.py --existing ' + uid +
@@ -2045,7 +2434,12 @@ def main() -> int:
                       'conversation-only scoping is not observable here.', file=sys.stderr)
             return 0
         except Exception as e:
-            print(f"ERROR: {e}", file=sys.stderr)
+            # f01571620d82: a refusal that names the retry prints it ready to run,
+            # with this caller's own --author and --title put in.
+            message = str(e)
+            if isinstance(e, template_leg.TemplateLegError):
+                message = template_leg.fill_retry_command(message, args.author, args.title)
+            print(f"ERROR: {message}", file=sys.stderr)
             return 1
 
     try:

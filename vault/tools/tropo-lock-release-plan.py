@@ -1687,6 +1687,45 @@ def _emit_scope_locked(release_plan_uid: str, notes: dict, files_dir: Path) -> N
         pass
 
 
+def _refresh_release_page(release_plan_uid: str, files_dir: Path) -> None:
+    """After the lock block (dev-spec f015075f4be2, B3): the plan's index row, then its page.
+
+    Called only after a lock that applied, outside the workspace lock. The lock ended its
+    block with the plan's index row stale (the contract's Gap 7), so that one row is
+    refreshed first, by the single-record refresh called as a function with its output
+    captured (this tool's stdout is unchanged); a failure prints one WARN with the exact
+    re-run and tells the adapter (index_ok=False). The root is derived from `files_dir` the
+    way `_emit_scope_locked` derives it, so a caller that redirects files_dir is followed.
+    Advisory: nothing here raises into the lock or changes its exit code."""
+    import contextlib
+    import io
+    studio_root = files_dir.resolve().parents[1]
+    index_ok, diagnostic = False, ""
+    output = io.StringIO()
+    try:
+        spec = _ilu.spec_from_file_location("_release_lock_plan_row",
+                                            Path(__file__).resolve().parent / "tropo-rebuild-index.py")
+        module = _ilu.module_from_spec(spec)
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+            spec.loader.exec_module(module)
+            index_ok = module.freshen_one(release_plan_uid, studio_root) == 0
+    except Exception as exc:  # noqa: BLE001 - the lock stands; the row is reported, never raised
+        diagnostic = f"{type(exc).__name__}: {exc}"
+    if not index_ok:
+        tail = (diagnostic or output.getvalue().strip())[-300:]
+        print(f"WARN: the release plan's index row was not refreshed ({tail}); the lock IS written. "
+              f"Re-run: python3 vault/tools/tropo-rebuild-index.py --only {release_plan_uid}",
+              file=sys.stderr)
+    try:
+        from lib import release_board_refresh
+        release_board_refresh.refresh_after_write(studio_root, [release_plan_uid],
+                                                   gesture="lock-release-plan", index_ok=index_ok)
+    except Exception as exc:  # noqa: BLE001 - a release page is never the gate
+        print(f"release pages: not refreshed ({type(exc).__name__}); repair: python3 "
+              f"vault/tools/tropo-render-roadmap.py --refresh-releases --plan {release_plan_uid}",
+              file=sys.stderr)
+
+
 def lock_release_plan(release_plan_uid: str, locked_by: str,
                       files_dir: Path = VAULT_FILES,
                       runs_dir: Path = PIPELINE_RUNS) -> tuple[int, str]:
@@ -1733,6 +1772,7 @@ def lock_release_plan(release_plan_uid: str, locked_by: str,
     except lt.LockApplyFailure as exc:
         return 2, f"PARTIAL: {exc}"
 
+    _refresh_release_page(release_plan_uid, files_dir)
     #: The operator's one line. It said what was locked and not what the
     #: release now owes, so the person who just fired the ignition had to go
     #: read the run to find out which instruments they had signed up for.

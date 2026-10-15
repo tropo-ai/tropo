@@ -40,7 +40,6 @@ member_of:
   - 8dd772a0
 extraction_scope: ship
 schema_version: 2
-belt: true
 belt_invocation: "python3 vault/tools/tropo-capture.py [--label NAME] -- COMMAND [ARG...]"
 belt_example: "python3 vault/tools/tropo-capture.py --label sweep -- python3 -m pytest -q vault/tools/tests"
 ---

@@ -1,5 +1,81 @@
 #!/usr/bin/env python3
-"""tropo-boot-identity.py -- resolve an agent's soul at Step 2.0, and let a
+"""---
+uid: f015c0c417ef
+name: tropo-boot-identity
+type: tool
+title: tropo-boot-identity — resolve an agent's soul, offer the first-boot tour, audit a boot record
+description: Resolves an agent's soul from files across the four identity shapes and records the Step 2.0 disposition into the boot's run journal, prints the one-line first-boot orientation offer at most once per install, and audits a run journal for steps that left no evidence. Warn-safe; never exits nonzero on a finding.
+status: active
+owner: argus
+domain: Resolve an agent's soul at Step 2.0 and record it; first-boot tour offer; boot-record audit.
+trigger_description: Reach for this at Group 2 of every boot to resolve your soul and record the step (soul --agent <slug>, or --terse for the disposition line only), at Group 5 for the first-boot tour offer (orientation --record), and to check from outside whether a boot's steps really ran (audit).
+spawnable_by: [all-executives]
+transport: cli
+implementation_kind: python-script
+cli_command: python3 vault/tools/tropo-boot-identity.py (soul --agent <slug> [--terse] [--no-journal] | orientation [--record] | audit --agent <slug>) [--json]
+script_path: vault/tools/tropo-boot-identity.py
+input:
+  type: object
+  properties:
+    command: {type: string, enum: [soul, orientation, audit]}
+    agent: {type: string}
+    terse: {type: boolean}
+    no-journal: {type: boolean}
+    run-journal: {type: string}
+    record: {type: boolean}
+    json: {type: boolean}
+output:
+  type: object
+  properties:
+    status: {type: string}
+    shape: {type: string}
+    source: {type: string}
+destructive: false
+governance_category: read
+created: '2026-09-07'
+created_by: argus-a172   # the author of task f015b61d2291 that built it; the commit names no generation
+modified: '2026-10-04'
+modified_by: talos-t105
+schema_version: 2
+capsule_version: '1.8'
+extraction_scope: ship
+refs: [f015b61d2291, f0150ae5e8ce, f0156e6b07dd]
+belt: true
+belt_moment: boot and recover
+---
+
+## 1. Intent
+Say whether an agent's soul resolved, from files rather than from the agent's own report, and record
+the Step 2.0 disposition where a reader who is not that agent can check it. Also the first-boot tour
+offer and an outside audit of a run journal.
+
+## 2. Invocation Protocol
+python3 vault/tools/tropo-boot-identity.py soul --agent <slug> (add --terse for the line only, or
+--no-journal to resolve without recording); orientation --record; audit --agent <slug>.
+
+## 3. Input / Output
+soul prints the disposition line and the soul text (--json for the resolution as data); orientation
+prints one line or nothing; audit prints each step the journal shows no evidence for.
+
+## 4. Governance
+soul appends one Step 2.0 record to the agent's run journal unless --no-journal (task f015718848cc:
+called for another agent, it writes into that agent's journal). orientation --record writes the
+once-per-install flag. audit reads only.
+
+## 5. Verification
+soul's first line reads LOADED, a short or placeholder warning, or NOT LOADED with the shapes tried;
+the run journal then carries the disposition.
+
+## 6. Failure Modes
+| Line | Meaning | What to do |
+|---|---|---|
+| SOUL NOT LOADED | no shape resolved | say it first in the startup signal, and continue the boot |
+| resolved_short | under 500 characters | check for a stub the resolver did not follow |
+| resolved_placeholder | template text left in | fill the soul |
+
+---
+
+tropo-boot-identity.py -- resolve an agent's soul at Step 2.0, and let a
 reader who is NOT that agent check afterwards whether the step actually ran.
 
 Two defects, one disease (v1.95 external test, f015ab052267):
@@ -65,6 +141,10 @@ SOUL_STEP = "2.0"
 BANNER_LOADED = "soul: LOADED — shape {shape} from {source} ({section})"
 BANNER_PLACEHOLDER = (
     "soul: LOADED WITH UNFILLED TEMPLATE VALUES — shape {shape} from {source} ({section})"
+)
+BANNER_SHORT = (
+    "soul: LOADED BUT SHORT — shape {shape} from {source} ({section}): "
+    "{chars} characters, under the {floor}-character floor"
 )
 BANNER_NOT_RESOLVED = (
     "⛔ SOUL NOT LOADED — Step 2.0 cannot resolve an identity for agent `{agent}`."
@@ -170,14 +250,29 @@ def _print_soul_human(res: bi.Resolution, args: argparse.Namespace) -> None:
         print(RELAY)
         return
 
-    banner = (
-        BANNER_PLACEHOLDER if res.status == bi.STATUS_PLACEHOLDER else BANNER_LOADED
-    )
+    if res.status == bi.STATUS_PLACEHOLDER:
+        banner = BANNER_PLACEHOLDER
+    elif res.status == bi.STATUS_SHORT:
+        banner = BANNER_SHORT
+    else:
+        banner = BANNER_LOADED
     print(
         banner.format(
-            shape=res.shape, source=res.source, section=res.section or "—"
+            shape=res.shape,
+            source=res.source,
+            section=res.section or "—",
+            chars=len(res.text),
+            floor=bi.SOUL_MIN_CHARS,
         )
     )
+    if res.status == bi.STATUS_SHORT:
+        print(
+            "[warn] this soul may be truncated (the extractor once stopped at a soul letter's own\n"
+            "       `§` heading and printed LOADED over a hole: f0150ae5e8ce). Read {} by hand, name\n"
+            "       it in your startup signal, and continue. This is a warning; boot does not stop.".format(
+                res.source
+            )
+        )
     if res.placeholders:
         print(
             "[warn] unfilled template values still in this identity: {}\n"

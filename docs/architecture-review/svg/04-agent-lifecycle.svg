@@ -1,0 +1,299 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 1188" font-family="Helvetica, Arial, sans-serif" role="img">
+  <title>Agent lifecycle in Tropo at v1.102.0: born and retire behind a per-agent lock on one append-only lineage file, with the session between them and compact-continue looping back into the same generation; boot routing from the kernel pointer to two fingerprint-gated derivations or the full canonical procedure; the six groups appending milestones to run.jsonl, and the four-shape soul resolution at Step 2.0.</title>
+  <defs>
+    <style>
+      .title { font-size: 26px; font-weight: bold; fill: #1a2332; }
+      .subtitle { font-size: 14px; fill: #5a6a7a; }
+      .stamp { font-size: 13px; font-weight: bold; fill: #5a6a7a; }
+      .panel-title { font-size: 15px; font-weight: bold; fill: #1a2332; }
+      .panel-sub { font-size: 11.5px; fill: #44525f; }
+      .box-title { font-size: 14px; font-weight: bold; fill: #1a2332; }
+      .box-sub { font-size: 11.5px; fill: #44525f; }
+      .node { font-size: 13px; font-weight: bold; fill: #ffffff; }
+      .node-sub { font-size: 11px; fill: #cfe0ee; }
+      .node-sub-g { font-size: 11px; fill: #e6f4ec; }
+      .node-sub-s { font-size: 11px; fill: #d6e6ef; }
+      .g-title { font-size: 12.5px; font-weight: bold; fill: #1a2332; }
+      .g-ms { font-family: Menlo, Consolas, monospace; font-size: 11px; fill: #2c4a6e; }
+      .g-note { font-size: 11px; fill: #5a6a7a; }
+      .s-title { font-size: 13px; font-weight: bold; fill: #1a2332; }
+      .s-sub { font-size: 11px; fill: #44525f; }
+      .mono { font-family: Menlo, Consolas, monospace; font-size: 13px; font-weight: bold; fill: #2c4a6e; }
+      .label { font-size: 12px; fill: #5a6a7a; }
+      .label-red { font-size: 12px; font-weight: bold; fill: #9c2b2b; }
+      .note { font-size: 11.5px; fill: #44525f; }
+      .note-b { font-size: 11.5px; font-weight: bold; fill: #1a2332; }
+      .edge { stroke: #8aa0b5; stroke-width: 1.8; fill: none; }
+      .edge-red { stroke: #9c2b2b; stroke-width: 1.8; fill: none; }
+      .edge-loop { stroke: #2c4a6e; stroke-width: 2.2; fill: none; }
+      .legend-t { font-size: 11.5px; fill: #44525f; }
+    </style>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#8aa0b5"/>
+    </marker>
+    <marker id="arrLoop" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#2c4a6e"/>
+    </marker>
+  </defs>
+
+  <rect width="1280" height="1188" fill="#fafbfc"/>
+
+  <text x="40" y="48" class="title">Agent Lifecycle — born, session, retire, and the loop that is not a birth</text>
+  <text x="40" y="72" class="subtitle">An agent is a composite held in files; the sleeve changes underneath it. Birth takes one lock and appends one line, the close is one command, a compaction is not a birth.</text>
+
+  <!-- ================= PANEL A — the spine ================= -->
+  <rect x="40" y="96" width="1200" height="410" rx="10" fill="#ffffff" stroke="#c5d0da"/>
+  <text x="60" y="124" class="panel-title">The spine — one append-only lineage file per agent, one lock around born and retire</text>
+  <text x="60" y="142" class="panel-sub">vault/tools/tropo-lineage.py · 1,253 lines · four subcommands: born · retire · who · log. No index, no mint, no registry on the birth path. The closing lineage line IS the state.</text>
+  <text x="60" y="158" class="panel-sub">The box ships no lineage file. Crew Studio at commit 7567d1b81, 2026-10-04: 9 lineage files, 438 births recorded, five executives live at A207 · G150 · O43 · T104 · V86.</text>
+
+  <!-- the lock gate -->
+  <rect x="64" y="170" width="1152" height="46" rx="6" fill="#eef2f6" stroke="#2c4a6e" stroke-width="1.5"/>
+  <text x="80" y="189" class="box-title">Lifecycle lock</text>
+  <text x="184" y="189" class="box-sub">one file per agent · .tropo/flags/lifecycle-locks/&lt;slug&gt;.lock · exclusive fcntl.flock · held around born and around retire · in the box since v1.97.0 (2026-09-14)</text>
+  <text x="80" y="206" class="box-sub">born has no other gate. It stops where it cannot lock, read or write: an invalid slug, a Python with no fcntl (read from source, not observed on such a host), a lineage line that is not valid JSON, a disk that cannot be written.</text>
+
+  <path class="edge" d="M 164 216 L 164 232" marker-end="url(#arr)"/>
+  <path class="edge" d="M 878 216 L 878 232" marker-end="url(#arr)"/>
+  <path class="edge" d="M 1116 216 L 1116 232" marker-end="url(#arr)"/>
+
+  <!-- born -->
+  <rect x="64" y="234" width="200" height="96" rx="6" fill="#2c4a6e"/>
+  <text x="164" y="258" class="node" text-anchor="middle">born</text>
+  <text x="80" y="278" class="node-sub">reads lineage.jsonl, takes the</text>
+  <text x="80" y="293" class="node-sub">highest gen, adds one; a first</text>
+  <text x="80" y="308" class="node-sub">live birth claims the genesis</text>
+  <text x="80" y="323" class="node-sub">placeholder, gen unchanged</text>
+
+  <!-- boot -->
+  <rect x="302" y="234" width="200" height="96" rx="6" fill="#2c4a6e"/>
+  <text x="402" y="258" class="node" text-anchor="middle">BOOT</text>
+  <text x="318" y="278" class="node-sub">six groups in strict order,</text>
+  <text x="318" y="293" class="node-sub">each ending by appending</text>
+  <text x="318" y="308" class="node-sub">a named milestone to a</text>
+  <text x="318" y="323" class="node-sub">per-run run.jsonl — below</text>
+
+  <!-- session -->
+  <rect x="540" y="234" width="200" height="96" rx="6" fill="#2c4a6e"/>
+  <text x="640" y="258" class="node" text-anchor="middle">SESSION</text>
+  <text x="556" y="278" class="node-sub">governed work; events</text>
+  <text x="556" y="293" class="node-sub">emitted; memories appended</text>
+  <text x="556" y="308" class="node-sub">raw to agent-memories.jsonl</text>
+  <text x="556" y="323" class="node-sub">— no fold, no scoring</text>
+
+  <!-- retire -->
+  <rect x="778" y="234" width="200" height="96" rx="6" fill="#2c4a6e"/>
+  <text x="878" y="258" class="node" text-anchor="middle">retire</text>
+  <text x="794" y="278" class="node-sub">places the letter at</text>
+  <text x="794" y="293" class="node-sub">transfers/&lt;GEN&gt;.md, appends</text>
+  <text x="794" y="308" class="node-sub">the closing line, syncs the</text>
+  <text x="794" y="323" class="node-sub">entry, emits the broadcast</text>
+
+  <!-- successor -->
+  <rect x="1016" y="234" width="200" height="96" rx="6" fill="#336b50"/>
+  <text x="1116" y="258" class="node" text-anchor="middle">born  (N+1)</text>
+  <text x="1032" y="278" class="node-sub-g">Step 4.1.5: re-resolve every</text>
+  <text x="1032" y="293" class="node-sub-g">carry-forward claim in the</text>
+  <text x="1032" y="308" class="node-sub-g">letter against the live files;</text>
+  <text x="1032" y="323" class="node-sub-g">surface the delta at boot</text>
+
+  <path class="edge" d="M 264 282 L 300 282" marker-end="url(#arr)"/>
+  <path class="edge" d="M 502 282 L 538 282" marker-end="url(#arr)"/>
+  <path class="edge" d="M 740 282 L 776 282" marker-end="url(#arr)"/>
+  <path class="edge" d="M 978 282 L 1014 282" marker-end="url(#arr)"/>
+
+  <!-- compact-continue loop -->
+  <path class="edge-loop" d="M 580 330 L 580 354" marker-end="url(#arrLoop)"/>
+  <path class="edge-loop" d="M 700 356 L 700 332" marker-end="url(#arrLoop)"/>
+  <text x="562" y="347" class="label" text-anchor="end">compacted · auto-compacted · boot not remembered</text>
+  <text x="718" y="347" class="label">back into the SAME session</text>
+
+  <rect x="420" y="356" width="440" height="138" rx="6" fill="#eef2f6" stroke="#2c4a6e" stroke-width="2"/>
+  <text x="436" y="377" class="box-title">COMPACT-CONTINUE — the middle verb, never a birth</text>
+  <text x="436" y="395" class="box-sub">vault/tools/tropo-compact-continue.py · 3,474 lines</text>
+  <text x="436" y="410" class="box-sub">re-anchors the SAME generation against lineage and the exact</text>
+  <text x="436" y="425" class="box-sub">completed activation run; holds its broadcast until --attest</text>
+  <text x="436" y="443" class="note-b">No path of any kind to born. It writes no lineage, ever.</text>
+  <rect x="430" y="451" width="420" height="36" rx="4" fill="#fbeeee" stroke="#9c2b2b" stroke-width="1.5"/>
+  <text x="440" y="466" class="label-red">The box wires no PreCompact hook: as shipped, every</text>
+  <text x="440" y="480" class="label-red">continuation reports “compaction not determinable”.</text>
+
+  <text x="64" y="380" class="note-b">The close folds no memory. The agent does, after it.</text>
+  <text x="64" y="398" class="note">Retirement playbook v4.2 (2026-09-04) took the last</text>
+  <text x="64" y="416" class="note">self-fold out of the checklist; a ruling of 2026-09-26</text>
+  <text x="64" y="434" class="note">(studio memory f015c1cfcda2, crew Studio) made it the</text>
+  <text x="64" y="452" class="note">step after the broadcast. sa.memory-curator’s weekly</text>
+  <text x="64" y="470" class="note">sweep is the backstop; its loop record is not in the box.</text>
+
+  <text x="880" y="380" class="note-b">retire refuses four things:</text>
+  <text x="880" y="398" class="note">· a missing or conflicting generation target</text>
+  <text x="880" y="416" class="note">· no recorded birth for that generation</text>
+  <text x="880" y="434" class="note">· an unreadable or empty letter source</text>
+  <text x="880" y="452" class="note">· a DIFFERENT letter already in the create-only slot</text>
+  <text x="880" y="470" class="note">The eight-item checklist blocks nothing.</text>
+
+  <!-- ================= PANEL B — boot routing + the drift gate ================= -->
+  <rect x="40" y="522" width="1200" height="260" rx="10" fill="#ffffff" stroke="#c5d0da"/>
+  <text x="60" y="548" class="panel-title">Boot routing — one pointer, two fingerprint-gated derivations a Studio renders for itself, the full canonical for everyone else</text>
+
+  <rect x="64" y="564" width="250" height="104" rx="6" fill="#eef2f6" stroke="#9db4c8"/>
+  <text x="78" y="588" class="box-title">Kernel pointer (the floor)</text>
+  <text x="78" y="608" class="box-sub">.tropo/playbooks/agent-activation</text>
+  <text x="78" y="623" class="box-sub">.playbook.md — 56 lines</text>
+  <text x="78" y="638" class="box-sub">routes the boot, and carries the</text>
+  <text x="78" y="653" class="box-sub">four identity shapes itself</text>
+
+  <rect x="346" y="564" width="228" height="104" rx="6" fill="#eef2f6" stroke="#9db4c8"/>
+  <text x="360" y="588" class="box-title">Established agent?</text>
+  <text x="360" y="608" class="box-sub">pointer declares agent_uid:</text>
+  <text x="360" y="623" class="box-sub">AND the unified entry carries</text>
+  <text x="360" y="638" class="box-sub">§Boot-Extension</text>
+
+  <rect x="606" y="560" width="290" height="96" rx="6" fill="#eef2f6" stroke="#2c4a6e" stroke-width="1.5"/>
+  <text x="620" y="584" class="box-title">Two compressed derivations</text>
+  <text x="620" y="604" class="box-sub">.tropo/boot-fast-path.md · .tropo/boot-digest.md</text>
+  <text x="620" y="619" class="box-sub">not in the box: a derivation carries the</text>
+  <text x="620" y="634" class="box-sub">fingerprints of the Studio that rendered it</text>
+  <text x="620" y="649" class="box-sub">crew Studio’s own pair: 140 and 123 lines</text>
+
+  <rect x="606" y="702" width="290" height="66" rx="6" fill="#eef2f6" stroke="#9db4c8"/>
+  <text x="620" y="726" class="box-title">Full canonical procedure</text>
+  <text x="620" y="746" class="box-sub">vault/playbooks/99341618.md — 926 lines</text>
+  <text x="620" y="761" class="box-sub">everyone else — and every boot in a fresh box</text>
+
+  <rect x="928" y="560" width="290" height="144" rx="6" fill="#eef5f0" stroke="#336b50" stroke-width="1.5"/>
+  <text x="942" y="584" class="mono">check_boot_derivation_fresh</text>
+  <text x="942" y="604" class="box-sub">recomputes every declared source hash and</text>
+  <text x="942" y="619" class="box-sub">each derivation’s own body hash; any mismatch</text>
+  <text x="942" y="634" class="box-sub">is a [FAIL] and a counted defect</text>
+  <text x="942" y="649" class="box-sub">Box: no derivation ships, nothing to check.</text>
+  <text x="942" y="664" class="box-sub">Crew Studio, 2026-10-04: 2 checked (5 + 7 source</text>
+  <text x="942" y="679" class="box-sub">hashes), 0 defects. It fired on real drift on</text>
+  <text x="942" y="694" class="box-sub">2026-09-08 and was cured the same day.</text>
+
+  <rect x="928" y="722" width="290" height="46" rx="6" fill="#eef2f6" stroke="#9db4c8"/>
+  <text x="942" y="741" class="box-sub">drifted → tropo-studio-status.py reports it:</text>
+  <text x="942" y="756" class="box-sub">“fall back to the FULL Tier 1 + Tier 2 reads”</text>
+
+  <path class="edge" d="M 314 616 L 344 616" marker-end="url(#arr)"/>
+  <path class="edge" d="M 574 616 L 590 616 L 590 600 L 604 600" marker-end="url(#arr)"/>
+  <path class="edge" d="M 574 616 L 590 616 L 590 735 L 604 735" marker-end="url(#arr)"/>
+  <path class="edge" d="M 896 600 L 926 600" marker-end="url(#arr)"/>
+  <path class="edge" d="M 751 656 L 751 700" marker-end="url(#arr)"/>
+  <path class="edge" d="M 1073 704 L 1073 720" marker-end="url(#arr)"/>
+
+  <text x="578" y="590" class="label">yes</text>
+  <text x="586" y="754" class="label" text-anchor="end">no — everyone else</text>
+  <text x="759" y="683" class="label">either derivation absent</text>
+
+  <!-- ================= PANEL C — six gated groups + the soul fan ================= -->
+  <rect x="40" y="798" width="1200" height="352" rx="10" fill="#ffffff" stroke="#c5d0da"/>
+  <text x="60" y="826" class="panel-title">Six groups in strict order — each ends by appending a named milestone to a per-run run.jsonl</text>
+  <text x="60" y="844" class="panel-sub">The agent enforces the gate by reading its own journal before the next group. Nothing refuses a group whose predecessor milestone is missing — a discipline with a witness, not a mechanism.</text>
+  <text x="60" y="860" class="panel-sub">The box ships no run folder. Crew Studio: 477 activation run folders — 471 carry run_created, 413 an Agent Active milestone, 407 both.</text>
+
+  <!-- the journal -->
+  <rect x="64" y="872" width="1160" height="52" rx="6" fill="#eef2f6" stroke="#9db4c8"/>
+  <text x="78" y="891" class="mono">run.jsonl</text>
+  <text x="160" y="891" class="box-sub">typed by hand as the playbook prints it, or by vault/tools/tropo-boot-run.py (open · milestone · close; in the box since v1.100.0, 2026-09-23), which appends each milestone without checking the one before it</text>
+  <text x="78" y="913" class="g-ms">Boot Config Chain Complete</text>
+  <text x="274" y="913" class="g-ms">Identity Gates Clear</text>
+  <text x="470" y="913" class="g-ms">Context Loaded</text>
+  <text x="666" y="913" class="g-ms">Operationally Grounded</text>
+  <text x="862" y="913" class="g-ms">Diagnostic Complete</text>
+  <text x="1058" y="913" class="g-ms">Agent Active</text>
+
+  <path class="edge" d="M 154 942 L 154 926" marker-end="url(#arr)"/>
+  <path class="edge" d="M 350 942 L 350 926" marker-end="url(#arr)"/>
+  <path class="edge" d="M 546 942 L 546 926" marker-end="url(#arr)"/>
+  <path class="edge" d="M 742 942 L 742 926" marker-end="url(#arr)"/>
+  <path class="edge" d="M 938 942 L 938 926" marker-end="url(#arr)"/>
+  <path class="edge" d="M 1134 942 L 1134 926" marker-end="url(#arr)"/>
+
+  <rect x="64" y="942" width="180" height="54" rx="4" fill="#eef2f6" stroke="#9db4c8"/>
+  <text x="78" y="964" class="g-title">0 · Boot Config</text>
+  <text x="78" y="983" class="g-note">3-tier config; preflight</text>
+
+  <rect x="260" y="942" width="180" height="54" rx="4" fill="#eef2f6" stroke="#9db4c8"/>
+  <text x="274" y="964" class="g-title">1 · Identity Findings</text>
+  <text x="274" y="983" class="g-note">ADR-016/028: findings only</text>
+
+  <rect x="456" y="942" width="180" height="54" rx="4" fill="#eef2f6" stroke="#2c4a6e" stroke-width="2"/>
+  <text x="470" y="964" class="g-title">2 · Context Loading</text>
+  <text x="470" y="983" class="g-note">soul FIRST — Step 2.0 ↓</text>
+
+  <rect x="652" y="942" width="180" height="54" rx="4" fill="#eef2f6" stroke="#9db4c8"/>
+  <text x="666" y="964" class="g-title">3 · Grounding</text>
+  <text x="666" y="983" class="g-note">fetch, drain events, crew brief</text>
+
+  <rect x="848" y="942" width="180" height="54" rx="4" fill="#eef2f6" stroke="#9db4c8"/>
+  <text x="862" y="964" class="g-title">4 · Self-Diagnostic</text>
+  <text x="862" y="983" class="g-note">question each document read</text>
+
+  <rect x="1044" y="942" width="180" height="54" rx="4" fill="#eef2f6" stroke="#9db4c8"/>
+  <text x="1058" y="964" class="g-title">5 · Startup Signal</text>
+  <text x="1058" y="983" class="g-note">signal, then begin work</text>
+
+  <path class="edge" d="M 244 969 L 258 969" marker-end="url(#arr)"/>
+  <path class="edge" d="M 440 969 L 454 969" marker-end="url(#arr)"/>
+  <path class="edge" d="M 636 969 L 650 969" marker-end="url(#arr)"/>
+  <path class="edge" d="M 832 969 L 846 969" marker-end="url(#arr)"/>
+  <path class="edge" d="M 1028 969 L 1042 969" marker-end="url(#arr)"/>
+
+  <path class="edge" d="M 546 996 L 546 1008" marker-end="url(#arr)"/>
+
+  <rect x="64" y="1010" width="1152" height="132" rx="6" fill="#f5f8fa" stroke="#c5d0da"/>
+  <text x="80" y="1028" class="s-title">Step 2.0 — soul resolution · vault/tools/lib/boot_identity.py (558 lines) · four shapes, read from the pointer’s own frontmatter, first hit wins</text>
+
+  <rect x="80" y="1036" width="208" height="94" rx="4" fill="#eef5f0" stroke="#336b50" stroke-width="1.5"/>
+  <text x="94" y="1060" class="s-title">A · agent_uid:</text>
+  <text x="94" y="1078" class="s-sub">vault/agents/&lt;uid&gt;.md → §Soul</text>
+  <text x="94" y="1093" class="s-sub">crew Studio: 10 of 20 agent folders</text>
+  <text x="94" y="1108" class="s-sub">resolve here; all 115 Step 2.0</text>
+  <text x="94" y="1123" class="s-sub">journal rows record Shape A</text>
+
+  <rect x="308" y="1036" width="208" height="94" rx="4" fill="#f7f0e2" stroke="#b08a4a" stroke-width="1.5"/>
+  <text x="322" y="1060" class="s-title">C · charter_file:</text>
+  <text x="322" y="1078" class="s-sub">the charter’s soul: block plus</text>
+  <text x="322" y="1093" class="s-sub">its ## Identity section</text>
+  <text x="322" y="1108" class="s-sub">crew Studio: kb-curator only,</text>
+  <text x="322" y="1123" class="s-sub">and no boot has run through it</text>
+
+  <rect x="536" y="1036" width="208" height="94" rx="4" fill="#f7f0e2" stroke="#b08a4a" stroke-width="1.5"/>
+  <text x="550" y="1060" class="s-title">D · charter_uid:</text>
+  <text x="550" y="1078" class="s-sub">vault/files/&lt;uid&gt;.md → ## Soul,</text>
+  <text x="550" y="1093" class="s-sub">else its soul: block</text>
+  <text x="550" y="1108" class="s-sub">crew Studio: no folder resolves</text>
+  <text x="550" y="1123" class="s-sub">here. BUILT, never exercised.</text>
+
+  <rect x="764" y="1036" width="208" height="94" rx="4" fill="#f7f0e2" stroke="#b08a4a" stroke-width="1.5"/>
+  <text x="778" y="1060" class="s-title">B · soul_letter:</text>
+  <text x="778" y="1078" class="s-sub">Tier-3 legacy fallback: the</text>
+  <text x="778" y="1093" class="s-sub">declared soul letter, tried</text>
+  <text x="778" y="1108" class="s-sub">last of the four.</text>
+  <text x="778" y="1123" class="s-sub">crew Studio: no folder uses it</text>
+
+  <rect x="992" y="1036" width="208" height="94" rx="4" fill="#f7f0e2" stroke="#b08a4a" stroke-width="1.5"/>
+  <text x="1006" y="1060" class="s-title">none resolves</text>
+  <text x="1006" y="1078" class="s-sub">prints ⛔ SOUL NOT LOADED;</text>
+  <text x="1006" y="1093" class="s-sub">the boot CONTINUES, never halts,</text>
+  <text x="1006" y="1108" class="s-sub">that line first in the signal.</text>
+  <text x="1006" y="1123" class="s-sub">No crew journal records one.</text>
+
+  <path class="edge" d="M 288 1083 L 306 1083" marker-end="url(#arr)"/>
+  <path class="edge" d="M 516 1083 L 534 1083" marker-end="url(#arr)"/>
+  <path class="edge" d="M 744 1083 L 762 1083" marker-end="url(#arr)"/>
+  <path class="edge" d="M 972 1083 L 990 1083" marker-end="url(#arr)"/>
+
+  <!-- ================= legend + stamp ================= -->
+  <rect x="40" y="1160" width="12" height="12" rx="2" fill="#336b50"/>
+  <text x="58" y="1170" class="legend-t">PROVEN — run against the world in the crew Studio</text>
+  <rect x="380" y="1160" width="12" height="12" rx="2" fill="#2c4a6e"/>
+  <text x="398" y="1170" class="legend-t">BUILT · in routine use</text>
+  <rect x="557" y="1160" width="12" height="12" rx="2" fill="#b08a4a"/>
+  <text x="575" y="1170" class="legend-t">ruled but unbuilt, UNPROVEN, or held</text>
+  <rect x="800" y="1160" width="12" height="12" rx="2" fill="#9c2b2b"/>
+  <text x="818" y="1170" class="legend-t">KNOWN BROKEN, or an unlanded cure</text>
+
+  <text x="1240" y="1170" text-anchor="end" class="stamp">measured 2026-10-04 · v1.102.0</text>
+</svg>

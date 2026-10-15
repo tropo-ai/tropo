@@ -1,0 +1,16 @@
+---
+uid: '<<MINT:uid>>'
+type: sound
+status: active
+owner: <<MINT:author>>
+created: '<<MINT:date>>'
+modified: '<<MINT:date>>'
+created_by_activation_uid: <<MINT:activation_uid>>
+capsule_version: '<<MINT:capsule_version>>'
+---
+
+# sound record
+
+## Customer
+
+<!-- REQUIRED: the customer this record is about -->

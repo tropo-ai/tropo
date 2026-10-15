@@ -13,6 +13,7 @@ spawnable_by: [all-executives]
 transport: cli
 implementation_kind: python
 cli_command: python3 vault/tools/tropo-scope.py
+belt_invocation: "python3 vault/tools/tropo-scope.py (--existing <uid> | --new task --title \"<t>\" --author <you>) --as <you>"
 script_path: vault/tools/tropo-scope.py
 input:
   type: object
@@ -43,6 +44,8 @@ schema_version: 2
 capsule_version: '1.8'
 extraction_scope: ship
 refs: [f015bde0feb8, f015955fcc03]
+belt: true
+belt_moment: find and read
 ---
 
 ## 1. Intent

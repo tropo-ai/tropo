@@ -51,6 +51,7 @@ from lib.gardener import (
     resolve_effective_scope,
 )
 from lib.audience_context import VAULT_UID_RE
+from lib.private_scope import PRIVATE_EXTRACTION_SCOPES  # noqa: F401  (re-exported: the one set)
 
 # ---------------------------------------------------------------------------
 # The public allowlist (Ruling 2): a versioned CODE-CONSTANT, never config —
@@ -60,6 +61,16 @@ from lib.audience_context import VAULT_UID_RE
 # silently grow across a rebuild.
 # ---------------------------------------------------------------------------
 PUBLIC_EXTRACTION_SCOPES = frozenset({"ship", "external"})
+
+# The private scope (f015064996f3): `private`, the Studio-neutral value, and
+# `argo-private`, its synonym forever. The set is defined once, in the
+# standard-library lib/private_scope.py, so the readers that cannot import this
+# module (it pulls in `cryptography` through lib.audience_context) read the
+# same set. Private is a NAMED class inside the non-public default-deny, not a
+# second allowlist: is_public_scope is unchanged, and a private record is
+# exactly as non-public as before. What changes is that a sender can tell the
+# owner which of the records it held back were private (studio memory
+# f0154869c23e: private means "never ships silently").
 
 # Shared between tropo-publish.py (writes this branch) and tropo-validate.py's
 # check_publish_boundary (re-reads it) — one name, so a future rename can't
@@ -100,6 +111,16 @@ def is_public_scope(value: Optional[str]) -> bool:
     allowlist. Unmarked/None/empty/private/argo-reference/unrecognized/
     normalization-variant all return False — default-deny, not a denylist."""
     return normalize_extraction_scope(value) in PUBLIC_EXTRACTION_SCOPES
+
+
+def is_private(value: Optional[str]) -> bool:
+    """Normalized extraction_scope is one of the private spellings (`private`,
+    `argo-private`), through the same normalization as is_public_scope, so a
+    case or zero-width variant of a private value is read as private, never
+    as merely "unrecognized". Never true for a public value: the two sets do
+    not meet. Unmarked, argo-reference, internal and unknown values are not
+    private either; they stay in the default-deny without the private name."""
+    return normalize_extraction_scope(value) in PRIVATE_EXTRACTION_SCOPES
 
 
 def _split_frontmatter(text: str) -> Optional[str]:

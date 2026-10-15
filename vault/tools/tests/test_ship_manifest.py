@@ -639,6 +639,9 @@ class PositiveCensus(BoxCase):
     def _expected_vault_tools(self, builder):
         src = _Box.studio / 'vault' / 'tools'
         excluded = set(getattr(builder, 'VAULT_TOOLS_EXCLUDE_DIRS', ()))
+        # The build's other exclusion rule (f0153453e447 AC10): a file that never ships. It is READ from the
+        # build, like the directories above, so the floor follows the rule instead of restating it.
+        excluded_files = set(getattr(builder, 'VAULT_TOOLS_EXCLUDE_FILES', ()))
         out = []
         for root, dirs, files in os.walk(src):
             dirs[:] = [d for d in dirs if d not in excluded and d != '__pycache__']
@@ -646,6 +649,8 @@ class PositiveCensus(BoxCase):
                 if f.endswith(('.pyc', '.pyo')):
                     continue
                 rel = os.path.relpath(os.path.join(root, f), src)
+                if rel.replace(os.sep, '/') in excluded_files:
+                    continue  # the build's own FILE exclusions
                 if 'vault/tools/' + rel in _Box.plants.values():
                     continue  # only the fixture's explicitly DENY-ruled plants
                 out.append(rel)

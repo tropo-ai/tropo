@@ -1,0 +1,378 @@
+{
+ "schema": "boot-view-read-route-dispositions/1",
+ "census": "orientation\\.md|tropo-studio-map\\.md|00-crew-brief\\.md|agent-memory\\.md|memory-current\\.md|vault/agents/(?:[0-9a-f]{8}|\\{agent_uid\\}|<[a-z_]+>)\\.md",
+ "spec": "f01592f200c8 AC9",
+ "rows": [
+  {
+   "path": "vault/agents/2313fb02.md",
+   "line_sha256": "d892c2e899cbf1ec",
+   "line": "1. Copy `memory-current.md` → `history/silas-s{R}-memory.md`",
+   "disposition": "retained",
+   "reason": "a retired agent's entry: outside the live crew this slice cuts over; a revival boots through the canonical"
+  },
+  {
+   "path": "vault/agents/2313fb02.md",
+   "line_sha256": "d75f3c147588b2d4",
+   "line": "4. Write new `memory-current.md` as compaction of window + JSONL",
+   "disposition": "retained",
+   "reason": "a retired agent's entry: outside the live crew this slice cuts over; a revival boots through the canonical"
+  },
+  {
+   "path": "vault/agents/2313fb02.md",
+   "line_sha256": "3a849200b5f3dc52",
+   "line": "**Agent-level memory path:** `agents/silas/.tropo-capsule/memory/memory-current.md`. First-generation clause: if memory directory doesn't exist, create it, writ",
+   "disposition": "retained",
+   "reason": "a retired agent's entry: outside the live crew this slice cuts over; a revival boots through the canonical"
+  },
+  {
+   "path": "vault/agents/3031ffa3.md",
+   "line_sha256": "a053283ee61a2f2e",
+   "line": "- **Group 2:** read the named spec UID immediately after the view, before the digest. *(This line skipped `memory-current.md` and `.tropo/orientation.md` until ",
+   "disposition": "rewritten",
+   "reason": "work-order mode no longer skips reads that are no longer boot reads"
+  },
+  {
+   "path": "vault/agents/3031ffa3.md",
+   "line_sha256": "8f553cf8989e10db",
+   "line": "- [.tropo/orientation.md](../../.tropo/orientation.md) — the harness map for vault work. Read before substantive vault work.",
+   "disposition": "kept",
+   "reason": "an at-need reference: before substantive vault work"
+  },
+  {
+   "path": "vault/agents/3031ffa3.md",
+   "line_sha256": "3a5868f2bbad8b7a",
+   "line": "1. Your boot view carries both memory reads, verbatim: your memory surface `agents/talos/.tropo-capsule/memory/agent-memory.md` (§Top-of-Mind / §History ptr / §",
+   "disposition": "rewritten",
+   "reason": "the read now points at the view; the files are named as the fallback when its section is degraded"
+  },
+  {
+   "path": "vault/agents/3031ffa3.md",
+   "line_sha256": "e616747a0ac3eee7",
+   "line": "*(This section carried a 6-item parenthetical list here until T50 — Argus A155's welcome message named it as the live S4 AC4a validator defect: a procedure para",
+   "disposition": "kept",
+   "reason": "history inside §Retirement naming Argus's entry: a reference, not a read"
+  },
+  {
+   "path": "vault/agents/523d663d.md",
+   "line_sha256": "fee40250d3e56f37",
+   "line": "1. Your boot view carries both memory reads, verbatim: your predecessor's handover letter at `agents/vela/transfers/<their-GEN>.md` (canonical, create-only), an",
+   "disposition": "rewritten",
+   "reason": "the read now points at the view; the files are named as the fallback when its section is degraded"
+  },
+  {
+   "path": "vault/agents/523d663d.md",
+   "line_sha256": "9719614de13cda95",
+   "line": "**Retain soul text from Step 2.0** — Step 5.1 re-anchors to it. Old v2 files (`memory-current.md`, `short-term-memory.jsonl`) are retained rollback artifacts — ",
+   "disposition": "kept",
+   "reason": "says the retired v2 files are not boot reads"
+  },
+  {
+   "path": "vault/agents/523d663d.md",
+   "line_sha256": "248c96754e62d8e7",
+   "line": "- `00-crew-brief.md`",
+   "disposition": "kept",
+   "reason": "a write-scope or read-only scope list entry, not a boot read"
+  },
+  {
+   "path": "vault/agents/523d663d.md",
+   "line_sha256": "a7a65feec053d2c7",
+   "line": "- `00-crew-brief.md` — **no longer a manual step.** It renders from `agents/<slug>/lineage.jsonl` (metis-g102, 2026-08-06) — there is no card to flip and theref",
+   "disposition": "kept",
+   "reason": "about rendering the brief, not reading it"
+  },
+  {
+   "path": "vault/agents/566770f7.md",
+   "line_sha256": "f718f35690ed4e37",
+   "line": "1. Copy `memory-current.md` → `history/tropo-t{R}-memory.md` (R = retiring generation; skip on T1)",
+   "disposition": "retained",
+   "reason": "a retired agent's entry: outside the live crew this slice cuts over; a revival boots through the canonical"
+  },
+  {
+   "path": "vault/agents/566770f7.md",
+   "line_sha256": "82a24542a36dc61d",
+   "line": "4. Write new `memory-current.md` as compaction",
+   "disposition": "retained",
+   "reason": "a retired agent's entry: outside the live crew this slice cuts over; a revival boots through the canonical"
+  },
+  {
+   "path": "vault/agents/566770f7.md",
+   "line_sha256": "f46ee282ea90b4b8",
+   "line": "Then read `memory-current.md` as active memory. **First-generation (T1):** create memory directory + empty `memory-current.md`; continue.",
+   "disposition": "retained",
+   "reason": "a retired agent's entry: outside the live crew this slice cuts over; a revival boots through the canonical"
+  },
+  {
+   "path": "vault/agents/615d1620.md",
+   "line_sha256": "d78c2fabc8466e51",
+   "line": "**Memory (v3.0 single-surface):** boot-read `agents/stratus/.tropo-capsule/memory/agent-memory.md`",
+   "disposition": "retained",
+   "reason": "a retired agent's entry: outside the live crew this slice cuts over; a revival boots through the canonical"
+  },
+  {
+   "path": "vault/agents/76f0219f.md",
+   "line_sha256": "5c5e8de80c2fa155",
+   "line": "1. Your boot view carries both memory reads, verbatim: `agents/argus/.tropo-capsule/memory/agent-memory.md` (§Top-of-Mind / §History ptr / §Memories ptr) and th",
+   "disposition": "rewritten",
+   "reason": "the read now points at the view; the files are named as the fallback when its section is degraded"
+  },
+  {
+   "path": "vault/agents/76f0219f.md",
+   "line_sha256": "251ef2e530e36078",
+   "line": "**Read-only:** `OPERATING-AGREEMENT.md`, `settings/`, `00-crew-brief.md`, `vault/` (index + graph)",
+   "disposition": "kept",
+   "reason": "a read-only scope list, not a boot read"
+  },
+  {
+   "path": "vault/agents/8b81aecf.md",
+   "line_sha256": "1c8e86a2ee44528c",
+   "line": "   - `agents/orpheus/.tropo-capsule/memory/agent-memory.md` — §Top-of-Mind (the binding pins), §History ptr, §Memories ptr.",
+   "disposition": "rewritten",
+   "reason": "its item now says the view carries this file; it is read directly only when the view's section is degraded"
+  },
+  {
+   "path": "vault/agents/8b81aecf.md",
+   "line_sha256": "b369cd845c2c98af",
+   "line": "   **If that file does not exist,** your predecessor retired before the 2026-08-04 cutover — read the handoff section of `agent-memory.md` instead. That is wher",
+   "disposition": "kept",
+   "reason": "an at-need reference: when the letter is absent, read the handoff section"
+  },
+  {
+   "path": "vault/agents/8b81aecf.md",
+   "line_sha256": "248c96754e62d8e7",
+   "line": "- `00-crew-brief.md`",
+   "disposition": "kept",
+   "reason": "a write-scope or read-only scope list entry, not a boot read"
+  },
+  {
+   "path": "vault/agents/9fc001c3.md",
+   "line_sha256": "14a640638f9a6f90",
+   "line": "3. My boot view, `agents/metis/.tropo-capsule/boot-view.md`, which the fast path declares for every agent. At the slice 1 cutover (f01592f200c8, with my agreeme",
+   "disposition": "rewritten",
+   "reason": "six dropped-default markers replaced by the view line, with Metis's agreement (review 264)"
+  },
+  {
+   "path": "vault/agents/9fc001c3.md",
+   "line_sha256": "dbb8271f88a8d545",
+   "line": "- `.tropo/orientation.md` — the harness map. Actions, skills, playbooks, sa.* agents, how to find things. At boot the view's toolbelt carries the systems and th",
+   "disposition": "rewritten",
+   "reason": "read at need now; the view's toolbelt carries the systems and tools at boot"
+  },
+  {
+   "path": "vault/agents/9fc001c3.md",
+   "line_sha256": "d51582ee22beddf4",
+   "line": "1. Your boot view carries both memory reads, verbatim: `agents/metis/.tropo-capsule/memory/agent-memory.md` (§Top-of-Mind / §History ptr / §Memories ptr) **and ",
+   "disposition": "rewritten",
+   "reason": "the read now points at the view; the files are named as the fallback when its section is degraded"
+  },
+  {
+   "path": "vault/agents/f94e5b32.md",
+   "line_sha256": "0340625b8c06ffb1",
+   "line": "Cosmo runs on Claude Code native memory per Mike's standing direction (C7+); the v3 vault-memory migration is in flight at C9. **Do NOT dispatch sa.memory-curat",
+   "disposition": "retained",
+   "reason": "a retired agent's entry: outside the live crew this slice cuts over; a revival boots through the canonical"
+  },
+  {
+   "path": "vault/agents/f94e5b32.md",
+   "line_sha256": "45ba73d30562f765",
+   "line": "- Crew brief ([00-crew-brief.md](../../00-crew-brief.md)) — crew-operational. Read on demand if Mike asks about crew state; not a boot read.",
+   "disposition": "retained",
+   "reason": "a retired agent's entry: outside the live crew this slice cuts over; a revival boots through the canonical"
+  },
+  {
+   "path": "vault/agents/f94e5b32.md",
+   "line_sha256": "b166a0d55852e370",
+   "line": "Step 1.1.5 (sa.memory-curator dispatch with `trigger=retire` per [protocol e863a1e0](e863a1e0.md)) is REQUIRED for Cosmo. \"Skip and let successor fold at boot\" ",
+   "disposition": "retained",
+   "reason": "a retired agent's entry: outside the live crew this slice cuts over; a revival boots through the canonical"
+  },
+  {
+   "path": "vault/agents/f94e5b32.md",
+   "line_sha256": "09cc0d5e7b02078b",
+   "line": "- **Step 3.3 — Update Crew Brief.** SKIP. Cosmo doesn't appear in `00-crew-brief.md` crew directory.",
+   "disposition": "retained",
+   "reason": "a retired agent's entry: outside the live crew this slice cuts over; a revival boots through the canonical"
+  },
+  {
+   "path": "CLAUDE.md",
+   "line_sha256": "31e3bc1ed7ed1554",
+   "line": "| Before scoping, ruling on, or building anything you did not personally author | [`docs/tropo-studio-map.md`](docs/tropo-studio-map.md) — The Studio Map: the r",
+   "disposition": "kept",
+   "reason": "an at-need reference: before scoping or ruling on work you did not author"
+  },
+  {
+   "path": "AGENTS.md",
+   "line_sha256": "d4f88cd2904e5618",
+   "line": "0. **`docs/tropo-studio-map.md`** -- The Studio Map: the router to every capability, rule, and location *(added at Mike's direction, 2026-08-27)*",
+   "disposition": "retained",
+   "reason": "root AGENTS.md's read order, maintained through the update pipeline (f01521e937c6)"
+  },
+  {
+   "path": "agents/argus/argus-activation.md",
+   "line_sha256": "f87fe700f94b2dfa",
+   "line": "(charter / soul / status / boot extension) lives in [`vault/agents/76f0219f.md`](../../vault/agents/76f0219f.md).",
+   "disposition": "kept",
+   "reason": "names where identity lives: a reference, not a boot read"
+  },
+  {
+   "path": "agents/argus/argus-activation.md",
+   "line_sha256": "dbbbb6858cbd773e",
+   "line": "**Identity (v1.69 Shape A — single source):** all canonical identity lives in the unified entry [`vault/agents/76f0219f.md`](../../vault/agents/76f0219f.md) — i",
+   "disposition": "kept",
+   "reason": "names where identity lives: a reference, not a boot read"
+  },
+  {
+   "path": "agents/cosmo/cosmo-activation.md",
+   "line_sha256": "98f8871dd385ed5a",
+   "line": "vault/agents/<agent_uid>.md; resolve via this file's agent_uid: per",
+   "disposition": "kept",
+   "reason": "names where identity lives: a reference, not a boot read"
+  },
+  {
+   "path": "agents/cosmo/cosmo-activation.md",
+   "line_sha256": "a1f7408af9cd3980",
+   "line": "(charter / soul / status / boot extension) lives in `vault/agents/f94e5b32.md`.",
+   "disposition": "kept",
+   "reason": "names where identity lives: a reference, not a boot read"
+  },
+  {
+   "path": "agents/cosmo/cosmo-activation.md",
+   "line_sha256": "797c2a0290047f1c",
+   "line": "**Identity (v1.69 Shape A — single source):** all canonical identity lives in the unified entry [`vault/agents/f94e5b32.md`](../../vault/agents/f94e5b32.md) — i",
+   "disposition": "kept",
+   "reason": "names where identity lives: a reference, not a boot read"
+  },
+  {
+   "path": "agents/metis/metis-activation.md",
+   "line_sha256": "98f8871dd385ed5a",
+   "line": "vault/agents/<agent_uid>.md; resolve via this file's agent_uid: per",
+   "disposition": "kept",
+   "reason": "names where identity lives: a reference, not a boot read"
+  },
+  {
+   "path": "agents/metis/metis-activation.md",
+   "line_sha256": "e97713af481406f8",
+   "line": "(charter / soul / status / boot extension) lives in `vault/agents/9fc001c3.md`.",
+   "disposition": "kept",
+   "reason": "names where identity lives: a reference, not a boot read"
+  },
+  {
+   "path": "agents/metis/metis-activation.md",
+   "line_sha256": "7701280759cda659",
+   "line": "**Identity (v1.69 Shape A — single source):** all canonical identity lives in the unified entry [`vault/agents/9fc001c3.md`](../../vault/agents/9fc001c3.md) — i",
+   "disposition": "kept",
+   "reason": "names where identity lives: a reference, not a boot read"
+  },
+  {
+   "path": "agents/orpheus/orpheus-activation.md",
+   "line_sha256": "98f8871dd385ed5a",
+   "line": "vault/agents/<agent_uid>.md; resolve via this file's agent_uid: per",
+   "disposition": "kept",
+   "reason": "names where identity lives: a reference, not a boot read"
+  },
+  {
+   "path": "agents/orpheus/orpheus-activation.md",
+   "line_sha256": "24e4dff50e160ae7",
+   "line": "(charter / soul / status / boot extension) lives in `vault/agents/8b81aecf.md`.",
+   "disposition": "kept",
+   "reason": "names where identity lives: a reference, not a boot read"
+  },
+  {
+   "path": "agents/orpheus/orpheus-activation.md",
+   "line_sha256": "339f7e0b6c630457",
+   "line": "**Identity (v1.69 Shape A — single source):** all canonical identity lives in the unified entry [`vault/agents/8b81aecf.md`](../../vault/agents/8b81aecf.md) — i",
+   "disposition": "kept",
+   "reason": "names where identity lives: a reference, not a boot read"
+  },
+  {
+   "path": "agents/stratus/stratus-activation.md",
+   "line_sha256": "98f8871dd385ed5a",
+   "line": "vault/agents/<agent_uid>.md; resolve via this file's agent_uid: per",
+   "disposition": "kept",
+   "reason": "names where identity lives: a reference, not a boot read"
+  },
+  {
+   "path": "agents/stratus/stratus-activation.md",
+   "line_sha256": "6196b8b475367793",
+   "line": "lives in `vault/agents/615d1620.md`.",
+   "disposition": "kept",
+   "reason": "names where identity lives: a reference, not a boot read"
+  },
+  {
+   "path": "agents/stratus/stratus-activation.md",
+   "line_sha256": "d1105af37354198e",
+   "line": "**Lineage:** forked from **Metis G89** ([`9fc001c3`](../../vault/agents/9fc001c3.md)) on 2026-07-18 — the studio's first Portable Agent Birth (v4 Build 2). Shar",
+   "disposition": "kept",
+   "reason": "names where identity lives: a reference, not a boot read"
+  },
+  {
+   "path": "agents/talos/talos-activation.md",
+   "line_sha256": "ba729ba8a7f097b1",
+   "line": "3. **Tier 3 (agent):** `vault/agents/3031ffa3.md` (unified entry) — Talos-specific additions, inline soul, engineering foundation, lifecycle contract",
+   "disposition": "kept",
+   "reason": "names where identity lives: a reference, not a boot read"
+  },
+  {
+   "path": "agents/talos/talos-activation.md",
+   "line_sha256": "9c71cc52e604b35e",
+   "line": "- **Identity (unified):** [vault/agents/3031ffa3.md](../../vault/agents/3031ffa3.md)",
+   "disposition": "kept",
+   "reason": "names where identity lives: a reference, not a boot read"
+  },
+  {
+   "path": "agents/talos/talos-activation.md",
+   "line_sha256": "b52a9609cced78e4",
+   "line": "- **Charter:** `vault/agents/3031ffa3.md` §Charter",
+   "disposition": "kept",
+   "reason": "names where identity lives: a reference, not a boot read"
+  },
+  {
+   "path": "agents/talos/talos-activation.md",
+   "line_sha256": "a461833899d49d43",
+   "line": "- **Soul (inline):** `vault/agents/3031ffa3.md` §Soul",
+   "disposition": "kept",
+   "reason": "names where identity lives: a reference, not a boot read"
+  },
+  {
+   "path": "agents/talos/talos-activation.md",
+   "line_sha256": "a54ef89eff180ab9",
+   "line": "- **Status card:** `vault/agents/3031ffa3.md` §Status-Notes (current/predecessor)",
+   "disposition": "kept",
+   "reason": "names where identity lives: a reference, not a boot read"
+  },
+  {
+   "path": "agents/vela/vela-activation.md",
+   "line_sha256": "98f8871dd385ed5a",
+   "line": "vault/agents/<agent_uid>.md; resolve via this file's agent_uid: per",
+   "disposition": "kept",
+   "reason": "names where identity lives: a reference, not a boot read"
+  },
+  {
+   "path": "agents/vela/vela-activation.md",
+   "line_sha256": "b2372c8e7cdfd7ee",
+   "line": "(charter / soul / status / boot extension) lives in `vault/agents/523d663d.md`.",
+   "disposition": "kept",
+   "reason": "names where identity lives: a reference, not a boot read"
+  },
+  {
+   "path": "agents/vela/vela-activation.md",
+   "line_sha256": "7cfa5b44fa016fbb",
+   "line": "**Identity (v1.69 Shape A — single source):** all canonical identity lives in the unified entry [`vault/agents/523d663d.md`](../../vault/agents/523d663d.md) — i",
+   "disposition": "kept",
+   "reason": "names where identity lives: a reference, not a boot read"
+  }
+ ],
+ "removed": [
+  {
+   "path": "vault/agents/9fc001c3.md",
+   "line": "5-9. agent memory, studio memory, the Studio Map, orientation and the crew brief markers",
+   "disposition": "removed",
+   "reason": "duplicate instructions of dropped defaults; Metis agreed in review 264"
+  },
+  {
+   "path": "vault/agents/3031ffa3.md",
+   "line": "- **Group 3:** skip `00-crew-brief.md`.",
+   "disposition": "removed",
+   "reason": "the crew brief is not a boot read, so there is nothing to skip"
+  }
+ ]
+}

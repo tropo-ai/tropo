@@ -15,6 +15,7 @@ implementation_kind: python-script
 cli_command: "python3 vault/tools/tropo-precompact-snapshot.py [--agent <slug>] [--generation GEN] [--activation-run PATH] [--trigger manual|auto] [--studio PATH] [--json]"
 script_path: vault/tools/tropo-precompact-snapshot.py
 belt: true
+belt_moment: boot and recover
 belt_invocation: "python3 vault/tools/tropo-precompact-snapshot.py"
 belt_example: "python3 vault/tools/tropo-precompact-snapshot.py --agent talos --trigger auto"
 input:

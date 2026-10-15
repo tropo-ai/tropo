@@ -17,7 +17,7 @@ purpose: "One-line role description"
 uid: "f015a1b2c3d4" # the uid as minted by vault/tools/tropo-mint-id.py (12-hex composite; 8-hex only on legacy records) — unique file identity
 owner: "founder's name" # The human owner — written into every charter
 
-scope:
+capability_scope:
  reads:
  - "vault/events/"   # drain with tropo-check-events.py --as [name]
  - "agents/"
@@ -25,7 +25,7 @@ scope:
  - "agents/[name]/"
  - "vault/events/"   # emit with tropo-emit-event.py --as [name] --subject <party-uid>
 
-boot_protocol: full # full | parent-inherit
+boot_protocol: playbook # playbook | commissioned | on-demand; executive default: playbook
 
 created: "YYYY-MM-DD"
 last_updated: "YYYY-MM-DD"
@@ -49,8 +49,6 @@ dna:
  platform: "platform-name"
  context_window: "window size"
  capabilities: ["cap1", "cap2"]
-
-generation: 1
 ```
 
 ## Task Agent Extensions

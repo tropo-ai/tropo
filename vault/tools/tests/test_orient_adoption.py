@@ -686,7 +686,7 @@ class AdoptionCallers(BootFixture):
         self.assertEqual('absent',result['orient_delivery']['status'],result)
         self.assertNotIn('packet',result['orient_delivery'])
         self.assertFalse(result['orient_delivery']['recovery_attempted'])
-        self.assertIn('tropo-orient.py --boot --as sage --generation G1 --packet --bounded',
+        self.assertIn('tropo-orient.py --boot --as sage --generation G1 --view',
                       result['orient_delivery']['rerun'])
         self.work.write_text(self.work.read_text().replace('current complete','fully authored replacement'))
         scoped=json.loads(self.command('tropo-scope.py','--root',str(self.root),'--existing','abcd0001','--as','sage','--json').stdout)
@@ -1182,6 +1182,62 @@ class TheUnindexedSourceDiagnosticNamesItsSubject(BootFixture):
         blob = json.dumps(self.boot())
         self.assertIn(f'tropo-rebuild-index.py --only {self.UID}', blob,
                       'the message does not name the command that cures this record')
+
+    # ---- f015c532bd56 item 5 (argus-a204's ruling): one pass, and a leaked test plant ----
+
+    def plant(self, uid, *, tags=None):
+        """Owned work on disk, never indexed; optionally tagged as a test fixture."""
+        path = self.root / 'vault/files' / f'{uid}.md'
+        path.write_text('---\n' f'uid: {uid}\n' 'title: Planted unindexed work\n'
+                        'type: task\nstatus: active\nstate: active\nowner: sage\n'
+                        + (f'tags: [{tags}]\n' if tags else '') + '---\nPlanted on disk, never indexed.\n')
+        return path
+
+    def make_git_studio(self):
+        """Commit the fixture as it stands, so a later file is untracked by git's own word."""
+        import subprocess
+        self.env = {k: v for k, v in self.env.items() if not k.startswith('GIT_')}
+        for args in (('init', '-q'), ('config', 'user.name', 'Fixture'),
+                     ('config', 'user.email', 'fixture@example.invalid'), ('add', '.'),
+                     ('commit', '-q', '-m', 'fixture')):
+            done = subprocess.run(['git', '-C', str(self.root), *args], capture_output=True,
+                                  env=self.env, stdin=subprocess.DEVNULL)
+            self.assertEqual(0, done.returncode, done.stderr)
+
+    def test_every_unindexed_owned_source_is_named_in_one_pass(self):
+        """The first-only raise named one file per boot: O40 needed two boots to find two."""
+        self.plant('abcd0778')
+        self.plant('abcd0779')
+        blob = json.dumps(self.boot())
+        for uid in ('abcd0778', 'abcd0779'):
+            self.assertIn(f'{uid}.md', blob, f'one pass did not name {uid}')
+            self.assertIn(f'tropo-rebuild-index.py --only {uid}', blob)
+        self.assertIn('not indexed (2)', blob)
+
+    def test_a_leaked_test_plant_is_named_a_plant_and_never_given_the_index_cure(self):
+        """An UNTRACKED source tagged test-fixture is a leaked plant: recycle it, never
+        `--only` it (feed0001, 2026-09-29, a locked dev-spec plant owned by talos)."""
+        self.make_git_studio()
+        self.plant('abcd0780', tags='test-fixture')
+        blob = json.dumps(self.boot())
+        self.assertEqual('unavailable', json.loads(blob)['evidence']['current_boot']['current_inventory_status'],
+                         'fixture premise: the plant still trips the inventory check')
+        self.assertIn('leaked test plant', blob)
+        self.assertIn('tropo-recycle.py abcd0780', blob)
+        self.assertNotIn('--only abcd0780', blob, 'the diagnostic prescribed indexing a test plant')
+
+    def test_a_tracked_or_untagged_source_keeps_the_index_cure(self):
+        """The pair: tagged but TRACKED, or untracked but UNTAGGED, is ordinary unindexed work
+        and keeps today's wording and cure, beside a real plant in the same pass."""
+        self.plant('abcd0781', tags='test-fixture')
+        self.make_git_studio()          # abcd0781 is committed: tracked, and still unindexed
+        self.plant('abcd0782')          # untracked, untagged
+        self.plant('abcd0783', tags='test-fixture')   # untracked and tagged: the plant
+        blob = json.dumps(self.boot())
+        for uid in ('abcd0781', 'abcd0782'):
+            self.assertIn(f'tropo-rebuild-index.py --only {uid}', blob, f'{uid} lost its cure')
+        self.assertIn('tropo-recycle.py abcd0783', blob)
+        self.assertNotIn('--only abcd0783', blob)
 
 
 if __name__ == '__main__':

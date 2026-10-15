@@ -54,6 +54,7 @@ TEMPLATE_CORPUS_ARTIFACT = "f51f268c"
 ORIENTATION_ARTIFACT = "bfc99da4"
 LIB_ARTIFACT = "b281edeb"
 GITATTRIBUTES_ARTIFACT = "86ffe86f"
+GITIGNORE_ARTIFACT = "f015ae53b94b"  # f01576beb22e: the customer Git defaults
 UPDATE_SOURCE_SCHEMA = "tropo.update-source/v1"
 
 
@@ -885,6 +886,38 @@ class PortablePackageTests(BuiltBoxCase):
             (scratch / ".gitattributes").exists(),
             "the declaration shipped without its artifact, so this case is not "
             "measuring what puts it there",
+        )
+
+    def test_the_recipient_receives_the_git_defaults(self):
+        """f01576beb22e: the box shipped no `.gitignore`, so a customer's first `git add -A`
+        committed `.tropo/flags/resident.json` and every per-machine index. The box's root
+        `.gitignore` is the template's bytes; the template never ships at its own path, and
+        the append tool the update walk names ships beside it."""
+        shipped = self.box(".gitignore")
+        self.assertTrue(shipped.is_file(), "no .gitignore in the box")
+        template = self.source_root / "vault" / "templates" / "root-docs" / "gitignore"
+        self.assertEqual(shipped.read_bytes(), template.read_bytes())
+        lines = {line.strip() for line in shipped.read_text(encoding="utf-8").splitlines()}
+        self.assertIn(".tropo/flags/", lines)
+        self.assertIn("vault/00-index.jsonl", lines)
+        self.assertFalse(self.box("vault/templates/root-docs/gitignore").exists())
+        self.assertTrue(self.box("vault/tools/tropo-git-defaults.py").is_file())
+
+    def test_removing_the_artifact_leaves_the_box_without_the_git_defaults(self):
+        """Mutation: the artifact is what puts the customer `.gitignore` in the box."""
+        mutated = [e for e in self.entries if e.get("uid") != GITIGNORE_ARTIFACT]
+        self.assertEqual(len(mutated), len(self.entries) - 1,
+                         "the .gitignore artifact is not in the manifest entries")
+        scratch = self.tmp / "no-gitignore-box"
+        shutil.rmtree(scratch, ignore_errors=True)
+        scratch.mkdir()
+
+        self.emit(mutated, scratch, ship_entries=False)
+
+        self.assertFalse(
+            (scratch / ".gitignore").exists(),
+            "the defaults shipped without their artifact, so this case is not "
+            "measuring what puts them there",
         )
 
     def test_mint_templates_reach_the_box(self):

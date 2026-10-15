@@ -2,8 +2,8 @@
 skill: write-activation-entry
 name: write-activation-entry
 type: how-to
-purpose: Canonical write abstraction for activation entries — open at boot, close at retirement / [SHUTDOWN] / stale-sweep, update for status touches
-when: At Group 0 Step 0.0b of agent-activation playbook (open) or closure step of agent-retire playbook (close) or sa.* [SHUTDOWN] handler (close) or Vela's Tier 1 stale-sweep (close-stale)
+purpose: Write abstraction for the activation entries that exist outside agent lineage — open, close and update. Agent birth and retirement use tropo-lineage.py born and retire, never this skill
+when: When an activation entry outside agent lineage must be opened, closed or updated — for example an sa.* [SHUTDOWN] handler (close) or a stale-sweep (close-stale). Never at agent boot or retirement, which use tropo-lineage.py born and retire
 mode: inline
 params:
   - op
@@ -28,14 +28,14 @@ owner: argus
 author: argus-a58
 created: 2026-05-11
 created_by: argus-a58
-modified: 2026-05-11
-modified_by: argus-a58
+modified: 2026-10-06
+modified_by: orpheus-o44
 governed_by: a7c3f489
 related_capsule: 4e8b21f0
 capsule_version: '1.3'
 extraction_scope: ship
 schema_version: 2
-trigger_description: Reach for this whenever any agent boot, retirement, [SHUTDOWN], or stale-sweep needs to write or mutate an activation entry. Three operations — open (new entry at boot); close (terminal status flip with retired_at + closure_reason); update (non-lifecycle field touch). The skill handles entry authoring per activation.capsule v1.0 schema, enforces lock-based parallel-boot safety, validates ADR-016 / ADR-028 substrate invariants before writing, and updates the derived agent-activations.jsonl registry. Replaces V42's write-gen-log-row.skill (c9b3e6f1; retired in this cycle) as the canonical lifecycle write abstraction.
+trigger_description: Reach for this when an activation entry that exists outside agent lineage must be written or changed. Do not use it for agent birth or retirement — those are tropo-lineage.py born and retire. Three operations — open (new entry); close (terminal status flip with retired_at + closure_reason); update (non-lifecycle field touch). The skill handles entry authoring per activation.capsule v1.0 schema, enforces lock-based parallel-boot safety, and validates ADR-016 / ADR-028 substrate invariants before writing. Replaces V42's write-gen-log-row.skill (c9b3e6f1; retired in this cycle) as the canonical lifecycle write abstraction.
 related_thesis: 5591f018
 tags:
   - skill
@@ -52,13 +52,15 @@ subsystem_hub:
 
 # Write Activation Entry
 
-Canonical write abstraction for activation entries. Use this at every boot, retirement, [SHUTDOWN], or stale-sweep — never inline-write activation entries directly. The skill enforces the [activation.capsule v1.0 (4e8b21f0)](../capsules/activation.capsule.md) schema, validates ADR-016 + ADR-028 substrate invariants, updates the derived JSONL registry, and runs under a file lock to prevent parallel-boot races.
+Write abstraction for the activation entries that exist outside agent lineage. **Agent birth and retirement are `python3 vault/tools/tropo-lineage.py born` and `retire`, never this skill.** For the entries this skill does cover, use it rather than writing them inline. The skill enforces the [activation.capsule v1.0 (4e8b21f0)](../capsules/tropo-activation.capsule.md) schema, validates ADR-016 + ADR-028 substrate invariants, and runs under a file lock to prevent parallel-boot races.
 
 ## When to Use
 
-### Op: `open` — at boot (agent-activation Step 0.0b)
+The generation and transfer fields below belong to the activation entry. They do not issue an agent's generation or retire an agent: `tropo-lineage.py` does that.
 
-Append a new activation entry for your generation. Validator checks ADR-016 (no other entry for this `agent:` at `status: active`) + ADR-028 (your generation = predecessor + 1) BEFORE the write; HALT if either fires.
+### Op: `open`
+
+Append a new activation entry. Validator checks ADR-016 (no other entry for this `agent:` at `status: active`) + ADR-028 (the entry's generation = predecessor + 1) BEFORE the write; HALT if either fires.
 
 **Inputs:**
 - `op: open`
@@ -73,22 +75,22 @@ Append a new activation entry for your generation. Validator checks ADR-016 (no 
 - `commissioned_purpose` (sa.* only) — one-line prompt gist (≤200 chars)
 - `run_folder` (optional) — `playbook-runs/<run>/` pointer
 
-**Output:** new activation entry at `vault/files/<minted-uid>.md` with `status: active`. Returns the minted UID for use in subsequent boot steps.
+**Output:** new activation entry at `vault/files/<minted-uid>.md` with `status: active`. Returns the minted UID to the caller.
 
-### Op: `close` — at retirement / [SHUTDOWN] / stale-sweep
+### Op: `close` — at [SHUTDOWN] / stale-sweep
 
-Flip status from `active` to a terminal state. Sets `retired_at:` + `closure_reason:`. Optional `transfer_uid:` for executive retirements.
+Flip status from `active` to a terminal state. Sets `retired_at:` + `closure_reason:`. Optional `transfer_uid:`, a legacy field of the entry.
 
 **Inputs:**
 - `op: close`
 - `activation_uid` — the entry to close
 - `target_status` — `retired` / `failed` / `stale` / `paused`
 - `closure_reason` — enum from activation.capsule §3 Optional Frontmatter `closure_reason` values
-- `transfer_uid` (optional, executives only) — UID of the living transfer authored at retirement
+- `transfer_uid` (optional; legacy field of the entry) — UID of a transfer recorded on the entry
 
 **Validator pre-write checks:** entry exists at the given UID; `status: active` (or `paused` if target is `failed`); for `target_status: stale`, the activation has no `run.jsonl` events for ≥7 days.
 
-**Output:** entry updated in place with `retired_at: <today>` + `status: <target>` + `closure_reason:` + optional `transfer_uid:`. Skill triggers rebuild-vault index refresh to update the derived JSONL.
+**Output:** entry updated in place with `retired_at: <today>` + `status: <target>` + `closure_reason:` + optional `transfer_uid:`.
 
 ### Op: `update` — non-lifecycle field touch
 
@@ -115,13 +117,13 @@ Same lock pattern as V42's write-gen-log-row.skill (c9b3e6f1). Before any write 
 
 The substrate-level ADR-016 check (validator Rule 4) catches parallel writes that bypass the lock; the lock-level check catches them at write-time so the second write never lands. Both are belt-and-suspenders.
 
-For `op: open` specifically, the lock acquisition is the moment when the validator pre-checks fire — predecessor's `status` must be terminal AND generation chain must be monotonic. Failure of either check is a HALT with reason logged to the activation's run.jsonl + `channels/ops.md` per ADR-016/028 protocol.
+For `op: open` specifically, the lock acquisition is the moment when the validator pre-checks fire — predecessor's `status` must be terminal AND generation chain must be monotonic. Failure of either check is a HALT with reason logged to the activation's run.jsonl per ADR-016/028 protocol.
 
 ## ADR-016 + ADR-028 Substrate Enforcement
 
-This skill is the gate where ADR-016 (no parallel generation) and ADR-028 (generation = predecessor + 1) substrate enforcement lives. The boot playbook reads the activation registry to verify these conditions; the skill enforces them at write-time.
+For activation entries, this skill is where ADR-016 (no parallel generation) and ADR-028 (generation = predecessor + 1) are enforced at write-time. Neither check governs an agent's birth: `tropo-lineage.py born` issues the generation and is not gated from here.
 
-**ADR-016 check (op: open):** query the activation registry for entries with `agent: <this-agent>` AND `status: active`. If any results, HALT — there's already an active activation for this agent. The new boot must wait for the existing entry to close.
+**ADR-016 check (op: open):** query the activation registry for entries with `agent: <this-agent>` AND `status: active`. If any results, HALT — there's already an active activation entry for this agent. The new entry must wait for the existing one to close.
 
 **ADR-028 check (op: open):** parse the latest activation entry for this `agent:` (the predecessor) — compare its `generation:` against the new entry's `generation:`. The new must equal predecessor + 1 (where + 1 is class-specific arithmetic per the generation format declared in activation.capsule §2). Mismatch is a HALT.
 
@@ -142,33 +144,29 @@ The skill is documentation; the actual mutation logic is in `vault/tools/40b2f45
 5. For `update`: validates the field is in the updatable set
 6. Mints UID (for `open`) or loads existing entry (for `close` / `update`)
 7. Writes the vault entry at `vault/files/<uid>.md`
-8. Triggers rebuild-vault index refresh (or marks for next batch refresh per performance budget)
-9. Releases lock
-10. Returns the UID + status-transition record
+8. Releases lock
+9. Returns the UID + status-transition record
 
-The skill's job is to centralize this logic so every caller (boot playbook, retirement playbook, sa.* [SHUTDOWN] handler, Vela's stale-sweep) writes consistently. Per-caller prose variation was the failure mode that caused 4× drift on the gen-log substrate (V42's substrate elevation precedent); this skill prevents the same drift on the activation registry.
+The skill's job is to centralize this logic so every caller (for example an sa.* [SHUTDOWN] handler or a stale-sweep) writes consistently. Per-caller prose variation was the failure mode that caused 4× drift on the gen-log substrate (V42's substrate elevation precedent); this skill prevents the same drift on the activation registry.
 
 ## Composes With
 
-- **[activation.capsule v1.0 (4e8b21f0)](../capsules/activation.capsule.md)** — the typed primitive this skill writes per. Schema + state machine + validation rules.
-- **[agent-activation.playbook v2.6 (99341618)](../playbooks/agent-activation.playbook.md)** (v1.21.0 Stream 3 amendment) — calls `op: open` at Group 0 Step 0.0b.
-- **[agent-retire.playbook](../playbooks/agent-retire.playbook.md)** (v1.21.0 Stream 3 amendment) — calls `op: close` at closure step.
-- **sa.* dispatch protocol** ([agents/sa/.tropo-studio/CAPSULE.md content moved to vault entry](../../vault/files/e863a1e0.md)) — sa.* commission writes `op: open` at dispatch; `[SHUTDOWN]` writes `op: close` at terminate.
+- **[activation.capsule v1.0 (4e8b21f0)](../capsules/tropo-activation.capsule.md)** — the typed primitive this skill writes per. Schema + state machine + validation rules.
+- **[Agent activation playbook (`99341618`)](../playbooks/99341618.md)** and **[agent retirement playbook (`e2c7d185`)](../playbooks/e2c7d185.md)** — agent birth and retirement. They use `tropo-lineage.py born` and `retire`, not this skill.
+- **sa.* dispatch protocol** ([`agents/sa/commission-quickref.md`](../../agents/sa/commission-quickref.md)) — sa.* commission writes `op: open` at dispatch; `[SHUTDOWN]` writes `op: close` at terminate.
 - **COS Operational Health Playbook (56af4a40)** — Vela's Tier 1 stale-sweep calls `op: close target_status=stale` for activations idle ≥7 days.
-- **rebuild-vault.py** — triggered after each write to refresh the derived `.tropo-studio/registries/agent-activations.jsonl` index.
 - **tropo-validate.py** — runs activation-registry invariant checks at vault-rebuild time (v1.21.0 Stream 5 validator extension). The skill's pre-write checks are belt; the validator's substrate-level checks are suspenders.
-- **[SELF-HEALING.md (db0fd9b1)](../../vault/files/db0fd9b1.md)** — Path 1/Path 2 discipline applies to skill remediation. Trivial defects fix in place; substantive defects file as tracked work-items.
+- **[SELF-HEALING.md (db0fd9b1)](../../.tropo/SELF-HEALING.md)** — Path 1/Path 2 discipline applies to skill remediation. Trivial defects fix in place; substantive defects file as tracked work-items.
 
 ## Migration from write-gen-log-row.skill
 
-This skill replaces V42's [write-gen-log-row.skill (c9b3e6f1)](write-gen-log-row.skill.md) as the canonical lifecycle write abstraction. The gen-log substrate retires at v1.21.0 Stream 3 — at which point write-gen-log-row.skill flips to `status: archived` and all callers migrate to this skill. Until Stream 3 lands, both skills coexist: gen-log writes still happen via the old skill for boot/retire continuity; activation entry writes happen via this skill.
+This skill replaces V42's write-gen-log-row.skill (c9b3e6f1) as the canonical lifecycle write abstraction. The gen-log substrate retires at v1.21.0 Stream 3 — at which point write-gen-log-row.skill flips to `status: archived` and all callers migrate to this skill. Until Stream 3 lands, both skills coexist: gen-log writes still happen via the old skill for boot/retire continuity; activation entry writes happen via this skill.
 
 After Stream 3 lands:
 - `write-gen-log-row.skill` archived
 - `generation-log.capsule` archived
 - `sort-gen-log.py` deleted
 - gen-log invariant check in `tropo-validate.py` removed
-- All boot + retire + [SHUTDOWN] writes route through this skill
 
 ---
 

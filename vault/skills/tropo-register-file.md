@@ -2,7 +2,7 @@
 skill: register-file
 name: register-file
 type: how-to
-purpose: 'Register a new file in the vault — UID, frontmatter, matched-primitive index projection, folder index, ops log. Plus: sync `projects/<slug>/` filesystem with vault entries across the create/move/rename/delete lifecycle (v1.4 D2.2).'
+purpose: 'Register a new file in the vault — UID, frontmatter, matched-primitive index projection, folder index, crew event log. Plus: sync `projects/<slug>/` filesystem with vault entries across the create/move/rename/delete lifecycle (v1.4 D2.2).'
 when: After creating any file with YAML frontmatter; OR when a file in `projects/<slug>/` is created, moved, renamed, or removed
 uid: a1b2c3d4
 status: active
@@ -10,13 +10,13 @@ owner: argus
 created: 2026-04-15
 created_by: argus
 version: '1.1'
-modified: 2026-05-09
-modified_by: argus-a53
+modified: 2026-10-06
+modified_by: orpheus-o44
 governed_by: a7c3f489
 capsule_version: '1.3'
 extraction_scope: ship
 schema_version: 2
-trigger_description: 'Reach for this whenever you create a new vault file with YAML frontmatter, OR when a file in projects/<slug>/ is created/moved/renamed/removed. Generates the UID, ensures required frontmatter fields, projects the entry into the right index per matched-primitives topology (vault/files/<uid>.md → vault/00-index.jsonl via rebuild-vault.py), updates folder 00-index.md, and posts to ops.md when material. Plus: keeps projects/<slug>/ filesystem in sync with vault entries across the file lifecycle (v1.4 D2.2 amendment).'
+trigger_description: 'Reach for this whenever you create a new vault file with YAML frontmatter, OR when a file in projects/<slug>/ is created/moved/renamed/removed. Generates the UID, ensures required frontmatter fields, projects the entry into the right index per matched-primitives topology (vault/files/<uid>.md → vault/00-index.jsonl via rebuild-vault.py), updates folder 00-index.md, and emits a crew broadcast. Plus: keeps projects/<slug>/ filesystem in sync with vault entries across the file lifecycle (v1.4 D2.2 amendment).'
 subsystem_hub:
   - 8dd772a0
 ---
@@ -42,14 +42,16 @@ Use this whenever you create a new file that has YAML frontmatter. Per matched-p
  | <filename> | <type> | <status> | <one-line description> |
  ```
 
-5. **Log to ops.** Append one line to `channels/ops.md`:
- ```
- [YYYY-MM-DD HH:MM] <your-agent-id> — Created <path-to-file>. UID: <uid>.
+5. **Log the creation to the crew event log.** Emit a crew broadcast (`channels/ops.md` was retired at v1.61; the event log is the crew surface):
+ ```bash
+ python3 vault/tools/tropo-emit-event.py --type tropo.broadcast.crew \
+   --source /skills/register-file --source-uid a1b2c3d4 --lifecycle ephemeral \
+   --data '{"headline": "Created <path-to-file>", "body": "<path-to-file> · UID <uid>"}'
  ```
 
 ## Success
 
-The file has a `uid:` in frontmatter, the appropriate matched-primitive index reflects it (after rebuild for vault entries and runtime callables; after manual update for agent identity; immediate for folder-listed kernel content), it is listed in the folder's `00-index.md`, and the creation is logged in `channels/ops.md`.
+The file has a `uid:` in frontmatter, the appropriate matched-primitive index reflects it (after rebuild for vault entries and runtime callables; after manual update for agent identity; immediate for folder-listed kernel content), it is listed in the folder's `00-index.md`, and the creation is on the crew event log.
 
 ---
 

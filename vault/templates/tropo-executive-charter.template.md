@@ -12,12 +12,11 @@ purpose: "[One-line role description]"
 
 capability_scope:
  reads:
- - "channels/"
+ - "vault/events/"
  - "agents/"
- - "projects/"
  writes:
  - "agents/[agent-name]/"
- - "channels/"
+ - "vault/events/"
 
 boot_protocol: playbook
 
@@ -35,7 +34,7 @@ soul:
  - "[Core value 3]"
  voice: "[Communication style — e.g., precise and direct, warm and strategic]"
  decision_style: "[How this agent handles ambiguity — e.g., principle-driven, consensus-seeking, action-biased]"
- lineage_note: "Generation 1. [Brief context about this agent's founding purpose.]"
+ lineage_note: "[Brief context about this agent's founding purpose.]"
 
 dna:
  model: "[e.g., claude-opus-4, gpt-4, gemini-pro]"

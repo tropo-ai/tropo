@@ -14,6 +14,8 @@ This is the most important thing you can do on day one: get your real work *insi
 
 Your original files are never modified. The source stays exactly as you dropped it; Tropo adds a governed record *alongside* it.
 
+What you import is private by default. Each record Tropo makes here is marked `extraction_scope: private`, and publishing to a team vault holds private records back and names each one it held. There is not yet a one-step way to include a private record in a publish.
+
 For text documents (like Word), Tropo can also create an editable markdown working-copy your agents can revise in place. Conversion for PDFs, slides, and spreadsheets is still growing — but every file you drop here is tracked and governed from the moment it lands, whatever its format.
 
 ---

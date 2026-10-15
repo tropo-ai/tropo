@@ -12,8 +12,8 @@ owner: vela
 author: vela-v47
 created: 2026-05-18
 created_by: vela-v47
-modified: 2026-05-18
-modified_by: vela-v47
+modified: 2026-10-06
+modified_by: orpheus-o44
 schema_version: 2
 extraction_scope: ship
 governed_by: 8dd772a0
@@ -57,7 +57,7 @@ This subsystem holds no rows in `.tropo-studio/registries/subsystem-registry.jso
 
 ## Current account
 
-The current architecture of this subsystem is Architecture Review v5, section 18 — Verification and quality — "done" means independently proven, with the release gates and the candidate lane in section 16 — Release engineering — construction, authorization, fire, measured at commit 51803f445 on 2026-09-08 and shipped in this Studio at `docs/architecture-review-v5/`.
+The current architecture of this subsystem is Architecture Review v6, section 18 — Verification and quality — "done" means independently proven, with the release gates and the candidate lane in section 16 — Release engineering — construction, authorization, fire, measured on 2026-10-04 against public release v1.102.0 and shipped in this Studio at `docs/architecture-review/`.
 
 ## History
 

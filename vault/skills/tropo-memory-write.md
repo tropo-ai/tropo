@@ -115,10 +115,12 @@ Use this whenever you want to pin a memory. One call routes to the right Tropo t
    | Scope | Boot-read surface to append to | Section heading in it |
    |-------|-------------------------------|----------------------|
    | `agent` | `agents/<agent_slug>/.tropo-capsule/memory/agent-memory.md` | `§Top-of-Mind` (executive) or `## What I have learned working here` (companion) |
-   | `studio` | `.tropo-studio/memory/memory-current.md` | `## Top-of-Mind (tier=current)` |
+   | `studio` | `.tropo-studio/memory/memory-current.md`, through `tropo-memory-tier.py add <uid>` (below), never a hand-appended line | `## Top-of-Mind (tier=current)` |
    | `doctrine` | none — governed entries are found by index and grep, not by a boot surface | — |
 
    Match whichever heading your file actually has; do not invent a third.
+
+   **Studio scope: write the rule, then add the row; never append by hand** (Agent Lifecycle v4 slice 1b, `f015dcf61b39`). Studio memory's current tier is rendered by one renderer from each entry's `rule:` field. In step 4's entry, write `rule:` as one line of at most 280 characters in the shape `**<the situation that triggers it>** → <what to do>.`, or as a list of up to three such lines when the pin holds rules for different moments. Write each line as a YAML double-quoted string, `rule: "**…** → …"` (a `"` inside it is `\"`): the shape opens with `*`, which bare YAML reads as an alias and refuses, and the 280 counts the characters the string holds, not the backslashes. Then run `python3 vault/tools/tropo-memory-tier.py add <uid>`: it appends the row and renders it from that rule. A hand-appended line is a row the renderer did not write, and the validator warns on it. Agent scope is unchanged: append your own surface's line as above.
 
    **Why this step exists.** The canonical playbook sets the boot read to the curated surface and, two lines later, sends your pins to `entries/<uid>.md`. Following only the second instruction writes a perfect memory nothing ever reads. Measured on a real box 2026-09-08: a companion recorded a day-1 learning exactly as instructed, and the day-2 boot of that same agent — following the box's own steps — saw nothing. Storage is not memory until something reads it back.
 

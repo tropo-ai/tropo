@@ -131,7 +131,7 @@ class Lineage(unittest.TestCase):
         for command in ("cmd_born", "cmd_retire"):
             body = src.split(f"def {command}(")[1].split("\ndef ")[0]
             append_at = body.index("append(path, record)")
-            for outward in ("announce(", "unmerged_note(", "sync_entry("):
+            for outward in ("announce(", "unmerged_note(", "sync_entry(", "commit_and_push("):
                 self.assertGreater(
                     body.index(outward), append_at,
                     f"{outward} runs before the append in {command}; nothing "

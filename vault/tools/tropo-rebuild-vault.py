@@ -60,7 +60,6 @@ tags:
 - v1.15-stream-b
 subsystem_hub:
 - dbc1cbbf
-belt: true
 belt_invocation: "python3 vault/tools/tropo-rebuild-vault.py"
 belt_example: "python3 vault/tools/tropo-rebuild-vault.py --only 3031ffa3"
 ---

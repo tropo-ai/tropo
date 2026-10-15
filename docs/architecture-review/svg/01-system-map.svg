@@ -1,0 +1,201 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 1187" font-family="Helvetica, Arial, sans-serif" role="img">
+  <title>The Tropo Studio system map at public release v1.102.0: three layers and the nine ruled subsystems, each placed by its declared home folder with the count of box files that declare it. The crew Studio's GitHub Actions candidate lane runs outside the studio folder and does not ship.</title>
+  <defs>
+    <style>
+      .title { font-size: 26px; font-weight: bold; fill: #1a2332; }
+      .subtitle { font-size: 14px; fill: #5a6a7a; }
+      .stamp { font-size: 13px; font-weight: bold; fill: #5a6a7a; }
+      .layer-label { font-size: 15px; font-weight: bold; fill: #ffffff; }
+      .bound-label { font-size: 13px; font-weight: bold; fill: #2c4a6e; letter-spacing: 0.4px; }
+      .ci-label { font-size: 13px; font-weight: bold; fill: #5a6a7a; letter-spacing: 0.4px; }
+      .box-title { font-size: 14px; font-weight: bold; fill: #1a2332; }
+      .box-title-amber { font-size: 14px; font-weight: bold; fill: #80602a; }
+      .box-title-green { font-size: 14px; font-weight: bold; fill: #2f6e50; }
+      .box-title-red { font-size: 14px; font-weight: bold; fill: #9c2b2b; }
+      .box-sub { font-size: 13px; fill: #2c3742; }
+      .box-sub-muted { font-size: 13px; fill: #5a6a7a; }
+      .box-sub-red { font-size: 13px; fill: #9c2b2b; }
+      .box-sub-amber { font-size: 13px; fill: #80602a; }
+      .box-sub-green { font-size: 13px; fill: #2f6e50; }
+      .note { font-size: 13px; fill: #5a6a7a; }
+      .legend { font-size: 13px; fill: #2c3742; }
+      .caption { font-size: 13px; fill: #5a6a7a; font-style: italic; }
+      .arrow-label { font-size: 13px; fill: #2c3742; }
+    </style>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#2c4a6e"/>
+    </marker>
+  </defs>
+
+  <rect width="1280" height="1187" fill="#fafbfc"/>
+
+  <text x="40" y="46" class="title">Tropo L1 — The Studio System Map</text>
+  <text x="40" y="70" class="subtitle">The v1.102.0 box: three layers and nine ruled subsystems, placed by their declared home folder. The crew Studio's CI lane runs outside the folder and does not ship.</text>
+
+  <!-- ===================== STUDIO BOUNDARY ===================== -->
+  <rect x="40" y="92" width="1200" height="770" rx="10" fill="#ffffff" stroke="#2c4a6e" stroke-width="1.5"/>
+  <text x="56" y="116" class="bound-label">THE STUDIO — one folder on an operator's machine. No server, no database; day-to-day operation fully offline.</text>
+
+  <!-- ===================== LAYER 1 — KERNEL ===================== -->
+  <rect x="52" y="126" width="1176" height="168" rx="8" fill="#2c4a6e" opacity="0.95"/>
+  <text x="68" y="150" class="layer-label">LAYER 1 — KERNEL  ·  .tropo/ + .tropo-studio/  ·  1 of the 9 subsystems homes here</text>
+  <rect x="68" y="164" width="268" height="116" rx="4" fill="#ffffff"/>
+  <text x="80" y="186" class="box-title">Governance · 8dd772a0</text>
+  <text x="80" y="204" class="box-sub">home .tropo/  ·  136 declaring entries</text>
+  <text x="80" y="220" class="box-sub-muted">OS invariants, capsule contracts,</text>
+  <text x="80" y="236" class="box-sub-muted">the validators, the decisions record.</text>
+  <text x="80" y="252" class="box-sub-muted">If a thing can refuse, this says why.</text>
+  <rect x="360" y="164" width="268" height="116" rx="4" fill="#eef2f6" stroke="#c5d0da"/>
+  <text x="372" y="186" class="box-title">.tropo/ — the bootstrap floor</text>
+  <text x="372" y="204" class="box-sub">boot-config.md · TROPO-CONTROL.md</text>
+  <text x="372" y="220" class="box-sub">SELF-HEALING.md · orientation.md</text>
+  <text x="372" y="236" class="box-sub">concierge/ · HUMAN-NAVIGATION.md</text>
+  <text x="372" y="252" class="box-sub-muted">Read cold, before the index exists.</text>
+  <rect x="652" y="164" width="268" height="116" rx="4" fill="#eef2f6" stroke="#c5d0da"/>
+  <text x="664" y="186" class="box-title">.tropo-studio/ — the registries</text>
+  <text x="664" y="204" class="box-sub">Ships agent-registry.yaml; no</text>
+  <text x="664" y="220" class="box-sub">subsystem list. <tspan class="box-sub-muted">Crew Studio only:</tspan></text>
+  <text x="664" y="236" class="box-sub-muted">subsystems.yaml, ruled, count: 9;</text>
+  <text x="664" y="252" class="box-sub-muted">and subsystem-registry.jsonl,</text>
+  <text x="664" y="268" class="box-sub-red">157 rows, newest ship-stamped v1.91.0.</text>
+  <rect x="944" y="164" width="268" height="116" rx="4" fill="#eef2f6" stroke="#c5d0da"/>
+  <text x="956" y="186" class="box-title">The standard library is not here</text>
+  <text x="956" y="204" class="box-sub">0 capsules, 0 skills under .tropo/</text>
+  <text x="956" y="220" class="box-sub-muted">It is in the Vault: 69 capsules in</text>
+  <text x="956" y="236" class="box-sub-muted">vault/capsules/, 144 tool scripts</text>
+  <text x="956" y="252" class="box-sub-muted">in vault/tools/  (2026-10-04)</text>
+
+  <!-- ===================== LAYER 2 — PRIMITIVES ===================== -->
+  <rect x="52" y="306" width="1176" height="294" rx="8" fill="#3a6b8a" opacity="0.95"/>
+  <text x="68" y="330" class="layer-label">LAYER 2 — PRIMITIVES  ·  vault/  ·  5 subsystems; band_of() sends any unmatched home here</text>
+  <rect x="68" y="344" width="268" height="116" rx="4" fill="#ffffff"/>
+  <text x="80" y="366" class="box-title">Playbooks · 76bab75f</text>
+  <text x="80" y="384" class="box-sub">home vault/playbooks/ · 89 entries</text>
+  <text x="80" y="400" class="box-sub-muted">Activation and retirement playbooks,</text>
+  <text x="80" y="416" class="box-sub-muted">dev and release pipelines, the loops.</text>
+  <text x="80" y="432" class="box-sub-muted">Governed procedure with a run journal.</text>
+  <rect x="360" y="344" width="268" height="116" rx="4" fill="#ffffff"/>
+  <text x="372" y="366" class="box-title">Work · 2d083137</text>
+  <text x="372" y="384" class="box-sub">home vault/ · 41 declaring entries</text>
+  <text x="372" y="400" class="box-sub-muted">Typed work objects and the pipelines</text>
+  <text x="372" y="416" class="box-sub-muted">that move them to done. Apps in L1,</text>
+  <text x="372" y="432" class="box-sub-muted">primitives by home — the one clash.</text>
+  <rect x="652" y="344" width="268" height="116" rx="4" fill="#ffffff"/>
+  <text x="664" y="366" class="box-title">Link · 3a207ed3</text>
+  <text x="664" y="384" class="box-sub">home vault/events/ · 2 entries</text>
+  <text x="664" y="400" class="box-sub-muted">Append-only event bus, receipts,</text>
+  <text x="664" y="416" class="box-sub-muted">party addressing, wake discipline.</text>
+  <text x="664" y="432" class="box-sub-amber">The box ships no vault/events/ folder.</text>
+  <rect x="944" y="344" width="268" height="116" rx="4" fill="#ffffff"/>
+  <text x="956" y="366" class="box-title">Library · 1aba710c</text>
+  <text x="956" y="384" class="box-sub">home library/ · 5 declaring entries</text>
+  <text x="956" y="400" class="box-sub-muted">At Studio root, not under vault/</text>
+  <text x="956" y="416" class="box-sub-muted">(crew commit ef4809ad8, 2026-09-07).</text>
+  <text x="956" y="432" class="box-sub-amber">The box ships no library/ folder.</text>
+  <rect x="68" y="470" width="268" height="116" rx="4" fill="#ffffff" stroke="#b08a4a" stroke-width="1.5"/>
+  <text x="80" y="492" class="box-title-amber">Test Harness · 952f3aa3</text>
+  <text x="80" y="510" class="box-sub">home vault/tools/tests/ · 0 entries</text>
+  <text x="80" y="526" class="box-sub-muted">No file declares it. Crew Studio: it</text>
+  <text x="80" y="542" class="box-sub-muted">is in 0 of 157 per-release registry rows.</text>
+  <text x="80" y="558" class="box-sub-amber">Ruled a subsystem; unevidenced.</text>
+  <rect x="360" y="470" width="268" height="116" rx="4" fill="#eef2f6" stroke="#c5d0da"/>
+  <text x="372" y="492" class="box-title">Two layer models, not one</text>
+  <text x="372" y="510" class="box-sub-muted">L1 eca73d77:123-131 — Kernel is the</text>
+  <text x="372" y="526" class="box-sub-muted">std library at vault/&lt;type&gt;/tropo-*</text>
+  <text x="372" y="542" class="box-sub-muted">plus .tropo/. The shipped map bands</text>
+  <text x="372" y="558" class="box-sub-muted">by band_of(), at</text>
+  <text x="372" y="574" class="box-sub-muted">tropo-render-studio-map.py:792</text>
+  <rect x="652" y="470" width="268" height="116" rx="4" fill="#eef2f6" stroke="#b08a4a" stroke-width="1.5"/>
+  <text x="664" y="492" class="box-title-amber">Import Primitive is not a tenth</text>
+  <text x="664" y="510" class="box-sub-muted">58722bdf — ruled a capability</text>
+  <text x="664" y="526" class="box-sub-muted">2026-09-07 (crew Studio record).</text>
+  <text x="664" y="542" class="box-sub-muted">The box types it subsystem-hub</text>
+  <text x="664" y="558" class="box-sub-muted">(58722bdf.md:3), the only such</text>
+  <text x="664" y="574" class="box-sub-amber">record; the re-typing is not applied.</text>
+  <rect x="944" y="470" width="268" height="116" rx="4" fill="#eef2f6" stroke="#b08a4a" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text x="956" y="492" class="box-title-amber">Seven readers, none re-pointed</text>
+  <text x="956" y="510" class="box-sub-muted">The crew Studio's subsystems.yaml</text>
+  <text x="956" y="526" class="box-sub-muted">lists 7 readers to re-point in</text>
+  <text x="956" y="542" class="box-sub-muted">phase 2; none is. The phase-3 gate</text>
+  <text x="956" y="558" class="box-sub-muted">that would refuse a disagreement</text>
+  <text x="956" y="574" class="box-sub-amber">between them is unbuilt.</text>
+
+  <!-- ===================== LAYER 3 — APPS ===================== -->
+  <rect x="52" y="612" width="1176" height="168" rx="8" fill="#5a6a7a" opacity="0.95"/>
+  <text x="68" y="636" class="layer-label">LAYER 3 — APPS  ·  agents/ · boards/ · docs/  ·  3 subsystems</text>
+  <rect x="68" y="650" width="268" height="116" rx="4" fill="#ffffff"/>
+  <text x="80" y="672" class="box-title">Agents · 99ed55fd</text>
+  <text x="80" y="690" class="box-sub">home agents/ · 50 declaring entries</text>
+  <text x="80" y="706" class="box-sub-muted">Crew identity across generations,</text>
+  <text x="80" y="722" class="box-sub-muted">boot and retirement lifecycle,</text>
+  <text x="80" y="738" class="box-sub-muted">session agents, the concierge.</text>
+  <rect x="360" y="650" width="268" height="116" rx="4" fill="#ffffff"/>
+  <text x="372" y="672" class="box-title">Documentation · f87e33f0</text>
+  <text x="372" y="690" class="box-sub">home docs/ · 31 declaring entries</text>
+  <text x="372" y="706" class="box-sub-muted">The two canonical documents, the L1</text>
+  <text x="372" y="722" class="box-sub-muted">entry, KB articles, the root docs.</text>
+  <text x="372" y="738" class="box-sub-muted">The Architecture Review lives here.</text>
+  <rect x="652" y="650" width="268" height="116" rx="4" fill="#ffffff"/>
+  <text x="664" y="672" class="box-title">Rendering · dbc1cbbf</text>
+  <text x="664" y="690" class="box-sub">home boards/ · 8 declaring entries</text>
+  <text x="664" y="706" class="box-sub-muted">Index, catalogs, boards, rendered</text>
+  <text x="664" y="722" class="box-sub-muted">maps, the release build. Nothing</text>
+  <text x="664" y="738" class="box-sub-muted">here is authored; all regenerates.</text>
+  <rect x="944" y="650" width="268" height="116" rx="4" fill="#eef2f6" stroke="#9c2b2b" stroke-width="1.5"/>
+  <text x="956" y="672" class="box-title-red">The ruled list has one reader</text>
+  <text x="956" y="690" class="box-sub">tropo-render-systems-explorer.py</text>
+  <text x="956" y="706" class="box-sub-muted">parses subsystems.yaml and REFUSES</text>
+  <text x="956" y="722" class="box-sub-muted">on zero subsystems (:502).</text>
+  <text x="956" y="738" class="box-sub-red">That file is crew Studio only:</text>
+  <text x="956" y="754" class="box-sub-red">in a box it only refuses.</text>
+
+  <!-- ===================== footnotes inside the boundary ===================== -->
+  <text x="56" y="804" class="note">In the box the nine are the project records that declare member_of: aae9a37b. Each hub's Charter quotes the ruling of 2026-09-07; each home is the hub's own subsystem_home.</text>
+  <text x="56" y="824" class="note">332 files declare an owning hub, fewer than half of the .md and .py files outside 00-tropo-nav/ that open with frontmatter. The nine counts sum to 362 because 27 files declare more than one.</text>
+  <text x="56" y="844" class="note">The shipped map boards/po/studio-map.html draws the same nine in the same three layers, and prints "none recorded" as the last release to touch each of them.</text>
+
+  <!-- ===================== the crossing ===================== -->
+  <line x1="200" y1="862" x2="200" y2="900" stroke="#2c4a6e" stroke-width="1.5" marker-end="url(#ah)"/>
+  <text x="216" y="888" class="arrow-label">Crew Studio only: nightly on GitHub's cron, off the operator's machine. It decides nothing, repairs nothing, publishes nothing, dispatches nobody.</text>
+
+  <!-- ===================== CI LANE — outside the folder ===================== -->
+  <rect x="40" y="906" width="1200" height="178" rx="10" fill="#ffffff" stroke="#5a6a7a" stroke-width="1.5"/>
+  <text x="56" y="930" class="ci-label">OUTSIDE THE STUDIO FOLDER, CREW STUDIO ONLY — GitHub-hosted runners, ubuntu-latest, permissions: contents: read. Not in the box.</text>
+  <rect x="56" y="940" width="373" height="130" rx="4" fill="#eef2f6" stroke="#c5d0da"/>
+  <text x="68" y="962" class="box-title">.github/workflows/candidate.yml</text>
+  <text x="68" y="980" class="box-sub">647 lines · first commit 3cfe12f01, 2026-09-07</text>
+  <text x="68" y="996" class="box-sub-muted">cron '0 7 * * *' — builds a candidate box</text>
+  <text x="68" y="1012" class="box-sub-muted">from HEAD. The crew Studio had no CI of</text>
+  <text x="68" y="1028" class="box-sub-muted">any kind before it. Fenced by the</text>
+  <text x="68" y="1044" class="box-sub-muted">candidate-lane rulings f015e0581314.</text>
+  <rect x="453" y="940" width="373" height="130" rx="4" fill="#ffffff" stroke="#4a8a6b" stroke-width="1.5"/>
+  <text x="465" y="962" class="box-title-green">SOURCE-TREE GATES: HARD, AND PROVEN</text>
+  <text x="465" y="980" class="box-sub">--phase lock-static (line 91): a refusal</text>
+  <text x="465" y="996" class="box-sub">fails the run. <tspan class="box-sub-muted">Scheduled runs green</tspan></text>
+  <text x="465" y="1012" class="box-sub-muted">2026-09-28 and 09-29, then red four nights</text>
+  <text x="465" y="1028" class="box-sub-muted">to 2026-10-03: build-no-absolute-paths</text>
+  <text x="465" y="1044" class="box-sub-green">refused a machine path under</text>
+  <text x="465" y="1060" class="box-sub-green">vault/tools/tests/ (f015e0174d0a, closed).</text>
+  <rect x="850" y="940" width="374" height="130" rx="4" fill="#ffffff" stroke="#2c4a6e" stroke-width="1.5"/>
+  <text x="862" y="962" class="box-title">13 BOX GATES RUN HERE, REPORT-ONLY</text>
+  <text x="862" y="980" class="box-sub">Wired 2026-09-08 (7eda689f0); the step</text>
+  <text x="862" y="996" class="box-sub">name says twelve. <tspan class="box-sub-muted">They read a scratch</tspan></text>
+  <text x="862" y="1012" class="box-sub-muted">copy of the sealed candidate under</text>
+  <text x="862" y="1028" class="box-sub-muted">continue-on-error (line 316): a red row is</text>
+  <text x="862" y="1044" class="box-sub-muted">a finding, never a failed run. Parity gap</text>
+  <text x="862" y="1060" class="box-sub-muted">f0158df832b1 closed 2026-09-08.</text>
+
+  <!-- ===================== legend ===================== -->
+  <rect x="40" y="1095" width="14" height="13" rx="2" fill="#4a8a6b"/>
+  <text x="60" y="1106" class="legend">PROVEN — has run against the world</text>
+  <rect x="440" y="1095" width="14" height="13" rx="2" fill="#2c4a6e"/>
+  <text x="460" y="1106" class="legend">BUILT and in routine use — navy, steel</text>
+  <rect x="840" y="1095" width="14" height="13" rx="2" fill="#b08a4a"/>
+  <text x="860" y="1106" class="legend">RULED BUT UNBUILT, UNPROVEN, or HELD — amber</text>
+  <rect x="40" y="1117" width="14" height="13" rx="2" fill="#9c2b2b"/>
+  <text x="60" y="1128" class="legend">KNOWN BROKEN, or an unlanded cure — red</text>
+  <rect x="440" y="1117" width="14" height="13" rx="2" fill="#ffffff" stroke="#5a6a7a" stroke-dasharray="3 2"/>
+  <text x="460" y="1128" class="legend">dashed outline = not built yet</text>
+  <text x="40" y="1158" class="caption">Unmarked labels are measured in the v1.102.0 box. Labels marked crew Studio are measured at crew commit 7567d1b81 and do not ship.</text>
+  <text x="1240" y="1158" class="stamp" text-anchor="end">measured 2026-10-04 · v1.102.0</text>
+</svg>

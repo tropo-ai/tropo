@@ -89,10 +89,26 @@ class TheAppendIsBlockAware(unittest.TestCase):
         self.assertEqual(lock.parse_frontmatter(text).get("dev_spec_uids"), ["aaaaaaaa"],
                          "YAML does not read the appended member")
 
-    def test_a_plan_without_the_field_is_left_alone(self):
-        text, changed = lock.append_uid_to_plan_list(_plan("owner: metis"), "aaaaaaaa")
-        self.assertFalse(changed)
-        self.assertNotIn("aaaaaaaa", text)
+    def test_an_absent_field_is_created_inside_frontmatter_preserving_every_other_byte(self):
+        plan = _plan("owner: metis  # keep the owner's note") + "dev_spec_uids: body example\n"
+        text, changed = lock.append_uid_to_plan_list(plan, "aaaaaaaa")
+        self.assertTrue(changed)
+        self.assertEqual(text, plan.replace("\n---\n", "\ndev_spec_uids:\n  - aaaaaaaa\n---\n", 1))
+        self.assertEqual(lock.parse_frontmatter(text)["dev_spec_uids"], ["aaaaaaaa"])
+        self.assertEqual(lock.append_uid_to_plan_list(text, "aaaaaaaa"), (text, False))
+
+    def test_unreadable_frontmatter_refuses(self):
+        for plan in ("# no frontmatter\n", "---\nuid: plan\n", "---\nuid: [\n---\n"):
+            with self.subTest(plan=plan), self.assertRaisesRegex(ValueError, "frontmatter is unreadable"):
+                lock.append_uid_to_plan_list(plan, "aaaaaaaa")
+
+    def test_inline_nonempty_remains_unsupported(self):
+        with self.assertRaisesRegex(ValueError, "append not supported"):
+            lock.append_uid_to_plan_list(_plan("dev_spec_uids: [bbbbbbbb]"), "aaaaaaaa")
+
+    def test_a_quoted_existing_key_is_not_mistaken_for_an_absent_key(self):
+        with self.assertRaisesRegex(ValueError, "unsupported dev_spec_uids key spelling"):
+            lock.append_uid_to_plan_list(_plan("'dev_spec_uids': []"), "aaaaaaaa")
 
 
 class TheAppendIsIdempotentAndOrdered(unittest.TestCase):

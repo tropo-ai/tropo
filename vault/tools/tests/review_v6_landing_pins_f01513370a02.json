@@ -1,0 +1,93 @@
+{
+ "map_figures": [
+  "01-system-map",
+  "02-capsule-type-system",
+  "12-two-pipeline-dag",
+  "17-genesis-arrival"
+ ],
+ "pinned_at_commit": "ee0387caf585c30e34219afc662fb84b053c4f45",
+ "pinned_on": "2026-10-06",
+ "test_baseline": {
+  "test_doc_release_currency_f01531595fbb.py": 38,
+  "test_docs_site_ship_f015da656468.py": 11,
+  "test_v195_spine_a_ac8_build_step.py": 8,
+  "test_v195_spine_a_render.py": 39
+ },
+ "v5_frontmatter_may_change": [
+  "superseded_by",
+  "extraction_scope",
+  "status",
+  "modified",
+  "modified_by"
+ ],
+ "v5_inventory": {
+  "svg/01-system-map.svg": "f36faa8e2ed0f8d85b8b048dd822e32277300fd8af62cb59ee00794d58f67bd1",
+  "svg/02-capsule-type-system.svg": "348e9f6e62222c41d15aafa105a5c3fecbcf53b706538de587ad8c88d226c6d1",
+  "svg/03-vault-graph.svg": "055630b24a178b0f268a8ae65164b077b03d8c12144fee26caf62b95227814a3",
+  "svg/04-agent-lifecycle.svg": "a524af2141cb1646706c7d0a5a05f08ffbfa3fc780bdfc3d9ccfb3b970240d41",
+  "svg/05-memory-architecture.svg": "d436ee38749cd37e0c9bbc2472c807bfbbb53181baf913703c2847e7020c7250",
+  "svg/08-enforcement-verification.svg": "81703607cd50951b9ae5e66db07d4e4ce7926ab9e81d92c33a529ab04031d08a",
+  "svg/09-federation-sovereignty.svg": "a3e6b0e6687adcbb10737c389fec66171784f066be11208a9c0df06a92ed8f1b",
+  "svg/12-two-pipeline-dag.svg": "90c17862d3eaa711013d64d11d2e647b4b005b2d061d30bf0fb811b91eef9d77",
+  "svg/14-event-ledger-v2.svg": "3d7686186a2e1789b1c38a9821b675ae4ea4233cbf7b743dea612a78f7b36019",
+  "svg/15-gardener-loop.svg": "3795016c516570fea91258641e2dcb244e539bc02659ff1bba9768cebee70acb",
+  "svg/16-crew-topology.svg": "71b3339e130dc927966c00ad9f42632e2123c0556360d45d00c7285794a1f935",
+  "svg/17-genesis-arrival.svg": "fcb8313b96876d9c0c065e600cff8cb93799fe421daa5c8fc5ac3fe770900abb",
+  "svg/18-release-path.svg": "7a996fa8e2a909b6965d018b38fc27e30878429a3f464909443bf0f4edb18772",
+  "svg/19-defect-families.svg": "93bbe8bc259cbd757d194d0623dc892f5e7365a374643339b6834ffe685c6df4",
+  "svg/20-identity-width.svg": "16ff14677804724833df26ddcd9c361ed5f78b5f0b50c7f7b9d39b61d08b8222",
+  "tropo-l1-architecture-review.html": "7a4cbefc55884bd54706c1638abb2277b8220cfec24996ec8f51f4320260d841",
+  "tropo-l1-architecture-review.md": "f0c95d3835f7e1facd5d6d796f270528d3a75527076a07f8c969e18c4db65eab"
+ },
+ "v5_md_body_sha256": "b32d6b8f04a7997c143d51a671fffbe8702876b0fdf0e65ccde71004cd58ea25",
+ "v5_md_frontmatter": {
+  "author": "orpheus-o39",
+  "created": "2026-09-08",
+  "created_by": "orpheus-o39",
+  "description": "One present-tense account of every Tropo subsystem, its current state, and its honest failure record. Supersedes the v4 review and its four delta layers.",
+  "extraction_scope": "ship",
+  "measured_at_commit": "51803f445",
+  "measured_on": "2026-09-08",
+  "owner": "orpheus",
+  "schema_version": 2,
+  "state": "active",
+  "status": "published",
+  "supersedes": "fc316d7f",
+  "system_version": "1.95.0",
+  "tags": [
+   "architecture-review",
+   "canonical-document",
+   "v5"
+  ],
+  "title": "Tropo L1 Architecture Review v5 \u2014 the system as it runs at v1.95.0",
+  "type": "kb-article",
+  "uid": "f0156cc12c89",
+  "verified_against_release": "1.95.0",
+  "verified_at": "2026-09-08",
+  "verified_by": "orpheus-o39"
+ },
+ "v5_uid": "f0156cc12c89",
+ "v6_body_amendments": [
+  {"on": "2026-10-07", "by": "orpheus-o44", "word": "argus-a212, evt_b51c083be28ac6fe_00002496",
+   "change": "one citation in section 21: the link to task f015d25f8e70 becomes the (crew) form, because doc batch 12 holds that record from the box",
+   "previous_v6_body_sha256": "d791098019a4ad607431a187ed06b76f00512805f20bf5cc4caa7b5a689f754c"}
+ ],
+ "v6_body_sha256": "9137ba1200231936bb3202fb09f13625e707b9fbb1114effa39f694916ebdb25",
+ "v6_figures": {
+  "01-system-map.svg": "974f16d83d28b2d1104df8ddcf745cff555282a6c8918f802504c5de2ca92131",
+  "02-capsule-type-system.svg": "861ab00ad6b13d6d3a11d0df7efd12b0b49638ac00bdbabbc11f0d3c392266f4",
+  "03-vault-graph.svg": "94de1f5e4b809a09ba2af354ce6f2d230a8cb1021b6fd1d569698c66ed67d51c",
+  "04-agent-lifecycle.svg": "24c658464aeb6351c1136c0bd974ccc40b6c546a95480e6aa5d226053eb7a2c4",
+  "05-memory-architecture.svg": "c29115813169c8018a368ea59efaa61c3002e72fd28e9d27b0c32cc2addd0974",
+  "08-enforcement-verification.svg": "c55608291517aa659743baa83ebd8bd047b55d7af832eb484ae0ac57c5987dc9",
+  "09-federation-sovereignty.svg": "c98bffbf80fc419d6ec63f0ff05b6940a0357eca904d905568f025cf0a6fe423",
+  "12-two-pipeline-dag.svg": "4972b8f861120c75996a6ed81220854478c424ea72ebc6935368790cd7f328fb",
+  "14-event-ledger-v2.svg": "ece543ee16cc0952455bb6b544f760ef3087478469cc1852643835eb2877ae7d",
+  "15-gardener-loop.svg": "ea4706a4c5142a83751dfd26bd1c8f71e5ad514c98b8afdf4771c9ae19b3685d",
+  "16-crew-topology.svg": "4eda289b6c6be4e7edb02b8c776053cb5fc7f20559644ced91dbbefd757ec0f7",
+  "17-genesis-arrival.svg": "501a6003708664f272ee8e59b9fe470780b6837f9e18a980eff2bae49dd54359",
+  "18-release-path.svg": "27dc6fdb60b4f892563f56b5ff28f77a61424d66f16f7d639d48099dde2c14f4",
+  "19-defect-families.svg": "46c012d2e311d6dd2fd7f087b0614ad39fefd514dd308201ae97b63f86e3d898",
+  "20-identity-width.svg": "d518227e075f2b7aed61d6e8704a45869b0a1f14a4b0a77e27cadfb6591a5383"
+ }
+}

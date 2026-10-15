@@ -27,6 +27,7 @@ audit_required: false
 writes_scope:
 - vault/00-index.jsonl
 - vault/00-project-tree.jsonl
+- boards/releases/ (--only, the release plans' pages it affects, through lib/release_board_refresh)
 governance_category: lifecycle
 description: 'v1.15.1 fast/frequent rebuild script. Reads YAML frontmatter from vault/files/<uid>.md (canonical bulk) AND Studio-root *.md files with uid: frontmatter (Stream G — STUDIO.md, TROPO-CAPABILITIES.md). Writes vault/00-index.jsonl + vault/00-project-tree.jsonl. Pure index work — no rehydrate, no relations rendering, no cascade cleanup (those live in rebuild-vault.py wrapper). Idempotent. Reflection-of-frontmatter: every top-level scalar/list field passes through into the index (with title/description truncation preserved + underscore-prefixed denylist). Closes the silent index-drift defect Mike-Metis surfaced 2026-05-09.'
 domain_tags:
@@ -59,6 +60,8 @@ tags:
 - v1.15.1-stream-a
 subsystem_hub:
 - dbc1cbbf
+belt: true
+belt_moment: find and read
 ---
 """
 from __future__ import annotations
@@ -129,6 +132,7 @@ import re
 
 from lib.governed_path import (
     FrontmatterTooLong,
+    _frontmatter_uid,
     is_governed_uid_shape,
     parse_anchored_uid,
     resolve_governed_path,
@@ -221,11 +225,17 @@ MINT_REGISTRY_GENERATOR = _TOOLS / "tropo-generate-mint-registry.py"
 if str(_TOOLS) not in sys.path:
     sys.path.insert(0, str(_TOOLS))
 from lib import (  # noqa: E402
+    frontmatter_verdict,
+    index_board_columns,
     index_surfaces,
     lifecycle_machine,
     mounted_projection_trust,
+    release_pages_signal,
     shard_index,
 )
+# The one decode of a double-quoted scalar, shared with the walker's _parse_scalar and
+# the validator's get_scalar (f015e63ea47d).
+from lib.quoted_scalar import closing_double_quote, decode_double_quoted  # noqa: E402
 
 ARCHIVE_CACHE_KIND = 'local-archive-index'
 ARCHIVE_CACHE_JSONL_REL = shard_index.SHARDS_REL / 'local-archive-index.jsonl'
@@ -357,6 +367,11 @@ _DERIVATION_IMPLEMENTATION_PATHS = {
     'vault/tools/lib/decay_gate.py',
     'vault/tools/lib/cross_vault_member_of.py',
     'vault/tools/lib/lifecycle_machine.py',
+    # The row's strict-parse verdict (_fm_parse, _fm_sha256, _fm_type) is derived by these three (task f01565bfd042): a change to the cut,
+    # the parse or the hash must recompute every row, or rows built before it would keep an old verdict.
+    'vault/tools/lib/frontmatter_verdict.py',
+    'vault/tools/lib/roadmap.py',
+    'vault/tools/lib/fast_yaml.py',
 }
 
 
@@ -1063,7 +1078,11 @@ def _read_git_blob_batch(
     vault_root: Path,
     object_ids: set[str],
 ) -> tuple[Optional[dict[str, bytes]], str]:
-    """Read committed blob bytes in one Git process, bypassing clean filters."""
+    """Read committed blob bytes in one Git process, bypassing clean filters.
+
+    The timeout scales with the request (f015c532bd56 item 2): 30 s plus 10 ms a
+    blob. A fixed 30 s over every blob in HEAD (31.5k, about 1.54 GB) timed out
+    on its own under load and refused whole rebuilds."""
     if not object_ids:
         return {}, 'complete'
     requested = sorted(object_ids)
@@ -1072,7 +1091,7 @@ def _read_git_blob_batch(
             ['git', '-C', str(vault_root), 'cat-file', '--batch'],
             input=(''.join(f'{oid}\n' for oid in requested)).encode('ascii'),
             capture_output=True,
-            timeout=30,
+            timeout=30 + len(requested) // 100,
         )
     except (OSError, subprocess.SubprocessError) as exc:
         return None, f'cannot read committed derivation blobs: {exc}'
@@ -1144,6 +1163,38 @@ def _exact_derivation_input_paths(
     return paths
 
 
+def _compared_head_oids(
+    vault_root: Path,
+    inputs: dict[str, tuple[Path, str, bool]],
+    head_inventory: dict[str, tuple[str, str]],
+) -> set[str]:
+    """The committed blobs the exact snapshot compares, and only those (f015c532bd56 item 2).
+
+    Each Git-authority input with a HEAD entry is compared with its committed blob, and a
+    symlink input also with its target's. Nothing else in HEAD is read: the snapshot records
+    worktree bytes, so which blobs are read changes how it is taken, never what it records
+    (argus-a204's condition). Reading every blob in HEAD was about 1.54 GB where the
+    comparison needs about 84 MB, and it made a partial clone download every blob at its
+    first rebuild (f01550c56213)."""
+    oids: set[str] = set()
+    root = vault_root.resolve()
+    for relative, (path, _kind, git_authority) in inputs.items():
+        if not git_authority:
+            continue
+        head_entry = head_inventory.get(relative)
+        if head_entry is not None:
+            oids.add(head_entry[1])
+        if path.is_symlink():
+            try:
+                target = path.resolve(strict=True).relative_to(root).as_posix()
+            except (OSError, ValueError):
+                continue
+            target_head = head_inventory.get(target)
+            if target_head is not None:
+                oids.add(target_head[1])
+    return oids
+
+
 def _capture_exact_derivation_snapshot(
     vault_root: Path,
     *,
@@ -1202,10 +1253,18 @@ def _capture_exact_derivation_snapshot(
     inputs = _exact_derivation_input_paths(vault_root, extra_input_paths)
     committed_blobs, committed_reason = _read_git_blob_batch(
         vault_root,
-        {oid for _mode, oid in head_inventory.values()},
+        _compared_head_oids(vault_root, inputs, head_inventory),
     )
     if committed_blobs is None:
         return None, committed_reason
+
+    def committed_blob(oid: str) -> Optional[bytes]:
+        """A compared blob, read on demand when the planned read missed it: an input that
+        became a symlink between the plan and its comparison. Never raises."""
+        if oid not in committed_blobs:
+            extra, _extra_reason = _read_git_blob_batch(vault_root, {oid})
+            committed_blobs.update(extra or {})
+        return committed_blobs.get(oid)
     blockers: dict[str, str] = {}
     manifest: list[tuple[str, str, str, str]] = []
     uncommitted: dict[str, tuple[str, str, str, str]] = {}
@@ -1322,7 +1381,7 @@ def _capture_exact_derivation_snapshot(
         dirty = head_entry is None
         if head_entry is not None:
             head_mode, head_oid = head_entry
-            committed_raw = committed_blobs.get(head_oid)
+            committed_raw = committed_blob(head_oid)
             if committed_raw is None:
                 blockers[relative] = 'committed source/input blob is unavailable'
                 continue
@@ -1348,11 +1407,16 @@ def _capture_exact_derivation_snapshot(
                     vault_root.resolve()
                 ).as_posix()
                 target_head = head_inventory.get(target_relative)
-                if target_head is None:
+                target_raw = (
+                    committed_blob(target_head[1])
+                    if target_head is not None
+                    else None
+                )
+                if target_raw is None:
                     dirty = True
                 elif _parser_canonical_derivation_bytes(
                     path,
-                    committed_blobs[target_head[1]],
+                    target_raw,
                 ) != raw:
                     dirty = True
             except (OSError, ValueError):
@@ -2262,7 +2326,11 @@ def _field_re(prefix: str, field: str, suffix: str) -> "re.Pattern[str]":
 
 
 def get_scalar(fm: str, field: str) -> Optional[str]:
-    """Get a top-level scalar field. Strips quotes; handles multi-line block scalars."""
+    """Get a top-level scalar field. Strips quotes; handles multi-line block scalars.
+
+    A double-quoted value's JSON escapes are decoded through `lib.quoted_scalar`, the
+    decode the walker's and the validator's readers share (f015e63ea47d).
+    """
     # 1. Block scalar detection (| or >)
     m_block = _field_re('^', field, r':\s*([|>])\s*\n((?:\s+.*\n?)*)').search(fm)
     if m_block:
@@ -2279,8 +2347,8 @@ def get_scalar(fm: str, field: str) -> Optional[str]:
     if not m: return None
     value = m.group(1).rstrip()
     if value.startswith('"'):
-        end = value.find('"', 1)
-        if end > 0: return value[1:end]
+        end = closing_double_quote(value)
+        if end > 0: return decode_double_quoted(value[1:end])
     if value.startswith("'"):
         decoded = _decode_yaml_single_quoted_scalar(value)
         if decoded is not None:
@@ -2615,6 +2683,28 @@ def process_file(filepath: Path, uid_override: Optional[str] = None) -> Optional
                 if isinstance(value, (list, dict)):
                     record[field] = value
 
+    # The strict-parse verdict (task f01565bfd042; A213 2584, 2588, evt 139, 2603; Metis 665): this row's fields above were read by
+    # tolerant line matchers, so a file whose front matter is not valid YAML still has an ordinary row. On every row that MENTIONS
+    # a trigger word (ONE predicate, lib/frontmatter_verdict.mentions, which the board's index reader calls on the written line),
+    # record whether the board's strict reader (lib/roadmap) can read the file (_fm_parse), the hash of the bytes that verdict was
+    # taken on (_fm_sha256) and, when it can, the `type` it reads (_fm_type: the row's own `type` is the tolerant matcher's, and
+    # the two differ on a tagged, anchored, folded or repeated `type:`), so a reader never has to guess. The keys are
+    # underscore-prefixed computed fields: reflect_frontmatter never copies a `_` key, so a record's own `fm_*` front-matter keys
+    # stay ordinary reflected fields and none can forge a verdict. The text is read the way the board reads it (CRLF translated)
+    # so the hashes agree. A file that cannot be read again leaves the keys out: a row with no verdict is parsed from source by its
+    # reader. (The tool family, built by process_tool_file, is not stamped: see lib/frontmatter_verdict.)
+    if frontmatter_verdict.row_mentions(record, filepath.name):
+        try:
+            verdict_text = filepath.read_text(encoding='utf-8', errors='replace')
+        except OSError:
+            verdict_text = None
+        if verdict_text is not None:
+            _parse, _digest, _strict_type = frontmatter_verdict.verdict(verdict_text)
+            record[frontmatter_verdict.KEY_PARSE] = _parse
+            record[frontmatter_verdict.KEY_SHA256] = _digest
+            if _strict_type is not None:
+                record[frontmatter_verdict.KEY_TYPE] = _strict_type
+
     return record
 
 
@@ -2732,64 +2822,15 @@ def build_project_tree(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
 #   .json — mcp-tool: frontmatter in top-level "tropo_metadata" object field
 # ---------------------------------------------------------------------------
 
-def split_py_docstring_frontmatter(text: str) -> Optional[str]:
-    """Extract YAML frontmatter from a Python file's leading docstring.
-
-    Handles both tight format (docstring starts immediately after shebang) and
-    the v1.55-style loose format (newline between opening quotes and first ---):
-
-      tight:  \"\"\"---\\nuid: abc\\n---\"\"\"
-      loose:  \"\"\"\\n---\\nuid: abc\\n---\\n\"\"\"
-
-    Returns the raw YAML string (between the --- markers) or None if not found.
-    """
-    # Skip shebang + any leading comment lines
-    lines = text.split('\n')
-    i = 0
-    while i < len(lines) and (lines[i].startswith('#') or not lines[i].strip()):
-        i += 1
-    rest = '\n'.join(lines[i:])
-    # Match leading triple-quoted docstring (either """ or ''')
-    m = re.match(r'^("""|\'\'\')(.*?)\1', rest, re.DOTALL)
-    if not m:
-        return None
-    docstring_body = m.group(2)
-    # Extract --- ... --- block within the docstring
-    fm_match = re.search(r'---\n(.*?)\n---', docstring_body, re.DOTALL)
-    if not fm_match:
-        return None
-    return fm_match.group(1)
+# Preserve this public binding for process_tool_file and callers loading this script.
+# The vendor manifest uses the same leading-docstring boundary (f015fb44436b).
+from lib.python_docstring_metadata import split_py_docstring_frontmatter  # noqa: E402
 
 
-def split_json_tropo_metadata(text: str) -> Optional[str]:
-    """Extract YAML-serializable frontmatter from a JSON tool file's tropo_metadata field.
-
-    Per tool.capsule v1.6 §2.5: mcp-tool files are JSON with a top-level
-    "tropo_metadata" object carrying capsule-required frontmatter fields.
-    Returns the tropo_metadata dict serialized as YAML-style string, or None.
-    """
-    try:
-        import json as _json
-        obj = _json.loads(text)
-        meta = obj.get('tropo_metadata')
-        if not isinstance(meta, dict):
-            return None
-        # Serialize as minimal YAML (one field per line; scalars only at top level)
-        lines: list[str] = []
-        for k, v in meta.items():
-            if isinstance(v, list):
-                lines.append(f'{k}:')
-                for item in v:
-                    lines.append(f'  - {item}')
-            elif isinstance(v, bool):
-                lines.append(f'{k}: {"true" if v else "false"}')
-            elif v is None:
-                pass
-            else:
-                lines.append(f'{k}: {v}')
-        return '\n'.join(lines) if lines else None
-    except Exception:
-        return None
+# An mcp-tool's JSON tropo_metadata has one reader, lib/json_tool_metadata.py, shared with the ERM
+# family loaders so the index and the checks cannot read one file two ways (Argus A210, R8). The
+# name stays bound here: process_tool_file and every module that loads this script call it.
+from lib.json_tool_metadata import split_json_tropo_metadata  # noqa: E402
 
 
 def process_tool_file(filepath: Path) -> Optional[dict[str, Any]]:
@@ -3154,6 +3195,35 @@ def collect_vault_skills_records(
             rec['path'] = str(f.relative_to(vault_root))
             out.append(rec)
     return out
+
+
+def _memory_entry_homes(vault_root: Path):
+    """The folders a memory entry lives in: studio scope, then each agent's. The SAME two
+    homes `collect_studio_memory_records` and `collect_agent_memory_records` scan, so the
+    incremental path cannot be blind to a home the full rebuild reads (f015e7f4196b)."""
+    yield vault_root / '.tropo-studio' / 'memory' / 'entries'
+    agents_dir = vault_root / 'agents'
+    if agents_dir.is_dir():
+        for agent_dir in sorted(agents_dir.iterdir()):
+            if agent_dir.is_dir():
+                yield agent_dir / '.tropo-capsule' / 'memory' / 'entries'
+
+
+def _memory_entry_fp(uid: str, vault_root: Path) -> Optional[Path]:
+    """The memory entry carrying `uid`: bare `<uid>.md` first, then an anchored
+    `<slug>-<uid>.md`, by the same `parse_anchored_uid` the collectors admit files with.
+    `_governed_fp` cannot do this: it derives its studio root from a `vault/files` path."""
+    for home in _memory_entry_homes(vault_root):
+        if not home.is_dir():
+            continue
+        bare = home / f'{uid}.md'
+        if bare.is_file():
+            return bare
+        for candidate in sorted(home.glob(f'*-{uid}.md')):
+            parsed = parse_anchored_uid(candidate.name)
+            if parsed is not None and parsed[1] == uid:
+                return candidate
+    return None
 
 
 def collect_studio_memory_records(
@@ -3638,6 +3708,44 @@ _CORE_COLS = {
     'uid', 'type', 'title', 'status', 'state',
     'created', 'modified', 'author', 'extraction_scope',
 }
+
+#: The twelve columns `entries` has always had, in table order, and every column of an image built since the release board's cheap path (the board's columns follow:
+#: `lib/index_board_columns`, defined once). An image built before them is still written to, by its twelve (`_entry_put`).
+_ENTRY_LEGACY_COLUMNS = (
+    'uid', 'type', 'title', 'status', 'state', 'created', 'modified', 'author', 'extraction_scope',
+    'member_of_primary', 'acceptance_criteria', 'fm_json',
+)
+_ENTRY_COLUMNS = _ENTRY_LEGACY_COLUMNS + index_board_columns.NAMES
+
+
+def _entry_insert(conn):
+    """(the INSERT statement, the row width) for THIS image: the row from `_record_to_index_rows` carries the board columns after the original twelve; an image that
+    was built without them (a Studio before its next full rebuild) takes the twelve only, by name, and stays as it was, so the board reads it by the scan and says so."""
+    have = {row[1] for row in conn.execute('PRAGMA table_info(entries)')}
+    columns = _ENTRY_COLUMNS if set(index_board_columns.NAMES) <= have else _ENTRY_LEGACY_COLUMNS
+    return (f"INSERT OR REPLACE INTO entries ({', '.join(columns)}) VALUES ({', '.join('?' * len(columns))})", len(columns))
+
+
+def _entry_put(conn):
+    """The function that writes ONE entries row into THIS image (see `_entry_insert`)."""
+    sql, width = _entry_insert(conn)
+    return lambda entry_row: conn.execute(sql, tuple(entry_row)[:width])
+
+
+def _entry_fm_update(conn):
+    """The function that rewrites ONE existing row from a record the gardener changed and the batch did not itself request (nothing else about the row moved): its
+    `fm_json`, and in an image that has them its board columns, from the same record by the one mapping (`lib/index_board_columns.values`), in the same statement. A row
+    whose bytes changed must not keep columns computed from its old bytes (A213 2814, R6). An image without the board columns takes `fm_json` alone, as it always did."""
+    have = {row[1] for row in conn.execute('PRAGMA table_info(entries)')}
+    with_board = set(index_board_columns.NAMES) <= have
+    columns = ('fm_json',) + (index_board_columns.NAMES if with_board else ())
+    sql = 'UPDATE entries SET ' + ', '.join(f'{name} = ?' for name in columns) + ' WHERE uid = ?'
+
+    def update(record):
+        fm_json = json.dumps(record, separators=(',', ':'))
+        values = (fm_json, *index_board_columns.values(record, fm_json)) if with_board else (fm_json,)
+        conn.execute(sql, (*values, str(record.get('uid') or '')))
+    return update
 
 _FTS_BODY_CAP = None  # 8364626c fix: no cap — full body indexed (was 6000, truncated entries)
 
@@ -4700,10 +4808,13 @@ def _record_to_index_rows(
     else:
         mo_primary = None
 
+    fm_json = json.dumps(rec, separators=(',', ':'))
     entry_row = (
         uid, raw_type, projected_title, raw_status, raw_state,
         raw_created, raw_modified, raw_author, raw_scope, mo_primary,
-        raw_ac, json.dumps(rec, separators=(',', ':')),
+        raw_ac, fm_json,
+        # the release board's columns, from the same record and the same encoding as fm_json: the ONE mapping, `lib/index_board_columns.values`
+        *index_board_columns.values(rec, fm_json),
     )
 
     edge_rows: list[tuple] = [
@@ -5126,6 +5237,9 @@ def _prepare_sqlite_image(
         conn.execute('PRAGMA journal_mode=DELETE')
         conn.execute('BEGIN')
         changed = bool(mutator(conn))
+        # Every mutator that reaches here wrote its `entries` rows through `_entry_put` / `_entry_fm_update` (the board columns kept), or deleted them: so the board's
+        # certification may follow the generation this commit will stamp, if the image was certified for the one it is at (A213 2814, R4; `advance` refuses otherwise).
+        index_board_columns.advance(conn)
         conn.commit()
         conn.close()
         conn = None
@@ -5840,6 +5954,7 @@ def _freshen_many_locked(
                     PRIMARY KEY (src_uid, kind, raw_target)
                 )
             """)
+            put_entry = _entry_put(conn)
             for (
                 uid,
                 entry_row,
@@ -5847,10 +5962,7 @@ def _freshen_many_locked(
                 fts_row,
                 observation_rows,
             ) in row_sets:
-                conn.execute(
-                    'INSERT OR REPLACE INTO entries VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
-                    entry_row,
-                )
+                put_entry(entry_row)
                 conn.execute('DELETE FROM edges WHERE src_uid = ?', (uid,))
                 if edge_rows:
                     conn.executemany('INSERT INTO edges VALUES (?,?,?)', edge_rows)
@@ -5866,14 +5978,12 @@ def _freshen_many_locked(
                         observation_rows,
                     )
             requested = set(uids)
+            update_entry = _entry_fm_update(conn)
             for record in changed_records:
                 uid = str(record.get('uid') or '')
                 if uid in requested:
                     continue
-                conn.execute(
-                    'UPDATE entries SET fm_json = ? WHERE uid = ?',
-                    (json.dumps(record, separators=(',', ':')), uid),
-                )
+                update_entry(record)
             return True
 
         sqlite_raw, _changed = _prepare_sqlite_image(sqlite_path, mutate_sqlite)
@@ -5949,6 +6059,135 @@ def freshen_one(uid: str, vault_root: Path) -> int:
         return 1
 
 
+def unindexed_canonical_sources(vault_root: Path) -> list[tuple[str, str]]:
+    """(uid, relative path) for each vault/files/*.md source whose frontmatter uid is in
+    neither 00-index.jsonl nor 00-archive-index.jsonl, compared uid-exact (f015c532bd56 item 1).
+
+    SCOPE is the vault/files collector's own admission: its glob, and the uid its fenced
+    reader finds. Every case on the record was there (talos-t100's four, orpheus-o40's two,
+    argus-a195's one). Other families admit by their own rules, which a finder here would
+    re-derive and could get wrong, indexing what a full rebuild deliberately skips. Measured
+    on the primary tree 2026-09-29: the one other unindexed canonical source with a uid is an
+    agent memory entry whose file name carries no uid anchor, which the agent-memory
+    collector skips in a clean full rebuild too (d6dcd993)."""
+    indexed: set[str] = set()
+    for name in ('00-index.jsonl', '00-archive-index.jsonl'):
+        path = vault_root / 'vault' / name
+        if not path.is_file():
+            continue
+        for line in path.read_text(encoding='utf-8', errors='replace').splitlines():
+            try:
+                uid = json.loads(line).get('uid')
+            except (ValueError, AttributeError):
+                continue
+            if uid:
+                indexed.add(str(uid))
+    missing: list[tuple[str, str]] = []
+    for path in sorted((vault_root / 'vault' / 'files').glob('*.md')):
+        try:
+            uid = _frontmatter_uid(path)
+        except FrontmatterTooLong:
+            continue
+        if uid and is_governed_uid_shape(uid) and uid not in indexed:
+            missing.append((uid, path.relative_to(vault_root).as_posix()))
+    return missing
+
+
+def _index_missing_sources(vault_root: Path) -> dict[str, list[str]]:
+    """After any full --apply, refused or not: index each missing source through
+    freshen_one, the measured `--only` path, and decline each leaked test plant.
+
+    The exact-derivation guard stays as it is (argus-a204's ruling on item 1): it refuses a
+    full write derived from a moving tree. Each freshen_one derives from the file as it is,
+    under its own lock, so it is a consistent write of its own. A leaked test plant is never
+    indexed: the same rule the boot packet's diagnostic reads (lib/leaked_plants.py, item 5)."""
+    from lib import boot_identity, leaked_plants
+    result: dict[str, list[str]] = {'indexed': [], 'plants': [], 'failed': []}
+    for uid, relative in unindexed_canonical_sources(vault_root):
+        try:
+            frontmatter = boot_identity.parse_frontmatter(
+                (vault_root / relative).read_text(encoding='utf-8', errors='replace'))
+        except (OSError, ValueError):
+            frontmatter = {}
+        if leaked_plants.is_leaked_plant(vault_root, relative, frontmatter):
+            print(f'[missing-source] {relative}: a leaked test plant, not indexed; '
+                  f'cure: {leaked_plants.recycle_cure(uid)}', file=sys.stderr)
+            result['plants'].append(uid)
+            continue
+        if freshen_one(uid, vault_root) == 0:
+            result['indexed'].append(uid)
+        else:
+            result['failed'].append(uid)
+    return result
+
+
+#: Why a full rebuild refused (f015c532bd56 items 1 and 4, argus-a204's ruling). ONE list, read
+#: by the RESULT line and by the tool-call log's end line (lib/tool_run.set_reason): the
+#: operator and a later reader of the log see the same fact. Each code fits tool_log's shape
+#: for it, [a-z][a-z0-9-]{0,39}: a code, never free text.
+REFUSAL_CODES = (
+    'derivation-moved',        # R1: a derivation input changed while the rebuild read it
+    'derivation-unreadable',   # R2 and kin: the exact snapshot or its blob read failed
+    'inputs-incomplete',       # blocking paths: deleted, staged or changed tracked inputs
+    'uncommitted-inputs',      # reconcile, shrink or recovery founded on unreviewed bytes
+    'parse-failures',          # a source the full collection could not parse
+    'gardener-incomplete',     # the Gardener pass did not complete
+    'archive-cache-in-use',    # the source-complete shortcut was not taken (archive cache)
+    'partition-invalid',       # ADR-047's current/archive partition lost or doubled a record
+    'mount-cannot-compose',    # an active mount could not compose
+    'lifecycle-invalid',       # a capsule's lifecycle machine failed validation
+    'files-dir-missing',       # no vault/files/
+    'surface-refused',         # an index surface refused its write or its proof
+    'cache-refused',           # the verified archive cache refused
+    'lock-timeout',            # the index transaction lock was not had
+    'sqlite-failed',           # the SQLite image could not be built
+    'write-failed',            # a run artifact or cache could not be written
+    'other',                   # none of the above: RESULT names the refusal's first line
+)
+
+#: The last refusal this process recorded; main() clears it before a full rebuild.
+_REFUSAL: dict[str, str] = {}
+
+
+def _refused(code: str, detail: str = '') -> None:
+    """Record why rebuild_index is about to return non-zero. Every non-zero return in it is
+    preceded by one call (a test walks the AST), so no refusal reaches RESULT without a code."""
+    _REFUSAL.clear()
+    _REFUSAL.update(code=code if code in REFUSAL_CODES else 'other', detail=str(detail or ''))
+
+
+def _snapshot_failure_code(reason: str) -> str:
+    """The code for a reason _capture_exact_derivation_snapshot returned: its one blockers
+    message is inputs-incomplete; every other failure it returns is a failed read."""
+    return ('inputs-incomplete'
+            if str(reason).startswith('exact derivation manifest is incomplete')
+            else 'derivation-unreadable')
+
+
+def _result_line(rebuild_rc: int, rc: int, missing: dict[str, list[str]]) -> str:
+    """The run's last line (f015c532bd56 item 1): what the full rebuild did, and what the
+    missing-source pass did after it. Printed after every other line, so a refusal that
+    went to stderr ahead of buffered stdout can no longer be the line nobody reads."""
+    if rebuild_rc == 0:
+        head = 'full rebuild OK'
+    else:
+        first = (_REFUSAL.get('detail') or '').strip().splitlines()
+        first = first[0][:200] if first else 'see stderr above'
+        head = (f'full rebuild REFUSED ({_REFUSAL.get("code") or "other"}): {first} '
+                f'(exit {rebuild_rc}; no index participant was written by it)')
+    indexed = missing['indexed']
+    parts = [head, f'indexed {len(indexed)} missing source(s)'
+                   + (': ' + ', '.join(indexed) if indexed else '')]
+    if missing['plants']:
+        parts.append(f'declined {len(missing["plants"])} leaked test plant(s): '
+                     + ', '.join(missing['plants']))
+    if missing['failed']:
+        parts.append(f'could not index {len(missing["failed"])}: '
+                     + ', '.join(missing['failed']) + ' (see [rebuild --only] on stderr)')
+    parts.append(f'exit {rc}')
+    return 'RESULT: ' + '; '.join(parts)
+
+
 def _process_governed_path_for_uid(fp: Path, uid: str, vault_root: Path) -> Optional[dict[str, Any]]:
     """Dispatch one incremental source through its full-rebuild parser family.
 
@@ -5967,6 +6206,34 @@ def _process_governed_path_for_uid(fp: Path, uid: str, vault_root: Path) -> Opti
         record = process_tool_file(fp)
         return record if record and record.get('uid') == uid else None
     return process_file(fp, uid_override=uid)
+
+
+def _capsule_home_sources(uid: str, vault_root: Path) -> list[Path]:
+    """The capsule-home files (vault/capsules/*.capsule.md) whose frontmatter declares `uid`.
+
+    f015a39b7c1d (absorbed into f015219a69e7 by argus-a211, 2026-10-07): a Studio's front
+    door writes its draft capsule here, and `--only <uid>` must reach it without a full
+    rebuild. A capsule's name carries no uid (`<prefix>-<type>.capsule.md`), so each file's
+    frontmatter is read, and it is read exactly as the full rebuild's capsule collector
+    reads it (collect_capsule_records: the same sorted glob, the same tolerant read, the same
+    frontmatter reader), so the incremental door reaches the file whose row the full rebuild
+    writes and no other. The caller has already matched `uid` against UID_RE, the collector's
+    remaining admission test. `.history.md` files, which that collector also indexes, are not
+    reached here: the ruling names the capsule home `*.capsule.md`.
+    """
+    capsules_dir = vault_root / 'vault' / 'capsules'
+    if not capsules_dir.is_dir():
+        return []
+    found: list[Path] = []
+    for f in sorted(capsules_dir.glob('*.capsule.md')):
+        try:
+            text = f.read_text(errors='replace')
+        except Exception:
+            continue
+        fm = split_frontmatter(text)
+        if fm is not None and get_scalar(fm, 'uid') == uid:
+            found.append(f)
+    return found
 
 
 def _freshen_one_locked(uid: str, vault_root: Path) -> int:
@@ -6018,6 +6285,9 @@ def _freshen_one_locked(uid: str, vault_root: Path) -> int:
         ]
         fp = next((candidate for candidate in candidates if candidate.exists()), None)
         if fp is None:
+            # f015e7f4196b: the two memory-entry homes the full rebuild collects.
+            fp = _memory_entry_fp(uid, vault_root)
+        if fp is None:
             friendly_matches = []
             tools_dir = vault_root / 'vault' / 'tools'
             if tools_dir.is_dir():
@@ -6041,11 +6311,31 @@ def _freshen_one_locked(uid: str, vault_root: Path) -> int:
                     file=sys.stderr,
                 )
                 return 1
-            fp = friendly_matches[0] if friendly_matches else candidates[0]
+            if friendly_matches:
+                fp = friendly_matches[0]
+            else:
+                # f015a39b7c1d: the capsule home, probed LAST, only once every other
+                # home has missed, so no uid that resolves today resolves differently.
+                capsule_matches = _capsule_home_sources(uid, vault_root)
+                if len(capsule_matches) > 1:
+                    rendered = ', '.join(
+                        str(path.relative_to(vault_root))
+                        for path in capsule_matches
+                    )
+                    print(
+                        f'[rebuild --only] {uid}: multiple capsules under '
+                        f'vault/capsules declare this UID: {rendered}',
+                        file=sys.stderr,
+                    )
+                    return 1
+                fp = capsule_matches[0] if capsule_matches else candidates[0]
     if not fp.exists():
         print(f'[rebuild --only] no governed file for {uid} — the bare name and '
-              f'the slug-anchored resolver were both searched under {files_dir} '
-              f'(a full rebuild reconciles deletions)', file=sys.stderr)
+              f'the slug-anchored resolver were both searched under {files_dir}, '
+              f'the canonical One-Home folders, both memory entry homes '
+              f'(.tropo-studio/memory/entries, agents/*/.tropo-capsule/memory/entries) '
+              f'and the capsule home (vault/capsules/*.capsule.md, by frontmatter uid); '
+              f'a full rebuild reconciles deletions', file=sys.stderr)
         return 1
     try:
         provenance_schema = index_surfaces.trusted_index_provenance_schema(
@@ -6302,10 +6592,7 @@ def _freshen_one_locked(uid: str, vault_root: Path) -> int:
                     PRIMARY KEY (src_uid, kind, raw_target)
                 )
             """)
-            conn.execute(
-                'INSERT OR REPLACE INTO entries VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
-                entry_row,
-            )
+            _entry_put(conn)(entry_row)
             conn.execute('DELETE FROM edges WHERE src_uid = ?', (uid,))
             if edge_rows:
                 conn.executemany('INSERT INTO edges VALUES (?,?,?)', edge_rows)
@@ -6655,6 +6942,7 @@ def _remove_many_locked(
                     f'WHERE src_uid IN ({placeholders})',
                     uids,
                 )
+                put_entry = _entry_put(conn)
                 for (
                     dependent_uid,
                     entry_row,
@@ -6662,11 +6950,7 @@ def _remove_many_locked(
                     fts_row,
                     observation_rows,
                 ) in dependent_row_sets:
-                    conn.execute(
-                        'INSERT OR REPLACE INTO entries '
-                        'VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
-                        entry_row,
-                    )
+                    put_entry(entry_row)
                     conn.execute(
                         'DELETE FROM edges WHERE src_uid = ?',
                         (dependent_uid,),
@@ -7124,11 +7408,13 @@ def build_sqlite_index(
                 extraction_scope    TEXT,
                 member_of_primary   TEXT,
                 acceptance_criteria TEXT,
-                fm_json             TEXT
+                fm_json             TEXT""" + index_board_columns.column_ddl() + """
             )
         """)
         for col in ('type', 'status', 'state', 'created', 'modified'):
             conn.execute(f'CREATE INDEX IF NOT EXISTS idx_entries_{col} ON entries({col})')
+        for index_name, index_column, index_where in index_board_columns.INDEXES:
+            conn.execute(f'CREATE INDEX IF NOT EXISTS {index_name} ON entries({index_column}){index_where}')
 
         # ── edges table ──
         conn.execute("""
@@ -7310,10 +7596,8 @@ def build_sqlite_index(
             )
             print(f'  ghost-prune: removed {len(ghost_uids)} fileless entries from SQLite.')
 
-        conn.executemany(
-            'INSERT OR REPLACE INTO entries VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
-            entry_rows,
-        )
+        entry_sql, entry_width = _entry_insert(conn)
+        conn.executemany(entry_sql, [tuple(row)[:entry_width] for row in entry_rows])
         conn.executemany('INSERT INTO edges VALUES (?,?,?)', edge_rows)
         conn.executemany('INSERT INTO entries_fts VALUES (?,?,?)', fts_rows)
         conn.executemany(
@@ -7419,6 +7703,9 @@ def build_sqlite_index(
         #  cutover verified complete; tropo-ai reads meta_status, 0 meta_stage refs.
         #  Vocabulary is now single: meta_status only. 8affeac0.)
 
+        # This build recomputed the board columns of EVERY row above, so the image is certified for the generation the sealed commit that follows will stamp
+        # (A213 2814, R3). A commit that stamps another leaves it uncertified, and the board then reads the JSON lines.
+        index_board_columns.certify(conn, index_surfaces.next_sealed_generation(vault_root))
         conn.commit()
         conn.execute('PRAGMA wal_checkpoint(TRUNCATE)')
         # Ship a self-contained artifact. WAL mode is persistent in the file
@@ -7961,6 +8248,7 @@ def rebuild_index(
         ) as exc:
             print(f'ERROR: full rebuild could not acquire index transaction lock — {exc}',
                   file=sys.stderr)
+            _refused('lock-timeout', f'could not acquire the index transaction lock: {exc}')
             return 1
 
     vault_dir = vault_root / 'vault'
@@ -7981,6 +8269,7 @@ def rebuild_index(
     )
     if not files_dir.is_dir():
         print(f'ERROR: vault/files/ not found at {files_dir}', file=sys.stderr)
+        _refused('files-dir-missing', f'vault/files/ not found at {files_dir}')
         return 2
 
     # Validate capsule law before any derived surface is written. A malformed
@@ -7989,6 +8278,7 @@ def rebuild_index(
         lifecycle_machines = lifecycle_machine.load_lifecycle_machines(vault_root)
     except lifecycle_machine.LifecycleMachineError as exc:
         print(f'ERROR: lifecycle_machine validation failed — {exc}', file=sys.stderr)
+        _refused('lifecycle-invalid', f'lifecycle_machine validation failed: {exc}')
         return 1
 
     try:
@@ -8006,6 +8296,7 @@ def rebuild_index(
         )
     except shard_index.VerifiedCacheRefusal as exc:
         print(str(exc), file=sys.stderr)
+        _refused('cache-refused', str(exc))
         return 1
     if (
         initial_derived_state_absent
@@ -8230,6 +8521,8 @@ def rebuild_index(
                 f'REFUSAL: active mount {s.vault_uid} cannot compose: {s.reason}',
                 file=sys.stderr,
             )
+        _refused('mount-cannot-compose',
+                 f'active mount {cannot_compose[0].vault_uid} cannot compose: {cannot_compose[0].reason}')
         return 1
     print(f'Total records parsed: {parsed_record_count}')
     print(f'Total records assembled: {len(records)}')
@@ -8316,6 +8609,7 @@ def rebuild_index(
     # Lossless partition is a build-time invariant, not a post-hoc claim.
     if len(current_records) + len(archive_records) != len(records):
         print('ERROR: ADR-047 index partition lost records', file=sys.stderr)
+        _refused('partition-invalid', 'ADR-047 index partition lost records')
         return 1
     current_uids = {rec.get('uid') for rec in current_records if rec.get('uid')}
     archive_uids = {rec.get('uid') for rec in archive_records if rec.get('uid')}
@@ -8323,6 +8617,7 @@ def rebuild_index(
     if overlap:
         print(f'ERROR: ADR-047 index partition overlap ({len(overlap)} UID(s)): '
               f'{", ".join(overlap[:10])}', file=sys.stderr)
+        _refused('partition-invalid', f'ADR-047 index partition overlap ({len(overlap)} UID(s))')
         return 1
 
     # An absent canonical destination or stale pair sidecar can be repaired
@@ -8344,10 +8639,14 @@ def rebuild_index(
         )
     )
     stable_derivation_snapshot = None
+    # The code beside the reason (f015c532bd56 item 4): set where the reason is, never parsed
+    # back out of its text by a later reader.
+    derivation_code = None
     if derivation_snapshot_before is None:
         source_inventory_reason = derivation_snapshot_before_reason
+        derivation_code = _snapshot_failure_code(derivation_snapshot_before_reason)
     elif derivation_snapshot_after is None:
-        pass
+        derivation_code = _snapshot_failure_code(source_inventory_reason)
     elif not _derivation_snapshots_match(
         derivation_snapshot_before,
         derivation_snapshot_after,
@@ -8356,13 +8655,16 @@ def rebuild_index(
         source_inventory_reason = (
             'exact derivation bytes/modes changed during the collection pass'
         )
+        derivation_code = 'derivation-moved'
     elif errors:
         source_inventory_reason = (
             'full source collection has parse failures; '
             + ', '.join(error.strip() for error in errors)
         )
+        derivation_code = 'parse-failures'
     elif not gardener_completed:
         source_inventory_reason = 'Gardener derivation did not complete'
+        derivation_code = 'gardener-incomplete'
     else:
         stable_derivation_snapshot = derivation_snapshot_after
     if stable_derivation_snapshot is not None:
@@ -8398,6 +8700,7 @@ def rebuild_index(
             )
         except index_surfaces.IndexSurfaceRefusal as exc:
             source_inventory_reason = str(exc)
+            derivation_code = 'surface-refused'
 
     source_complete = (
         source_shortcut_complete
@@ -8428,6 +8731,7 @@ def rebuild_index(
             )
         except index_surfaces.IndexSurfaceRefusal as exc:
             print(str(exc), file=sys.stderr)
+            _refused('surface-refused', str(exc))
             return 1
     elif source_shortcut_complete:
         print(
@@ -8453,6 +8757,9 @@ def rebuild_index(
             'No index participant was written.',
             file=sys.stderr,
         )
+        _refused(derivation_code
+                 or ('archive-cache-in-use' if not source_shortcut_complete else 'other'),
+                 f'full source-complete derivation proof is unavailable; {source_inventory_reason}')
         return 1
     if apply_writes and derivation_provenance is None:
         print(
@@ -8460,6 +8767,8 @@ def rebuild_index(
             f'{source_inventory_reason}. No index participant was written.',
             file=sys.stderr,
         )
+        _refused(derivation_code or 'other',
+                 f'exact derivation provenance is unavailable; {source_inventory_reason}')
         return 1
     derived_from_uncommitted = bool(
         derivation_provenance
@@ -8525,6 +8834,9 @@ def rebuild_index(
                 + '. No index participant was written.',
                 file=sys.stderr,
             )
+            _refused('uncommitted-inputs',
+                     'uncommitted derivation inputs are non-authoritative for reconcile, '
+                     'ratchet recovery, or shrink authority: ' + ', '.join(foreign_uncommitted))
             return 1
     if derived_from_uncommitted and not git_authority_available and (
         reconcile
@@ -8577,6 +8889,7 @@ def rebuild_index(
         )
     except index_surfaces.IndexSurfaceRefusal as exc:
         print(str(exc), file=sys.stderr)
+        _refused('surface-refused', str(exc))
         return 1
 
     print(f'Existing current-index records: {existing_current_count}')
@@ -8630,6 +8943,7 @@ def rebuild_index(
         )
     except index_surfaces.IndexSurfaceRefusal as exc:
         print(str(exc), file=sys.stderr)
+        _refused('surface-refused', str(exc))
         return 1
     mounted_retirement_paths = {
         path
@@ -8665,6 +8979,7 @@ def rebuild_index(
     except Exception as exc:
         print(f'ERROR: SQLite index build failed before index transaction: {exc}',
               file=sys.stderr)
+        _refused('sqlite-failed', f'SQLite index build failed before index transaction: {exc}')
         return 1
     mounted_catalog_after = _MountedSourceCatalog(vault_root, records)
     if mounted_signature_before != mounted_catalog_after.signature():
@@ -8673,12 +8988,14 @@ def rebuild_index(
             'derivation. No index participant was written.',
             file=sys.stderr,
         )
+        _refused('derivation-moved', 'mounted registry/source inputs changed during SQLite derivation')
         return 1
 
     if apply_writes:
         if sqlite_raw is None:
             print('ERROR: SQLite index preparation returned no durable image',
                   file=sys.stderr)
+            _refused('sqlite-failed', 'SQLite index preparation returned no durable image')
             return 1
         try:
             current_count, archive_count = index_surfaces.write_jsonl_pair_atomic(
@@ -8708,6 +9025,7 @@ def rebuild_index(
             )
         except index_surfaces.IndexSurfaceRefusal as exc:
             print(str(exc), file=sys.stderr)
+            _refused('surface-refused', str(exc))
             return 1
         print(f'\nWrote {index_path.relative_to(vault_root)} ({current_count} current records).')
         print(f'Wrote {archive_index_path.relative_to(vault_root)} '
@@ -8747,6 +9065,7 @@ def rebuild_index(
                     f'ERROR: archive cache could not be written safely — {exc}',
                     file=sys.stderr,
                 )
+                _refused('write-failed', f'archive cache could not be written safely: {exc}')
                 return 1
 
         elapsed = time.perf_counter() - run_started
@@ -8811,6 +9130,7 @@ def rebuild_index(
                 f'ERROR: index run artifact could not be written — {exc}',
                 file=sys.stderr,
             )
+            _refused('write-failed', f'index run artifact could not be written: {exc}')
             return 1
         print(
             f'[RUN ARTIFACT] {INDEX_RUN_ARTIFACT_REL} '
@@ -8835,6 +9155,23 @@ def _parse_recovery_floors(value: str) -> tuple[int, int]:
             "recovery floors must be nonnegative"
         )
     return current_floor, archive_floor
+
+
+def _refresh_release_pages(vault: Path, uid: str, *, index_ok: bool) -> None:
+    """The release pages after `--only` (dev-spec f015075f4be2, call site A).
+
+    The generic after-write route: a raw hand edit followed by the documented refresh,
+    and every caller that refreshes through `--only`. Called after freshen_one returned,
+    so its index write lock is released. Advisory: it never raises into this tool and
+    never changes its exit code or its stdout (the adapter prints at most one line, to
+    stderr)."""
+    try:
+        from lib import release_board_refresh
+        release_board_refresh.refresh_after_write(vault, [uid], gesture='rebuild-index --only',
+                                                   index_ok=index_ok)
+    except Exception as exc:  # noqa: BLE001 - AC10: an adapter failure never reaches this tool's exit
+        print(f'release pages: not refreshed ({type(exc).__name__}); repair: '
+              'python3 vault/tools/tropo-render-roadmap.py --refresh-releases', file=sys.stderr)
 
 
 def main() -> int:
@@ -9033,7 +9370,14 @@ def main() -> int:
 
     # rebuild --only <uid>: incremental single-entry freshen; bypasses the full rebuild path.
     if args.only:
-        return freshen_one(args.only, vault)
+        only_rc = freshen_one(args.only, vault)
+        # f015075f4be2 A: on success and on failure (index_ok=False); the exit code is freshen_one's.
+        # One call per gesture (A213 2664): tropo-list.py and tropo-close-task.py start this command as a child to refresh their own index row
+        # and make the release-page call themselves, once, after the row's change event; they say so with lib/release_pages_signal, and this
+        # child then makes no call. A bare `--only` (the hand-edit route) sets nothing and still makes call site A's call.
+        if not release_pages_signal.by_caller():
+            _refresh_release_pages(vault, args.only, index_ok=only_rc == 0)
+        return only_rc
 
     # rebuild --remove <uid>: incremental single-entry removal; bypasses the full rebuild path.
     if args.remove:
@@ -9045,6 +9389,7 @@ def main() -> int:
             'are derived); re-run with --apply.',
             file=sys.stderr,
         )
+    _REFUSAL.clear()
     rebuild_rc = rebuild_index(
         vault,
         args.apply,
@@ -9056,8 +9401,25 @@ def main() -> int:
         list_dead_links=args.list_dead_links,
     )
     if rebuild_rc != 0:
-        return rebuild_rc   # index rebuild itself failed; existing exit code 1
+        # The same code the RESULT line prints, on this call's tool-log end line (item 4).
+        try:
+            from lib import tool_run
+            tool_run.set_reason(_REFUSAL.get('code') or 'other')
+        except (ImportError, AttributeError):
+            pass
+    # index rebuild itself failed: its exit code, and nothing after it runs, as before
+    rc = rebuild_rc if rebuild_rc != 0 else _after_full_rebuild(args, vault)
+    if args.apply:
+        # f015c532bd56 item 1: refused or not, index every missing source, then say what
+        # happened in ONE line printed after everything else. rc is kept: 1 stays 1.
+        missing = _index_missing_sources(vault)
+        sys.stdout.flush()
+        print(_result_line(rebuild_rc, rc, missing), flush=True)
+    return rc
 
+
+def _after_full_rebuild(args, vault: Path) -> int:
+    """What a successful full rebuild runs after it: rehydrate, then the mint registry."""
     # v1.30.0 Stream B: auto-invoke rehydrate.py at end of --apply mode unless
     # --skip-rehydrate was set. Per spec afd811dd v0.3 §3.1.
     if args.apply and not args.skip_rehydrate:
@@ -9151,4 +9513,3 @@ if __name__ == '__main__':
         tool_run.run(_cli_entry, __file__)
     else:
         sys.exit(_cli_entry())
-

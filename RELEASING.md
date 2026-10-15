@@ -36,10 +36,10 @@ It produces one folder holding the release — `tropo-os-vX.Y.Z.zip`, `packing-l
 
 Pass `--built-by` with a real label. It is a declared value, never guessed from the machine's user, so omitting it records `built_by: unrecorded`.
 
-**Suite evidence is part of the build.** Once the proof is written, the same command runs the full test suite once for the release commit, in a fresh clone, and leaves `suite-evidence.json` and `suite-evidence.tar` beside the proof. It prints one `suites:` line. It is elapsed machine time (hours, for a large suite), not an extra step. Name the last verified release to compare against with `--baseline-release X.Y.Z`; without it every failure reads as unknown. An intermediate rebuild can skip the run with `--no-suite-evidence --reason "<why>"`, and the reason is shown at the decision. An interrupted run is retried without a rebuild:
+**Suite evidence is part of the build.** Once the proof is written, the same command runs the full test suite once for the release commit, in a fresh clone, and leaves `suite-evidence.json` and `suite-evidence.tar` beside the proof. It prints one `suites:` line. It is elapsed machine time (hours, for a large suite), not an extra step. The run compares against the accepted-failures list at `vault/tools/tests/accepted-failures.json`: a failure the list names reads as accepted, any other reads as new, and no flag is needed (the capture archives the list from the release commit and classifies against that copy). An intermediate rebuild can skip the run with `--no-suite-evidence --reason "<why>"`, and the reason is shown at the decision. An interrupted run is retried without a rebuild:
 
 ```bash
-python3 vault/tools/tropo-release-folder.py --suite-evidence <path-to-folder> --baseline-release X.Y.Z
+python3 vault/tools/tropo-release-folder.py --suite-evidence <path-to-folder>
 ```
 
 **Verify a folder — including one you did not build:**
@@ -108,7 +108,7 @@ Stage synchronizes the release into the publish clone, preserves repository-comm
 python3 vault/tools/tropo-publish-release.py promote --version X.Y.Z
 ```
 
-Run `stage` first. `promote` requires that private staged state, resolves the release FOLDER for that version, refuses if that version is already published, runs the fire preflight once, and then fires: it reads the folder's `release-proof.json` as the one judgment, prints what it is about to publish (the folder, the zip's hash, the release commit, and how many checks the proof carries), and asks once. A red preflight refuses before anything is asked, and nothing is published. If a release was published but its administrative close was interrupted, re-running `promote` closes from the existing receipt without publishing again.
+Run `stage` first. `promote` requires that private staged state and resolves the release FOLDER for that version. If that version was published but its administrative close was interrupted, `promote` closes from the existing receipt and stops there, without publishing again. If that version is already fully published, it warns and asks at a terminal whether to publish it again (the default is no, and with no terminal it stops); if an earlier publication of that version stopped partway, it warns, names the missing steps and goes on without that question. It then runs the fire preflight once. A red preflight ends the run: the fire confirmation is never asked and nothing is published, even when the re-publication question was answered yes. On a green preflight it fires: it reads the folder's `release-proof.json` as the one judgment, prints what it is about to publish (the folder, the zip's hash, the release commit, and how many checks the proof carries), and asks the fire confirmation.
 
 **`promote` and `stage` take no `--activation-uid`.** The publisher's input contract is version → release folder → proof: it resolves no pipeline run and takes no activation. If you are working from an older note that passes one, the tool refuses and prints the current form.
 
@@ -169,9 +169,24 @@ Four reader-facing surfaces drift silently because each is a manual step. At v1.
 - [ ] `RELEASE-NOTES.md` — an authored entry for `X.Y.Z` at the top.
 - [ ] `agents/tropo/briefing-package/current-release-notes.md` — `release_version`, title, date and description all say `X.Y.Z`.
 - [ ] `TROPO-CAPABILITIES.md` — reviewed against this release's features, not just "unchanged since last time".
-- [ ] `tropo-app/os-release.json` — version, `sizeBytes` (from the built zip), `releasedAt`; then publish the site split so the website badge matches.
+- [ ] `tropo-app/os-release.json` — version, `sizeBytes` (from the built zip), `releasedAt`; then publish the site split (see **Publish the website** below) so the website badge matches.
 
 A release whose package, manifest and website disagree about the current version is telling strangers three different stories. One version, every surface.
+
+## Publish the website
+
+The website is `tropo-app/`, split out of this repository and pushed to the public app repository. That is a separate act from the release above, and one command stands between the split and the push. Run it on the commit you mean to publish, and publish only if it does not refuse:
+
+```bash
+python3 vault/tools/tropo-publish-scope-gate.py --source-commit <commit-sha>
+```
+
+The page scans run inside that command. Nothing else calls them, so there is nothing to remember to run first. It pins `<commit-sha>` (never a floating HEAD), checks the split against the app-ship declaration and the docs snapshot, then builds that commit's `tropo-app/` as a production site (`npm ci` without the browser download the app's puppeteer would otherwise attempt, `next build`, `next start`), finds **every public route** of that build (the knowledge-base pages, every published article, the docs, the sitemap and a crawl of the site's own links), hands the whole list to the privacy scan and the voice scan, and stops the server. It takes a few minutes and needs Node, npm and the network. It is never run against a dev server: a dev server is not the build you would publish.
+
+- **Private content on a public page refuses.** The refusal names the page and the match. Once pushed, a disclosure cannot be taken back, so a scan that could not run (the build failed, the server never came up, the scan printed nothing readable) is a refusal too, and so is a privacy scan that did not read every route it was handed, or a run that discovers no routes at all: a page the scan did not read cannot be called clean. Fix the page and run the command again.
+- **Banned vocabulary warns.** One loud line per page, with the matches, printed above the verdict. The result stays clean and the decision to publish is yours, with the warning in front of you. The pages the voice scan exempts on purpose (today the changelog, which quotes past releases in their own words) are declared in `tropo-app/tests/cases/PR2-voice-quality.ts` and nowhere else; the command reads that list from the scan.
+
+Exit 0 means the split and the pages passed (read any warnings above it). Exit 2 means a refusal, and exit 3 means the app-ship declaration or the pin is missing. Do not publish on either.
 
 ## Attested-class releases
 

@@ -3,7 +3,9 @@ uid: a5b3c891
 name: memory
 type: capsule-definition
 extends: core
-version: 1.7
+version: 1.9
+v1_9_lock_break: "MIKE-AUTHORIZED 2026-10-05, verbatim 'I approve items 1-3. Item 1 seemed like a lot of agent verification and thinking around this, so you must be right. It also didn't strike me as a super critical area of our substrate, but you know better than me.', said in session with metis-g150, who recorded it (evt_16948dd26a61cc45_00000092) after reading the packet. Bounded amendment (the retained packet agents/argus/.tropo-capsule/workspace/a209/fold-amendments-for-mike.md, Item 2, with the patch memory-capsule-v1.9.patch beside it): names the fold tool tropo-memory-fold.py, the receipts file folds.jsonl (schema tropo-memory-fold/1), the history snapshot name and the surface fields the tool writes (last_curated_generation, last_curated_boundary, last_fold), under locked dev-spec f0154b0493ed step B. Additive: no existing field, rule or gate changes meaning."
+v1_8_lock_break: "MIKE-AUTHORIZED 2026-09-30, verbatim 'approve both', in session with orpheus-o42 after reading the two bounded amendments (agents/orpheus/.tropo-capsule/workspace/o42/memory-capsule-amendments-for-mike.md), prepared in the v1.102 documentation leg (f0150238564c). (A) A4 restated: the agent folds its own surface as the step after its retirement broadcast (studio memory f015c1cfcda2; retirement playbook e2c7d185 step 1); the weekly sa.memory-curator sweep is the backstop; nothing at boot folds, evaluates staleness or dispatches a curator. Supersedes the F5 boot-staleness gate and the curator-at-retirement wording, retired 2026-09-04 and 2026-08-29; restates landed practice (C7 f0151ea6799c). (B) The size and pin bounds the tools already enforce are stated once, pointing at their one machine home, vault/tools/lib/memory_surfaces.py. No field, enum, state-machine, schema or validation-rule change. The superseded A4 text is kept verbatim in git history (this file before the v1.8 commit). status stays locked."
 v1_7_lock_break: "MIKE-AUTHORIZED 2026-08-04, verbatim 'I authorize'. Records the handoff's canonical home as agents/<slug>/transfers/<GEN>.md per the lifecycle cutover Mike approved the same day, and restates §Living-Transfer-from-Predecessor as a deliberate MIRROR rather than the home. Adds A6b; scopes A6 aging to the mirror only. No field added or removed, no required-section change, no validation rule change — every existing surface stays valid, and the mirror is still written by tropo-retire.py in the same gesture. WHY IT MATTERED: this capsule defined the letter as 'authored as a section (no separate file)', which is what the cutover changed, and a capsule is where an agent goes for design intent. The do-not-clean-up-the-mirror warning is IN the capsule deliberately: a tidy-minded successor deleting the double-write causes exactly the data loss the move prevents. Found by Metis G101's changed-mechanism sweep; surfaced and NOT edited until authorized, because status: locked (locked_by mike-maziarz 2026-07-22)."
 template_enforced_from: '2026-07-13'
 template_enforced_from_note: 'ADDED 2026-07-31 per core.capsule v1.9 §Governance Rule 11 (OPTIONAL `template_enforced_from`). Value is the date THIS capsule''s §Template leg was authored, derived from the first commit introducing the ## §Template heading in this file and cross-checked against this capsule''s own changelog/amendment note. Declares the mint-time contract''s start so instances predating the scaffold are not judged against it. One-line enforcement-scope metadata; no schema/enum/state-machine/template change, so no version bump (the extraction_scope sweep precedent).'
@@ -18,8 +20,8 @@ v1_4_amendment_note: 'v1.3 -> v1.4 amendment 2026-07-13 by talos-t29 per Mike-lo
 tier: os
 author: argus-a59
 created: 2026-05-12
-modified: "2026-09-10"
-modified_by: "argus-a177"
+modified: "2026-10-05"
+modified_by: "argus-a209"
 status: locked
 locked_by: mike-maziarz
 locked_at: 2026-07-22
@@ -105,7 +107,8 @@ Each memory is a small atomic file at `agents/<name>/.tropo-capsule/memory/entri
 
 ```
 agent-memory.md
-  frontmatter: agent / generation / last_curated / curated_by / spec_version: 3.0
+  frontmatter: agent / generation / last_curated / last_curated_generation / last_curated_boundary /
+               curated_by / last_fold (set by tropo-memory-fold.py publish) / spec_version: 3.0
   §Top-of-Mind                       — curated binding doctrine, 5–15 entries, priority-ordered (A5)
   §Living-Transfer-from-Predecessor  — MIRROR of the predecessor handoff, aged per A6 (v1.7: the
                                        CANONICAL home is agents/<slug>/transfers/<GEN>.md — see below)
@@ -122,6 +125,8 @@ agent-memory.md
 **Reading it:** `agents/<slug>/transfers/<predecessor-generation>.md` (G102 reads `G101.md`). **If absent, the predecessor retired pre-cutover** — read the mirror instead, and note that *finding no per-generation file is not evidence that no letter was written*.
 
 **Boot contract:** the successor reads this surface **and the predecessor's letter** (two files since v1.7). §History and §Memories are *pointers*, not inline content — they exist for explicit on-need retrieval, never loaded at boot. (Validated against Argus's real 91-generation memory: ~24KB across 3 files → ~6KB curated surface + 2 pointers.)
+
+**Size and pin bounds (v1.8).** A surface larger than 32,768 bytes, or with more than 15 pins in §Top-of-Mind, is an ERROR; above 16,384 bytes, or above 12 pins, is a WARN. Every list item in §Top-of-Mind counts as a pin. The numbers are written once, in `vault/tools/lib/memory_surfaces.py`.
 
 **A5 — Top-of-Mind priority-ordering (REQUIRED).** §Top-of-Mind entries are **priority-ordered: binding doctrine / P0 feedback first**, then by descending curator score. The curator orders it at fold; ordering is not left to the reader's judgment (without this rule, ordering drifts across curators and Studios).
 
@@ -254,7 +259,14 @@ The capsule enforces a clear **author vs curator write boundary** that mirrors t
 
 **Validation enforcement:** at substrate validation time, any change to curator-mutable fields by a non-curator agent should surface as a WARN (v1.26.0 ships at WARN; ERROR ratchet may follow in a later cycle once discipline is proven). **The v1.6 fields `reinforcement_count` + `reinforced_by` join this discipline: a non-curator write to either surfaces the same WARN finding class as `score`/`tier`** (dev-spec 47c26a60 §Design.4). The reverse — curator changing an author-mutable **entry** body — should ERROR immediately. **The `agent-memory.md` surface bodies are exempt (A7):** curator authorship of §Top-of-Mind / §Living-Transfer at fold is legitimate, never flagged.
 
-**A4 — Curator fold cadence: retirement-canonical + the F5 boot-staleness gate (v1.1).** The curator's **retirement fold is canonical** (reads `agent-memories.jsonl` since the last boundary → §Top-of-Mind, archives a frozen `history/` snapshot, advances the boundary). The **F5 boot-staleness gate** is the safety net: at boot (agent-activation.playbook Step 2.5) the agent checks unfolded state since `last_curated` and fires a **catch-up fold when EITHER ≥3 generations OR ≥50 unfolded memories** (Mike-A90-walked thresholds; OR-logic so slow-drift and fast-volume each trip independently). The gate reads the append-only log's entry-count-since-boundary (A3 gives it a clean signal). This makes the silent-lapse failure *mechanically impossible* — the same posture as v1.62's completion gate (don't trust the discipline; let the substrate catch the lapse). The capsule declares the contract; `sa.memory-curator` (fold logic), `agent-activation.playbook` Step 2.5 (the gate), and `agent-retire.playbook` (the canonical fold) implement it.
+**A4 — Fold cadence: the agent folds its own surface after close; the weekly sweep is the backstop (v1.8).** Since 2026-09-26 each agent folds its own surface as the step after its retirement broadcast (retirement playbook `e2c7d185`, step 1): it reads `agent-memories.jsonl` since the last boundary, writes the result into §Top-of-Mind, archives a frozen `history/` snapshot and advances the boundary. **Since v1.9 it does this through `tropo-memory-fold.py`** (see A4b): `begin` fixes the boundary and writes the snapshot, `publish` writes the surface. The weekly `sa.memory-curator` sweep, run on the founder's word, folds only the surfaces their own agents did not fold. Nothing at boot folds, evaluates staleness or dispatches a curator: the boot playbook (Step 2.5) reads the surface as it stands. `tropo-check-memory-freshness.py` reports how many generations have been born since the last fold, from `last_curated_generation`, and reads 3 or more as stale. The capsule declares the contract; `e2c7d185` (the fold after close) and `sa.memory-curator` (the backstop sweep) implement it.
+
+**A4b — The fold tool and its receipts (v1.9).** `python3 vault/tools/tropo-memory-fold.py` has four commands: `begin --agent <slug> --by <slug-gen>`, `publish --fold <id> --draft <path> [--commit] [--include <path>]...`, `status --agent <slug>` (read-only) and `reconcile --agent <slug>` (writes receipts only). It keeps one append-only receipt file per agent, `agents/<slug>/.tropo-capsule/memory/folds.jsonl`, schema `tropo-memory-fold/1`, one JSON object per line: `schema`, `fold` (the id, `fold:<slug>:<GEN>:<seq>`), `state`, `by`, `at`, plus the fields of that state. **The states are `begun`, `publishing`, `published`, `superseded` and `unknown`.** `published` and `superseded` are settled; `unknown` is terminal, is never replayed or relabelled, and counts as fold debt; a person's acknowledgement does not clear it (a recorded disposition is a separate proposal and is not built). `reconcile` classifies receipts only: it does not complete an unpublished surface replacement, and the next action follows the classified state. A fold's state is the state on its last line.
+
+- **The boundary.** `begin` fixes N, the number of newline-terminated lines in `agent-memories.jsonl`, and `publish` writes `last_curated_boundary: N` whatever the draft says. The surface's frontmatter `last_curated_boundary` is the one authority for where the last fold stopped; `boundary_marker: true` rows in the jsonl are a legacy fallback read only when the frontmatter has no boundary.
+- **The surface fields `publish` writes:** `last_curated_boundary`, `last_curated` (the UTC date), `last_curated_generation`, `curated_by` and `last_fold` (the fold id). They are recorded on the fold's first publish attempt and reused, so the same draft prepares the same bytes on any day. A `fold_notes` field a draft already carries is kept; the tool does not write it.
+- **The snapshot.** `begin` writes the surface verbatim, create-only, to `history/agent-memory-pre-<GEN>-fold-<seq>.md` and records its sha256; `publish` refuses when it is missing or does not match.
+- **Fold debt.** A fold `begun`, `publishing` or `unknown` and not published is fold debt: `tropo-check-memory-freshness.py` reports it (exit 1) and the curator row of `tropo-studio-status.py` names it. The receipt states and the debt rule are read by all three tools from one library, `vault/tools/lib/fold_receipts.py`.
 
 ---
 

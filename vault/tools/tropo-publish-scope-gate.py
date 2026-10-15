@@ -73,12 +73,21 @@ import fnmatch
 import hashlib
 import importlib.util
 import json
+import os
 import re
+import shutil
+import signal
+import socket
 import subprocess
 import sys
+import tempfile
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 import yaml
 
@@ -419,6 +428,11 @@ class GateResult:
     #: What the docs freshness rule checked, in words (f015da656468): printed whether or not it
     #: found anything, so a run that had no snapshot to check says so.
     docs_checked: Optional[str] = None
+    #: Quality warnings that do not change the verdict (f0154be3ef86: voice), one line per page.
+    warnings: list[str] = field(default_factory=list)
+    #: What the page scans did, in words: printed whether or not they found anything, so a run that
+    #: skipped them (the split was already refused) says so.
+    site_checked: Optional[str] = None
 
 
 # ===========================================================================
@@ -661,10 +675,496 @@ def scan_split(
     )
 
 
-def run_gate(root: Path, source_commit: Optional[str]) -> GateResult:
+# ===========================================================================
+# Page scans (task f0154be3ef86): the public pages of a PRODUCTION build of the pinned commit
+# ===========================================================================
+#
+# Two scans judge what a stranger reads on the site: PR1 privacy (no private content on a public
+# page) and PR2 voice quality (no banned vocabulary). They live in the app's test cases and print
+# structured findings with --json. The gate builds the pinned commit's tropo-app/ the way a
+# stranger would (npm ci, next build), serves it (next start), runs both scans against that server
+# and stops it. Privacy is fail-closed: a private reference on a public page is an irreversible
+# disclosure once pushed, the harm this gate already refuses for the split's paths. Voice warns:
+# banned vocabulary is a quality defect, not a disclosure (deb77758), so the publish decision
+# proceeds with the warning in front of the person deciding.
+#
+# One home for what each scan judges: the privacy rules and the banned words live in the scans'
+# case files, and the voice scan's declared exemptions come back in its own output (exempt_routes,
+# exported from PR2-voice-quality.ts). This gate never retypes any of them.
+
+#: The app's scans and how to serve it, as argv lists run inside the exported tropo-app/ tree.
+#: {port} in `serve` is replaced with a free port. A test substitutes a small fixture app here; the
+#: gate has no command-line way to change or skip them.
+@dataclass
+class SiteCommands:
+    prepare: list = field(default_factory=lambda: [
+        ("install", ("npm", "ci", "--include=dev", "--no-audit", "--no-fund")),
+        ("build", ("npm", "run", "build")),
+    ])
+    serve: tuple = ("npx", "--no-install", "next", "start", "-p", "{port}")
+    privacy: tuple = ("npx", "--no-install", "tsx", "scripts/check-privacy.ts", "--json")
+    voice: tuple = ("npx", "--no-install", "tsx", "scripts/check-voice-quality.ts", "--json")
+    prepare_timeout: int = 1800
+    scan_timeout: int = 900
+    health_timeout: int = 120
+    #: Added to the environment of every step. The app depends on puppeteer, whose install downloads a
+    #: Chrome; only the /api/pdf route uses it, at request time, and neither scan requests that route.
+    #: A publish gate must not fail because a browser could not be downloaded (a half-downloaded
+    #: ~/.cache/puppeteer folder did exactly that on 2026-09-30).
+    env: dict = field(default_factory=lambda: {"PUPPETEER_SKIP_DOWNLOAD": "1"})
+    #: (base url, exported app folder) -> (routes, problem). None means discover_public_routes; a test
+    #: substitutes its own. The command line has no way to change it.
+    discover: Optional[Callable] = None
+
+
+@dataclass
+class SitePayloads:
+    """What the page scans returned. A payload is None when its scan could not be run or read; the
+    matching *_problem then says why. `checked` says, in words, what was built and scanned. `routes` is
+    every public route the gate discovered and fed to both scans (empty when discovery did not run)."""
+    privacy: Optional[dict] = None
+    voice: Optional[dict] = None
+    privacy_problem: Optional[str] = None
+    voice_problem: Optional[str] = None
+    checked: str = ""
+    routes: list = field(default_factory=list)
+
+
+#: (root, pinned commit sha, app prefix) -> SitePayloads. The default builds and serves the site.
+SiteScanner = Callable[[Path, str, str], SitePayloads]
+
+
+def _tail(path: Path, limit: int = 600) -> str:
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return ""
+    return data[-limit:].decode("utf-8", errors="replace").strip()
+
+
+def _free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def _wait_healthy(url: str, proc: "subprocess.Popen", timeout: int) -> Optional[str]:
+    """None once the server answers 200 at `url`; otherwise why it never did."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        code = proc.poll()
+        if code is not None:
+            return f"the server exited (code {code}) before it answered {url}"
+        try:
+            with urllib.request.urlopen(url, timeout=3) as resp:
+                if resp.status == 200:
+                    return None
+        except OSError:
+            pass
+        time.sleep(0.5)
+    return f"the server did not answer 200 at {url} within {timeout} s"
+
+
+def _stop_server(proc: Optional["subprocess.Popen"]) -> None:
+    """Stop the server this gate started (its own session, so its children go with it)."""
+    if proc is None or proc.poll() is not None:
+        return
+    for sig, wait in ((signal.SIGTERM, 10), (signal.SIGKILL, 10)):
+        try:
+            os.killpg(proc.pid, sig)
+        except ProcessLookupError:
+            return
+        try:
+            proc.wait(timeout=wait)
+            return
+        except subprocess.TimeoutExpired:
+            continue
+
+
+# ---------------------------------------------------------------------------
+# Public routes: every one, not a sample (task f0154be3ef86, ruled by the publish-boundary owner)
+# ---------------------------------------------------------------------------
+# The privacy scan once covered eight hand-listed routes of a site with ~200, most rendered from vault
+# content. A leak on any unlisted page would have passed a gate whose job is to refuse, and a disclosure
+# cannot be taken back. So the gate discovers the routes itself, from the sources the site renders from
+# (the knowledge-base manifest and files, every published article slug, the docs manifest) and from the
+# served site (its sitemap and a crawl of its own links), and feeds the union to both scans. The scans
+# report the routes they fetched, and judge_site refuses when a discovered route is missing from any
+# privacy case: that is what makes a scan that fell back to its fixed list a refusal.
+
+KB_MANIFEST_REL = "app/(web)/kb-content/manifest.json"
+KB_CONTENT_REL = "app/(web)/kb-content"
+ROUTES_FILE_ENV = "PUBLISH_ROUTES_FILE"
+CRAWL_CAP = 2000
+_NON_PAGE_EXT = re.compile(r"\.(svg|png|jpe?g|gif|webp|ico|txt|xml|json|zip|pdf|css|js|map|woff2?|ttf|md|mp4|webm)$", re.I)
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Report a redirect as itself: a route is what the site serves, and the target is found by its own link."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _get_page(opener, url: str) -> tuple[Optional[int], str, str]:
+    """(status, content type, body text); status None when the server could not be reached."""
+    try:
+        with opener.open(url, timeout=30) as resp:
+            return resp.status, resp.headers.get("content-type", ""), resp.read().decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as exc:
+        return exc.code, (exc.headers.get("content-type", "") if exc.headers else ""), ""
+    except OSError:
+        return None, "", ""
+
+
+def _route_of(href: str) -> Optional[str]:
+    """A same-site page route from a link, or None (external, an API or asset path, a file)."""
+    path = href.split("#", 1)[0].split("?", 1)[0]
+    if not path.startswith("/") or path.startswith("//"):
+        return None
+    path = path.rstrip("/") or "/"
+    if path.startswith("/api") or path.startswith("/_next") or _NON_PAGE_EXT.search(path):
+        return None
+    return path
+
+
+def routes_from_tree(app: Path) -> tuple[set, Optional[str]]:
+    """The routes the exported tree's own sources render: every knowledge-base entry (/kb/<uid>), every
+    published article (/agentic-builders/<slug>) and every docs page. (routes, problem): a source that
+    exists and cannot be read is a problem; a source the tree does not have is not (a fixture app)."""
+    routes: set = set()
+    kb = app / KB_MANIFEST_REL
+    if kb.is_file():
+        try:
+            data = json.loads(kb.read_text(encoding="utf-8"))
+            entries = data.get("entries") if isinstance(data, dict) else data
+            if not isinstance(entries, list):
+                raise TypeError("no list of entries")
+            for entry in entries:
+                if entry.get("uid"):
+                    routes.add(f"/kb/{entry['uid']}")
+                if entry.get("subtype") == "article" and entry.get("slug"):
+                    routes.add(f"/agentic-builders/{entry['slug']}")
+        except (ValueError, TypeError, AttributeError) as exc:
+            return set(), f"the knowledge-base manifest {KB_MANIFEST_REL} could not be read ({exc})"
+    kb_dir = app / KB_CONTENT_REL
+    if kb_dir.is_dir():
+        for md in kb_dir.glob("*.md"):
+            if re.fullmatch(r"[0-9a-f]{8}", md.stem):
+                routes.add(f"/kb/{md.stem}")
+    docs = app / DOCS_MANIFEST_REL
+    if docs.is_file():
+        try:
+            for page in json.loads(docs.read_text(encoding="utf-8"))["pages"]:
+                if page.get("url"):
+                    routes.add(page["url"])
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
+            return set(), f"the docs manifest {DOCS_MANIFEST_REL} could not be read ({exc})"
+    return routes, None
+
+
+def discover_public_routes(base: str, app: Path) -> tuple[list, Optional[str]]:
+    """Every public route of the served pinned build, sorted; (routes, problem). A problem is a refusal:
+    a source that cannot be read, a site whose root does not answer with a page (nothing to crawl from, so
+    nothing discovered), or a crawl that hit its cap and so cannot say it saw everything."""
+    routes, problem = routes_from_tree(app)
+    if problem:
+        return [], problem
+    opener = urllib.request.build_opener(_NoRedirect)
+    status, ctype, _ = _get_page(opener, base + "/")
+    if status != 200 or "text/html" not in ctype:
+        return [], f"the site's root did not answer with a page (status {status}): nothing to crawl, no route discovered"
+    routes.add("/")
+    status, _, sitemap = _get_page(opener, base + "/sitemap.xml")
+    if status == 200:
+        for loc in re.findall(r"<loc>([^<]+)</loc>", sitemap):
+            route = _route_of(urllib.parse.urlparse(loc.strip()).path)
+            if route:
+                routes.add(route)
+    queue = sorted(routes)
+    crawled: set = set()
+    while queue:
+        route = queue.pop(0)
+        if route in crawled:
+            continue
+        crawled.add(route)
+        status, ctype, html = _get_page(opener, base + route)
+        if status != 200 or "text/html" not in ctype:
+            continue
+        for href in re.findall(r'href="(/[^"]*)"', html):
+            found = _route_of(href)
+            if found and found not in routes:
+                routes.add(found)
+                queue.append(found)
+        if len(routes) > CRAWL_CAP:
+            return [], f"route discovery found more than {CRAWL_CAP} routes: it cannot say it saw them all"
+    return sorted(routes), None
+
+
+def parse_scan_output(stdout: str, scan: str) -> tuple[Optional[dict], Optional[str]]:
+    """The scan's one JSON object from its stdout, or (None, why). The exit code is not read: the
+    scans exit 1 both for a leak and for a crash, and only the JSON tells them apart."""
+    text = stdout.strip()
+    candidates = [text] + [ln for ln in reversed(text.splitlines()) if ln.lstrip().startswith("{")]
+    for cand in candidates:
+        try:
+            payload = json.loads(cand)
+        except ValueError:
+            continue
+        if not isinstance(payload, dict):
+            continue
+        if payload.get("scan") != scan:
+            return None, f"the {scan} scan printed a result for {payload.get('scan')!r}"
+        return payload, None
+    return None, f"the {scan} scan printed no JSON result (it printed: {text[:200]!r})"
+
+
+def scan_production_site(root: Path, commit: str, prefix: str,
+                         commands: Optional[SiteCommands] = None) -> SitePayloads:
+    """Build the pinned commit's `prefix/` as production, serve it, run both scans, stop it.
+
+    The tree built is `git archive <commit>:<prefix>`, exported to a scratch folder and checked file
+    for file against the pin, so it is exactly what the split ships: a public checkout of it is what a
+    stranger runs. Never a dev server, never a floating HEAD, never the working tree. Every problem
+    (export, install, build, server, scan output) comes back as a problem on the payload it blocks;
+    nothing here raises past the gate.
+    """
+    cmds = commands or SiteCommands()
+    scratch = Path(tempfile.mkdtemp(prefix="publish-site-"))
+    proc: Optional[subprocess.Popen] = None
+
+    def blocked(why: str) -> SitePayloads:
+        return SitePayloads(privacy_problem=why, voice_problem=why)
+
+    try:
+        app = scratch / "app"
+        app.mkdir()
+        tar = scratch / "tree.tar"
+        r = subprocess.run(["git", "archive", "--format=tar", "-o", str(tar), f"{commit}:{prefix}"],
+                           cwd=str(root), capture_output=True, text=True)
+        if r.returncode != 0:
+            return blocked(f"could not export {prefix}/ at pinned commit {commit[:12]}: {r.stderr.strip()}")
+        r = subprocess.run(["tar", "-xf", str(tar), "-C", str(app)], capture_output=True, text=True)
+        if r.returncode != 0:
+            return blocked(f"could not unpack the exported {prefix}/ tree: {r.stderr.strip()}")
+        listing = subprocess.run(["git", "ls-tree", "-r", "-z", "--name-only", f"{commit}:{prefix}"],
+                                 cwd=str(root), capture_output=True)
+        if listing.returncode != 0:
+            return blocked(f"could not list {prefix}/ at pinned commit {commit[:12]}")
+        want = {p for p in listing.stdout.decode("utf-8", errors="replace").split("\0") if p}
+        have = {str(p.relative_to(app)) for p in app.rglob("*") if p.is_file() or p.is_symlink()}
+        if have != want:
+            return blocked(
+                f"the exported tree is not {prefix}/ at pinned commit {commit[:12]}: "
+                f"{len(want - have)} file(s) missing, {len(have - want)} extra"
+            )
+        tree = subprocess.run(["git", "rev-parse", f"{commit}:{prefix}"], cwd=str(root),
+                              capture_output=True, text=True).stdout.strip()
+
+        env = {**os.environ, "NEXT_TELEMETRY_DISABLED": "1", **cmds.env}
+        env.pop("BASE_URL", None)
+        env.pop("PORT", None)
+        for label, argv in cmds.prepare:
+            log = scratch / f"{label}.log"
+            try:
+                with open(log, "wb") as fh:
+                    step = subprocess.run(list(argv), cwd=str(app), env=env, stdout=fh,
+                                          stderr=subprocess.STDOUT, timeout=cmds.prepare_timeout)
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                return blocked(f"the production {label} could not run: {exc}")
+            if step.returncode != 0:
+                return blocked(f"the production {label} failed (exit {step.returncode}): {_tail(log)}")
+
+        port = _free_port()
+        base = f"http://127.0.0.1:{port}"
+        serve_log = scratch / "serve.log"
+        try:
+            with open(serve_log, "wb") as fh:
+                proc = subprocess.Popen([a.replace("{port}", str(port)) for a in cmds.serve], cwd=str(app),
+                                        env=env, stdout=fh, stderr=subprocess.STDOUT, start_new_session=True)
+        except OSError as exc:
+            return blocked(f"the production server could not start: {exc}")
+        unhealthy = _wait_healthy(f"{base}/api/health", proc, cmds.health_timeout)
+        if unhealthy:
+            return blocked(f"{unhealthy}: {_tail(serve_log)}")
+
+        # Every public route of this build, discovered here and fed to both scans (see above).
+        try:
+            routes, route_problem = (cmds.discover or discover_public_routes)(base, app)
+        except Exception as exc:  # a discovery that dies has discovered nothing
+            routes, route_problem = [], f"route discovery failed: {exc}"
+        if route_problem or not routes:
+            return blocked(route_problem or "route discovery found no public route")
+        routes_file = scratch / "public-routes.json"
+        routes_file.write_text(json.dumps(routes), encoding="utf-8")
+
+        scan_env = {**env, "BASE_URL": base, "PORT": str(port), ROUTES_FILE_ENV: str(routes_file)}
+        results: dict = {}
+        for name, argv in (("privacy", cmds.privacy), ("voice", cmds.voice)):
+            try:
+                out = subprocess.run(list(argv), cwd=str(app), env=scan_env, capture_output=True,
+                                     text=True, timeout=cmds.scan_timeout)
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                results[name] = (None, f"the {name} scan could not run: {exc}")
+                continue
+            results[name] = parse_scan_output(out.stdout, name)
+        return SitePayloads(
+            privacy=results["privacy"][0], privacy_problem=results["privacy"][1],
+            voice=results["voice"][0], voice_problem=results["voice"][1],
+            checked=f"page scans: production build of {prefix}/ at {commit[:12]} (tree {tree[:12]}), served on {base}; "
+                    f"{len(routes)} public routes discovered and fed to both scans",
+            routes=routes,
+        )
+    finally:
+        _stop_server(proc)
+        shutil.rmtree(scratch, ignore_errors=True)
+
+
+#: Privacy findings that mean a page was NOT scanned, as against content that leaked. Both refuse.
+_NOT_SCANNED_RULES = ("unreachable", "no-docs-snapshot")
+
+
+def privacy_violations(payload: Optional[dict], problem: Optional[str]) -> list[str]:
+    """Privacy fails closed: every leak is a refusal that names the page and the match, and so is a
+    scan that did not run, reported no cases, or returned a case that did not pass by name."""
+    if payload is None:
+        return [f"PRIVACY SCAN DID NOT RUN: {problem or 'no result'}. A publish with no privacy scan is refused."]
+    cases = payload.get("cases")
+    if "error" in payload or not isinstance(cases, list) or not cases:
+        return [f"PRIVACY SCAN DID NOT RUN: {payload.get('error') or 'it reported no cases'}. "
+                f"A publish with no privacy scan is refused."]
+    out: list[str] = []
+    seen: set = set()
+    for case in cases:
+        if not isinstance(case, dict):
+            out.append("PRIVACY SCAN RESULT MALFORMED: a case record is not a mapping")
+            continue
+        if case.get("passed") is True:
+            continue
+        named = False
+        findings = case.get("findings") if isinstance(case.get("findings"), list) else []
+        for f in findings:
+            if not isinstance(f, dict):
+                continue
+            key = (f.get("route"), f.get("variant"), f.get("rule"))
+            if key in seen:
+                continue
+            seen.add(key)
+            named = True
+            route, rule, snip = f.get("route", "?"), f.get("rule", "?"), f.get("snippet", "")
+            if rule in _NOT_SCANNED_RULES:
+                out.append(f"PAGE NOT SCANNED FOR PRIVACY {route}: {snip}")
+            else:
+                out.append(f"PRIVATE CONTENT ON PUBLIC PAGE {route} [{f.get('variant', '?')}]: {rule} …{snip}…")
+        if not named:
+            out.append(f"PRIVACY CASE {case.get('id', '?')} FAILED without naming a page: {case.get('detail', '')}")
+    return out
+
+
+def voice_warnings(payload: Optional[dict], problem: Optional[str]) -> tuple[list[str], list[str]]:
+    """Voice warns, one line per failing page with its matches. Returns (warnings, exempt routes).
+
+    The exempt routes are the scan's own declared list (exempt_routes in its output), read here and
+    never retyped: a finding on one is not reported. A voice scan that did not run is itself a
+    warning, not a refusal: no disclosure follows from an unchecked word.
+    """
+    if payload is None:
+        return [f"VOICE SCAN DID NOT RUN: {problem or 'no result'}. Banned vocabulary is unchecked for this publish."], []
+    cases = payload.get("cases")
+    if "error" in payload or not isinstance(cases, list) or not cases:
+        return [f"VOICE SCAN DID NOT RUN: {payload.get('error') or 'it reported no cases'}. "
+                f"Banned vocabulary is unchecked for this publish."], []
+    warnings: list[str] = []
+    exempt = payload.get("exempt_routes")
+    if not isinstance(exempt, list) or not all(isinstance(r, str) for r in exempt):
+        warnings.append("VOICE SCAN RESULT LACKS ITS EXEMPTION LIST: no route is treated as exempt in this report")
+        exempt = []
+    by_route: dict = {}
+    for case in cases:
+        if not isinstance(case, dict) or case.get("passed") is True:
+            continue
+        named = False
+        findings = case.get("findings") if isinstance(case.get("findings"), list) else []
+        for f in findings:
+            if not isinstance(f, dict):
+                continue
+            named = True
+            route = f.get("route", "?")
+            if route in exempt:
+                continue
+            what = ("could not be read" if f.get("rule") == "unreachable" else f'"{f.get("rule", "?")}"')
+            by_route.setdefault(route, []).append(f"{what} …{f.get('snippet', '')}…")
+        if not named:
+            warnings.append(f"VOICE CASE {case.get('id', '?')} FAILED without naming a page: {case.get('detail', '')}")
+    for route, matches in by_route.items():
+        warnings.append(f"VOICE WARNING {route}: " + "; ".join(matches))
+    return warnings, list(exempt)
+
+
+def _case_gaps(payload: dict, routes: list) -> list[tuple[str, list[str]]]:
+    """(case id, discovered routes the case did not report fetching), for every case with a gap. A case
+    that reports no routes at all has fetched none as far as the gate can tell."""
+    out = []
+    for case in payload.get("cases") or []:
+        if not isinstance(case, dict):
+            continue
+        reported = case.get("routes")
+        have = set(reported) if isinstance(reported, list) else set()
+        missing = [r for r in routes if r not in have]
+        if missing:
+            out.append((str(case.get("id", "?")), missing))
+    return out
+
+
+def _named(missing: list[str], limit: int = 8) -> str:
+    more = f" … and {len(missing) - limit} more" if len(missing) > limit else ""
+    return ", ".join(missing[:limit]) + more
+
+
+def _scan_ran(payload: Optional[dict]) -> bool:
+    return isinstance(payload, dict) and "error" not in payload and isinstance(payload.get("cases"), list) and bool(payload["cases"])
+
+
+def privacy_coverage(payload: Optional[dict], routes: list) -> list[str]:
+    """The privacy scan covers every discovered public route or the publish is refused. A scan that fell
+    back to its own fixed list reports fewer routes than the gate fed it, and is refused here by name. A
+    scan that did not run at all is refused by privacy_violations, not twice."""
+    if not _scan_ran(payload):
+        return []
+    if not routes:
+        return ["NO PUBLIC ROUTES WERE DISCOVERED: the privacy scan has no list to prove clean. "
+                "A publish with an unknown surface is refused."]
+    return [f"PRIVACY SCAN SKIPPED {len(missing)} OF {len(routes)} PUBLIC ROUTE(S) in case {case_id}: "
+            f"{_named(missing)}. A page the scan did not read cannot be called clean."
+            for case_id, missing in _case_gaps(payload, routes)]
+
+
+def voice_coverage(payload: Optional[dict], routes: list) -> list[str]:
+    """The same check for the voice scan, as a warning: an unchecked word is not a disclosure."""
+    if not _scan_ran(payload) or not routes:
+        return []
+    return [f"VOICE SCAN DID NOT COVER {len(missing)} OF {len(routes)} PUBLIC ROUTE(S) in case {case_id}: {_named(missing)}"
+            for case_id, missing in _case_gaps(payload, routes)]
+
+
+def judge_site(payloads: SitePayloads) -> tuple[list[str], list[str], str]:
+    """(violations, warnings, what was checked) from the page scans' results."""
+    violations: list[str] = []
+    violations.extend(privacy_violations(payloads.privacy, payloads.privacy_problem))
+    violations.extend(privacy_coverage(payloads.privacy, payloads.routes))
+    warnings, exempt = voice_warnings(payloads.voice, payloads.voice_problem)
+    warnings.extend(voice_coverage(payloads.voice, payloads.routes))
+    checked = payloads.checked or "page scans: did not run"
+    if exempt:
+        checked += f"; banned-term check skipped on {', '.join(exempt)} (the scan's declared exemption)"
+    return violations, warnings, checked
+
+
+def run_gate(root: Path, source_commit: Optional[str], site_scan: Optional[SiteScanner] = None) -> GateResult:
     """Full gate: load the declaration (F1), resolve the pinned commit (F3),
-    split from it, and scan. Fail-closed refusals surface as GateResult with a
-    non-zero exit_code — never an exception past this boundary."""
+    split from it, scan the split, then scan the pages of a production build of the pin.
+    Fail-closed refusals surface as GateResult with a non-zero exit_code — never an
+    exception past this boundary. `site_scan` replaces the production build for a test;
+    the command line has no way to pass one."""
     try:
         manifest = load_manifest(root)
     except ScopeGateFailClosed as exc:
@@ -696,7 +1196,26 @@ def run_gate(root: Path, source_commit: Optional[str]) -> GateResult:
             violations=[f"subtree split of {manifest.prefix}/ at {resolved[:12]} produced no ref"],
         )
 
-    return scan_split(root, manifest, split_ref, resolved)
+    result = scan_split(root, manifest, split_ref, resolved)
+    if result.exit_code != EXIT_CLEAN:
+        # No build for a split that is already refused: the verdict cannot improve, and a build is minutes.
+        result.site_checked = "page scans not run: the split was already refused, so no site was built"
+        return result
+
+    scanner = site_scan or scan_production_site
+    try:
+        payloads = scanner(root, resolved, manifest.prefix)
+    except (Exception, SystemExit) as exc:  # a scanner that dies is a scan that did not run
+        payloads = SitePayloads(privacy_problem=f"the page scanner failed: {exc}",
+                                voice_problem=f"the page scanner failed: {exc}")
+    violations, warnings, checked = judge_site(payloads)
+    result.warnings = warnings
+    result.site_checked = checked
+    if violations:
+        result.violations.extend(violations)
+        result.exit_code = EXIT_VIOLATION
+        result.banner = False
+    return result
 
 
 # ===========================================================================
@@ -710,6 +1229,16 @@ def _print_report(root: Path, result: GateResult) -> None:
               f"(pinned commit {(result.source_commit or '')[:12]})")
     if result.docs_checked:
         print(f"[scope-gate] {result.docs_checked}")
+    if result.site_checked:
+        print(f"[scope-gate] {result.site_checked}")
+
+    if result.warnings:
+        print(f"\n[scope-gate] ⚠ WARNING — {len(result.warnings)} page-quality warning(s). They do not "
+              f"block the publish; read them before you decide:")
+        for w in result.warnings[:50]:
+            print(f"  ! {w}")
+        if len(result.warnings) > 50:
+            print(f"  … and {len(result.warnings) - 50} more")
 
     if result.review:
         print(f"\n[scope-gate] REVIEW ({len(result.review)}) — legitimate identifier "
@@ -733,7 +1262,10 @@ def _print_report(root: Path, result: GateResult) -> None:
             print(f"  … and {len(result.violations) - 50} more")
         return
 
-    print(f"[scope-gate] ✓ no violation found in the split (grounded in {MANIFEST_UID}).")
+    print(f"[scope-gate] ✓ no violation found in the split or on the pages (grounded in {MANIFEST_UID}).")
+    if result.warnings:
+        print(f"[scope-gate] note: the {len(result.warnings)} warning(s) above did not block this result; "
+              f"the publish decision stays with the person making it.")
     _print_ratified_banner()
 
 
@@ -768,12 +1300,12 @@ def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def main(argv: Optional[list[str]] = None) -> int:
+def main(argv: Optional[list[str]] = None, site_scan: Optional[SiteScanner] = None) -> int:
     args = parse_args(argv)
     root = Path(args.root).resolve() if args.root else tropo_roots.STUDIO_ROOT
 
     print(f"[scope-gate] grounding in declaration {MANIFEST_REL} ({MANIFEST_UID})…")
-    result = run_gate(root, args.source_commit)
+    result = run_gate(root, args.source_commit, site_scan)
     _print_report(root, result)
     return result.exit_code
 

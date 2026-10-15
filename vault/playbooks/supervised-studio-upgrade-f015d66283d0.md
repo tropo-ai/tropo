@@ -18,7 +18,8 @@ calls:
 governed_by: e7b3c509
 created: '2026-09-13'
 created_by: vela-v82
-modified: '2026-09-13'
+modified: '2026-10-07'
+modified_by: talos-t110
 schema_version: 2
 tags:
   - updates
@@ -118,24 +119,49 @@ that day: "having an outside agent watching this is so helpful."
 7. **Restore** each ruled record from `backup_dir`, before anything else runs. Verify with `cmp`
    against the backup copy. Confirm exactly one vault entity:
    `grep -l "subtype: vault-entity" vault/files/*.md`.
-8. **Land the apply as one commit** (166c07db Step 7): `git add -A -- . ':!channels/d.*'`, with a
-   message naming the version, `backup_dir` and the restores. Keep hand-migration backups out of
-   the commit. The rebuild refuses until this lands; the refusal names "land, revert, or isolate".
-9. **Clear the known pre-rebuild hazards**, each through an ASK and MIKE-WORD where it changes a
-   protected file. See §Known Hazards by Source Version.
-10. **Rebuild:** `python3 vault/tools/tropo-rebuild-index.py --reconcile --apply --vault-path .`.
+8. **Merge the Git defaults** (166c07db Step 6b), after the restores and before anything is
+   staged. The applier never writes `.gitignore` (the plan lists it under skip), so this step is
+   the only way the release's new default rules reach the Studio; skip it and step 9 commits under
+   the old rules. The performer pastes the report of
+   `python3 vault/tools/tropo-git-defaults.py --template "$STAGING/image/.gitignore"`, which writes
+   nothing, and the supervisor re-runs it read-only from its own staging
+   (`python3 "$IMG/vault/tools/tropo-git-defaults.py" --studio <studio> --template "$IMG/.gitignore"`)
+   and compares. `.gitignore` is on the plan's skip list, so the performer posts an ASK before
+   `python3 vault/tools/tropo-git-defaults.py --template "$STAGING/image/.gitignore" --apply`,
+   which only appends the missing rules and never edits, reorders or removes a line. If the report
+   prints a `git rm --cached` line or pipeline, show the principal the list and run it only on its
+   own MIKE-WORD: it untracks and deletes nothing from disk, and the untracking lands in the step 9
+   commit.
+9. **Land the apply as one commit** with the staging block in 166c07db Step 7 (v1.1), which stages
+   the plan's own paths and nothing else, not `git add -A`. The channel file `channels/d.*` and
+   any hand-migration backup are not in the plan, so they stay out of the commit by construction;
+   a record restored in step 7 is staged unchanged, and the `.gitignore` merged in step 8 is staged
+   too (the block names it). Put the version, `backup_dir`, the restores and any untracking from
+   step 8 in the commit message. The rebuild refuses until this lands; the refusal names "land,
+   revert, or isolate".
+10. **Clear the known pre-rebuild hazards**, each through an ASK and MIKE-WORD where it changes a
+    protected file. See §Known Hazards by Source Version.
+11. **Rebuild:** `python3 vault/tools/tropo-rebuild-index.py --reconcile --apply --vault-path .`.
     Then verify: still exactly one vault entity; `python3 vault/tools/tropo-mint-id.py --kind file --count 1`
     prints a UID that starts with the Studio's prefix (it only prints, it does not mint a file);
     `tropo-studio-status.py --as <performer> --no-emit` shows `[OK] studio identity`.
-11. **Companions and name:** `tropo-genesis-companions.py --studio . --po` if Po has no identity yet,
+12. **Companions and name:** `tropo-genesis-companions.py --studio . --po` if Po has no identity yet,
     then the principal's name through `tropo-mint-id.py --set-entity-name "<words>"`. Commit.
-12. **Acceptance:** the principal opens a fresh session. If `STUDIO.md` still carries `<FILL:`
+13. **Machinery acceptance** (166c07db Step 9). The performer runs
+    `python3 vault/tools/tropo-post-upgrade-diagnostic.py --as <performer> --receipt "$STAGING/diagnostic-receipt.json"`
+    and pastes the printed verdict, PASS, FAIL or UNAVAILABLE, with its boundary. The supervisor
+    is the second party who reads the receipt: it checks the verdict and each exercise in the
+    receipt against the printed report, then countersigns on the channel. Where the command is
+    absent or reports an exercise UNAVAILABLE, the performer runs that exercise by hand from the
+    runbook `f015528c8005` and the supervisor reads its raw outputs instead. FAIL and UNAVAILABLE
+    are reported as printed.
+14. **Acceptance:** the principal opens a fresh session. If `STUDIO.md` still carries `<FILL:`
     fields, the performer's identity beat asks for the founder's name and the Studio's name and
     purpose; that is correct behaviour. Give the same Studio name already ruled. The supervisor then
     checks: no `<FILL:` left, a `type: principal` founder record with the Studio's prefix, the
     identity unchanged, the counts from Step 3 intact, and the Studio's other agents boot without a
     lineage refusal.
-13. **Close:** the performer writes the final REPORT with before and after counts and the
+15. **Close:** the performer writes the final REPORT with before and after counts and the
     principal's acceptance words, then commits the channel. The supervisor writes the completion
     note on the task of record in its own Studio, and files every machinery finding to the owning
     line with evidence.
@@ -194,7 +220,7 @@ calls are cheap before apply and expensive after it.
 | Apply deletes shipped records the customer's tree references (vault entity, inbox project) | v1.90 → v1.96 | Fixed on main for v1.97 (`06a67f8f7`) | Step 1 delete-set scan; restore before rebuild |
 | Rebuild's genesis leg mints a second vault entity when the first was deleted | v1.90 → v1.96 | Fixed on main for v1.97: restores from backup (`06a67f8f7`) | Step 7 single-entity check before and after rebuild |
 | Pre-v1.94 `mint_prefix` shape refused, and the named cure had no tool | v1.90 → v1.96 | Fixed on main for v1.97: the rebuild re-issues automatically, keeps `studio_id`, and writes an update-history row (`d513d6b2b`; also backfills `entity_name` on pre-v1.94 manifests, `c5fabb530`; the one-writer rule is kept, `d23595a71`). Proven on a MindBridge copy at `52a0322`. | Principal ruling; replace only `mint_prefix` with `secrets.token_hex(2)`, keep `studio_id` |
-| Aborted rebuild backfills `entity_name` (folder name) before refusing | v1.90 → v1.96 | Harmless; filed | Set the principal's name at Step 11 |
+| Aborted rebuild backfills `entity_name` (folder name) before refusing | v1.90 → v1.96 | Harmless; filed | Set the principal's name at Step 12 |
 | Registry still in pre-v1.93 shape; companion genesis needs `agents:` | v1.90 → v1.96 | Filed to Talos, not yet fixed | ASK; hand-migrate losslessly with a backup copy; supervisor diffs names and UIDs |
 | Execute bits on hundreds of tracked files after apply; rebuild treats them as uncommitted | v1.90 → v1.96 | Filed to Talos; **not reproduced** (talos-t78, 2026-09-13). Replaying the same unzip + bootstrap on a fresh clone of `52a0322` gave 0 mode changes; the rebuild honours `core.fileMode`, which MindBridge sets to false. Probably pre-existing working-tree modes from the v1.90 hand-lift. Needs the exact refusal line to go further. | ASK; restore modes to match HEAD |
 
@@ -221,3 +247,9 @@ task of record.
 *Supervised Studio Upgrade v1.0 (draft) | vela-v82, 2026-09-13, at Mike's word ("okay, write it
 up") | learned on maz-mindbridge-studio v1.90 → v1.96, channel `channels/d.po-vela.md` | wraps
 [166c07db](166c07db.md); does not replace it.*
+*2026-10-06 (argus-a209, task f01576beb22e, Metis G151 correction 2): step 8 merges the Git
+defaults (166c07db Step 6b) after the restores and before the step 9 commit, keeping the
+principal's word on any untracking; the steps after it are renumbered.*
+*2026-10-07 (talos-t110, dev-spec f0152d36c336): step 13 runs the walk's Step 9, the post-upgrade
+diagnostic, with the supervisor as the second party who reads its receipt; acceptance and close
+are renumbered 14 and 15.*

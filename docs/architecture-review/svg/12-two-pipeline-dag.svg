@@ -1,0 +1,235 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 1068" font-family="Helvetica, Arial, sans-serif" role="img">
+  <title>The two-pipeline constitution at v1.102.0: dev-pipeline closes at one tested SHA and release-pipeline is ignited only by a locked release-plan. Between them the dev-spec lock appends to the plan's member list, promotion of a done spec is unbuilt, and the release runner was removed in v1.100.0.</title>
+  <defs>
+    <style>
+      .title { font-size: 26px; font-weight: bold; fill: #1a2332; }
+      .subtitle { font-size: 14px; fill: #5a6a7a; }
+      .stamp { font-size: 11px; fill: #5a6a7a; }
+      .panel-title { font-size: 15px; font-weight: bold; fill: #1a2332; }
+      .panel-sub { font-size: 11.5px; fill: #5a6a7a; }
+      .box-title { font-size: 13px; font-weight: bold; fill: #1a2332; }
+      .box-title-l { font-size: 13px; font-weight: bold; fill: #ffffff; }
+      .box-sub { font-size: 11px; fill: #5a6a7a; }
+      .box-sub-l { font-size: 11px; fill: #d6e6f2; }
+      .mono { font-family: Menlo, Consolas, monospace; font-size: 11px; fill: #2c4a6e; }
+      .mono-l { font-family: Menlo, Consolas, monospace; font-size: 11px; fill: #b9d2e4; }
+      .small { font-size: 11px; fill: #5a6a7a; }
+      .legend { font-size: 11px; fill: #2c3742; }
+      .band-title { font-size: 13px; font-weight: bold; fill: #1a2332; }
+      .band-body { font-size: 11px; fill: #2c3742; }
+      .caption { font-size: 11.5px; fill: #5a6a7a; font-style: italic; }
+      .edge { stroke: #5a6a7a; stroke-width: 1.8; fill: none; }
+      .edge-built { stroke: #2c4a6e; stroke-width: 2; fill: none; }
+      .edge-amber { stroke: #b08a4a; stroke-width: 2; fill: none; stroke-dasharray: 7 5; }
+      .edge-leg { stroke: #b08a4a; stroke-width: 1.8; fill: none; }
+      .ink { fill: #2c3742; }
+      .navy { fill: #2c4a6e; }
+      .amber { fill: #8a6a30; }
+      .red { fill: #9c2b2b; }
+      .b { font-weight: bold; }
+    </style>
+    <marker id="a12" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#5a6a7a"/>
+    </marker>
+    <marker id="a12navy" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#2c4a6e"/>
+    </marker>
+    <marker id="a12amb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#b08a4a"/>
+    </marker>
+  </defs>
+
+  <rect width="1280" height="1068" fill="#ffffff"/>
+
+  <!-- ============ header ============ -->
+  <text x="40" y="46" class="title">The Two-Pipeline Constitution</text>
+  <text x="40" y="70" class="subtitle">Two pipelines are started by a lock. The lane between them is half built.</text>
+
+  <!-- legend -->
+  <rect x="810" y="22" width="430" height="58" rx="4" fill="#eef2f6" stroke="#c5d0da"/>
+  <rect x="822" y="35" width="13" height="13" rx="2" fill="#4a8a6b"/>
+  <text x="843" y="46" class="legend">PROVEN — has run for real</text>
+  <rect x="1090" y="35" width="13" height="13" rx="2" fill="#2c4a6e"/>
+  <text x="1111" y="46" class="legend">BUILT · in routine use</text>
+  <rect x="822" y="58" width="13" height="13" rx="2" fill="#ffffff" stroke="#b08a4a" stroke-width="1.6"/>
+  <text x="843" y="69" class="legend">AMBER — ruled or unproven; dashed: unbuilt</text>
+  <rect x="1090" y="58" width="13" height="13" rx="2" fill="#ffffff" stroke="#9c2b2b" stroke-width="1.6"/>
+  <text x="1111" y="69" class="legend">RED — known broken</text>
+
+  <!-- ============ lane 1: dev-pipeline ============ -->
+  <rect x="40" y="100" width="430" height="520" rx="4" fill="#ffffff" stroke="#c5d0da"/>
+  <text x="58" y="128" class="panel-title">DEV-PIPELINE · cd1fcd25 · v2.0.0</text>
+  <text x="58" y="147" class="panel-sub">Specify → Build → Test · ignition: a locked dev-spec</text>
+
+  <rect x="58" y="160" width="394" height="72" rx="4" fill="#ffffff" stroke="#2c4a6e" stroke-width="1.6"/>
+  <text x="74" y="182" class="box-title">DEV-SPEC — locked</text>
+  <text x="74" y="200" class="box-sub">the ignition: the lock writes the run and its snapshot</text>
+  <text x="74" y="218" class="mono">tropo-lock-dev-spec.py · 1,534 lines</text>
+
+  <path class="edge" d="M 255 232 L 255 242" marker-end="url(#a12)"/>
+
+  <rect x="58" y="244" width="394" height="60" rx="4" fill="#2c4a6e"/>
+  <text x="74" y="268" class="box-title-l">SPECIFY</text>
+  <text x="436" y="268" class="mono-l" text-anchor="end">03624b7a</text>
+  <text x="74" y="290" class="box-sub-l">the locked dev-spec is the plan of record</text>
+
+  <path class="edge" d="M 255 304 L 255 314" marker-end="url(#a12)"/>
+
+  <rect x="58" y="318" width="394" height="60" rx="4" fill="#2c4a6e"/>
+  <text x="74" y="342" class="box-title-l">BUILD</text>
+  <text x="436" y="342" class="mono-l" text-anchor="end">3bd8f5b6</text>
+  <text x="74" y="364" class="box-sub-l">builder implements against the frozen contract</text>
+
+  <path class="edge" d="M 255 378 L 255 388" marker-end="url(#a12)"/>
+
+  <rect x="58" y="392" width="394" height="60" rx="4" fill="#2c4a6e"/>
+  <text x="74" y="416" class="box-title-l">TEST</text>
+  <text x="436" y="416" class="mono-l" text-anchor="end">74945d48</text>
+  <text x="74" y="438" class="box-sub-l">a non-author re-runs each locked verify command</text>
+
+  <path class="edge" d="M 255 452 L 255 462" marker-end="url(#a12)"/>
+
+  <rect x="58" y="466" width="394" height="76" rx="4" fill="#ffffff" stroke="#4a8a6b" stroke-width="2"/>
+  <text x="74" y="490" class="box-title">DONE — one tested commit SHA</text>
+  <text x="74" y="510" class="box-sub">the run closes at one tested SHA and produces no</text>
+  <text x="74" y="526" class="box-sub">release artifact: v2.0.0 moved every release node out</text>
+
+  <text x="58" y="566" class="small">Root children are exactly these three. The Deploy stage and its</text>
+  <text x="58" y="582" class="small">release-class nodes left for release-pipeline at v2.0.0, amended</text>
+  <text x="58" y="598" class="small">2026-08-09 under dev-spec 0a0a6777 (a crew Studio record).</text>
+
+  <!-- ============ lane 2: the promotion lane ============ -->
+  <rect x="490" y="100" width="270" height="520" rx="4" fill="#fdf9f1" stroke="#b08a4a" stroke-width="2" stroke-dasharray="7 5"/>
+  <text x="625" y="128" class="panel-title amber" text-anchor="middle">THE PROMOTION LANE</text>
+  <text x="625" y="146" class="panel-sub amber" text-anchor="middle">append built · promotion unbuilt</text>
+
+  <text x="534" y="246" class="small"><tspan class="navy b">BUILT:</tspan> the dev-spec lock appends</text>
+  <text x="534" y="261" class="small">its uid to dev_spec_uids of the one</text>
+  <text x="534" y="276" class="small">live plan whose release_version</text>
+  <text x="534" y="291" class="small">equals the spec's target_release.</text>
+  <text x="534" y="306" class="small">A locked or finished plan gets a</text>
+  <text x="534" y="321" class="small">warning, never a write.</text>
+
+  <text x="534" y="344" class="small"><tspan class="navy b">BUILT:</tspan> the plan lock reads the ordered</text>
+  <text x="534" y="359" class="small">list, writes fan-in-manifest.json and a</text>
+  <text x="534" y="374" class="small">sha-256 fan_in_digest, and refuses a</text>
+  <text x="534" y="389" class="small">member that is not done or that a</text>
+  <text x="534" y="404" class="small">rival plan has reserved.</text>
+
+  <text x="534" y="427" class="small"><tspan class="amber b">UNBUILT:</tspan> no park state. Nothing</text>
+  <text x="534" y="442" class="small">selects, queues or promotes a done</text>
+  <text x="534" y="457" class="small">dev-spec into a plan.</text>
+
+  <text x="534" y="480" class="small">Eleven non-test tool files name</text>
+  <text x="534" y="495" class="small">dev_spec_uids. The two machines</text>
+  <text x="534" y="510" class="small">meet only here, by an explicit list.</text>
+
+  <text x="534" y="533" class="small">Per RELEASING.md the release build,</text>
+  <text x="534" y="548" class="small">tropo-release-folder.py, reads two</text>
+  <text x="534" y="563" class="small">plan fields and nothing else:</text>
+  <text x="534" y="578" class="small">release_version and release_commit.</text>
+
+  <!-- ============ lane 3: release-pipeline ============ -->
+  <rect x="780" y="100" width="460" height="520" rx="4" fill="#ffffff" stroke="#c5d0da"/>
+  <text x="798" y="128" class="panel-title">RELEASE-PIPELINE · 634913c2 · v1.0.1</text>
+  <text x="798" y="147" class="panel-sub">Assemble → Verify → Publish · one ignition only: a locked release-plan</text>
+
+  <rect x="798" y="160" width="424" height="72" rx="4" fill="#ffffff" stroke="#2c4a6e" stroke-width="1.6"/>
+  <text x="812" y="182" class="box-title">RELEASE-PLAN — locked</text>
+  <text x="812" y="200" class="box-sub">the ignition: dev_spec_uids ordered + fan_in_digest sha-256</text>
+  <text x="812" y="218" class="mono">tropo-lock-release-plan.py · 1,822 lines</text>
+
+  <path class="edge" d="M 931 232 L 931 242" marker-end="url(#a12)"/>
+
+  <rect x="798" y="244" width="266" height="92" rx="4" fill="#2c4a6e"/>
+  <text x="812" y="266" class="box-title-l">ASSEMBLE</text>
+  <text x="1050" y="266" class="mono-l" text-anchor="end">471dd767</text>
+  <text x="812" y="286" class="box-sub-l">validate the fan-in · build the box</text>
+  <text x="812" y="302" class="box-sub-l">fires 0cf86ea5 + 4f64ec3c as legs</text>
+  <rect x="812" y="311" width="186" height="18" rx="3" fill="#ffffff" stroke="#9c2b2b" stroke-width="1.4"/>
+  <text x="820" y="324" class="small red">1 of 6 leaves: executor removed</text>
+
+  <path class="edge" d="M 931 336 L 931 346" marker-end="url(#a12)"/>
+
+  <rect x="798" y="348" width="266" height="78" rx="4" fill="#2c4a6e"/>
+  <text x="812" y="370" class="box-title-l">VERIFY</text>
+  <text x="1050" y="370" class="mono-l" text-anchor="end">8a4f802b</text>
+  <text x="812" y="390" class="box-sub-l">freeze sha-bound · independent harness</text>
+  <rect x="812" y="399" width="186" height="18" rx="3" fill="#ffffff" stroke="#9c2b2b" stroke-width="1.4"/>
+  <text x="820" y="412" class="small red">2 of 5 leaves: executor removed</text>
+
+  <path class="edge" d="M 931 426 L 931 436" marker-end="url(#a12)"/>
+
+  <rect x="798" y="438" width="266" height="64" rx="4" fill="#2c4a6e"/>
+  <text x="812" y="460" class="box-title-l">PUBLISH</text>
+  <text x="1050" y="460" class="mono-l" text-anchor="end">8e03f8d6</text>
+  <text x="812" y="482" class="box-sub-l">one child only: publish-official-release</text>
+
+  <path class="edge" d="M 931 502 L 931 512" marker-end="url(#a12)"/>
+
+  <rect x="798" y="514" width="266" height="56" rx="4" fill="#4a8a6b"/>
+  <text x="812" y="536" class="box-title-l">v1.102.0 · public 2026-09-30</text>
+  <text x="812" y="556" class="box-sub-l">closure is journaled, not a node</text>
+
+  <!-- triggered legs -->
+  <path class="edge-leg" d="M 1064 283 L 1074 283 L 1074 277 L 1080 277" marker-end="url(#a12amb)"/>
+  <path class="edge-leg" d="M 1064 283 L 1074 283 L 1074 343 L 1080 343" marker-end="url(#a12amb)"/>
+
+  <rect x="1084" y="250" width="138" height="54" rx="4" fill="#ffffff" stroke="#b08a4a" stroke-width="1.6"/>
+  <text x="1153" y="272" class="box-title amber" text-anchor="middle">doc-pipeline</text>
+  <text x="1153" y="290" class="mono amber" text-anchor="middle">5a4337ff</text>
+
+  <rect x="1084" y="316" width="138" height="54" rx="4" fill="#ffffff" stroke="#b08a4a" stroke-width="1.6"/>
+  <text x="1153" y="338" class="box-title amber" text-anchor="middle">test-pipeline</text>
+  <text x="1153" y="356" class="mono amber" text-anchor="middle">da3f50dc</text>
+
+  <text x="1084" y="394" class="small">wait step 2e9b1db7</text>
+  <text x="1084" y="409" class="small">cannot complete until</text>
+  <text x="1084" y="424" class="small">each required leg is</text>
+  <text x="1084" y="439" class="small">terminal or attested;</text>
+  <text x="1084" y="454" class="small">the build depends on it</text>
+
+  <!-- ============ the two edges across the lane ============ -->
+  <text x="625" y="174" class="small navy b" text-anchor="middle">built: spec-lock appends its uid</text>
+  <path class="edge-built" d="M 452 182 L 796 182" marker-end="url(#a12navy)"/>
+  <text x="656" y="208" class="small amber b" text-anchor="middle">unbuilt: promote a done spec</text>
+  <path class="edge-amber" d="M 452 504 L 516 504 L 516 216 L 796 216" marker-end="url(#a12amb)"/>
+
+  <!-- ============ the runner ============ -->
+  <rect x="40" y="640" width="1200" height="102" rx="4" fill="#ffffff" stroke="#c5d0da"/>
+  <rect x="40" y="640" width="6" height="102" fill="#9c2b2b"/>
+  <text x="64" y="666" class="band-title">THE RUNNER — tropo-release-run.py, removed in v1.100.0 (2026-09-23). No tool in the box walks the release profile.</text>
+  <text x="1216" y="666" class="band-title red" text-anchor="end">KNOWN BROKEN — 3 of 12 leaves</text>
+  <text x="64" y="688" class="band-body">It walked the tropo-release profile (6bf18510): 12 declared leaves, 7 kind: tool and 5 kind: playbook. The profile ships at status: locked; its loader, lib/release_profile.py, is imported only by tests.</text>
+  <text x="64" y="706" class="band-body">Three leaves (f9365ede, 4262d5fa, 7de2c49f) declare a verification_command in a file removed in the same release. lib/release_bindings.py lists them as RETIRED_EXECUTORS; the locked profile names the same two files.</text>
+  <text x="64" y="724" class="band-body">Per RELEASING.md, tropo-release-folder.py builds a release from the commit its plan names and tropo-publish-release.py publishes it; the publisher then closes the pipeline run (_post_publish_close).</text>
+
+  <!-- ============ run journals (crew) ============ -->
+  <rect x="40" y="758" width="1200" height="102" rx="4" fill="#ffffff" stroke="#c5d0da"/>
+  <rect x="40" y="758" width="6" height="102" fill="#2c4a6e"/>
+  <text x="64" y="784" class="band-title">RUN JOURNALS — crew Studio at commit 7567d1b81. The box ships none: it has no vault/pipeline-runs/ folder.</text>
+  <text x="64" y="806" class="band-body">246 run folders: 131 dev-pipeline (89 hold a dev_closed event), 22 release-pipeline, 39 doc-pipeline, 42 test-pipeline and 12 others.</text>
+  <text x="64" y="824" class="band-body">26 of the 39 doc-pipeline journals and 25 of the 42 test-pipeline journals hold one run_created event and nothing more; 5 doc and 7 test journals carry workflow_complete.</text>
+  <text x="64" y="842" class="band-body">The v1.102.0 run, release-pipeline-f015242f18a5-2026-09-30, declared all 12 leaves and closed complete with 2 verified, 1 skipped and 9 left at declared; tropo-publish-release.py wrote the close event.</text>
+
+  <!-- ============ the two closures ============ -->
+  <rect x="40" y="876" width="590" height="120" rx="4" fill="#eef2f6" stroke="#c5d0da"/>
+  <rect x="40" y="876" width="6" height="120" fill="#2c4a6e"/>
+  <text x="64" y="902" class="band-title">DEV CLOSURE — tropo-close-dev.py (41b7c9e2)</text>
+  <text x="64" y="922" class="small ink">Records rather than gates, per Mike 2026-08-21: a dirty tree is written onto the receipt, and a</text>
+  <text x="64" y="938" class="small ink">wedged ceremony state or a superseded prior run no longer blocks the close. It refuses in two</text>
+  <text x="64" y="954" class="small ink">cases: the spec, its activation, its pipeline-run or that run's folder does not resolve — “because</text>
+  <text x="64" y="970" class="small ink">a receipt needs a journal to live in” — or, since v1.100.0, the Studio's event-cutover marker</text>
+  <text x="64" y="986" class="small ink">pins the spec as evidence.</text>
+
+  <rect x="650" y="876" width="590" height="120" rx="4" fill="#eef2f6" stroke="#c5d0da"/>
+  <rect x="650" y="876" width="6" height="120" fill="#2c4a6e"/>
+  <text x="674" y="902" class="band-title">RELEASE CLOSURE — there is no close node</text>
+  <text x="674" y="922" class="small ink">Neither graph has a close node. The dev side closes with its own tool; the release side has</text>
+  <text x="674" y="938" class="small ink">none: the Publish stage carries exactly one child, publish-official-release (3dd817cb).</text>
+  <text x="674" y="954" class="small ink">Closure is a journaled side effect of the public receipt: after its live check the publisher</text>
+  <text x="674" y="970" class="small ink">writes tropo.release.closed to the run. The run closes because something outward happened.</text>
+
+  <text x="40" y="1026" class="caption">Eight root pipeline definitions carry role: root — seven at status: active, app-pipeline (2918e3b4) draft. Only these two are started by a lock.</text>
+  <text x="1240" y="1050" class="stamp" text-anchor="end">measured 2026-10-04 · v1.102.0</text>
+</svg>

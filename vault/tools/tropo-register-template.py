@@ -469,7 +469,7 @@ owner: {TOOL_NAME}-v{TOOL_VERSION}
 template_binary_path: {_yaml_str(template_binary_relpath)}
 template_binary_hash: {template_binary_hash}
 registration_tool_version: {TOOL_NAME}-v{TOOL_VERSION}
-extraction_scope: argo-private
+extraction_scope: private
 {use_cases_yaml}{extracted_styles_block}
 member_of:
   - "2d083137"
@@ -542,7 +542,7 @@ def append_template_index_row(studio_root, template_uid, slug, title, descriptio
         'template_binary_path': template_binary_relpath,
         'template_binary_hash': template_binary_hash,
         'registration_tool_version': f'{TOOL_NAME}-v{TOOL_VERSION}',
-        'extraction_scope': 'argo-private',
+        'extraction_scope': 'private',
         'member_of': ['2d083137'],
         'use_cases': use_cases or [],
         'created': now_date(),

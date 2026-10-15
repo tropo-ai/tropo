@@ -3,7 +3,7 @@ uid: 0b379424
 type: capsule-definition
 capsule_kind: meta
 title: "os-config — Capsule Definition"
-version: '1.1'
+version: '1.2'
 status: locked
 locked_by: mike-maziarz
 locked_at: '2026-07-13'
@@ -12,8 +12,8 @@ owner: argus
 author: argus-a130
 created: '2026-07-13'
 created_by: argus-a130
-modified: "2026-09-10"
-modified_by: "argus-a177"
+modified: "2026-10-11"
+modified_by: "talos-t116"
 v1_1_s4_lock_break: "Mike authorized Argus to proceed 2026-08-09 after S4 review. Aligns the capsule with the locked S4 single-source cut: Tier-1 canonical os-config 8f6ea459 retires; .tropo/boot-config.md points to canonical playbook 99341618; Tier-2 cf8c3be9 remains the sole live os-config instance. Adds the removal direction to governance and updates pairing validation. No new tier or mint path."
 schema_version: 2
 extraction_scope: ship
@@ -54,9 +54,15 @@ dev-spec, never a minting gesture.
 ## Governance Rules
 
 1. **Pointer integrity**: `.tropo/boot-config.md` resolves to canonical playbook
-   `99341618`; `.tropo-studio/agent-boot.extension.md` resolves to the sole live
-   os-config `cf8c3be9`. Both pointers stay minimal; shrink floors, never delete
-   them.
+   `99341618`. `.tropo-studio/agent-boot.extension.md` takes one of two forms,
+   decided by its own frontmatter. **Pointer form:** it declares
+   `canonical_substrate_uid`, and that uid resolves to a live os-config; in the
+   vendor Studio it is `cf8c3be9`. **Inline form:** it declares no
+   `canonical_substrate_uid`, and its own body is the Studio's Tier 2 extension.
+   This is the form a shipped Studio receives. It is customer state that no
+   update replaces, and it is not an os-config instance, so Rule 3 does not apply
+   to it. Tier 1, and a Tier 2 file in pointer form, stay minimal; shrink floors,
+   never delete them. A Tier 2 file in inline form is never deleted either.
 2. **Amendments are boot-contract surgery**: any content change requires a Mike-locked dev-spec naming the file as committed substrate, and re-derivation of every fingerprinted downstream (digest/fast-path) via the canonical writer — `check_boot_derivation_fresh` must return green in the same gesture.
 3. **No tier by accretion**: a new os-config instance means a new boot-contract
    tier — an architecture decision (ADR-class + Mike lock), never convenience.
@@ -67,8 +73,11 @@ dev-spec, never a minting gesture.
 ## Validation Checks
 
 1. `capsule-yaml-parses` + tier ∈ {1, 2} (generic + enum)
-2. Tier-1 pointer resolves `99341618`; Tier-2 pointer resolves live os-config
-   `cf8c3be9`; every retired os-config names a retained `superseded_by`
+2. Tier-1 pointer resolves `99341618`; a Tier-2 file in pointer form resolves its
+   `canonical_substrate_uid` to a live os-config (`cf8c3be9` in the vendor
+   Studio), and a Tier-2 file in inline form declares none and is not an
+   os-config instance; every retired os-config names a retained `superseded_by`.
+   No validator implements this check today, and this amendment adds none.
 3. `check_boot_derivation_fresh` — not this capsule's own check, but the gate every amendment must leave green (named here so a stranger amending cold knows the full contract, per pin-13 discipline)
 
 ## Inheritance
@@ -79,9 +88,10 @@ Extends `core.capsule` (ee814120). Governed by the capsule-of-capsules (38c63381
 
 | Version | Date | Change | Author |
 |---------|------|--------|--------|
+| 1.2 | 2026-10-11 | Rule 1 and Check 2 admit the inline Tier 2 a shipped Studio receives (no `canonical_substrate_uid`; its body is the extension; customer state; not an os-config instance) beside the pointer form. No new instance, tier or check. Under dev-spec `f01505ef93d0`, Mike-locked. | talos-t116 |
 | 1.1 | 2026-08-09 | S4 alignment: one live Tier-2 os-config; Tier-1 points directly to canonical activation playbook; governed removal + pairing rules. | argus-a147 |
 | 1.0 | 2026-07-13 | Initial authoring per walked GOVERN verdict (5dcbadbd row 8): schema from the two live instances; two-file integrity + amendment-authority + no-third-tier rules; meta-kind with declared omissions per the mold (38c63381). Status draft; awaits Mike lock. | argus-a130 |
 
 ---
 
-*os-config capsule | v1.1 LOCKED | UID 0b379424 | S4 alignment by Argus A147*
+*os-config capsule | v1.2 LOCKED | UID 0b379424 | S4 alignment by Argus A147; inline Tier 2 admitted under dev-spec f01505ef93d0*

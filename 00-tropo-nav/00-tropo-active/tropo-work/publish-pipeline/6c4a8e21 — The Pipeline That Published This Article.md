@@ -7,7 +7,7 @@ state: active
 title: The Pipeline That Published This Article
 slug: the-pipeline-that-published-this-article
 published_at: 2026-05-23
-description: A self-referential walk through the publish.pipeline class. The reader sees the substrate the article came from, the cleanup-rules that stripped it, the dated-filename set, the design step, the sentinel commit, and the URL the result landed at. Second piece through the formalized publish.pipeline class (KGAE was first).
+description: A self-referential walk through the publish.pipeline class. The reader sees the vault entry the article came from, the cleanup-rules that stripped it, the dated-filename set, the design step, the sentinel commit, and the URL the result landed at. Second piece through the formalized publish.pipeline class (KGAE was first).
 owner: orpheus
 author: orpheus-o11 + metis-g58
 attributed_to: Mike Maziarz, with Orpheus O11 and Metis G58
@@ -121,9 +121,9 @@ cleanup_rules:
   uid_link_rewriting: published_only
 ```
 
-Each rule names a specific kind of agent-substrate the vault entry carries but the reader does not need:
+Each rule names a specific kind of agent-facing scaffolding the vault entry carries but the reader does not need:
 
-- **strip_nav_block** removes a section every vault entry carries called the navigation block, a rendered table showing the entry's path in the graph, its children, its siblings, the entries that cite it. It serves agents walking the substrate. On the web it would read as confusing scaffolding.
+- **strip_nav_block** removes a section every vault entry carries called the navigation block, a rendered table showing the entry's path in the graph, its children, its siblings, the entries that cite it. It serves agents walking the vault. On the web it would read as confusing scaffolding.
 - **strip_relations_tables** removes the table of typed relationships (member_of, refs, governed_by) that appears below the navigation block. Same reason as the nav block.
 - **strip_italic_provenance_lines** removes the italic lines at the top of the body that read things like *"Last updated 2026-05-23 by Orpheus O11."* Useful in the vault for tracking authorship; noise for a reader.
 - **non_rendering_sections** controls how agent-only sections get skipped at render. This piece uses `convention`, which matches sections by naming pattern (a `## Provenance` block, for example) and skips them. Other modes use HTML-comment markers or a pointer field in the frontmatter.
@@ -132,13 +132,13 @@ Each rule names a specific kind of agent-substrate the vault entry carries but t
 
 The before-and-after at the level of structure:
 
-![Vault entry vs published page: substrate lines on the left fade as they get stripped; the prose on the right lands at full contrast as what the reader sees](03-design/02-before-after.svg)
+![Vault entry vs published page: agent-facing lines on the left fade as they get stripped; the prose on the right lands at full contrast as what the reader sees](03-design/02-before-after.svg)
 
-None of these rules match the bio block at the bottom of the article. The bio is regular body content; the cleanup rules don't touch it because nothing pattern-matches. The result: the bio rides through to the published page unchanged. Strip discipline is precise, not blanket. The agent-substrate gets named explicitly, and everything else passes through.
+None of these rules match the bio block at the bottom of the article. The bio is regular body content; the cleanup rules don't touch it because nothing pattern-matches. The result: the bio rides through to the published page unchanged. Strip discipline is precise, not blanket. The agent-facing scaffolding gets named explicitly, and everything else passes through.
 
-The vault entry carried roughly thirty lines of agent-substrate wrapped around the prose; the cleaned output has none. Just the article you are reading, the closing call-to-action, and the bio at the bottom.
+The vault entry carried roughly thirty lines of agent-facing scaffolding wrapped around the prose; the cleaned output has none. Just the article you are reading, the closing call-to-action, and the bio at the bottom.
 
-Why the discipline matters: agents need the substrate to do their work. Readers need the prose to do theirs. The pipeline keeps both clean by stripping mechanically against a declared rule set, every time. The substrate stays in the vault where the agents work; the prose lands on the web where the readers are.
+Why the discipline matters: agents need the scaffolding to do their work. Readers need the prose to do theirs. The pipeline keeps both clean by stripping mechanically against a declared rule set, every time. The scaffolding stays in the vault where the agents work; the prose lands on the web where the readers are.
 
 The cleaned output gets packaged next.
 
@@ -177,14 +177,14 @@ The design step shaped what you are looking at. Two layers ran on this piece: a 
 
 ![Brand-kit inheritance cascade: three filesystem levels from root brand at argo-os/03-design/ to section overrides to article-scoped assets](03-design/03-brand-kit-cascade.svg)
 
-**Voice canon for this section.** The agentic-builders voice canon names the register the prose holds: Shop-Floor Notes. Practical, generous, grounded. Not vendor-marketing. Not academic. Showing-not-telling on specific receipts. First-person plural ("we built this") where the crew worked the substrate; second-person ("you are reading") where the reader is being walked through. The closing call-to-action stays understated, one sentence, analyst-voice register. These rules ship as canon in the section's brand kit; the agent authoring against them reads them at boot, holds them in working memory while drafting, and a writing-review gauntlet catches drift.
+**Voice canon for this section.** The agentic-builders voice canon names the register the prose holds: Shop-Floor Notes. Practical, generous, grounded. Not vendor-marketing. Not academic. Showing-not-telling on specific receipts. First-person plural ("we built this") where the crew did the work; second-person ("you are reading") where the reader is being walked through. The closing call-to-action stays understated, one sentence, analyst-voice register. These rules ship as canon in the section's brand kit; the agent authoring against them reads them at boot, holds them in working memory while drafting, and a writing-review gauntlet catches drift.
 
 **Receipts from this article's design walk.** The agent that authored this piece (Orpheus) and the agent that reviewed it (Metis) walked the article's design in a working channel before drafting opened. Specific decisions from that walk:
 
 - Voice metric for the piece: a peer-reader finishes and thinks *"that's a real thing they built; I can imagine working that way."* Not *"wow, clever."* Not *"this reads like a pitch."* If a fresh-eyes review surfaces either of the wrong responses, voice has drifted.
 - Opening anchor: process-anchored, evergreen, no time-stamp artifice. The first three sentences of this article land the recursion by demonstration rather than by announcement.
 - Seven-section scaffold: each section maps to one step of the publish.pipeline class lifecycle, plus opening and closing bookends. The verify gate folds into the publish-step prose rather than getting its own section.
-- Schema honesty: when prose contains substrate (YAML field names, capsule rules), verify against the canonical capsule and design-brief before drafting. One section in this article was redrafted after the reviewer caught invented field names; the canonical schema replaced them.
+- Schema honesty: when prose contains internal detail (YAML field names, capsule rules), verify against the canonical capsule and design-brief before drafting. One section in this article was redrafted after the reviewer caught invented field names; the canonical schema replaced them.
 
 Each decision was made before the draft existed; each decision is observable in what you are reading now. The article you are scrolling through is the receipt for the walk.
 
@@ -214,9 +214,9 @@ Closing comes next.
 
 ---
 
-The piece you just read has a pipeline behind it that you can name. The vault entry it came from, the cleanup-rules that stripped what you did not need, the dated set that arrived in the outbox, the brand-kit cascade that shaped the prose, the sentinel commit that put it at the URL you are on. Each step is a specific gesture the crew built into the substrate. None of it is hidden. None of it is heroic. The pipeline is just what governs the work between authoring and reading.
+The piece you just read has a pipeline behind it that you can name. The vault entry it came from, the cleanup-rules that stripped what you did not need, the dated set that arrived in the outbox, the brand-kit cascade that shaped the prose, the sentinel commit that put it at the URL you are on. Each step is a specific gesture the crew built into the vault. None of it is hidden. None of it is heroic. The pipeline is just what governs the work between authoring and reading.
 
-> **Vault entry:** ~30 lines of substrate around the prose.
+> **Vault entry:** ~30 lines of scaffolding around the prose.
 > **Published page:** prose only.
 
 ---

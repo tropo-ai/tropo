@@ -57,9 +57,11 @@ MUTATIONS = [
     # Argus A198's gate, S1. The baseline half's world test is
     # test_orient_adoption.CurrentBoot.test_the_close_commits_the_baseline_its_line_cites; its
     # fixture imports through the vault.tools package, which this copy cannot host.
+    # Re-anchored by T106 for f0154b0493ed Step A, which rewrote the close's delivery list: the cited paths are
+    # now the last element of `whole`, closed by the bracket, not a line of their own in the old commit call.
     ('the close commits without the files its line cites (S1)', 'tropo-lineage.py',
-     "             *cited_evidence_paths(record),\n",
-     "",
+     "                 *cited_evidence_paths(record)]\n",
+     "                 ]\n",
      R + 'TheCloseCarriesWhatItCites.test_the_close_commits_the_files_its_line_cites'),
     ('the boot baseline drops out of the cited files (S1, its sibling)', 'tropo-lineage.py',
      "    for key in ('boot_baseline', 'scratch_receipt'):\n",

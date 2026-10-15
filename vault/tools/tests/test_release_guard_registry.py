@@ -147,6 +147,7 @@ BOX_GATES = (
     # skeleton step deleted the folder it had been copied into. talos-t66,
     # 2026-09-08, ship-artifact f0155122c0b8.
     "build-score-formula-doctrine",
+    "build-box-post-upgrade-diagnostic",  # dev-spec f0152d36c336 AC8, talos-t110
 )
 TREE_GATES = ("build-covenant-floor", "build-overwrite-guard", "build-no-absolute-paths",
               "build-activation-key")

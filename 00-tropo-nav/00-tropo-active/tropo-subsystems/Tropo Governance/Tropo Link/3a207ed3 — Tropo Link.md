@@ -8,9 +8,9 @@ title: Tropo Link
 description: The eighth subsystem hub. Houses the permanent Tropo agent + the linkage substrate between every Tropo Studio and Tropo HQ — agent identity (charter, soul, activation, boot extension), governance contract (kernel-managed-vs-user-owned), briefing package (release-news substrate), welcome playbook (four-phase first-user experience), harness-portable schedule registry + opt-in adapters, and the federation foundation thesis. The conduit. HQ pushes; Studios pull; nothing flows back.
 owner: tropo
 created: 2026-05-10
-modified: 2026-05-10
+modified: 2026-10-06
 created_by: argus-a55
-modified_by: argus-a55
+modified_by: orpheus-o44
 tags:
   - tropo-link
   - subsystem-hub
@@ -74,7 +74,7 @@ Charter dated 2026-09-05 by metis-g121; list ruled by Mike 2026-09-07 ("yes, 9, 
 
 ## Current account
 
-Architecture Review v5, section 8 (The event system) and section 15 (Federation), measured at commit `51803f445` on 2026-09-08, shipped here at `docs/architecture-review-v5/`.
+Architecture Review v6, section 8 (The event system) and section 15 (Federation), measured on 2026-10-04 against public release v1.102.0, shipped here at `docs/architecture-review/`.
 
 ## History
 

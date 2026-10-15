@@ -113,7 +113,13 @@ class _TwoClones(unittest.TestCase):
         shutil.copy2(TOOLS.parent / "files" / definition, seed.root / "vault" / "files" / definition)
         local = seed.root / "boards" / "local"
         local.mkdir(parents=True)
-        (local / ".gitignore").write_text("*\n!.gitignore\n", encoding="utf-8")
+        # The product's own ignore text (task f01523e2dd0a: the page commits, this machine's state does not), so a
+        # clone's render is the untracked reading surface it would be in a real Studio, and nothing else.
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("_render_roadmap_two_clones", TOOLS / "tropo-render-roadmap.py")
+        renderer = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(renderer)
+        (local / ".gitignore").write_text(renderer.LOCAL_GITIGNORE, encoding="utf-8")
         seed.build_index()
         (seed.root / ".gitignore").write_text(
             "vault/00-index*\nvault/00-archive-index*\nvault/00-project-tree*\n"

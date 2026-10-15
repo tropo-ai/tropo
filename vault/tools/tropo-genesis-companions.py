@@ -24,7 +24,6 @@ member_of:
 schema_version: 2
 extraction_scope: ship
 trigger_description: "Materialize Cal and Darin locally from identity-free shipped templates."
-belt: true
 ---
 """
 

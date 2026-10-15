@@ -11,8 +11,8 @@ member_of:
   - "8dd772a0"
 created: '2026-08-27'
 created_by: metis-g113
-modified: '2026-09-26'
-modified_by: argus-a196   # first-use walk 008 repair (f01586e8cc5b): a "See which tools are used" row names the usage reader's report invocation; before that, walk 007 (Metis scope option 3): all 13 links that were dead inside a shipped Studio now resolve there or name a portable route; before that, metis-g146 added the shared working-list route; other rows not re-verified, as_of unchanged
+modified: '2026-10-07'
+modified_by: argus-a212   # f015219a69e7 AC7/AC11: the "Define a new record type" row (text from Talos T109 builder D's report), landed in one commit with the boot digest's re-fingerprint and the rendered page (Metis G151 evt 479); before that, argus-a196: first-use walk 008 repair (f01586e8cc5b): a "See which tools are used" row names the usage reader's report invocation; before that, walk 007 (Metis scope option 3): all 13 links that were dead inside a shipped Studio now resolve there or name a portable route; before that, metis-g146 added the shared working-list route; other rows not re-verified, as_of unchanged
 # Verification record (v1.102, dev-spec f01531595fbb): replaces as_of / as_of_release. The hand-written
 # rows were last verified against the tree on 2026-09-05 (v1.95 A5 phase 0, d8ad25d0c); that tree's
 # .tropo/version.md read v1.93.0, so the release is 1.93.0, not the 1.95.0 the old label named.
@@ -39,7 +39,7 @@ tags:
 
 *The router. One page that tells you where everything is and when to reach for it. It points and
 never restates — the law lives where the links go, and restating is how maps rot. Sibling canon:
-[the Architecture Review](architecture-review-v5/tropo-l1-architecture-review.md) (WHAT the system
+[the Architecture Review](architecture-review/tropo-l1-architecture-review.md) (WHAT the system
 is and why — read-at-need for architecture work) and, for crew shorthand, the Studio Dictionary
 (`b955b2b8`, in design). This Map and the Review are the Studio's **two canonical documents**
 (Mike-ruled 2026-08-26), refreshed every release or two by the Metis line at Mike's commission.*
@@ -61,7 +61,7 @@ is machine-guaranteed and the human verifies results at defined gates. Full stat
 
 | You are about to… | Reach for |
 |---|---|
-| Boot | The mechanism, not this Map: the fast-path and digest (`.tropo/boot-fast-path.md`, `.tropo/boot-digest.md`), which each Studio generates for itself and a shipped Studio does not carry. Without them, and for a first generation, the [canonical playbook](../vault/playbooks/99341618.md) |
+| Boot | The mechanism, not this Map: the fast-path and digest (`.tropo/boot-fast-path.md`, `.tropo/boot-digest.md`), which each Studio generates for itself and a shipped Studio does not carry, and your boot view (`tropo-orient.py --boot --as <you> --generation <gen> --view`) with the [toolbelt](../.tropo/toolbelt.md) inside it; this Map is read at need. Without them, and for a first generation, the [canonical playbook](../vault/playbooks/99341618.md) |
 | Scope, design, or rule on a governed domain | `python3 vault/tools/tropo-orient.py --task <uid> --as <you>` — read the whole neighbourhood; an honest empty answer is a feed-gap finding to file, never a reason to skip |
 | Send substantive work to Mike | Dispatch an adversarial reviewer first ([commission-quickref](../agents/sa/commission-quickref.md)); never co-sign a subagent report you did not verify first-hand |
 | Verify another agent's claim | Run its locked command **verbatim**, as a non-author; receipts, not reading |
@@ -70,6 +70,7 @@ is machine-guaranteed and the human verifies results at defined gates. Full stat
 | See which tools are used | `python3 vault/tools/tropo-drain-tool-telemetry.py report` reads the tool-call log (`.tropo-studio/tool-log/`): which tools were called in the last 7 days, how each call ended, by whom and on which machines, and what it could not attribute. Add `--json`, or `--since`/`--until` for a window |
 | Find anything | `python3 vault/tools/tropo-vault-search.py "<query>"` (add `--include-archive` for history) · SQLite edges+FTS at `vault/00-index.sqlite` · project tree `vault/00-project-tree.jsonl` |
 | Create a governed file | `python3 vault/tools/tropo-mint-id.py` for the uid · the folder's CAPSULE for the rules · `tropo-rebuild-index.py --only <uid>` to register |
+| Define a new record type | `python3 vault/tools/tropo-mint-id.py --type capsule-definition --title <type-name> --author <you>` stamps a draft capsule under your Studio's own prefix, never `tropo-` (an upgrade overwrites that): fill its three legs, plant-test with `--output-dir agents/<you>/.tropo-capsule/workspace/<dir>`, and your Studio's principal locks it; until the lock the draft mints nothing real. The contract: the [capsule of capsules](../vault/capsules/tropo-capsule-definition.capsule.md) |
 | Place, move or size work on a release | The Studio's roadmap record (one living map per Studio: `python3 vault/tools/tropo-roadmap.py show` prints it, or says none exists yet; in the source Studio it is `f0150d09d5a7`): a row moves with one edit and the record's label follows; `python3 vault/tools/tropo-roadmap.py {add\|move\|set\|remove\|horizon\|show\|board}` does the moving, and the [generated release board](../boards/roadmap.html) is its picture — rendered from the roadmap after every write, so a hand edit to the record leaves it stale until `tropo-roadmap.py board` runs. In the source Studio, Metis's authored v1.97 narrative (`boards/metis/v197-release-board.md`) sits beside it, and the generated board does not replace it. The five stages of the work model: [How Tropo Work Works](../vault/files/2d4f8c91.md) |
 | Bring knowledge into a Studio | Three doors, never a fourth: mount a published knowledgebase pinned and read-only (`python3 vault/tools/tropo-mount.py`), ingest an ungoverned corpus as drafts through the [import walker](../vault/playbooks/4a2f6dbd.md) under an intake policy, or reach an external store at query time without writing. The brain's design: the A2 brief (`f015ad935473`, in the source Studio) |
 | Delete anything governed | `python3 vault/tools/tropo-recycle.py <uid> --reason "…"` — never `rm` |
@@ -84,7 +85,7 @@ is machine-guaranteed and the human verifies results at defined gates. Full stat
 | Add a gate, check, or process | Answer first: what is the irreversible harm, in one sentence, and what does Mike lose without it? Warn-safe is the default (`deb77758`); the default is cut |
 | Ship | [RELEASING.md](../RELEASING.md), the release procedure at the Studio root. In the source Studio that builds releases it is authored at `vault/templates/root-docs/RELEASING.md`, and the build places it at the root; its process canon, *How We Build Software* (`docs/how-we-build-software.html`: two locks and a fire), stays in that source Studio |
 | Change any output format | Ask "who else reads this?" and visit every reader — the studio's costliest defect family is one fact, two readers, one updated |
-| Get lost | This Map §5, then the [Architecture Review](architecture-review-v5/tropo-l1-architecture-review.md) |
+| Get lost | This Map §5, then the [Architecture Review](architecture-review/tropo-l1-architecture-review.md) |
 
 ## 3 · The rules that bind
 
@@ -139,14 +140,14 @@ Studio inbox that genesis mints (`2d5f9b04` in the source Studio) · pipelines a
 **At boot:** the fast-path and digest are the mechanism; this Map is a full read (Mike-ruled
 2026-08-30 — was a §2-only skim; see boot-fast-path Step 3a).
 **At need:** everything §2–§6 points to, one hop away.
-**For depth:** [the Architecture Review](architecture-review-v5/tropo-l1-architecture-review.md)
+**For depth:** [the Architecture Review](architecture-review/tropo-l1-architecture-review.md)
 — what the system is, why it is shaped this way, and its honest failure record, re-verified
 against the live substrate on its own dated schedule.
 
 ---
 
 *The Studio Map | uid `3e581123` | one of the two canonical documents (with the
-[Architecture Review](architecture-review-v5/tropo-l1-architecture-review.md), Mike-ruled
+[Architecture Review](architecture-review/tropo-l1-architecture-review.md), Mike-ruled
 2026-08-26) | refreshed every release or two, Metis-line, Mike-commissioned | it points, it never
 restates | fingerprint-gated into the boot digest so drift fails loud | replaces the retired
 kernel index and the hand-maintained sa.* indexes (2026-08-27 consolidation).*

@@ -11,6 +11,7 @@ Exit 0 = PASS (one home), Exit 1 = FAIL (two-home violations found).
 """
 import re
 import sys
+import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -84,5 +85,10 @@ def main() -> int:
     return 0
 
 
+class TestOneHomeCheck(unittest.TestCase):
+    def test_current_source_has_no_two_home_duplicates(self):
+        self.assertEqual(main(), 0)
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    unittest.main()

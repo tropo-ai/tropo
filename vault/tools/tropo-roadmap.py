@@ -15,6 +15,8 @@ implementation_kind: python-script
 cli_command: "python3 vault/tools/tropo-roadmap.py {add|move|set|remove|horizon|show|board} [--as ACTOR] [--no-render]"
 script_path: vault/tools/tropo-roadmap.py
 belt: true
+belt_moment: close and release
+belt_hint: "Shipping procedure: RELEASING.md at the Studio root."
 input:
   type: object
   required:
@@ -83,6 +85,7 @@ writes_scope:
 - vault/files/<roadmap>.md
 - vault/files/<placed record>.md (target_release and explicit home/dependencies, editable records)
 - boards/roadmap.html
+- boards/releases/ (the release plans' pages a gesture affects, through lib/release_board_refresh)
 governed_by: 8dd772a0
 schema_version: 2
 refs:
@@ -574,6 +577,33 @@ def render_board(studio_root: Path, *, quiet: bool) -> None:
               f"Re-run: python3 vault/tools/tropo-roadmap.py board")
 
 
+def release_pages_after(studio_root: Path, *, touched, former_releases) -> None:
+    """The release plans' pages after a committed gesture (dev-spec f015075f4be2, B1).
+
+    In its OWN try, never inside render_board's: a failed or absent whole-roadmap render
+    never skips it. `former_releases` are the rows' releases captured BEFORE the commit
+    (a move or a removal loses the release it left) with the new one; `touched` names the
+    placed record and the roadmap itself. Advisory: it never raises into the gesture and
+    prints nothing on stdout (the adapter's one line goes to stderr)."""
+    try:
+        from lib import release_board_refresh
+        release_board_refresh.refresh_after_write(studio_root, [uid for uid in touched if uid],
+                                                   gesture="roadmap",
+                                                   former_releases=[r for r in former_releases if r])
+    except Exception as exc:  # noqa: BLE001 - a release page is never the gate
+        print(f"  ⚠ release pages not refreshed ({type(exc).__name__}); the placement IS committed. "
+              f"Repair: python3 vault/tools/tropo-render-roadmap.py --refresh-releases", file=sys.stderr)
+
+
+def after_commit(studio_root: Path, *, quiet: bool, touched, carried) -> None:
+    """After a committed gesture: the whole-roadmap board, then the release pages, each on
+    its own; `--no-render` (quiet) skips both, as it skipped the board before."""
+    render_board(studio_root, quiet=quiet)
+    if quiet:
+        return
+    release_pages_after(studio_root, touched=touched, former_releases=carried)
+
+
 def _require_roadmap(selection: R.Selection) -> R.Roadmap:
     for warning in selection.warnings:
         print(f"  ⚠ {warning}")
@@ -698,7 +728,9 @@ def cmd_horizon(studio_root: Path, args) -> int:
         roadmap.path.read_text(encoding="utf-8"), releases, roadmap.rows)
     commit_gesture(studio_root, uids=[roadmap.uid],
                    source_replacements={roadmap.path: new_text.encode("utf-8")})
-    render_board(studio_root, quiet=args.no_render)
+    # No release is carried: a page binds the roadmap by its own version's rows
+    # (work_view's roadmap slice), never by the horizon, and a horizon change moves no row.
+    after_commit(studio_root, quiet=args.no_render, touched=[roadmap.uid], carried=[])
     return 0
 
 
@@ -853,6 +885,8 @@ def _place(studio_root: Path, args, actor_uid: str) -> int:
     if context_requested and all(path.is_file() and path.read_bytes() == raw for path, raw in staged.items()):
         print("Explicit work context already present; no source or index write needed.")
         return 0
+    # f015075f4be2 B1: the row's release BEFORE the commit (a move loses it) and the new one.
+    placed_before = [r.release for r in roadmap.rows if r.record == record] + [release_raw]
     commit_gesture(studio_root, uids=uids, source_replacements=staged,
                    require_absent=require_absent, verify_sources=verify_sources)
 
@@ -866,7 +900,7 @@ def _place(studio_root: Path, args, actor_uid: str) -> int:
         print(f"Placed {record} on {normalized}.")
     else:
         print(f"Updated {record} in place on {normalized}.")
-    render_board(studio_root, quiet=args.no_render)
+    after_commit(studio_root, quiet=args.no_render, touched=[record, roadmap.uid], carried=placed_before)
     return 0
 
 
@@ -905,6 +939,8 @@ def cmd_remove(studio_root: Path, args) -> int:
     releases = prune_empty_auto_release(list(roadmap.releases), rows)
     staged[roadmap.path] = splice_roadmap(
         roadmap.path.read_text(encoding="utf-8"), releases, rows).encode("utf-8")
+    # f015075f4be2 B1: the release the row leaves, captured BEFORE the commit removes it.
+    removed_from = [old_row.release] if old_row is not None else []
     commit_gesture(studio_root, uids=uids, source_replacements=staged)
 
     print(f"Removed {record}: row {'yes' if row_removed else 'no'}, "
@@ -915,7 +951,7 @@ def cmd_remove(studio_root: Path, args) -> int:
         if old_row.size:
             undo += f" --size {old_row.size}"
         print(undo)
-    render_board(studio_root, quiet=args.no_render)
+    after_commit(studio_root, quiet=args.no_render, touched=[record, roadmap.uid], carried=removed_from)
     return 0
 
 

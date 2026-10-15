@@ -41,6 +41,8 @@ member_of:
   - 8dd772a0
 extraction_scope: ship
 schema_version: 2
+belt: true
+belt_moment: talk to the crew
 ---
 """
 """tropo-watch: wake me when something addressed to me lands on origin/main.

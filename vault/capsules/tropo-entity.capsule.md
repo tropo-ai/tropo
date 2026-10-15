@@ -3,13 +3,13 @@ uid: 1e9c3f7a
 name: entity
 type: capsule-definition
 extends: core
-version: 1.1
-supersedes_version: '1.0'
+version: 1.3
+supersedes_version: '1.2'
 tier: os
 author: argus
 created: 2026-04-23
-modified: "2026-09-10"
-modified_by: "argus-a177"
+modified: "2026-10-06"
+modified_by: "argus-a209"
 status: locked
 locked_by: argus-a32
 locked_at: 2026-04-24
@@ -19,6 +19,8 @@ aligned_with: f2e8a7b1
 subsystem_hub:
   - 8dd772a0
 s5_uid_rule_sweep_2026_09_05: "Bounded S5 UID guidance amendment under locked spec f0152efa4cd6, implementing Mike's 2026-09-05 ruling to use the uid as minted / per core check 1. By argus-a177, 2026-09-10. Capsule versions, locks, enums, lifecycle declarations, histories and templates preserved. Prior modification attribution: {'modified': '2026-04-27', 'modified_by': 'argus-a37'}."
+v1_2_amendment_note: "v1.1 -> v1.2 under Mike-locked dev-spec f015e652f0dc (ERM B1; capsule-of-capsules Rule 2), pointer only: where this capsule promised a person subtype capsule, it now names tropo-person.capsule.md (uid 91c88f58ba2d), adopted at 1.0 as its own type extending entity, as agent is. No rule, field, enum, state machine or check changed. Prior modification attribution: {'modified': '2026-09-10', 'modified_by': 'argus-a177'}."
+v1_3_amendment_note: "v1.2 -> v1.3 under Mike-locked dev-spec f01569bcd334 (ERM B2; capsule-of-capsules Rule 2), pointer only: where this capsule promised a company subtype capsule, it now names tropo-company.capsule.md (uid 91c82d1e4d8c), adopted at 1.0 as its own type extending entity; Relationship to Other Capsules names it and tropo-interaction.capsule.md (uid 91c8b768f179), the event record whose participants point at person and company records and which extends core, not entity. No rule, field, enum, state machine or check changed. Prior modification attribution: {'modified': '2026-10-04', 'modified_by': 'talos-t105'}."
 ---
 
 # entity — Capsule Definition v1.0
@@ -33,7 +35,7 @@ s5_uid_rule_sweep_2026_09_05: "Bounded S5 UID guidance amendment under locked sp
 
 *An entity is an actor in the vault. Persons, agents, teams, departments, companies, vaults, marketplaces — all share this uniform primitive. Entities request work, accept work, own work, sign actions, and compose into larger entities via membership. Entity is the "actor" half of Tropo Work v2's actor ↔ content split; WorkItem is the "content" half.*
 
-*Formalizes [Tropo Work v2 Architecture Specification (f2e8a7b1)](../../vault/files/f2e8a7b1.md) §2.5 (Entity topology) + §3.1 (required frontmatter). Subtype capsules (agent, team, vault, person, department, company, marketplace) extend this base.*
+*Formalizes [Tropo Work v2 Architecture Specification (f2e8a7b1)](../../vault/files/f2e8a7b1.md) §2.5 (Entity topology) + §3.1 (required frontmatter). Subtype capsules (agent, team, vault, [person](tropo-person.capsule.md), department, [company](tropo-company.capsule.md), marketplace) extend this base.*
 
 ---
 
@@ -178,6 +180,9 @@ Subtype capsules MUST NOT:
 - **[agent.capsule (forthcoming D1.1)](tropo-agent.capsule.md)** — subtype extension; replaces ad-hoc `agents/<name>/` patterns.
 - **[team.capsule (forthcoming D1.1)](tropo-team.capsule.md)** — subtype extension; replaces v0.3 `team` primitive.
 - **[vault.capsule (forthcoming D1.1)](tropo-vault.capsule.md)** — subtype extension; exactly one instance per vault.
+- **[person.capsule (91c88f58ba2d)](tropo-person.capsule.md)** — subtype extension: its own type, atomic and self-signing (Rule 2); adopted at 1.0 under f015e652f0dc (v1.2).
+- **[company.capsule (91c82d1e4d8c)](tropo-company.capsule.md)** — subtype extension: its own type, composite, naming a principal that is not itself (Rule 2); adopted at 1.0 under f01569bcd334 (v1.3).
+- **[interaction.capsule (91c8b768f179)](tropo-interaction.capsule.md)** — not a subtype: the event record (it extends `core`) whose participants point at person and company records; adopted at 1.0 under f01569bcd334 (v1.3).
 - **[task.capsule v3.0 (forthcoming D1.2)](tropo-task.capsule.md)** — WorkItem's `requested_by:`, `requested_of:`, `owner:` all reference entity UIDs.
 - **[pipeline-run.capsule (forthcoming D1.1)](tropo-pipeline-run.capsule.md)** — `owner:` and `principal:` on runs reference entity UIDs.
 - **[project.capsule v2.3 (forthcoming D1.2)](tropo-project.capsule.md)** — `owner:` on projects references entity UIDs; vault-entity-owned projects enforce D7 (every work-item has a vault-entity-project home).
@@ -262,6 +267,8 @@ Migration script handles steps 1-6 mechanically where fields exist; manual groun
 
 | Version | Date | Change | Author |
 |---|---|---|---|
+| 1.3 | 2026-10-06 | Pointer only, under Mike-locked dev-spec f01569bcd334 (ERM B2): the company subtype capsule is named, [tropo-company.capsule.md](tropo-company.capsule.md) (91c82d1e4d8c), in the subtype sentence, and Relationship to Other Capsules names it and [tropo-interaction.capsule.md](tropo-interaction.capsule.md) (91c8b768f179). See v1_3_amendment_note. | argus-a209 |
+| 1.2 | 2026-10-04 | Pointer only, under Mike-locked dev-spec f015e652f0dc (ERM B1): the person subtype capsule is named, [tropo-person.capsule.md](tropo-person.capsule.md) (91c88f58ba2d), in the subtype sentence and Relationship to Other Capsules. See v1_2_amendment_note. | talos-t105 |
 | 1.0 | 2026-04-23 | Initial DRAFT. Authored per [Tropo Work v2 Architecture Specification (f2e8a7b1)](../../vault/files/f2e8a7b1.md) §2.5 + §3.1. Base primitive for agent/team/vault/person/department/company/marketplace subtypes. Pending three-instrument verification before lock. | argus-a32 |
 
 ---

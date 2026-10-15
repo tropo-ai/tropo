@@ -1384,6 +1384,28 @@ def _load_sqlite_ratchet_evidence(vault_root: Path) -> Optional[dict]:
     )
 
 
+def next_sealed_generation(vault_root: Path) -> int:
+    """The generation the next sealed commit of this Studio's index will stamp.
+
+    One past the highest of the evidence copies the writer reads as prior (the
+    duplicated file's and the live SQLite image's), a copy it cannot read
+    counting as absent: the same rule as ``_ratchet_evidence_bytes`` over the
+    same two loaders in ``write_jsonl_pair_atomic``. A writer that has just
+    recomputed every board column of its image (a full build) records this as
+    the generation the columns are certified for (A213 2814, R3); a commit that
+    stamps anything else leaves the image uncertified, which is the safe side.
+    """
+    priors = []
+    for loader in (_load_ratchet_evidence, _load_sqlite_ratchet_evidence):
+        try:
+            evidence = loader(vault_root)
+        except IndexSurfaceRefusal:
+            evidence = None
+        if isinstance(evidence, dict):
+            priors.append(evidence)
+    return max((evidence.get("generation", 0) for evidence in priors), default=0) + 1
+
+
 def _verify_surface_metadata(path: Path, raw: bytes) -> None:
     """Verify pair metadata when present; require it for an empty surface."""
     is_index_surface = path.name in {CURRENT_INDEX_NAME, ARCHIVE_INDEX_NAME}

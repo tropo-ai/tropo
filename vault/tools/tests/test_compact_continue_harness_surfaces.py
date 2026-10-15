@@ -190,6 +190,18 @@ class CustomerTriggerScopeTests(unittest.TestCase):
         (root / '.tropo/update-source.json').write_text('{}')
         return root
 
+    def source_tree(self):
+        """The source Studio's shape (f01505ef93d0 C2): no .tropo/update-source.json, every
+        declaration at its own path, the three optional surfaces absent."""
+        root = self.box()
+        (root / '.tropo/update-source.json').unlink()
+        import shutil
+        for rel in self.RELOCATIONS:
+            destination = root / rel
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(ROOT / rel, destination)
+        return root
+
     def check(self, root, customer=True):
         return VALIDATOR.check_compact_continue_trigger_copy(root, customer_mode=customer)
 
@@ -199,16 +211,34 @@ class CustomerTriggerScopeTests(unittest.TestCase):
         self.assertEqual(defects, 0, findings)
         self.assertGreater(checked, 0)
         self.assertEqual(len(findings), 3)
-        self.assertTrue(all(line.startswith('[INFO]') and 'no trigger delivery or harness encounter claimed' in line
-                            for line in findings))
+        # f01505ef93d0 C2's exact line per surface (ruling f015259786f4 item 1): each names its own
+        # reason and keeps its "no ... delivery claimed" disclaimer.
+        derivation = ('absent by design: the build excludes per-Studio boot derivations '
+                      '(PER_STUDIO_BOOT_DERIVATIONS); no trigger delivery claimed')
+        self.assertEqual(sorted(findings), sorted([
+            f'[INFO] .tropo/boot-digest.md — {derivation}',
+            f'[INFO] .tropo/boot-fast-path.md — {derivation}',
+            '[INFO] .codex/hooks.json — installed Studio config, not shipped; Codex reads the '
+            'trigger from AGENTS.md; no hook delivery claimed',
+        ]))
         declared = {rel for rel, value in CC.TRIGGER_SURFACES.items() if isinstance(value, dict)}
         self.assertEqual(declared, self.OPTIONAL)
 
     def test_same_missing_local_surfaces_still_fail_source_mode(self):
-        findings, _, defects = self.check(self.box(), customer=False)
+        # f01505ef93d0 C2: moved to a tree that is not a recipient package; the assertion stands.
+        findings, _, defects = self.check(self.source_tree(), customer=False)
         self.assertEqual(defects, 3, findings)
         for rel in self.OPTIONAL:
             self.assertTrue(any(line.startswith('[FAIL]') and rel in line for line in findings))
+
+    def test_plain_run_on_a_recipient_box_skips_the_three_out_loud(self):
+        # f01505ef93d0 C2: no flag; .tropo/update-source.json alone makes the tree a recipient.
+        findings, _, defects = self.check(self.box(), customer=False)
+        self.assertEqual(defects, 0, findings)
+        self.assertEqual([line for line in findings if line.startswith('[FAIL]')], [])
+        self.assertEqual(len(findings), 3, findings)
+        for rel in self.OPTIONAL:
+            self.assertTrue(any(line.startswith(f'[INFO] {rel} ') for line in findings), findings)
 
     def test_every_required_shipped_endpoint_removal_and_drift_still_fail(self):
         root = self.box()
@@ -371,15 +401,94 @@ class RetirementBoundaryTests(unittest.TestCase):
 class GenerationTargetGuidanceTests(unittest.TestCase):
     """The boot instruction supplies a real target; hook text never guesses it."""
 
+    def binding_follows_run_creation(self, text, opened, generation, run):
+        """One fact in both boot paths: the run is opened first, THEN the session is bound, and the binding carries the generation the
+        birth returned and the run folder the open created."""
+        self.assertIn(opened, text, f"the boot path no longer shows where the run is opened ({opened!r})")
+        self.assertIn("--bind-session", text, "the boot path no longer carries the binding instruction")
+        self.assertGreater(text.index("--bind-session"), text.index(opened), "the binding comes before the run is opened")
+        # The arguments are read off the binding command ITSELF, never off the surrounding text: the open command carries
+        # `--generation <gen>` too, so a text-wide assertIn survived deleting it from the bind command alone (Metis 681).
+        command = self.bind_command(text)
+        self.assertIn(generation, command, f"the bind command does not carry {generation!r}: {command!r}")
+        self.assertIn(run, command, f"the bind command does not carry {run!r}: {command!r}")
+
+    @staticmethod
+    def bind_command_span(text):
+        """(start, end) of the code span that holds the binding command: the backticks around `--bind-session`."""
+        at = text.index("--bind-session")
+        start, end = text.rfind("`", 0, at) + 1, text.find("`", at)
+        if start <= 0 or end < 0:
+            raise AssertionError("the binding instruction is not a code span: " + text[max(0, at - 80):at + 120])
+        return start, end
+
+    def bind_command(self, text):
+        start, end = self.bind_command_span(text)
+        command = text[start:end]
+        self.assertTrue(command.startswith("python3 vault/tools/tropo-compact-continue.py --bind-session"),
+                        f"the span around --bind-session is not the binding command: {command!r}")
+        return command
+
+    def without_in_bind_command(self, text, needle):
+        """`text` with `needle` removed from the binding command ONLY (every other occurrence stays)."""
+        start, end = self.bind_command_span(text)
+        self.assertIn(needle, text[start:end], f"premise: the bind command carries {needle!r}")
+        return text[:start] + text[start:end].replace(needle, "", 1) + text[end:]
+
+    def fast_group_0(self):
+        fast = (ROOT / ".tropo/boot-fast-path.md").read_text()
+        return fast.split("## Group 0", 1)[1].split("## Group 1", 1)[0]
+
     def test_binding_instruction_follows_run_creation_in_both_boot_paths(self):
         canonical = (ROOT / "vault/playbooks/99341618.md").read_text()
         canonical = canonical.split("**Sub-step 0.0b", 1)[1].split("#### Step 0.1", 1)[0]
-        fast = (ROOT / ".tropo/boot-fast-path.md").read_text()
-        fast = fast.split("## Group 0", 1)[1].split("## Group 1", 1)[0]
-        for text in (canonical, fast):
-            self.assertGreater(text.index("--bind-session"), text.index("activation_entry_opened"))
-            self.assertIn("--generation <returned-generation>", text)
-            self.assertIn("--activation-run <this-run-directory>", text)
+        # The canonical playbook spells the run-creation record and the placeholders in full. The established-agent fast path, cut to its
+        # steps by Agent Lifecycle v4 slice 1 (f01592f200c8), says it in one step: `tropo-boot-run.py open`, then `--bind-session`, with
+        # the generation and the run folder. Each path is held to its own wording; the order and the two arguments are the shared fact.
+        self.binding_follows_run_creation(canonical, "activation_entry_opened", "--generation <returned-generation>",
+                                          "--activation-run <this-run-directory>")
+        self.binding_follows_run_creation(self.fast_group_0(), "tropo-boot-run.py open", "--generation <gen>",
+                                          "--activation-run <run-folder>")
+
+    def test_the_order_check_goes_red_when_the_binding_comes_first(self):
+        fast = self.fast_group_0()
+        self.assertLess(fast.index("tropo-boot-run.py open"), fast.index("--bind-session"),
+                        "premise: the fast path opens the run before it binds")
+        swapped = (fast.replace("tropo-boot-run.py open", "@@OPEN@@").replace("--bind-session", "tropo-boot-run.py open")
+                   .replace("@@OPEN@@", "--bind-session"))
+        self.assertNotEqual(swapped, fast, "premise: the swap changed the text")
+        with self.assertRaises(AssertionError):
+            self.binding_follows_run_creation(swapped, "tropo-boot-run.py open", "--generation <gen>", "--activation-run <run-folder>")
+        dropped = fast.replace("--activation-run <run-folder>", "")
+        with self.assertRaises(AssertionError):
+            self.binding_follows_run_creation(dropped, "tropo-boot-run.py open", "--generation <gen>", "--activation-run <run-folder>")
+
+    def test_deleting_the_generation_from_the_bind_command_alone_is_caught(self):
+        """Metis 681's mutation (g151/cutover-bind-command-readback.json): the open command carries the same `--generation <gen>`, so a
+        check that reads the text survives deleting it from the bind command. This one reads the command."""
+        fast = self.fast_group_0()
+        self.binding_follows_run_creation(fast, "tropo-boot-run.py open", "--generation <gen>", "--activation-run <run-folder>")
+        mutant = self.without_in_bind_command(fast, " --generation <gen>")
+        self.assertIn("--generation <gen>", mutant, "premise: the open command still carries the generation, which is the trap")
+        self.assertNotIn("--generation <gen>", self.bind_command(mutant))
+        with self.assertRaises(AssertionError) as caught:
+            self.binding_follows_run_creation(mutant, "tropo-boot-run.py open", "--generation <gen>", "--activation-run <run-folder>")
+        self.assertIn("the bind command does not carry '--generation <gen>'", str(caught.exception))
+
+    def test_deleting_the_run_folder_from_the_bind_command_alone_is_caught(self):
+        fast = self.fast_group_0()
+        mutant = self.without_in_bind_command(fast, " --activation-run <run-folder>")
+        with self.assertRaises(AssertionError) as caught:
+            self.binding_follows_run_creation(mutant, "tropo-boot-run.py open", "--generation <gen>", "--activation-run <run-folder>")
+        self.assertIn("the bind command does not carry '--activation-run <run-folder>'", str(caught.exception))
+
+    def test_the_canonical_playbook_binding_command_is_read_the_same_way(self):
+        canonical = (ROOT / "vault/playbooks/99341618.md").read_text()
+        canonical = canonical.split("**Sub-step 0.0b", 1)[1].split("#### Step 0.1", 1)[0]
+        mutant = self.without_in_bind_command(canonical, " --generation <returned-generation>")
+        with self.assertRaises(AssertionError):
+            self.binding_follows_run_creation(mutant, "activation_entry_opened", "--generation <returned-generation>",
+                                              "--activation-run <this-run-directory>")
 
     def test_actual_injected_messages_keep_trigger_and_explain_missing_binding(self):
         for rel in (".claude/settings.json", ".codex/hooks.json"):

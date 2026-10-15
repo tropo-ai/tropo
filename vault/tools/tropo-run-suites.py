@@ -77,12 +77,12 @@ DEFAULT_TIMEOUT = 600  # raised from 300 2026-08-21: fresh_box (315s) and
 # Suites that cannot pass on an ordinary developer machine, each with the reason
 # stated. Named here rather than silently tolerated, so the list is auditable and
 # a suite cannot quietly join it. If a reason stops being true, delete the line.
-ENVIRONMENTAL_SKIPS = {
-    "test_authority_chain.py":
-        "needs a Cursor Cloud machine for the harness-plant fixtures and a live "
-        "ssh-agent; documented baseline is 1 failure / 6 errors on a Mac. "
-        "Retiring with ADR-066 — delete this entry when the chain goes.",
-}
+#
+# EMPTY since dev-spec f0153453e447: its one entry, test_authority_chain.py, ran green (113 tests) in two
+# full runs on 2026-09-29, so its reason was false. The mechanism stays (an entry is skipped unless
+# --include-environmental), and a suite that fails only where it runs belongs in the accepted-failures
+# list (kind: setup), which names its reason, owner and task.
+ENVIRONMENTAL_SKIPS = {}
 
 #: Suites that CAN pass here but cost minutes, each with its budget and the
 #: MEASURED reason. Deliberately NOT folded into ENVIRONMENTAL_SKIPS: that list

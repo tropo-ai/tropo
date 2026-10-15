@@ -15,6 +15,7 @@ implementation_kind: python-script
 cli_command: "python3 vault/tools/tropo-check-identifiers.py [--commits N | --file PATH ... | --text STR] [--json] [--studio PATH]"
 script_path: vault/tools/tropo-check-identifiers.py
 belt: true
+belt_moment: verify and land
 belt_invocation: "python3 vault/tools/tropo-check-identifiers.py"
 belt_example: "python3 vault/tools/tropo-check-identifiers.py --commits 20"
 input:

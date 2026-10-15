@@ -882,7 +882,7 @@ last_source_hash_seen: {source_hash}
 hash_function: {hash_function}
 extraction_tool_version: {TOOL_NAME}-v{TOOL_VERSION}
 owner: {owner}
-extraction_scope: argo-private
+extraction_scope: private
 {desc_field}{member_block}
 relationships: []
 created: {IW.now_date()}
@@ -951,7 +951,7 @@ def append_index_row(studio_root, uid, title, owner, working_copy_path,
         'modified': IW.now_date(),
         'created_by': f'{TOOL_NAME}-v{TOOL_VERSION}',
         'modified_by': f'{TOOL_NAME}-v{TOOL_VERSION}',
-        'extraction_scope': 'argo-private',
+        'extraction_scope': 'private',
         'schema_version': 2,
         'member_of': [member_of_uid] if member_of_uid else [],
         'source_filename': source_filename,

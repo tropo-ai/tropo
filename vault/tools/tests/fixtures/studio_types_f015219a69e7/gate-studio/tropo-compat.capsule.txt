@@ -1,0 +1,16 @@
+---
+uid: 'a0a0a004'
+name: compat
+type: capsule-definition
+extends: core
+version: '1.0'
+status: active
+template_enforced_from: '2026-01-01'
+mint_mode: human
+mint_template: vault/capsules/templates/compat.template.md
+mint_template_version: '1.0'
+mint_template_sha256: 1d13365ef6f7bd4a7ef725d992e0172e7d36facecd91133faf8c76d81ae06368
+mint_output_home: vault/files
+---
+
+# compat capsule (an active tropo- capsule: Tropo's compatibility status, it keeps minting)

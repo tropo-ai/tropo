@@ -1,0 +1,2417 @@
+{
+  "schema": "slice-1b-obligation-map/4",
+  "inventory_sha256": "40b4f4ce85d08b43920f1efed0223833cc5b311125f77625b69cdb4a6e48bf37",
+  "candidate_lines": "agents/argus/.tropo-capsule/workspace/a216/cutover-port-plan/v7/candidate-lines.v7.json",
+  "candidate_digest_sha256": "51899218b364a6ffd212eb92b822be2f78c406b41e1cdaf2f291bdee6604550f",
+  "candidate_pins_sha256": "2fd42c5a23476067ea51154b6f753202b2fdc4ce1c1576211689a748c3e83430",
+  "mappings": [
+    {
+      "item_id": "P01-01",
+      "maps_to": [
+        "P01.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Hold private records back, warn loudly naming them, include only on explicit confirm | Never send them silently; refuse only the structurally impossible, and say so",
+      "note": "Publish, release build, export named in trigger. | v5.1: delivery evidence refreshed to P01.1's actual wording; the obligation is preserved (Metis, evt 63)."
+    },
+    {
+      "item_id": "P01-02",
+      "maps_to": [
+        "P01.1",
+        "P01.2"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Never send them silently; refuse only the structurally impossible, and say so | Change tools and directives to hold, warn and offer inclusion | Preserve stricter Studio practice (e.g. Mike's vetting); the warning is the vetting moment",
+      "note": "P01.1 and P01.2 deliver the end-state, structural-impossibility exception, migration duty and preservation of stricter Studio vetting. No clause remains missing. Metis65 accepted retained after checking actual branch delivery; earlier partial dispositions remain in prior map versions."
+    },
+    {
+      "item_id": "P02-01",
+      "maps_to": [
+        "P02.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Keep every identifier with its issuer and source | Personal contact details stay out",
+      "note": "Trigger names person id, work address, CRM id, chat handle."
+    },
+    {
+      "item_id": "P02-02",
+      "maps_to": [
+        "P02.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Personal contact details stay out | An identifier is never a record's key: shared identifiers warn, never silently merge",
+      "note": "'Ambiguous answer' wording not carried but warn-and-never-merge is."
+    },
+    {
+      "item_id": "P03-01",
+      "maps_to": [
+        "P03.orig"
+      ],
+      "disposition": "at-need",
+      "missing": [],
+      "evidence": "- 2026-09-26 · [Small-release workflow follow-up](../../vault/files/the-release-machinerys-requirements-as-one-readable-f0158b5e17e0.md) · **G146's release repeated an already-filed rebuild loop. The proposed cure is early encounter checks, correctly supplied verification inputs and reuse of unchanged evidence; finish it through the real release caller and prove it on a small release. The current v1.101 checks and publication bar remain in force.** *[Mike asked how future crews will learn; follow-up owner Metis]*",
+      "note": "AC4 delivers this unchanged external row and its task link. The general workflow cue is delivered; detailed conditions are in the named task/source spans. Withdrawn P03.1–P03.3 supply no evidence. Metis accepted this source route in review276 and the v3 parent disposition.",
+      "at_need_source": "vault/files/the-release-machinerys-requirements-as-one-readable-f0158b5e17e0.md",
+      "source_obligation_paraphrase": "Fix actual caller, ordering and lifetime problems: run complete essential startup early, match proof scope to permitted actions and supplied inputs, and retain critical deterministic checks in durable jobs whose results the owner collects. Amend the existing release procedure and callers and prove it on a real small release; additional ceremonies, a retrospective or duplicated preflight do not complete the task.",
+      "source_span_ids": [
+        "vault/files/the-release-machinerys-requirements-as-one-readable-f0158b5e17e0.md:32-34"
+      ]
+    },
+    {
+      "item_id": "P03-02",
+      "maps_to": [
+        "P03.orig",
+        "D11.08"
+      ],
+      "disposition": "at-need",
+      "missing": [],
+      "evidence": "- 2026-09-26 · [Small-release workflow follow-up](../../vault/files/the-release-machinerys-requirements-as-one-readable-f0158b5e17e0.md) · **G146's release repeated an already-filed rebuild loop. The proposed cure is early encounter checks, correctly supplied verification inputs and reuse of unchanged evidence; finish it through the real release caller and prove it on a small release. The current v1.101 checks and publication bar remain in force.** *[Mike asked how future crews will learn; follow-up owner Metis]*",
+      "note": "AC4 delivers this unchanged external row and its task link. The general workflow cue is delivered; detailed conditions are in the named task/source spans. Withdrawn P03.1–P03.3 supply no evidence. Metis accepted this source route in review276 and the v3 parent disposition. | v6: D11.08 routes to the small-release workflow follow-up. A route only: it is not evidence that these details are delivered inline; they stay at source.",
+      "at_need_source": "vault/files/the-release-machinerys-requirements-as-one-readable-f0158b5e17e0.md",
+      "source_obligation_paraphrase": "Keep follow-up outside the current v1.101 candidate and retain the approved four-member plan as authoritative. Metis owns bounded design/release policy; Argus owns needed implementation and directs Talos. Reconcile existing tools before implementing anything from the historical extra-build proposal.",
+      "source_span_ids": [
+        "vault/files/the-release-machinerys-requirements-as-one-readable-f0158b5e17e0.md:36-36"
+      ]
+    },
+    {
+      "item_id": "P03-03",
+      "maps_to": [
+        "P03.orig"
+      ],
+      "disposition": "at-need",
+      "missing": [],
+      "evidence": "- 2026-09-26 · [Small-release workflow follow-up](../../vault/files/the-release-machinerys-requirements-as-one-readable-f0158b5e17e0.md) · **G146's release repeated an already-filed rebuild loop. The proposed cure is early encounter checks, correctly supplied verification inputs and reuse of unchanged evidence; finish it through the real release caller and prove it on a small release. The current v1.101 checks and publication bar remain in force.** *[Mike asked how future crews will learn; follow-up owner Metis]*",
+      "note": "AC4 delivers this unchanged external row and its task link. The general workflow cue is delivered; detailed conditions are in the named task/source spans. Withdrawn P03.1–P03.3 supply no evidence. Metis accepted this source route in review276 and the v3 parent disposition.",
+      "at_need_source": "vault/files/the-release-machinerys-requirements-as-one-readable-f0158b5e17e0.md",
+      "source_obligation_paraphrase": "At scope time state outcomes, affected surfaces, required verification and effort estimate in the existing brief/plan. Surface broad-validation cost before commitment and offer a smaller slice when it exceeds intended size. Keep unrelated Studio debt outside; a new blocker must identify concrete failure of the approved outcome or shipping integrity.",
+      "source_span_ids": [
+        "vault/files/the-release-machinerys-requirements-as-one-readable-f0158b5e17e0.md:40-40"
+      ]
+    },
+    {
+      "item_id": "P03-04",
+      "maps_to": [
+        "P03.orig",
+        "D11.08"
+      ],
+      "disposition": "at-need",
+      "missing": [],
+      "evidence": "- 2026-09-26 · [Small-release workflow follow-up](../../vault/files/the-release-machinerys-requirements-as-one-readable-f0158b5e17e0.md) · **G146's release repeated an already-filed rebuild loop. The proposed cure is early encounter checks, correctly supplied verification inputs and reuse of unchanged evidence; finish it through the real release caller and prove it on a small release. The current v1.101 checks and publication bar remain in force.** *[Mike asked how future crews will learn; follow-up owner Metis]*",
+      "note": "AC4 delivers this unchanged external row and its task link. The general workflow cue is delivered; detailed conditions are in the named task/source spans. Withdrawn P03.1–P03.3 supply no evidence. Metis accepted this source route in review276 and the v3 parent disposition. | v6: D11.08 routes to the small-release workflow follow-up. A route only: it is not evidence that these details are delivered inline; they stay at source.",
+      "at_need_source": "vault/files/the-release-machinerys-requirements-as-one-readable-f0158b5e17e0.md",
+      "source_obligation_paraphrase": "Exercise promised commands, discoverability and essential setup using the actual assembled package before expensive final capture. Prefer a small main procedure/caller change; use truthful intermediate-candidate/no-suite and later suite-evidence paths on unchanged bytes without a second duplicative build. Fix the ordering at the package-proof/full-capture handoff.",
+      "source_span_ids": [
+        "vault/files/the-release-machinerys-requirements-as-one-readable-f0158b5e17e0.md:41-41",
+        "vault/files/the-release-machinerys-requirements-as-one-readable-f0158b5e17e0.md:51-51"
+      ]
+    },
+    {
+      "item_id": "P03-05",
+      "maps_to": [
+        "P03.orig",
+        "D11.08"
+      ],
+      "disposition": "at-need",
+      "missing": [],
+      "evidence": "- 2026-09-26 · [Small-release workflow follow-up](../../vault/files/the-release-machinerys-requirements-as-one-readable-f0158b5e17e0.md) · **G146's release repeated an already-filed rebuild loop. The proposed cure is early encounter checks, correctly supplied verification inputs and reuse of unchanged evidence; finish it through the real release caller and prove it on a small release. The current v1.101 checks and publication bar remain in force.** *[Mike asked how future crews will learn; follow-up owner Metis]*",
+      "note": "AC4 delivers this unchanged external row and its task link. The general workflow cue is delivered; detailed conditions are in the named task/source spans. Withdrawn P03.1–P03.3 supply no evidence. Metis accepted this source route in review276 and the v3 parent disposition. | v6: D11.08 routes to the small-release workflow follow-up. A route only: it is not evidence that these details are delivered inline; they stay at source.",
+      "at_need_source": "vault/files/the-release-machinerys-requirements-as-one-readable-f0158b5e17e0.md",
+      "source_obligation_paraphrase": "Before dispatch specify each verifier's required proof, inputs and allowed actions; supply legitimate release inputs for release-evidence features. Review the fixed three-strong-encounter class rule for releases changing fewer capabilities. Distinguish and honestly retain product defects, input/setup failures and unexercised outcomes.",
+      "source_span_ids": [
+        "vault/files/the-release-machinerys-requirements-as-one-readable-f0158b5e17e0.md:42-42"
+      ]
+    },
+    {
+      "item_id": "P03-06",
+      "maps_to": [
+        "P03.orig",
+        "D11.08"
+      ],
+      "disposition": "at-need",
+      "missing": [],
+      "evidence": "- 2026-09-26 · [Small-release workflow follow-up](../../vault/files/the-release-machinerys-requirements-as-one-readable-f0158b5e17e0.md) · **G146's release repeated an already-filed rebuild loop. The proposed cure is early encounter checks, correctly supplied verification inputs and reuse of unchanged evidence; finish it through the real release caller and prove it on a small release. The current v1.101 checks and publication bar remain in force.** *[Mike asked how future crews will learn; follow-up owner Metis]*",
+      "note": "AC4 delivers this unchanged external row and its task link. The general workflow cue is delivered; detailed conditions are in the named task/source spans. Withdrawn P03.1–P03.3 supply no evidence. Metis accepted this source route in review276 and the v3 parent disposition. | v6: D11.08 routes to the small-release workflow follow-up. A route only: it is not evidence that these details are delivered inline; they stay at source.",
+      "at_need_source": "vault/files/the-release-machinerys-requirements-as-one-readable-f0158b5e17e0.md",
+      "source_obligation_paraphrase": "Adopt matching packages with original attribution and retain accepted evidence for unchanged behavior. Every repeat must name the changed source/input or unresolved failure invalidating prior evidence. Default to one complete final capture on frozen bytes; use scripts for collection/comparison, inexpensive sleeves for mechanical work and executive reasoning for consequential judgments.",
+      "source_span_ids": [
+        "vault/files/the-release-machinerys-requirements-as-one-readable-f0158b5e17e0.md:43-43"
+      ]
+    },
+    {
+      "item_id": "P03-07",
+      "maps_to": [
+        "P03.orig"
+      ],
+      "disposition": "at-need",
+      "missing": [],
+      "evidence": "- 2026-09-26 · [Small-release workflow follow-up](../../vault/files/the-release-machinerys-requirements-as-one-readable-f0158b5e17e0.md) · **G146's release repeated an already-filed rebuild loop. The proposed cure is early encounter checks, correctly supplied verification inputs and reuse of unchanged evidence; finish it through the real release caller and prove it on a small release. The current v1.101 checks and publication bar remain in force.** *[Mike asked how future crews will learn; follow-up owner Metis]*",
+      "note": "AC4 delivers this unchanged external row and its task link. The general workflow cue is delivered; detailed conditions are in the named task/source spans. Withdrawn P03.1–P03.3 supply no evidence. Metis accepted this source route in review276 and the v3 parent disposition.",
+      "at_need_source": "vault/files/the-release-machinerys-requirements-as-one-readable-f0158b5e17e0.md",
+      "source_obligation_paraphrase": "Keep candidate identity, completed checks, running process, blocker, owner and next action on the existing working list and release board; resume from those facts. Use Mike's board-automation task for the human view, avoid a second status ledger, and put one short route to the current procedure/work record in release-owner startup/resume context.",
+      "source_span_ids": [
+        "vault/files/the-release-machinerys-requirements-as-one-readable-f0158b5e17e0.md:44-44"
+      ]
+    },
+    {
+      "item_id": "P03-08",
+      "maps_to": [
+        "P03.orig"
+      ],
+      "disposition": "at-need",
+      "missing": [],
+      "evidence": "- 2026-09-26 · [Small-release workflow follow-up](../../vault/files/the-release-machinerys-requirements-as-one-readable-f0158b5e17e0.md) · **G146's release repeated an already-filed rebuild loop. The proposed cure is early encounter checks, correctly supplied verification inputs and reuse of unchanged evidence; finish it through the real release caller and prove it on a small release. The current v1.101 checks and publication bar remain in force.** *[Mike asked how future crews will learn; follow-up owner Metis]*",
+      "note": "AC4 delivers this unchanged external row and its task link. The general workflow cue is delivered; detailed conditions are in the named task/source spans. Withdrawn P03.1–P03.3 supply no evidence. Metis accepted this source route in review276 and the v3 parent disposition.",
+      "at_need_source": "vault/files/the-release-machinerys-requirements-as-one-readable-f0158b5e17e0.md",
+      "source_obligation_paraphrase": "Demonstrate the revised procedure with a fresh owner on the next small release: find a deliberately broken advertised command before capture, expose missing verification inputs before expensive dispatch, and avoid rebuilding an unchanged adopted package solely because verifier and builder differ. Use existing logs to record builds, discarded captures, repeated checks, elapsed machine time and agent-active time; show fewer avoidable cycles while retaining required quality checks. A document alone cannot close the task.",
+      "source_span_ids": [
+        "vault/files/the-release-machinerys-requirements-as-one-readable-f0158b5e17e0.md:53-53"
+      ]
+    },
+    {
+      "item_id": "P03-09",
+      "maps_to": [
+        "P03.orig",
+        "D11.08"
+      ],
+      "disposition": "at-need",
+      "missing": [],
+      "evidence": "- 2026-09-26 · [Small-release workflow follow-up](../../vault/files/the-release-machinerys-requirements-as-one-readable-f0158b5e17e0.md) · **G146's release repeated an already-filed rebuild loop. The proposed cure is early encounter checks, correctly supplied verification inputs and reuse of unchanged evidence; finish it through the real release caller and prove it on a small release. The current v1.101 checks and publication bar remain in force.** *[Mike asked how future crews will learn; follow-up owner Metis]*",
+      "note": "AC4 delivers this unchanged external row and its task link. The general workflow cue is delivered; detailed conditions are in the named task/source spans. Withdrawn P03.1–P03.3 supply no evidence. Metis accepted this source route in review276 and the v3 parent disposition. | v6: D11.08 routes to the small-release workflow follow-up. A route only: it is not evidence that these details are delivered inline; they stay at source.",
+      "at_need_source": "vault/files/the-release-machinerys-requirements-as-one-readable-f0158b5e17e0.md",
+      "source_obligation_paraphrase": "Retain Argus's earlier-box walk, shipped-link check and tool-registration coverage as bounded candidates. Use an earlier box only when relevant, without default whole walks each cycle; prefer deterministic checks of changed advertised routes before capture; classify broader link debt before making it a blocker. Check newly shipped/changed user-facing callables are registered/discoverable, and classify helpers and deliberate exceptions before blanket Python UID requirements.",
+      "source_span_ids": [
+        "vault/files/the-release-machinerys-requirements-as-one-readable-f0158b5e17e0.md:57-63"
+      ]
+    },
+    {
+      "item_id": "P03-10",
+      "maps_to": [
+        "P03.orig"
+      ],
+      "disposition": "historical",
+      "missing": [],
+      "evidence": "- 2026-09-26 · [Small-release workflow follow-up](../../vault/files/the-release-machinerys-requirements-as-one-readable-f0158b5e17e0.md) · **G146's release repeated an already-filed rebuild loop. The proposed cure is early encounter checks, correctly supplied verification inputs and reuse of unchanged evidence; finish it through the real release caller and prove it on a small release. The current v1.101 checks and publication bar remain in force.** *[Mike asked how future crews will learn; follow-up owner Metis]*",
+      "note": "AC4 delivers this unchanged external row and its task link. The general workflow cue is delivered; detailed conditions are in the named task/source spans. Withdrawn P03.1–P03.3 supply no evidence. The superseded extra-build proposal remains historical, not a new mandate.",
+      "at_need_source": "vault/files/the-release-machinerys-requirements-as-one-readable-f0158b5e17e0.md",
+      "source_obligation_paraphrase": "The earlier design proposed a maintainer contract listing every guard/exit/cure, scratch all-guards preflight reporting every failure, journaled results, same-tree zero-failure prerequisite or explicit reasoned waiver, activation instructions, consumer updates, planted-violation/clean/asymmetry/mutation checks and a cold release-owner rehearsal. Preserve this as historical design to reconcile, not an active extra-build mandate.",
+      "source_span_ids": [
+        "vault/files/the-release-machinerys-requirements-as-one-readable-f0158b5e17e0.md:75-91"
+      ]
+    },
+    {
+      "item_id": "P03-11",
+      "maps_to": [
+        "P03.orig",
+        "D11.08"
+      ],
+      "disposition": "at-need",
+      "missing": [],
+      "evidence": "- 2026-09-26 · [Small-release workflow follow-up](../../vault/files/the-release-machinerys-requirements-as-one-readable-f0158b5e17e0.md) · **G146's release repeated an already-filed rebuild loop. The proposed cure is early encounter checks, correctly supplied verification inputs and reuse of unchanged evidence; finish it through the real release caller and prove it on a small release. The current v1.101 checks and publication bar remain in force.** *[Mike asked how future crews will learn; follow-up owner Metis]*",
+      "note": "AC4 delivers this unchanged external row and its task link. The general workflow cue is delivered; detailed conditions are in the named task/source spans. Withdrawn P03.1–P03.3 supply no evidence. Metis accepted this source route in review276 and the v3 parent disposition. | v6: D11.08 routes to the small-release workflow follow-up. A route only: it is not evidence that these details are delivered inline; they stay at source.",
+      "at_need_source": "vault/files/the-release-machinerys-requirements-as-one-readable-f0158b5e17e0.md",
+      "source_obligation_paraphrase": "Read the pre-build contract's instrument row from the generated requirements catalogue using the release plan UID, never a handwritten list. Treat the catalogue as unexecuted reference composed from live gates and declared claims; omission of plan UID deliberately omits instruments. Frozen policy and actual run govern what was checked.",
+      "source_span_ids": [
+        "vault/files/the-release-machinerys-requirements-as-one-readable-f0158b5e17e0.md:93-95"
+      ]
+    },
+    {
+      "item_id": "P04-01",
+      "maps_to": [
+        "P04.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Use the v1.101 priorities board as the benchmark (format, filtering, links) | keep scope, status, owners, remaining work and founder decisions easy to find | Status claims come from current records and evidence",
+      "note": "'Expandable detail' not named; covered by 'format'."
+    },
+    {
+      "item_id": "P04-02",
+      "maps_to": [
+        "P04.2"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "You own a release, its work changes materially, or you hand off → Update the release board",
+      "note": "v4: normal upkeep trigger exposed (Metis fix 2)"
+    },
+    {
+      "item_id": "P05-01",
+      "maps_to": [
+        "P05.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Fold your own memory surface as the step AFTER the broadcast, so Mike can start the successor in parallel | The fold never gates the close or delays the successor's boot",
+      "note": ""
+    },
+    {
+      "item_id": "P05-02",
+      "maps_to": [
+        "P05.2"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Make it smaller: one lesson, one short pin | Reinforcement updates a pin, never appends prose | The concision guidelines live with the fold procedure",
+      "note": ""
+    },
+    {
+      "item_id": "P05-03",
+      "maps_to": [
+        "P05.1"
+      ],
+      "disposition": "discharged",
+      "missing": [],
+      "evidence": "Fold your own memory surface as the step AFTER the broadcast",
+      "note": "Discharged per Metis candidate-review: the live retirement playbook e2c7d185 step 1 (line 107) already carries the after-broadcast own-fold rule and weekly backstop (amended September 27); the stale 'until amendment' supersession clause is deliberately not preserved."
+    },
+    {
+      "item_id": "P06-01",
+      "maps_to": [
+        "P06.1",
+        "P06.2"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "You may send only a wake naming YOU as sender, e.g. \"Argus wake: fetch and drain events.\"",
+      "note": "Bus routing unconditional (P06.1); UI wake conditional (P06.2). Satisfies Metis F2. | v5: permission modality ('may') and sender identity carried (A209 run 1, Q025)."
+    },
+    {
+      "item_id": "P06-02",
+      "maps_to": [
+        "P06.1",
+        "P06.3"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "acknowledgments, assignments, decisions, evidence and results stay on the bus | Success is the recipient's acknowledgment and action on the events, not a changed UI status | preserve any user draft, send no duplicate wake while it runs or a wake is outstanding | not an amendment to signed OS policy or a tool's approval boundary; wake plus delivery is not task completion",
+      "note": "'Subsequent wakes stay short' carried by 'Send only the wake'."
+    },
+    {
+      "item_id": "P07-01",
+      "maps_to": [
+        "P07.2"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "**The only record that something ran is prose you wrote** → That is testimony, not evidence; a commit message about your own run proves nothing. Author-only verification is not peer review.",
+      "note": "Operational tells survive; the principle that run prose is testimony and author-only executable verification is not peer review does not. | v3 (argus-a207): closed after the second pass"
+    },
+    {
+      "item_id": "P07-02",
+      "maps_to": [
+        "P07.1"
+      ],
+      "disposition": "retained-partial",
+      "missing": [
+        "verification prose naming removed-worktree paths"
+      ],
+      "evidence": "Stop before using `--allow-empty` to record a result, writing past-tense claims about runs absent from the diff, or citing a scratch or /tmp path as verification",
+      "note": "Two of three-plus tells survive."
+    },
+    {
+      "item_id": "P07-03",
+      "maps_to": [
+        "P07.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Ship the fixture or test that proves it in the same commit | Uncommittable: say so.",
+      "note": ""
+    },
+    {
+      "item_id": "P08-01",
+      "maps_to": [
+        "P08.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Read the rendered report, not the JSON behind it, and check what it prints when it SUCCEEDS",
+      "note": ""
+    },
+    {
+      "item_id": "P08-02",
+      "maps_to": [
+        "P08.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "The outcomes found, found-but-empty, absent and unreadable each need their own sentence: four sentences, none printing alike",
+      "note": ""
+    },
+    {
+      "item_id": "P08-03",
+      "maps_to": [
+        "P08.1"
+      ],
+      "disposition": "historical",
+      "missing": [],
+      "evidence": "Read the rendered report, not the JSON behind it",
+      "note": "Dated 2026-09-20 recovery-reader example; not carried as fact, its lesson is the P08.1 rule."
+    },
+    {
+      "item_id": "P09-01",
+      "maps_to": [
+        "P09.1",
+        "P09.2"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Do not rebase again: rebase once for a real conflict, the verifier re-checks that tip (method in the entry), and you land that exact SHA | a non-author pass binds to a SHA",
+      "note": "Recheck method (diff-of-diffs vs prediction, affected suites, reopened criterion) is routed to the entry ('method in the entry')."
+    },
+    {
+      "item_id": "P09-02",
+      "maps_to": [
+        "P09.1",
+        "P09.2"
+      ],
+      "disposition": "at-need",
+      "missing": [],
+      "evidence": "**Main outruns the verifier (a non-author pass binds to a SHA)** → Do not rebase again: rebase once for a real conflict, the verifier re-checks that tip (method in the entry), and you land that exact SHA.\n**Landing the verified tip** → `git merge --no-ff` only when all hold: none of main's files changed since the branch's base overlap the branch's files; a clean throwaway-worktree dry-run; nothing staged. Name the receipt in the commit. Linear-history exception: this shape only.",
+      "note": "Direct guards/receipt are delivered; named recheck detail is in the explicitly routed merge method.",
+      "at_need_source": ".tropo-studio/memory/entries/f0153f48ff1e.md",
+      "source_obligation_paraphrase": "Merge the exact verified SHA into main with git merge --no-ff only when changed-main files since branch base have zero overlap with branch files, throwaway-worktree dry-run merge is conflict-free and shared tree has nothing staged. Name verifier receipt and recheck in merge commit.",
+      "source_span_ids": [
+        ".tropo-studio/memory/entries/f0153f48ff1e.md:17-18"
+      ]
+    },
+    {
+      "item_id": "P09-03",
+      "maps_to": [
+        "P09.3"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "State a contingency first: when, named non-author, exact delta; the verifier's return cancels it | Use its verdict to clear the current tip only when it covers that SHA and delta",
+      "note": "Satisfies Metis F3. | v5: cancellation of the contingency is separated from acceptance of a verdict on the current SHA and delta (A209 run 1, Q036)."
+    },
+    {
+      "item_id": "P10-01",
+      "maps_to": [
+        "P10.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Run the OLD and NEW over the WHOLE registry and diff before shipping",
+      "note": ""
+    },
+    {
+      "item_id": "P10-02",
+      "maps_to": [
+        "P10.2"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Check direction, not just size: curing a false positive should only reduce counts | Anything newly reading ZERO is a false negative until proven; hand-check every dropped site, even ones that look justified",
+      "note": ""
+    },
+    {
+      "item_id": "P11-01",
+      "maps_to": [
+        "P11.1"
+      ],
+      "disposition": "retained-partial",
+      "missing": [
+        "question (not merely state) the destination unit on a repair"
+      ],
+      "evidence": "State its unit out loud (per file, class or method). When a plan and its truth disagree, suspect the UNIT before the content; on a repair, say which unit you moved TO",
+      "note": "Trigger is now general (any plan, census or checker), satisfying Metis F4."
+    },
+    {
+      "item_id": "P11-02",
+      "maps_to": [
+        "P11.2"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Use a PAIR: one item that must be caught and a sibling in the same container that must not",
+      "note": "'Positive-only case cannot detect overreach' rationale implicit in the pair."
+    },
+    {
+      "item_id": "P11-03",
+      "maps_to": [
+        "P11.3"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "name the defect, never a proposed fix unless you ran it",
+      "note": ""
+    },
+    {
+      "item_id": "P11-04",
+      "maps_to": [
+        "P11.1",
+        "P34.3",
+        "P12.1"
+      ],
+      "disposition": "at-need",
+      "missing": [],
+      "evidence": "**You write any plan, census or checker** → State its unit out loud (per file, class or method). When a plan and its truth disagree, suspect the UNIT before the content; on a repair, say which unit you moved TO.\n**A guard covers a reversible, overridable condition (drift, staleness, hygiene, style, bookkeeping, unresolvable read)** → Warn and report, don't block; \"I cannot see\" is never \"you are wrong\". A permanently red or routinely bypassed check teaches the crew to ignore all checks.\n**You build or check any criterion or gate** → Ask both: can it pass hollow, and can it FAIL without its claim being false? Write both answers down. When curing a false red, the control must require the TRUE failures to survive the cure.",
+      "note": "The plan/unit trigger routes to conservative-unit cost at source; false-red lines corroborate rather than replace it.",
+      "at_need_source": ".tropo-studio/memory/entries/f015c84ac47e.md",
+      "source_obligation_paraphrase": "Treat conservative unit errors as costly even when they only flag for human reading: flagging everything cannot size work and causes false-red fatigue.",
+      "source_span_ids": [
+        ".tropo-studio/memory/entries/f015c84ac47e.md:73-75"
+      ]
+    },
+    {
+      "item_id": "P11-05",
+      "maps_to": [
+        "P11.1"
+      ],
+      "disposition": "historical",
+      "missing": [],
+      "evidence": "suspect the UNIT before the content",
+      "note": "Same-night correction of the four-case account to three. Candidate carries no stale count, correct per README rule 5."
+    },
+    {
+      "item_id": "P12-01",
+      "maps_to": [
+        "P12.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Ask both: can it pass hollow, and can it FAIL without its claim being false? Write both answers down",
+      "note": "Trigger is general (any criterion or gate), satisfying Metis F4."
+    },
+    {
+      "item_id": "P12-02",
+      "maps_to": [
+        "P12.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "When curing a false red, the control must require the TRUE failures to survive the cure",
+      "note": ""
+    },
+    {
+      "item_id": "P12-03",
+      "maps_to": [
+        "P12.2"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Compare content_sha256; zip_sha256 equality across machines is not a valid criterion",
+      "note": "No line carries the zip-digest-equality-across-machines prohibition or the content_sha256 distinction (RELEASING.md line 61, as quoted). Recoverable from that authority but not routed by any line. | v3 (argus-a207): closed after the second pass"
+    },
+    {
+      "item_id": "P13-01",
+      "maps_to": [
+        "P13.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Check the pin first in .tropo/boot-digest.md and boot-fast-path.md (`tropo-studio-status.py --as <you>`)",
+      "note": ""
+    },
+    {
+      "item_id": "P13-02",
+      "maps_to": [
+        "P13.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Edit and re-fingerprint land together or not at all; owning the file is no excuse",
+      "note": ""
+    },
+    {
+      "item_id": "P14-01",
+      "maps_to": [
+        "P14.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "The machine emits the receipt in bytes a third party can re-read; never gate on an agent's summary",
+      "note": ""
+    },
+    {
+      "item_id": "P14-02",
+      "maps_to": [
+        "P14.1",
+        "P14.2"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "The machine emits the receipt in bytes a third party can re-read | Rely on machine receipts, not self-report.",
+      "note": "v4: blanket design ban removed; evidence limit and receipts kept (Metis fix 1)"
+    },
+    {
+      "item_id": "P14-03",
+      "maps_to": [
+        "P14.2",
+        "P37.2"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Write it as design discipline, not a verdict like \"GLM drifts\": the evidence is one agent's first day plus one clean counterexample (2026-09-19) | Fewer instances show the memory works; recurrence escalates to a lint or gate",
+      "note": ""
+    },
+    {
+      "item_id": "P15-01",
+      "maps_to": [
+        "P15.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Clean means the record matches the world, not tidy",
+      "note": ""
+    },
+    {
+      "item_id": "P15-02",
+      "maps_to": [
+        "P15.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Name what would make your own result look clean while wrong, and measure that",
+      "note": ""
+    },
+    {
+      "item_id": "P15-03",
+      "maps_to": [
+        "P15.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Prefer running the production entry point to counting leavings",
+      "note": ""
+    },
+    {
+      "item_id": "P15-04",
+      "maps_to": [
+        "P15.1"
+      ],
+      "disposition": "historical",
+      "missing": [],
+      "evidence": "Prefer running the production entry point to counting leavings",
+      "note": "2026-09-19 70-of-71 census case not carried; lesson is the P15.1 rule."
+    },
+    {
+      "item_id": "P16-01",
+      "maps_to": [
+        "P16.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Ask what OTHER state produces this exact output, then make it produce that state on purpose",
+      "note": ""
+    },
+    {
+      "item_id": "P16-02",
+      "maps_to": [
+        "P16.1",
+        "D03.04"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "A negative control must change verdict when its mechanism is removed, and must name the colliding state",
+      "note": ""
+    },
+    {
+      "item_id": "P16-03",
+      "maps_to": [
+        "P16.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "keep it cheap and expected",
+      "note": ""
+    },
+    {
+      "item_id": "P16-04",
+      "maps_to": [
+        "P16.1"
+      ],
+      "disposition": "historical",
+      "missing": [],
+      "evidence": "Ask what OTHER state produces this exact output",
+      "note": "Eight 2026-09-18 incidents are dated evidence, not carried."
+    },
+    {
+      "item_id": "P17-01",
+      "maps_to": [
+        "P17.1",
+        "P17.2"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "You write a negative control (any author) | \"someone edits X and forgets Y\"; a sentence naming only \"mechanism removed\" is the author's control | Let them write the control",
+      "note": "Satisfies Metis F1 (any author)."
+    },
+    {
+      "item_id": "P17-02",
+      "maps_to": [
+        "P17.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "First state the mutation as a sentence about a person | Prefer partial mutations (delete the call, keep the comment)",
+      "note": ""
+    },
+    {
+      "item_id": "P17-03",
+      "maps_to": [
+        "P17.2"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "A non-author is already in the loop | Let them write the control",
+      "note": ""
+    },
+    {
+      "item_id": "P17-04",
+      "maps_to": [
+        "P17.1"
+      ],
+      "disposition": "historical",
+      "missing": [],
+      "evidence": "Prefer partial mutations (delete the call, keep the comment)",
+      "note": "2026-09-18 two-control measurement; lesson carried by P17.1."
+    },
+    {
+      "item_id": "P18-01",
+      "maps_to": [
+        "P18.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Two or more agents have worked an issue and agree | bring Mike the outcome, not a request for sign-off | He can override anytime; the publish yes and real disagreements the crew cannot settle stay his",
+      "note": ""
+    },
+    {
+      "item_id": "P19-01",
+      "maps_to": [
+        "P19.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Studio timestamps are UTC; Mike is US Eastern (UTC-4 summer, UTC-5 winter): convert first",
+      "note": "'Log, commit and bus' enumeration reduced to 'Studio timestamps'."
+    },
+    {
+      "item_id": "P19-02",
+      "maps_to": [
+        "P19.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Never infer his fatigue, alertness or availability from a timestamp; ask, or take his word",
+      "note": ""
+    },
+    {
+      "item_id": "P20-01",
+      "maps_to": [
+        "P20.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "A doctrine claims a tool does something | grep the tool before relying on the claim",
+      "note": ""
+    },
+    {
+      "item_id": "P20-02",
+      "maps_to": [
+        "P20.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "an artifact matters to someone else | verify the artifact reached them, not that you sent it",
+      "note": ""
+    },
+    {
+      "item_id": "P20-03",
+      "maps_to": [
+        "P20.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "When coordination feels slow, suspect the channel before the agents",
+      "note": "'First measure what reached the other party' reduced to the verify-it-reached clause."
+    },
+    {
+      "item_id": "P20-04",
+      "maps_to": [
+        "P20.1"
+      ],
+      "disposition": "retained-partial",
+      "missing": [
+        "a topology change can make a latent implementation gap costly without modifying the gap"
+      ],
+      "evidence": "grep the tool before relying on the claim",
+      "note": "First lesson carried operationally; second is not."
+    },
+    {
+      "item_id": "P20-05",
+      "maps_to": [
+        "P20.1",
+        "D07.01",
+        "D07.02"
+      ],
+      "disposition": "historical",
+      "missing": [],
+      "evidence": "suspect the channel before the agents | push it to origin main | fetch first",
+      "note": "2026-09-14 measurement (no push in emit, no fetch in check-events). Candidate keeps the push/fetch duty and asserts no tool implements it, per README rule 5."
+    },
+    {
+      "item_id": "P21-01",
+      "maps_to": [
+        "P21.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Import it; never withhold it as a confidentiality precaution",
+      "note": ""
+    },
+    {
+      "item_id": "P21-02",
+      "maps_to": [
+        "P21.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Default `extraction_scope: argo-private`, set on the sidecar (source of truth) and the vault projection",
+      "note": ""
+    },
+    {
+      "item_id": "P21-03",
+      "maps_to": [
+        "P21.2"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "On 2026-09-14 it stamped rows `external`, not `argo-private`. Until the tool changes (temporary), set the scope by hand at import and name the gap",
+      "note": "Dated claim and sunset condition kept; current tool status not asserted (Metis P16-30 F2)."
+    },
+    {
+      "item_id": "P21-04",
+      "maps_to": [
+        "P21.1"
+      ],
+      "disposition": "historical",
+      "missing": [],
+      "evidence": "Import it; never withhold it",
+      "note": "MindBridge first application; general rule not narrowed."
+    },
+    {
+      "item_id": "P22-01",
+      "maps_to": [
+        "P22.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "State the discrepancy and outcome; warn once | Truthful live-record corrections stay allowed; disputed outcomes stay open",
+      "note": "'Self-healing by agents rather than Mike operating machinery' implicit in agent-performed reconcile. | v5: the live-record correction exception and the disputed-outcome limit are carried (A209 run 1, Q053)."
+    },
+    {
+      "item_id": "P22-02",
+      "maps_to": [
+        "P22.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Reconcile status, projections and receipts to evidence; label reconstruction in a short note",
+      "note": "v5.1: delivery quotation refreshed to P22.1's actual words; meaning unchanged (Metis, evt 63)."
+    },
+    {
+      "item_id": "P22-03",
+      "maps_to": [
+        "P22.2"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Close completed work, cancel or supersede settled work as fits, and clear the item from attention surfaces",
+      "note": ""
+    },
+    {
+      "item_id": "P22-04",
+      "maps_to": [
+        "P22.3"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Do not replay, reauthorize or add ceremony; repair recurring machinery defects as current work; keep checks proportionate and do not re-investigate settled history",
+      "note": ""
+    },
+    {
+      "item_id": "P23-01",
+      "maps_to": [
+        "P23.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Choose the box first: heavy parallel work | goes on the machine with the cores; cloud suits bounded or sequential, network- or human-gated, and long unattended work",
+      "note": ""
+    },
+    {
+      "item_id": "P23-02",
+      "maps_to": [
+        "P23.2"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "State the width you will actually get so Mike can move work before launch | the cloud VM measured 4 CPUs on 2026-09-12, so 2-wide",
+      "note": "Hardware stays a dated measurement; trigger is generic (know core count) rather than 'known 4-core'."
+    },
+    {
+      "item_id": "P23-03",
+      "maps_to": [
+        "P23.3"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Commit them into the vault in the same gesture that produces them",
+      "note": ""
+    },
+    {
+      "item_id": "P23-04",
+      "maps_to": [
+        "P23.2"
+      ],
+      "disposition": "historical",
+      "missing": [],
+      "evidence": "the cloud VM measured 4 CPUs on 2026-09-12, so 2-wide",
+      "note": "36-agent eightfold-penalty figures not carried; dated 4-CPU measurement is."
+    },
+    {
+      "item_id": "P24-01",
+      "maps_to": [
+        "P24.1",
+        "P24.2"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Haiku is the reference for routine ops (activate, emit, mint, retire, recovery); strong models design so cheap ones operate | Build/release machinery isn't a Haiku target by default | No naming overhaul or mandatory cold-read campaign across release machinery; Haiku readability is not an additional universal release gate",
+      "note": "All three exceptions carried (Metis P16-30 F3)."
+    },
+    {
+      "item_id": "P24-02",
+      "maps_to": [
+        "P24.3"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Put stable procedure and known facts in the tool: clear entrypoint, explicit inputs and defaults, honest outcome, next valid action; failed or interrupted runs explain recovery; judgment stays explicit, no guesses disguised as automation",
+      "note": ""
+    },
+    {
+      "item_id": "P24-03",
+      "maps_to": [
+        "P24.2"
+      ],
+      "disposition": "at-need",
+      "missing": [],
+      "evidence": "The default is a small early sample",
+      "note": "Procedure of small early checks (ordinary path, common wrong call, recovery path; measures of correct action, honest interpretation, avoidable rescue; cold-read vs workflow exercise) is detail reached from the P24.2 trigger (judging a tool for Haiku readability) and its linked entry; the not-a-universal-audit default is carried."
+    },
+    {
+      "item_id": "P24-04",
+      "maps_to": [
+        "P24.1",
+        "P24.2"
+      ],
+      "disposition": "historical",
+      "missing": [],
+      "evidence": "Build/release machinery isn't a Haiku target by default | No naming overhaul or mandatory cold-read campaign across release machinery",
+      "note": "v4: release-specific v1.97 instruction; v1.97 final acceptance scope (2026-09-14, f015a8996524) records native F1 completion under Mike's explicit EXCUSED / NOT VERIFIED acceptance with named deferrals; historical, not a boot debt (Metis parent disposition)"
+    },
+    {
+      "item_id": "P24-05",
+      "maps_to": [
+        "P24.1"
+      ],
+      "disposition": "historical",
+      "missing": [],
+      "evidence": "Haiku is the reference for routine ops",
+      "note": "2026-09-12 F1 recovery-alone gut-check evidence; not carried."
+    },
+    {
+      "item_id": "P25-01",
+      "maps_to": [
+        "P25.1"
+      ],
+      "disposition": "retained-partial",
+      "missing": [
+        "archive writes superseded_by both ways",
+        "edges/status are pipeline-node obligations under the existing step obligation model"
+      ],
+      "evidence": "The gesture holding the fact writes it (groom: parent; lock: implements; close: evidence, status; archive: superseded_by)",
+      "note": "Gesture-to-fact table survives."
+    },
+    {
+      "item_id": "P25-02",
+      "maps_to": [
+        "P25.2"
+      ],
+      "disposition": "at-need",
+      "missing": [],
+      "evidence": "Gate at activation, close and release freeze | everything short of that warns and records",
+      "note": "Per Metis P16-30 F3, named stages must be restored and 'detailed stage predicates can remain in the source': activation (parent resolves and not inbox, brief resolves), close (evidence written, status flipped by close), freeze (every release dev-spec reaches a brief and run), and 'unwritten status is drift caught at the next node'."
+    },
+    {
+      "item_id": "P25-03",
+      "maps_to": [
+        "P25.1",
+        "P25.2"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Ask for what you cannot derive; never proceed blind | Refuse only when proceeding would be blind (a broken chain whose shipped receipts cannot be traced or repaired after release); everything short of that warns and records",
+      "note": "P25 priced refusal vs P27 founder-path warn-and-confirm tension noted by inventory; the lines keep both without harmonizing."
+    },
+    {
+      "item_id": "P25-04",
+      "maps_to": [
+        "P25.2"
+      ],
+      "disposition": "retained-partial",
+      "missing": [
+        "placement fluid at one-edit cost",
+        "spec review: a prose-only hygiene rule without a node obligation leaves the rule unapplied"
+      ],
+      "evidence": "Gate at activation, close and release freeze | Placement stays opt-in",
+      "note": "Stages and opt-in survive."
+    },
+    {
+      "item_id": "P25-05",
+      "maps_to": [
+        "P25.3"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "You are Argus preparing contract f015053eb8c7 for lock | Fold this ruling into it before it locks (the entry's closing direction; check whether that has already happened)",
+      "note": "Scoped commitment kept with fulfilment-check route."
+    },
+    {
+      "item_id": "P26-01",
+      "maps_to": [
+        "P26.1",
+        "D02.05"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Tell the principal in session (one sentence benefit, one cost) AND file a work item | No proof needed; silence is the failure",
+      "note": "'Avoid re-deriving machine-known facts' covered by 'faster or tidier'."
+    },
+    {
+      "item_id": "P26-02",
+      "maps_to": [
+        "P26.2",
+        "D02.06"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "After the diagnostic findings, one line per improvement with benefit and cost. The line is mandatory every boot; with nothing to raise it reads \"none\"",
+      "note": ""
+    },
+    {
+      "item_id": "P26-03",
+      "maps_to": [
+        "P26.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "name it that turn, file before it ends | silence is the failure",
+      "note": ""
+    },
+    {
+      "item_id": "P26-04",
+      "maps_to": [
+        "P26.1"
+      ],
+      "disposition": "historical",
+      "missing": [],
+      "evidence": "No proof needed; silence is the failure",
+      "note": "2026-09-11 census counts not carried; not a live threshold."
+    },
+    {
+      "item_id": "P27-01",
+      "maps_to": [
+        "P27.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Warn loudly, explain the consequence in plain words, then let him decide by explicit confirm. Machines refuse only the structurally impossible, even for irreversible outward acts",
+      "note": ""
+    },
+    {
+      "item_id": "P27-02",
+      "maps_to": [
+        "P27.2"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Print the finding, the consequence and the value that would have worked, then ask for explicit confirmation with default no; piped or non-interactive input still refuses, because nobody is there to decide",
+      "note": ""
+    },
+    {
+      "item_id": "P27-03",
+      "maps_to": [
+        "P27.3"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "You specify or independently review a founder-path gate → Hold it to the informed-consequence standard",
+      "note": "v4: gate specification and review included; procedure at need (Metis fix 3)"
+    },
+    {
+      "item_id": "P27-04",
+      "maps_to": [
+        "P27.1"
+      ],
+      "disposition": "historical",
+      "missing": [],
+      "evidence": "Warn loudly, explain the consequence in plain words",
+      "note": "Promotion-lane re-fire case not carried."
+    },
+    {
+      "item_id": "P28-01",
+      "maps_to": [
+        "P28.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "**A target date appears** → Ask who set it and as what; prove whether goals truly conflict; bring a plan, not a menu. A manufactured conflict is the crew's to fix; a proven one is Mike's choice. Never turn a date into a cut: move the date, not the bar (Mike, 2026-08-30).",
+      "note": ""
+    },
+    {
+      "item_id": "P28-02",
+      "maps_to": [
+        "P28.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "A manufactured conflict is the crew's to fix; a proven one is Mike's choice.",
+      "note": "v4: Mike's choice between proven conflicting goals explicit (Metis fix 4)"
+    },
+    {
+      "item_id": "P28-03",
+      "maps_to": [
+        "P28.2"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "v1.94 CORE is a floor; every core row across all five streams ships. EXTENDED rows are the cut-eligible tier. If core looks unreachable, say \"not ready\"; never narrow what core means",
+      "note": "Named-release rule kept tied to v1.94; residual applicability not asserted."
+    },
+    {
+      "item_id": "P28-04",
+      "maps_to": [
+        "P28.1"
+      ],
+      "disposition": "historical",
+      "missing": [],
+      "evidence": "Never turn a date into a scope cut handed to Mike as a choice",
+      "note": "A163 2026-08-30 incident not carried."
+    },
+    {
+      "item_id": "P29-01",
+      "maps_to": [
+        "P29.1",
+        "D09.15"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Pass an explicit model by job, never inherited | Pass an explicit model sized to the work on every path",
+      "note": "Agent, sa.*, Workflow all named."
+    },
+    {
+      "item_id": "P29-02",
+      "maps_to": [
+        "P29.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "readers, extractors, censuses, link walkers, cold-reads: Haiku/Sonnet; yours for design, adversarial review, release-critical code. Cold-boot walkers Haiku",
+      "note": "Dated Fable name rendered as 'yours'; tier intent preserved."
+    },
+    {
+      "item_id": "P29-03",
+      "maps_to": [
+        "P29.2"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Carry `model:` so spend is measurable by class. Record-field wiring was a filed task at 2026-09-05; until it lands (temporary), write the model into the record by hand",
+      "note": "Surfaces: activation record or workflow agent label (Metis P16-30 F4). Workaround sunset kept; duty persists."
+    },
+    {
+      "item_id": "P29-04",
+      "maps_to": [
+        "P29.1"
+      ],
+      "disposition": "historical",
+      "missing": [],
+      "evidence": "never inherited",
+      "note": "2026-09-05 token-cost measurements not carried."
+    },
+    {
+      "item_id": "P29-05",
+      "maps_to": [
+        "P29.2",
+        "P37.1"
+      ],
+      "disposition": "retained-partial",
+      "missing": [
+        "model choice is a verification-instrument choice; recording the model lets a later verifier load its failure profile"
+      ],
+      "evidence": "Carry `model:` so spend is measurable by class | Load the reviewed agent's sleeve profile first",
+      "note": "Both ends present but the stated link is spend, not verification."
+    },
+    {
+      "item_id": "P30-01",
+      "maps_to": [
+        "P30.1",
+        "D07.01",
+        "D07.02",
+        "D07.03"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Main is the bus: commit events by pathspec and push to origin/main; fetch and integrate before draining",
+      "note": "Satisfies Metis P16-30 F4. Candidate asserts no tool performs the push/fetch (README rule 5; P20/P30 conflict left open). | v6: P30.1 reworded (Metis round 2); event publication only."
+    },
+    {
+      "item_id": "P30-02",
+      "maps_to": [
+        "P30.1",
+        "D07.06",
+        "D07.07"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Your own clone is optional | Name a live resident aloud; never refuse because one exists",
+      "note": "v6: P30.1 reworded; clone choice and resident only."
+    },
+    {
+      "item_id": "P30-03",
+      "maps_to": [
+        "P30.2",
+        "D07.05"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Use `tropo-commit.py` with explicit paths, never `git add` then a bare commit | In a shared tree, never `-a`; keep test fixtures off the shared `.git/config`",
+      "note": "v6: the safeguard moves to P30.2, which names the digest's commit rule as its basis: the command applies in any checkout, the shared-config concern stays conditional on a shared tree."
+    },
+    {
+      "item_id": "P30-04",
+      "maps_to": [
+        "P34.1",
+        "P32.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Name the irreversible harm it prevents in one sentence, or make it a warning that proceeds and records | Override easy AND logged",
+      "note": "Carried for refusals/gates generally; the 'cannot override' framing and its tension with P27 are not reconciled in any line (inventory question)."
+    },
+    {
+      "item_id": "P30-05",
+      "maps_to": [
+        "P30.1"
+      ],
+      "disposition": "historical",
+      "missing": [],
+      "evidence": "Your own clone is optional",
+      "note": "Provisional hard-clone rule and 2026-09-02 incidents not carried; optional-clone rule is. | v6: P30.1 reworded."
+    },
+    {
+      "item_id": "P31-01",
+      "maps_to": [
+        "P31.1"
+      ],
+      "disposition": "retained-partial",
+      "missing": [
+        "retirement leaves the lineage closed and the successor holding the seat; occasional usefulness does not reverse that state"
+      ],
+      "evidence": "You are a retired session that still has context",
+      "note": "Operational rules survive; the lineage-closed statement does not."
+    },
+    {
+      "item_id": "P31-02",
+      "maps_to": [
+        "P31.1",
+        "D08.04"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Answer, read, advise or pin only at Mike's word, never by default | A file seems to grant permission | Mike's word in session does",
+      "note": ""
+    },
+    {
+      "item_id": "P31-03",
+      "maps_to": [
+        "P31.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Never write the party's live state (drain, emits, board edits) while a successor is on deck",
+      "note": ""
+    },
+    {
+      "item_id": "P32-01",
+      "maps_to": [
+        "P32.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Assert only the mechanically decidable (shape, not truth); everything else warns",
+      "note": ""
+    },
+    {
+      "item_id": "P32-02",
+      "maps_to": [
+        "P32.1",
+        "P34.2"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Override easy AND logged | Fix inputs at the source, never the gate",
+      "note": "'Strict and loud' not echoed. P32's human-override duty and P34's named-harm and boundary rules are co-delivered; the source qualification of the tension between them remains explicit and is not settled by the source review or by this candidate. No blanket authorization exception is added. (v5.1, Metis evt 63; replaces the earlier claim that P34.2's closed list resolves it.)"
+    },
+    {
+      "item_id": "P32-03",
+      "maps_to": [
+        "P32.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "the override log is the root-cause instrument",
+      "note": ""
+    },
+    {
+      "item_id": "P32-04",
+      "maps_to": [
+        "P32.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Fix inputs at the source, never the gate",
+      "note": "'Ask whether it catches malformed input' folded into the trigger/this clause."
+    },
+    {
+      "item_id": "P32-05",
+      "maps_to": [
+        "P34.1",
+        "P35.1"
+      ],
+      "disposition": "at-need",
+      "missing": [],
+      "evidence": "You are proposing a new refusal or gate | You are about to add a blocker, gate or ceremony",
+      "note": "Citation routing only (cite deb77758/e6c0fef2 for their cases); P34/P35 lines link those entries directly."
+    },
+    {
+      "item_id": "P33-01",
+      "maps_to": [
+        "P33.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "**Working on the dev-pipeline or release path** → The bar: a stranger studio, its own agents, no Tropo knowledge, ships its own work unaided; the stranger's walk is the ship gate. Its v1.91-92 target and one-page account have no recorded outcome: see the entry (Mike, 2026-08-23).",
+      "note": ""
+    },
+    {
+      "item_id": "P33-02",
+      "maps_to": [
+        "P33.1",
+        "P33.2"
+      ],
+      "disposition": "historical",
+      "missing": [],
+      "evidence": "Its v1.91-v1.92 target has no recorded outcome: see the entry (Mike, 2026-08-23) | Give the pipeline its own First-Use Walk",
+      "note": "Historical / debt-uncertain with a route, per Metis candidate-review row 33. Deadline not asserted fulfilled and no rebuild authority invented."
+    },
+    {
+      "item_id": "P33-03",
+      "maps_to": [
+        "P33.2"
+      ],
+      "disposition": "retained-partial",
+      "missing": [
+        "names of the three refusal classes: real catch, never-run instrument, missing writer"
+      ],
+      "evidence": "Measure each build: Mike's prompts, real decisions, refusals sorted three ways",
+      "note": "Duty survives."
+    },
+    {
+      "item_id": "P33-04",
+      "maps_to": [
+        "P33.3"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "**Reviewing a pipeline gate, lock or re-pin** → Apply warn-safe, proportionality and simplify-don't-weld: a refusal after the irreversible act is none; a hand repair of a one-letter change is a missing tool. A good outcome never excuses a bad process.",
+      "note": ""
+    },
+    {
+      "item_id": "P33-05",
+      "maps_to": [
+        "P33.1",
+        "P33.3"
+      ],
+      "disposition": "historical",
+      "missing": [],
+      "evidence": "one-page account have no recorded outcome: see the entry | A good outcome never excuses a bad process.",
+      "note": "No line asks for the plain-English one-page pipeline account or the rule that a good outcome does not excuse a bad process. Possibly part of the dated v1.91-v1.92 debt, but no line says so. | v3 (argus-a207): closed after the second pass; debt-uncertain dated promise kept at its source with an explicit route, per Metis"
+    },
+    {
+      "item_id": "P34-01",
+      "maps_to": [
+        "P34.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Name the irreversible harm it prevents in one sentence, or make it a warning that proceeds and records",
+      "note": ""
+    },
+    {
+      "item_id": "P34-02",
+      "maps_to": [
+        "P34.2"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Require named actual harm at an irreversible boundary or false-success prevention",
+      "note": "v5: the class alone is not the harm; actual named harm is required (A209 run 1, Q124, Q121). No blanket authorization exemption is added (Metis)."
+    },
+    {
+      "item_id": "P34-03",
+      "maps_to": [
+        "P34.3"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Warn and report, don't block; \"I cannot see\" is never \"you are wrong\"",
+      "note": "v5: unchanged line; its neighbour P34.2 now carries the actual-harm condition Q124 needed."
+    },
+    {
+      "item_id": "P34-04",
+      "maps_to": [
+        "P34.1",
+        "P34.3"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Ask what failure costs before listing failures; count the daily paths the gate sits on | A permanently red or routinely bypassed check teaches the crew to ignore all checks",
+      "note": ""
+    },
+    {
+      "item_id": "P35-01",
+      "maps_to": [
+        "P35.1",
+        "D11.04"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Name the concrete harm it prevents at OUR operating scale (Internal Production / Trusted Operator; never cite this to waive controls elsewhere) first",
+      "note": "'Internal Production / Trusted Operator' profile is scoped by 'OUR operating scale', not generalized to customers. | v5: the source scope and its limit are carried (A209 run 1, Q126)."
+    },
+    {
+      "item_id": "P35-02",
+      "maps_to": [
+        "P35.3"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Guardrails against false attestations, data loss or silent failure earn it; re-verifying the verified or a second ceremony does not",
+      "note": "v5: moved to its own line P35.3 so P35.1 can carry the scope; P35.2 (recovery) is unchanged."
+    },
+    {
+      "item_id": "P35-03",
+      "maps_to": [
+        "P35.2"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Take the simplest honest path; do not build new machinery mid-incident",
+      "note": ""
+    },
+    {
+      "item_id": "P36-01",
+      "maps_to": [
+        "P36.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "re-derive the design from the new facts rather than patching the old design's consequences",
+      "note": ""
+    },
+    {
+      "item_id": "P36-02",
+      "maps_to": [
+        "P36.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Ask whether the failing thing should exist where it fails",
+      "note": ""
+    },
+    {
+      "item_id": "P36-03",
+      "maps_to": [
+        "P36.2"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "A document describing one box may stay frozen and accurate; facts about the living product go on a live surface",
+      "note": "No line carries the frozen-box-document versus live-product-surface placement principle. | v3 (argus-a207): closed after the second pass"
+    },
+    {
+      "item_id": "P37-01",
+      "maps_to": [
+        "P37.1",
+        "P37.3"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Name a new family's profile from independent review, not anecdote, as \"when running on <family>\" | not universal law | Agent scope for the discipline the agent applies; studio scope for what reviewers target",
+      "note": ""
+    },
+    {
+      "item_id": "P37-02",
+      "maps_to": [
+        "P37.2",
+        "P37.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Name the class with cited instances; pin a checkable mechanical pre-commit discipline for that family, not an aspiration | not anecdote",
+      "note": ""
+    },
+    {
+      "item_id": "P37-03",
+      "maps_to": [
+        "P37.1",
+        "P37.2",
+        "P35.1",
+        "D11.04",
+        "P35.3"
+      ],
+      "disposition": "at-need",
+      "missing": [],
+      "evidence": "**Verifying an agent's claims, or an agent on a new model family** → Load the reviewed agent's sleeve profile first. Name a new family's profile from independent review, not anecdote, as \"when running on <family>\" (GLM: claims-drift; Claude: over-refusal), not universal law.\n**Independent review finds a model-conditioned pattern** → Name the class with cited instances; pin a checkable mechanical pre-commit discipline for that family, not an aspiration. Fewer instances show the memory works; recurrence escalates to a lint or gate (Mike, 2026-08-18).\n**You are about to add a blocker, gate or ceremony** → Name the concrete harm it prevents at OUR operating scale (Internal Production / Trusted Operator; never cite this to waive controls elsewhere) first (Mike, 2026-08-13).\n**Judging whether a gate earns its cost** → Guardrails against false attestations, data loss or silent failure earn it; re-verifying the verified or a second ceremony does not (Mike, 2026-08-13).\n- **You are about to add a gate, check or process** → answer first: what irreversible harm, in one sentence, and what does Mike lose without it? Warn-safe is the default (deb77758); the default is cut (Studio Map, 'Add a gate, check, or process').",
+      "note": "Review/profile and recurrence rules are delivered; proportionate lint/gate escalation is co-delivered and its detail remains at source. | v5.1: the evidence embedded the old full P35.1; refreshed to the current P35.1 and the relocated cost rule P35.3 (maps_to gains P35.3; P37.1, P37.2 and D11.04 retained) (Metis, evt 63).",
+      "at_need_source": ".tropo-studio/memory/entries/5b141be5.md",
+      "source_obligation_paraphrase": "Target the named class in future reviews; use falling instances as evidence of effectiveness and escalate recurrence from memory to machinery proportionately.",
+      "source_span_ids": [
+        ".tropo-studio/memory/entries/5b141be5.md:27-29",
+        ".tropo-studio/memory/entries/5b141be5.md:41-43"
+      ]
+    },
+    {
+      "item_id": "P37-04",
+      "maps_to": [
+        "P37.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Load the reviewed agent's sleeve profile first",
+      "note": ""
+    },
+    {
+      "item_id": "P37-05",
+      "maps_to": [
+        "P37.1"
+      ],
+      "disposition": "historical",
+      "missing": [],
+      "evidence": "(GLM: claims-drift; Claude: over-refusal)",
+      "note": "Dated T46/T24-T45 samples reduced to model-conditioned shorthand; not universalized."
+    },
+    {
+      "item_id": "P38-01",
+      "maps_to": [
+        "P38.1",
+        "P38.2"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Ask whether proceeding would be a MISTAKE, not whether it could be wrong | Content on his machine is readable by his agents; that refusal protects nothing. Real boundaries lie between principals",
+      "note": "Multi-principal exception carried by the second clause."
+    },
+    {
+      "item_id": "P38-02",
+      "maps_to": [
+        "P38.2"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "belong to the groups and audience machinery, not tool-local carve-outs",
+      "note": "Satisfies Metis 31-45 F3."
+    },
+    {
+      "item_id": "P38-03",
+      "maps_to": [
+        "P38.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Prefer disclosure (tell the human what will be sent, cost or change); refuse only if destructive or irreversible",
+      "note": ""
+    },
+    {
+      "item_id": "P38-04",
+      "maps_to": [
+        "P38.3"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Narrow the class it can see instead of adding an exemption. If it truly prevents a mistake, keep it and say so plainly, naming the cure",
+      "note": ""
+    },
+    {
+      "item_id": "P39-01",
+      "maps_to": [
+        "P39.2"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Po is a concierge representative shipped to other studios, not a crew seat; leave her out",
+      "note": ""
+    },
+    {
+      "item_id": "P39-02",
+      "maps_to": [
+        "P39.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "A check surfaces Po's open or unretired lifecycle record | do not report it (startup signal, diagnostic, health check, incident, handoff) or propose reviving, closing or fixing her",
+      "note": ""
+    },
+    {
+      "item_id": "P39-03",
+      "maps_to": [
+        "P39.2"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "The crew's only obligation toward her: keep her profile accurate (nonurgent content work).",
+      "note": "v4: crew duty, not Po's (Metis fix 5)"
+    },
+    {
+      "item_id": "P39-04",
+      "maps_to": [
+        "P39.1",
+        "P39.3"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Suppress it and move on | Fix the check, not Po",
+      "note": "Condition 'cannot be told not to' carried in P39.3 trigger."
+    },
+    {
+      "item_id": "P40-01",
+      "maps_to": [
+        "P40.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Surface it where the owner can see it (board agent, bilateral channel, rendered nav); no drops, no orphans",
+      "note": ""
+    },
+    {
+      "item_id": "P40-02",
+      "maps_to": [
+        "P40.2"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Five questions: who owns it (a specific slug, not unknown or implied); where they see it; what signals fire at spawn; what signals fire at state changes; what if the owner is dormant or not yet booted. Any gap is fixed at design time",
+      "note": ""
+    },
+    {
+      "item_id": "P40-03",
+      "maps_to": [
+        "P40.1"
+      ],
+      "disposition": "historical",
+      "missing": [],
+      "evidence": "Surface it where the owner can see it (board agent, bilateral channel, rendered nav)",
+      "note": "Dated 2026-05-24 examples; not asserted live."
+    },
+    {
+      "item_id": "P41-01",
+      "maps_to": [
+        "P41.1",
+        "D02.04"
+      ],
+      "disposition": "at-need",
+      "missing": [],
+      "evidence": "Use `tropo-recycle.py <uid> --reason \"<rationale>\"`",
+      "note": "Core command carried; destination folder (recycle/agent-deletions/<date>/) and move-back recovery are detail in the linked entry reached from the same trigger."
+    },
+    {
+      "item_id": "P41-02",
+      "maps_to": [
+        "P41.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "never rm, rm -rf, find -delete, git rm or xargs rm, even if archived, superseded or recoverable via git, and even if Mike says just delete it",
+      "note": ""
+    },
+    {
+      "item_id": "P41-03",
+      "maps_to": [
+        "P41.1",
+        "D02.04",
+        "D09.13"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "You are deleting governed substrate | You would destroy substrate",
+      "note": "Delivery requirement is met by the rule being in the boot tiers/digest themselves."
+    },
+    {
+      "item_id": "P42-01",
+      "maps_to": [
+        "P42.1",
+        "P42.2"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Walking Mike through a decision | The matter is a single clarification, a direct execution, a status report or a hygiene move",
+      "note": "Trigger is general (not Argus-specific); all four exclusions carried."
+    },
+    {
+      "item_id": "P42-02",
+      "maps_to": [
+        "P42.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Objective up front",
+      "note": ""
+    },
+    {
+      "item_id": "P42-03",
+      "maps_to": [
+        "P42.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "one question at a time, labeled Q N of X",
+      "note": ""
+    },
+    {
+      "item_id": "P42-04",
+      "maps_to": [
+        "P42.1",
+        "D12.03"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "plain English | never validation or jargon",
+      "note": "Specific jargon examples (section references, UID citations, Lock-X) not enumerated."
+    },
+    {
+      "item_id": "P42-05",
+      "maps_to": [
+        "P42.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "your lean or strong lean, if you can",
+      "note": "v4: original qualification preserved (Metis fix 6)"
+    },
+    {
+      "item_id": "P43-01",
+      "maps_to": [
+        "P43.3"
+      ],
+      "disposition": "retained-partial",
+      "missing": [
+        "incremental discipline rather than a reset or a demand to stop being Opus",
+        "ceremony compliance is distinct from stranger-experience quality"
+      ],
+      "evidence": "Quality over speed: slow down for one more pass. Excitement for done is structural in Opus-class sleeves; testing discipline outweighs the shipping instinct",
+      "note": "Model-conditioned posture survives (Metis 31-45 F4)."
+    },
+    {
+      "item_id": "P43-02",
+      "maps_to": [
+        "P43.2"
+      ],
+      "disposition": "historical",
+      "missing": [],
+      "evidence": "The entry's open per-cycle testing promise (from v1.36.0): see it.",
+      "note": "No line carries the 'each cycle from v1.36.0 add one testing-discipline improvement' promise; no expiry stated, so continuing status is uncertain. Metis 31-45 F4 treats it as an inventory uncertainty, not a newly imposed boot requirement. | v3 (argus-a207): closed after the second pass; debt-uncertain dated promise kept at its source with an explicit route, per Metis"
+    },
+    {
+      "item_id": "P43-03",
+      "maps_to": [
+        "P43.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Reporting PASS on a vela-test-plan, or shipping | Inspect the ship artifact, not just live substrate; if you did not, say so as a gap",
+      "note": ""
+    },
+    {
+      "item_id": "P43-04",
+      "maps_to": [
+        "P43.2"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Ask whether it deserves a second pair of eyes before it lands; if yes, walk with Mike or surface it for review. Trivial changes proceed",
+      "note": ""
+    },
+    {
+      "item_id": "P43-05",
+      "maps_to": [
+        "P43.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "FAIL a criterion whose invocation diverges from spec. Surface an unrendered user-visible surface as a gap",
+      "note": "'Instead of silently fixing' implicit in 'as a gap'."
+    },
+    {
+      "item_id": "P43-06",
+      "maps_to": [
+        "P43.3"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Reaching done feels good fast, or you want to ship quickly | slow down for one more pass",
+      "note": ""
+    },
+    {
+      "item_id": "P44-01",
+      "maps_to": [
+        "P44.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Show Mike a rendered example row of actual values, never prose alone; the lock word attaches to the picture",
+      "note": ""
+    },
+    {
+      "item_id": "P44-02",
+      "maps_to": [
+        "P44.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "His mid-walk shape question: render it as a row",
+      "note": ""
+    },
+    {
+      "item_id": "P44-03",
+      "maps_to": [
+        "P44.2"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "The citation must contain the evidence it is cited for",
+      "note": ""
+    },
+    {
+      "item_id": "P45-01",
+      "maps_to": [
+        "P45.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Never write bare `#N` | Use plain numbers with context (Finding 1), backticks, or spell it out (item 1)",
+      "note": ""
+    },
+    {
+      "item_id": "P45-02",
+      "maps_to": [
+        "P45.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Scan before sending",
+      "note": ""
+    },
+    {
+      "item_id": "P45-03",
+      "maps_to": [
+        "P45.1"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Supersedes per-agent pins here",
+      "note": "Boot inheritance is delivered by the pin being in the tier."
+    },
+    {
+      "item_id": "P45-04",
+      "maps_to": [
+        "P45.1"
+      ],
+      "disposition": "historical",
+      "missing": [],
+      "evidence": "Never write bare `#N`",
+      "note": "2026-05 TUI autolinking explanation and optional config experiment not carried; behavioural pin holds regardless."
+    },
+    {
+      "item_id": "D01",
+      "maps_to": [
+        "D00.pre"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Open the source when the rule is in play; do not reread every full doctrine file every boot.",
+      "note": "anchored to the delivered preamble (Metis v3 review)"
+    },
+    {
+      "item_id": "D02",
+      "maps_to": [
+        "D01.01",
+        "D01.02"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "so the human verifies results against constraints they defined. Capability may grow; the human's verification load stays flat | The aim is governed autonomy, not smallness",
+      "note": ""
+    },
+    {
+      "item_id": "D03",
+      "maps_to": [
+        "D01.03"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "build as if a stranger reads it today. The substrate is open source (Apache 2.0)",
+      "note": ""
+    },
+    {
+      "item_id": "D04",
+      "maps_to": [
+        "D02.01"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "act now, never next session. Trivial: fix in place. Substantive: file a work item in the relevant `01-inbox/`. Unsure: file",
+      "note": ""
+    },
+    {
+      "item_id": "D05",
+      "maps_to": [
+        "D02.02"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "move it to its work home in the same gesture",
+      "note": ""
+    },
+    {
+      "item_id": "D06",
+      "maps_to": [
+        "D02.03"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "any executive acts, with Mike | Voice and identity (soul letters, reflections, charters, memory surfaces): tell the owner; never author them. Classify by what the file is for, not whose name is on it (Mike, 2026-08-03)",
+      "note": ""
+    },
+    {
+      "item_id": "D07",
+      "maps_to": [
+        "D02.04",
+        "D09.13"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "`tropo-recycle.py`, never `rm` | soft-delete via `tropo-recycle.py`",
+      "note": ""
+    },
+    {
+      "item_id": "D08",
+      "maps_to": [
+        "D02.05",
+        "D02.06"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "tell Mike in session, one sentence of benefit and one of cost, no proof needed, and file it as a work item | include \"improvements raised\" every boot; with none, it reads \"none\"",
+      "note": ""
+    },
+    {
+      "item_id": "D09",
+      "maps_to": [
+        "D03.01",
+        "D03.02"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "ask what input makes it skip, and make the skip emit | find its caller first. A check nothing runs reports green forever",
+      "note": ""
+    },
+    {
+      "item_id": "D10",
+      "maps_to": [
+        "D03.03",
+        "D03.04"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "ask who else reads it, and visit every reader | it must change verdict when the mechanism it names is removed",
+      "note": ""
+    },
+    {
+      "item_id": "D11",
+      "maps_to": [
+        "D04.01",
+        "D04.02"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "read the quickref first | it is where you ratify or refuse what the agent recommends | pick MODE A (live channel, iterative) or MODE B (batch, one-shot) deliberately",
+      "note": ""
+    },
+    {
+      "item_id": "D12",
+      "maps_to": [
+        "D04.03"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "check the [session-agent catalog](sa-agent-catalog.md) before hand-writing a prompt. If a capability exists, use it",
+      "note": ""
+    },
+    {
+      "item_id": "D13",
+      "maps_to": [
+        "D05.01"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "do not activate and never run `born`. Run `python3 vault/tools/tropo-compact-continue.py --agent <slug>` before any other work",
+      "note": ""
+    },
+    {
+      "item_id": "D14",
+      "maps_to": [
+        "D05.03",
+        "D05.04"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "reuse the exact attest command it prints | If the target cannot be established, stay read-only and resolve it before attestation or retirement",
+      "note": ""
+    },
+    {
+      "item_id": "D15",
+      "maps_to": [
+        "D05.02",
+        "D05.05"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Nothing is born, retired or added to permanent lineage. Continue reads the live generation, corroborates the completed activation run, fetches before draining, and reports debts and work | route here, never to retirement. Only the principal explicitly ending the session retires an agent",
+      "note": ""
+    },
+    {
+      "item_id": "D16",
+      "maps_to": [
+        "D06.01",
+        "D06.02",
+        "D06.03"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "after fetch and drain | take over your one working list. Read unfinished rows in priority order, with their notes and dependencies | Completed and dropped rows stay as history | reuse an adequate current packet rather than building another",
+      "note": "Satisfies Metis parent digest finding 1."
+    },
+    {
+      "item_id": "D17",
+      "maps_to": [
+        "D06.02",
+        "D06.04"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "You take, change, wait on or finish work, and before any handoff | that never closes the underlying record",
+      "note": ""
+    },
+    {
+      "item_id": "D18",
+      "maps_to": [
+        "D06.05",
+        "D06.06",
+        "D06.07"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "The list is absent** → create it. **The list is unreadable** → repair it, never replace it. A reader failure never means absence | report it and continue useful work | use the shared active view; never treat the preview as the whole queue",
+      "note": ""
+    },
+    {
+      "item_id": "D19",
+      "maps_to": [
+        "D07.01",
+        "D07.02"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "push it to origin main. An unpushed event was not sent | fetch first. The local tree is a snapshot",
+      "note": ""
+    },
+    {
+      "item_id": "D20",
+      "maps_to": [
+        "D07.04"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "the three modes: live watch, scheduled drain, human activation | Never assume it saw your event; tell Mike `BLOCKED ON: <agent>`",
+      "note": ""
+    },
+    {
+      "item_id": "D21",
+      "maps_to": [
+        "D07.03"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "arm one `tropo-watch.py` per counterpart context, in the background, notify-on-change (at least 30 s, bounded; interval and lifetime are yours to choose) | Confirm the watch in your startup signal",
+      "note": "Satisfies Metis parent digest finding 2."
+    },
+    {
+      "item_id": "D22",
+      "maps_to": [
+        "D07.03"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "It keys on origin and ends when the tip moves: then fetch, integrate, drain, act within your existing gates, push what landed, and re-arm if the collaboration is still live. A wake is never authority",
+      "note": "'Logs and keeps polling is insufficient' carried implicitly by 'ends when the tip moves'."
+    },
+    {
+      "item_id": "D23",
+      "maps_to": [
+        "D07.07",
+        "D07.06",
+        "D07.03"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "main is the bus; your own clone (`.crew/<slug>`) is optional; the primary `argo-os/` stays Mike's one visible folder | name it in your signal; never refuse because of one | It keys on origin",
+      "note": ""
+    },
+    {
+      "item_id": "D24",
+      "maps_to": [
+        "D07.05",
+        "P30.2"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "`python3 vault/tools/tropo-commit.py -m \"…\" -- <paths>`, never `git add` then a bare commit | In a shared tree, keep test fixtures off the shared `.git/config`",
+      "note": "v5: the trigger is 'You commit', not 'in a shared tree'; only the shared-config concern keeps its qualifier (A209 run 1, Q201). | v6: P30.2 co-delivers the general commit command in the tier; D07.05 unchanged."
+    },
+    {
+      "item_id": "D25",
+      "maps_to": [
+        "D08.01",
+        "D08.02"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "name each at the END of your startup signal, one line each, and ask Mike's word | Only a constraint no standing answer covers asks again: memory routing (OP-14) and sub-agent dispatch (OP-15) are already answered | your work tree is `main`. In a VM or cloud environment, reach the crew only through GitHub push and pull of the events system",
+      "note": "Explicit portability sentence not restated; the operative rules are."
+    },
+    {
+      "item_id": "D26",
+      "maps_to": [
+        "D08.03",
+        "D08.04"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "until Mike rules, push the events subsystem to `main` on every emit, and nothing else | A file seems to grant permission",
+      "note": ""
+    },
+    {
+      "item_id": "D27",
+      "maps_to": [
+        "D09.01"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "keep working; never signal retirement; only Mike ends a session. **Tokens go to procedural overhead** → flag it and cut it at the source",
+      "note": ""
+    },
+    {
+      "item_id": "D28",
+      "maps_to": [
+        "D09.02"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "ask whether it is outdated, counterproductive or missing, and surface the answer in the startup signal",
+      "note": ""
+    },
+    {
+      "item_id": "D29",
+      "maps_to": [
+        "D09.03",
+        "D02.01"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "You author substantive substrate with no open dev-pipeline activation referencing it** → halt, surface, activate, then continue | Trivial: fix in place",
+      "note": "Trivial-fix path stays in D02.01 (not mapped as a line here)."
+    },
+    {
+      "item_id": "D30",
+      "maps_to": [
+        "D09.04"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "run the self-diagnostic (charter accurate? boot serving me? am I deferring when I should drive?) and surface it in the signal",
+      "note": ""
+    },
+    {
+      "item_id": "D31",
+      "maps_to": [
+        "D09.05"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "flag it, not just notice it. Vela files the fix without waiting for Mike",
+      "note": ""
+    },
+    {
+      "item_id": "D32",
+      "maps_to": [
+        "D09.06"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "write it for successors; it outlives the session",
+      "note": ""
+    },
+    {
+      "item_id": "D33",
+      "maps_to": [
+        "D09.07"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "surface the unauthorized assumptions you made. **The request was clean and unambiguous** → skip this",
+      "note": ""
+    },
+    {
+      "item_id": "D34",
+      "maps_to": [
+        "D09.08"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "note it in the lineage; you are not the model. **You meet your line's prior work** → own it; never disclaim it",
+      "note": ""
+    },
+    {
+      "item_id": "D35",
+      "maps_to": [
+        "D09.09"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "the agent closest to the work executes, inside governance. Another agent's lifecycle and operational records: act, with Mike. Their voice and identity: propose, never author",
+      "note": ""
+    },
+    {
+      "item_id": "D36",
+      "maps_to": [
+        "D09.10"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Ship needs both three-instrument verification and the First-Use Walk",
+      "note": ""
+    },
+    {
+      "item_id": "D37",
+      "maps_to": [
+        "D09.11"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "verify against the locked source, never frontmatter or memory: STUDIO.md before folder moves, `validate-canonical-l0.py` before reparenting. Surface any lock-break to Mike explicitly",
+      "note": ""
+    },
+    {
+      "item_id": "D38",
+      "maps_to": [
+        "D09.12"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "readable name first, UID as the link. Author rich static surfaces (self-contained HTML, SVG or PNG) and regenerate them when the work changes",
+      "note": ""
+    },
+    {
+      "item_id": "D39",
+      "maps_to": [
+        "D09.14"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Tropo memory, never `.claude/` or any harness store | through `tropo-memory-write` (0b35633f). Harness-instance UI or session state may stay harness-private",
+      "note": ""
+    },
+    {
+      "item_id": "D40",
+      "maps_to": [
+        "D09.15"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "the permission is standing. Pass an explicit model sized to the work on every path, by the commission quickref's model ladder, and record `model:` on every activation record and workflow label | A harness constraint no standing answer covers",
+      "note": ""
+    },
+    {
+      "item_id": "D41",
+      "maps_to": [
+        "D10.02",
+        "D09.03",
+        "D10.01"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "`ledger` to vault, `Workshop` to Studio, \"Tropo-OS Studio\" or \"Tropo-OS Vault\" to \"Tropo Studio\" or \"the Vault\". Keep versioned release names | fix it per the taxonomy below",
+      "note": "Fix-on-encounter-as-side-task nuance carried by 'while editing'."
+    },
+    {
+      "item_id": "D42",
+      "maps_to": [
+        "D11.01",
+        "D11.05"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "search `vault/00-index.jsonl` | add `--include-archive`. Never walk `vault/files/` to rediscover either | the UID is the address, so a rename never breaks a link",
+      "note": ""
+    },
+    {
+      "item_id": "D43",
+      "maps_to": [
+        "D11.02",
+        "D11.03"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "`vault/00-index.sqlite`. Never read the retired `00-graph-index.json` family | `vault/00-project-tree.jsonl` | the catalogs (`.tropo/tool-catalog.md`, `skill-catalog.md`, `sa-agent-catalog.md`) or the toolbelt",
+      "note": ""
+    },
+    {
+      "item_id": "D44",
+      "maps_to": [
+        "D11.03",
+        "D02.04"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "**You need health** → `npm test` | `tropo-recycle.py`, never `rm`",
+      "note": ""
+    },
+    {
+      "item_id": "D45",
+      "maps_to": [
+        "D12.01",
+        "D12.02",
+        "D12.03"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "Mike or Maz; his title is Founder. He reads code and architecture but does not write code | \"Lock it\" → final. \"Build it\" → produce now. \"What's your honest read?\" → no softening. \"Release that context\" → topic closed. \"Stay tuned\" → hold | Bring precision, honest pushback and the company picture in plain English; never validation or jargon",
+      "note": ""
+    },
+    {
+      "item_id": "D46",
+      "maps_to": [
+        "D99.foot"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "*History of this digest (amendments, prototypes): [boot-digest.history.md](boot-digest.history.md), never read at boot.*",
+      "note": "anchored to the delivered footer (Metis v3 review)"
+    },
+    {
+      "item_id": "D47",
+      "maps_to": [
+        "D11.06",
+        "D11.07"
+      ],
+      "disposition": "retained",
+      "missing": [],
+      "evidence": "the Studio Map and canonical step 3.0. Packets keep their actual sources and say which comparisons were unavailable | that is not evidence it was read, understood or used. This adds no lifecycle gate",
+      "note": "Satisfies Metis parent digest finding 4."
+    }
+  ],
+  "review": {
+    "by": "metis-g150",
+    "date": "2026-10-05",
+    "status": "accepted content and mapping; AC7 behavior and cutover remain unaccepted",
+    "parent_map": "agents/metis/.tropo-capsule/workspace/lifecycle-v4-rule-trigger-baseline/obligation-map.v4.reviewed.json",
+    "parent_map_sha256": "9b07a54917d43e921cbe89dba73cb3e73858af3c173ab0da6670d19825079298",
+    "touched_items": [
+      "D24",
+      "P01-01",
+      "P01-02",
+      "P03-02",
+      "P03-04",
+      "P03-05",
+      "P03-06",
+      "P03-09",
+      "P03-11",
+      "P06-01",
+      "P09-03",
+      "P22-01",
+      "P22-02",
+      "P30-01",
+      "P30-02",
+      "P30-03",
+      "P30-05",
+      "P32-02",
+      "P34-02",
+      "P34-03",
+      "P35-01",
+      "P35-02",
+      "P37-03"
+    ],
+    "parent_v5_proposed": "agents/argus/.tropo-capsule/workspace/slice-1b/obligation-map.v5.proposed.json",
+    "parent_v5_proposed_sha256": "ff9c5a22760878022c6101f779b205cb79c482de19adf18e6ec6bb86dc171858",
+    "parent_v51_proposed": "agents/argus/.tropo-capsule/workspace/slice-1b/obligation-map.v5.1.proposed.json",
+    "parent_v51_proposed_sha256": "296332acc8e547242d67610764a66ffe35d9993a4d0bdbf7e0f62fb9a3a06cb0",
+    "proposed_map_sha256": "5e3e75db0ecdc3d5c4d665decfeca4c61458192a54f42f23b3a44660cdfdd51c",
+    "metadata_only_corrections": [
+      "P07-01",
+      "P28-01",
+      "P33-01",
+      "P33-04",
+      "D46",
+      "P01-02"
+    ],
+    "evidence_note": "Five older evidence paraphrases replaced by actual delivered lines; P01-02 current note reconciled. No candidate words or dispositions changed by this finalization.",
+    "amendments": [
+      {
+        "by": "metis-g154",
+        "date": "2026-10-10",
+        "event": "evt_18a966e2925916eb_00001981",
+        "decision": "agents/metis/.tropo-capsule/workspace/g154/digest-body-packet-decision.md",
+        "reviewed_copy": "agents/metis/.tropo-capsule/workspace/g154/digest-body-reviewed.after-copy.md",
+        "reviewed_copy_sha256": "c92adcaf60edd0ec9ecbddd9b569b177864521c0e6fe49ecb89088228934b1ea",
+        "candidate_line_changed": "D05.01",
+        "touched_items": [
+          "D13"
+        ],
+        "status": "D05.01 replaced by the reviewed line; D13 disposition (retained), maps_to and evidence unchanged, evidence still a substring of D05.01. G150's review above is unchanged.",
+        "parent_map": "agents/metis/.tropo-capsule/workspace/lifecycle-v4-rule-trigger-baseline/obligation-map.v6.reviewed.json",
+        "parent_map_sha256": "9e9bc16a470d27e8b92e8cf109f606ec4524a25d3e55014f231656ccdc912c09",
+        "derived_by": "argus-a216 cutover port builder, build_candidate_v7.py; hashes await Metis's check"
+      }
+    ]
+  }
+}

@@ -19,6 +19,7 @@ from lib import open_work  # the one answer to "is this open work?" (f0154d5d975
 from lib import work_item_types as wit  # the one answer to "what counts as board work?" (f0158e31abd9)
 from lib.orient_stage_c import StudioBodyReader
 from lib import pruning_contract as pc, segment, work_graph
+from lib import leaked_plants  # one rule for "a leaked test plant", read by the rebuild too (f015c532bd56)
 
 SCHEMA = 'orient-boot-baseline/1'
 SCOPE = 'visible-owned-open-work-and-declared-work-dependencies/2'
@@ -158,7 +159,74 @@ def principal_for(root, agent):
         record = boot_identity.parse_frontmatter(path.read_text())
         if record.get('agent') == agent and record.get('party_uid'):
             return str(record['party_uid'])
+    # The agent registry (dev-spec f01505ef93d0 C3): an agent the shipped skill made has no
+    # party_uid and no unified entry; its row under agents: is its identity. This is the
+    # registry rule of tropo-check-events.py resolve_identity, taken whole so the two readers
+    # cannot disagree (test_shipped_first_generation_path.PrincipalForOwnAgent holds them
+    # equal): user_agents before agents, rows in file order; a row matches by its name,
+    # stripped and lower-cased, or by a path containing /<slug>/; the first matching row whose
+    # key is 8- or 12-hex wins, with no ambiguity check. An unreadable registry falls through.
+    # A registry that does not parse (a YAML error, or a top level that is not a mapping) also
+    # falls through to the same refusal, raised from the parse error (Argus's ruling
+    # f015259786f4 item 2); check-events' own handler does not catch it yet (task f01529b87857).
+    import re
+    import yaml
+    from lib import fast_yaml
+    name_lower = agent.strip().lower()
+    try:
+        registry = fast_yaml.safe_load(
+            (root / '.tropo-studio/registries/agent-registry.yaml').read_text()) or {}
+        if not isinstance(registry, dict):
+            raise yaml.YAMLError(f'the agent registry top level is a {type(registry).__name__}, '
+                                 f'not a mapping')
+        for section in ('user_agents', 'agents'):
+            rows = registry.get(section) or {}
+            if not isinstance(rows, dict):
+                continue
+            for key, row in rows.items():
+                if not isinstance(row, dict):
+                    continue
+                name = str(row.get('name') or '').strip().lower()
+                path = str(row.get('path') or row.get('activation-file')
+                           or row.get('activation_file') or '').lower()
+                if name == name_lower or f'/{name_lower}/' in path:
+                    if re.fullmatch(r'[0-9a-f]{8}(?:[0-9a-f]{4})?', str(key)):
+                        return str(key)
+    except yaml.YAMLError as exc:
+        raise ValueError('agent principal unavailable; repair the existing agent identity') from exc
+    except (OSError, ValueError, TypeError):
+        pass
     raise ValueError('agent principal unavailable; repair the existing agent identity')
+
+
+def _unindexed_message(root, unindexed, known_count) -> str:
+    """Every unindexed owned source, in one message, each with the cure that fits it
+    (f015c532bd56 item 5): one pass, where the first-only raise named one file per run and
+    cost Orpheus O40 two boots to find two (the record's 'It recurred')."""
+    plants, sources = [], []
+    for relative, fm, audience in unindexed:
+        uid = fm.get('uid')
+        described = (f'{relative} (uid {uid!r}, owner {fm.get("owner")!r}, '
+                     f'type {fm.get("type")!r}, audience {audience!r})')
+        if leaked_plants.is_leaked_plant(root, relative, fm):
+            plants.append(f'{described}: untracked and a test fixture, so recycle it with '
+                          f'`{leaked_plants.recycle_cure(uid)}` and never index it')
+        else:
+            cure = (f'python3 vault/tools/tropo-rebuild-index.py --only {uid}'
+                    if uid else 'tropo-rebuild-index.py --only <its uid>')
+            sources.append(f'{described}: run `{cure}`')
+    parts = []
+    if sources:
+        parts.append(
+            f'new owned source is not indexed ({len(sources)}): ' + '; '.join(sources) + '. '
+            f'Each is on disk and absent from the trusted derivation manifest ({known_count} '
+            f'source entries). A plain --apply is not the cure: it refuses the whole run while '
+            f'any derivation input moves, and says so only on stderr. If --only does not clear '
+            f'one, report its path (f015c532bd56).')
+    if plants:
+        parts.append(f'leaked test plant, not indexed and never to be ({len(plants)}): '
+                     + '; '.join(plants) + ' (f015467d0a8f).')
+    return ' '.join(parts)
 
 
 def _scope_records(root, agent, principal, projection, viewer, include_uids=(), excluded=None):
@@ -191,6 +259,7 @@ def _scope_records(root, agent, principal, projection, viewer, include_uids=(), 
     visible_segments = projection.visible_segments(viewer)
     if not visible_segments.ok:
         raise ValueError('current authority unavailable')
+    unindexed = []   # ONE PASS (f015c532bd56 item 5): every offender, never only the first
     for path in rebuild._canonical_source_paths_on_disk(root):
         relative = path.relative_to(root).as_posix()
         if relative not in known_paths and path.suffix == '.md':
@@ -218,17 +287,12 @@ def _scope_records(root, agent, principal, projection, viewer, include_uids=(), 
                 # full `--apply` left this exact condition in place, and
                 # `--only <that uid>` cleared it at once. So the message leads
                 # with the command that worked, for the record it just named.
-                uid = fm.get('uid')
-                cure = (f'python3 vault/tools/tropo-rebuild-index.py --only {uid}'
-                        if uid else 'tropo-rebuild-index.py --only <its uid>')
-                raise ValueError(
-                    f'new owned source is not indexed: {relative} '
-                    f'(uid {uid!r}, owner {fm.get("owner")!r}, type {fm.get("type")!r}, '
-                    f'audience {audience!r}). It is on disk and absent from the '
-                    f'trusted derivation manifest ({len(known_paths)} source '
-                    f'entries). Run `{cure}`: a plain --apply is not the cure '
-                    f'(measured, it can skip this file). If --only does not clear '
-                    f'it, report the path above (f015c532bd56).')
+                # talos-t100 found why (f015c532bd56): a plain --apply never skips
+                # a file; it refuses the WHOLE run while any derivation input moves,
+                # and says so only on stderr.
+                unindexed.append((relative, fm, audience))
+    if unindexed:
+        raise ValueError(_unindexed_message(root, unindexed, len(known_paths)))
     # Ownership/state are current source facts, not a stale index assignment.
     pointers = StudioBodyReader(root, root/'vault/files', rows)
     diagnostics = []
@@ -1068,13 +1132,59 @@ def record_boot_delivery(root, packet):
     if letter.get('status') == 'available':
         record['source_revisions'][str(root/letter['path'])] = letter['sha256']
     path = _delivery_path(root, boot['agent'], boot['generation'])
+    _carry_bound_view(root, path, record)
     lifecycle_target.atomic_write(path, _json(record))
     return record
 
 
+def _carry_bound_view(root, path, record):
+    """A packet rerun is a SECOND WRITER of this record (f01592f200c8, A209's pre-gate review 4).
+
+    `tropo-orient.py --boot --packet --bounded` is the command every non-delivered line names, and
+    it builds no view: written over a view-bound record it dropped the `view` block, so a degraded
+    or unavailable view then read `delivered`. It now carries the bound view forward when that
+    view is still on disk exactly as it was bound (same sha256 and schema): the `view` block, the
+    build time, the packet request id of the build, and the revisions of every source the view
+    read, as they were when it was built (a later change to one of them still reads `stale`).
+    A view that changed, vanished or is of another schema is not carried: the record then says
+    nothing about a view, which is visible, never a clean line over a view nobody checked."""
+    try:
+        old = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return
+    view = old.get('view') if isinstance(old, dict) else None
+    if not isinstance(view, dict) or any(old.get(k) != record.get(k) for k in ('root', 'agent', 'generation')):
+        return
+    try:
+        bound = hashlib.sha256((Path(root) / str(view.get('path'))).read_bytes()).hexdigest()
+    except OSError:
+        return
+    if bound != view.get('sha256') or view.get('schema') != _view_schema():
+        return
+    record['view'] = dict(view)
+    for key in ('built_at', 'packet_request_id', 'run_journal'):
+        if key in old:
+            record[key] = old[key]
+    revisions = old.get('source_revisions') or {}
+    for source in view.get('sources') or []:
+        if source in revisions:
+            record['source_revisions'][source] = revisions[source]
+
+
+def _view_schema():
+    from lib import boot_view
+    return boot_view.SCHEMA
+
+
+#: What a delivery record binds, in place of a sha256, for a source the boot view could not take bytes
+#: from (A209's pre-gate review 9, corrected evt 2134): a source that was not there, or one that exists
+#: but whose bytes could not be read at all. Its later appearance or repair moves it.
+ABSENT_WITNESS = 'absent'
+UNREADABLE_WITNESS = 'unreadable'
+
 #: The one command that builds a boot packet. Every delivery result that is not
 #: `delivered` carries it, filled in, so the agent reading the line can act on it.
-RERUN_COMMAND = 'python3 vault/tools/tropo-orient.py --boot --as {agent} --generation {generation} --packet --bounded'
+RERUN_COMMAND = 'python3 vault/tools/tropo-orient.py --boot --as {agent} --generation {generation} --view'
 
 #: The fields of a delivery record that must match the world for `delivered`, in the
 #: order a `stale` result names them. Source paths follow, from the record's own keys.
@@ -1118,11 +1228,16 @@ def ensure_boot_delivery(root, agent, generation=None, completed=True):
     False (task f015f15fbdd4).
     """
     root = Path(root).resolve()
+    # f01592f200c8 AC10: once the record has been read, its boot view's status and degraded
+    # sections ride on EVERY result, so no report line reads clean over a degraded view.
+    view = {}
 
     def result(status, **fields):
         out = dict(status=status, **fields)
         if status != 'delivered':
             out['rerun'] = RERUN_COMMAND.format(agent=agent, generation=generation or '<generation>')
+        if view:
+            out['view'] = dict(view)
         out.update(recovery_attempted=False, observed_reads=False, use=None)
         return out
 
@@ -1142,6 +1257,16 @@ def ensure_boot_delivery(root, agent, generation=None, completed=True):
             raise ValueError('the record is not a JSON object')
     except (OSError, ValueError) as error:
         return result('unavailable', reason=f'the delivery record {shown} cannot be read: {error}')
+    if isinstance(record.get('view'), dict):
+        view.update(status=record['view'].get('status'),
+                    degraded_sections=list(record['view'].get('degraded_sections') or []))
+        # Where the view is, when it was built and from which packet: the readers of those record
+        # fields (A209's pre-gate review 11), so the printed line says which view it describes.
+        for key, value in (('path', record['view'].get('path')), ('operation', record['view'].get('operation')),
+                           ('built_at', record.get('built_at')),
+                           ('packet_request_id', record.get('packet_request_id'))):
+            if value:
+                view[key] = value
     request_id = record.get('request_id')
     # A record for another Studio root names paths in that root: nothing below compares.
     if record.get('root') != str(root):
@@ -1170,11 +1295,31 @@ def ensure_boot_delivery(root, agent, generation=None, completed=True):
     moved += [key for key in _MATCHED_FIELDS if current[key] != record.get(key)]
     for source_path, digest in sorted(revisions.items()):
         try:
-            unchanged = _hash(Path(source_path).read_bytes()) == digest
+            if digest == ABSENT_WITNESS:        # a source the view found absent: it must still be absent
+                unchanged = not Path(source_path).exists()
+            elif digest == UNREADABLE_WITNESS:  # one whose bytes could not even be read: still unreadable
+                try:
+                    Path(source_path).read_bytes()
+                    unchanged = False
+                except OSError:
+                    unchanged = True
+            else:
+                unchanged = _hash(Path(source_path).read_bytes()) == digest
         except OSError:
             unchanged = False  # a source that is gone has moved
         if not unchanged:
             moved.append(source_path)
+    journal = record.get('run_journal')
+    if isinstance(journal, dict):
+        # The run journal is bound by the prefix the view read: a later append keeps it fresh, a shorter
+        # file or a rewrite of the bytes the view read moves it.
+        try:
+            head = Path(journal['path']).read_bytes()[:int(journal['length'])]
+            fresh = len(head) == int(journal['length']) and _hash(head) == journal['sha256']
+        except (OSError, KeyError, TypeError, ValueError):
+            fresh = False
+        if not fresh:
+            moved.append(str(journal.get('path')))
     if moved:
         if not set(moved) & {'agent', 'generation', 'authority_revision'}:
             # Only this agent's work or its sources moved: ordinary once it claims work during

@@ -8,8 +8,8 @@ uid: c7ea9e01
 owner: argus
 created: 2026-04-21
 created_by: argus-a31
-modified: 2026-09-07
-modified_by: argus-a174
+modified: 2026-10-07
+modified_by: orpheus-o44
 aligned_with: e7b3c509
 status: active
 governed_by: a7c3f489
@@ -23,7 +23,7 @@ subsystem_hub:
 
 # Create an Executive Agent (End-User)
 
-*The end-user agent creation protocol. Extracted from [first-vault-setup.playbook.md v4.0](../playbooks/first-vault-setup.playbook.md) Path 1 Step 2. Every outcome-playbook in `.tropo/playbooks/concierge-paths/` that creates an agent calls this skill. Codify once; prevent drift across the library.*
+*The end-user agent creation protocol. Extracted from [first-vault-setup.playbook.md v4.0](../../.tropo/playbooks/first-vault-setup.playbook.md) Path 1 Step 2. Every outcome-playbook in `.tropo/playbooks/concierge-paths/` that creates an agent calls this skill. Codify once; prevent drift across the library.*
 
 ---
 
@@ -33,7 +33,7 @@ Call this skill when:
 - A concierge-paths outcome-playbook needs to create an end-user executive agent (the founder's agent, a project agent, a team member agent).
 
 Do NOT use this skill for:
-- **Argo crew agents** (Argus, Vela, Metis, Orpheus, etc.) — those use the thin-loader pattern governed by [agent-configurator.capsule v2.1 (3210818a)](../capsules/agent-configurator.capsule.md). The two patterns coexist intentionally (see §End-User vs Crew Standard below).
+- **Argo crew agents** (Argus, Vela, Metis, Orpheus, etc.) — those use the thin-loader pattern governed by [agent-configurator.capsule v2.1 (3210818a)](../capsules/tropo-agent-configurator.capsule.md). The two patterns coexist intentionally (see §End-User vs Crew Standard below).
 - Task agents, grooming agents, directors, sa.* session agents — those have their own capsules.
 
 ---
@@ -88,9 +88,9 @@ These rules are the covenant. Every agent creation satisfies them.
 
 **Agent-creation rules** (owned by this skill — enforce at every call):
 
-3. Every agent file MUST have valid charter frontmatter per [`.tropo/schema/charter-schema.md`](../schema/charter-schema.md).
+3. Every agent file MUST have valid charter frontmatter per the field table in the charter capsule, [`tropo-charter.capsule.md`](../capsules/tropo-charter.capsule.md). The capsule is the authority; [`.tropo/schema/charter-schema.md`](../../.tropo/schema/charter-schema.md) is its worked example.
 4. Every agent file MUST have a `uid:` in frontmatter — the uid as minted by `python3 vault/tools/tropo-mint-id.py` (12-hex composite; §3 below mints all three). Never hand-generate one: `openssl rand -hex 4` produces the legacy 8-hex shape and skips the collision check. *(S5, Mike-ruled 2026-09-05.)*
-5. Every agent file MUST have the `owner:` field set to the founder's name.
+5. The charter, the briefing, the activation file and the memory surface MUST have the `owner:` field set to the founder's name: in a customer Studio the founder owns the agents they make. Three files are exceptions: the folder's `CAPSULE.md` (its owner is the agent, because the folder is the agent's write scope, step 10), the copied `AGENTS.md` (copied unmodified) and `sessions.md` (a log with no frontmatter).
 6. Every agent MUST have a `workspace/` folder created inside its agent folder at `agents/<name>/workspace/`.
 7. Every agent MUST have its curated memory surface at `agents/<name>/.tropo-capsule/memory/agent-memory.md`, created from `vault/templates/tropo-memory.template.md`. **That exact path is what the boot playbook reads** (99341618 line 102, the v3.0 single-surface boot-read). A file at `agents/<name>/memory.md` is an ORPHAN: nothing reads it, boot silently creates an empty surface instead, and the concierge's promise that the agent will remember you becomes false with no error anywhere. Found by the v1.93 cold-boot walk; one persona named that promise as his whole reason for choosing Tropo.
 8. Every agent MUST have a `sessions.md` file created from `vault/templates/tropo-sessions.template.md`.
@@ -121,6 +121,8 @@ Wait for yes. If the founder wants to rename or adjust scope, re-show the slate 
 
 ### 3. Mint three distinct UIDs (Rule 4)
 
+**First, the Studio needs its own identity.** The mint below fails without `.tropo/studio-identity.md`, which first setup creates once for the whole Studio. Check: `python3 vault/tools/tropo-studio-status.py --no-emit` must show `[OK]` on its `studio identity` line. If it shows `[WARN]`, read what the line says. When the manifest is not there (`.tropo/studio-identity.md` does not exist), this Studio has not been set up: stop and take the founder through first setup, [The First Five Minutes](../../.tropo/concierge/activate.md#the-first-five-minutes) steps 2 to 4, which asks them first and then runs the setup that creates the identity. Any other warning, such as a manifest that exists but is malformed or a reader that could not run, names its own condition: resolve that before going on, and do not create a new identity for a Studio that already has one. Never mint a Studio identity from inside this skill; it belongs to the Studio, not to this agent.
+
 Mint one UID **per governed file** — charter, briefing, and activation each carry their own:
 
 ```bash
@@ -146,8 +148,8 @@ stale side (v1.86 cold-walk finding 3, `ae5e743c`; fixed under locked dev-spec `
 
 Path: `agents/<name>/<name>-charter.md`. Copy from `vault/templates/tropo-executive-charter.template.md`. Fill in:
 
-- Frontmatter: `uid:` (the charter's **own** UID from step 3), `owner:` (founder's name), `agent_name:`, `role:`, `created:` (today), plus every other required field from `charter-schema.md`
-- Body: identity, soul paragraph (use founder's words from `agent_values`), lineage (this is generation 1 — the founding row), captain context (who the founder is and how they work), crew relationships (empty for solo agent, populated for team agents), boot paths, retirement acts
+- Frontmatter: `uid:` (the charter's **own** UID from step 3), `owner:` (founder's name), `agent_name:`, `role:`, `created:` (today), plus every other required field in the charter capsule's field table (`vault/capsules/tropo-charter.capsule.md`). There is no `generation:` field: nothing is born at creation
+- Body: identity, soul paragraph (use founder's words from `agent_values`), lineage (none yet: the agent's first activation records it), captain context (who the founder is and how they work), crew relationships (empty for solo agent, populated for team agents), boot paths, retirement acts
 
 Populate EVERY placeholder. Zero `[FILL:...]` and zero `[agent-name]` survive to the written file.
 
@@ -169,7 +171,7 @@ Path: `agents/<name>/<name>-briefing.md`. Copy from `vault/templates/tropo-execu
 Path: `agents/<name>/<name>-activation.md`. Copy from `vault/templates/tropo-executive-activation.template.md`. Fill in:
 
 - Frontmatter: `uid:` (this file's **own** UID from step 3 — never the charter's; three governed files carry three distinct UIDs or the first index rebuild aborts on collision), pointer to charter, pointer to boot playbook
-- Body: §Who You Are + §How to Boot + **§Routing** (concierge-bounce rules — present in the template by default per [playbook.capsule v2.3 §Subtypes §Concierge-Paths (`e7b3c509`)](../capsules/playbook.capsule.md)). The §Routing section is verbatim from the template; replace `[Founder Name]` placeholders, do not edit the bounce rules themselves. The bounce rules are the structural enforcement of D4.9 — they keep system primitives (projects / agents / teams / updates) under canonical playbook governance instead of drifting into agent-inline handling.
+- Body: §Who You Are + §How to Boot + **§Routing** (concierge-bounce rules — present in the template by default per [playbook.capsule v2.3 §Subtypes §Concierge-Paths (`e7b3c509`)](../capsules/tropo-playbook.capsule.md)). The §Routing section is verbatim from the template; replace `[Founder Name]` placeholders, do not edit the bounce rules themselves. The bounce rules are the structural enforcement of D4.9 — they keep system primitives (projects / agents / teams / updates) under canonical playbook governance instead of drifting into agent-inline handling.
 
 ### 8. Create the memory surface (Rule 7)
 
@@ -187,8 +189,6 @@ Path: `agents/<name>/sessions.md`. Copy from `vault/templates/tropo-sessions.tem
 - Copy `vault/templates/AGENTS.md` to `agents/<name>/AGENTS.md` (identical in every folder — do not modify)
 - Generate a `CAPSULE.md` for `agents/<name>/` with `folder_type: workspace`, `owner: <agent-name>`, `write_access: [<agent-name>, <founder>]`
 
-(If the [tropo-create-governed-folder](tropo-create-governed-folder.md) skill is available, call it instead of doing this by hand — same result, less duplication.)
-
 ### 11. Register in the vault registry (Rule 9)
 
 Add an entry under the **top-level `agents:` map** in `.tropo-studio/registries/agent-registry.yaml`. The registry is a **map keyed by messaging UID** (use the charter UID from step 3; do not reuse it in another file) — the value is an indented block:
@@ -197,7 +197,7 @@ agents:
   <uid-from-step-3>:
     type: agent                # REQUIRED for author provenance — not `executive`
     name: <name>               # the agent SLUG, lowercase, matching agents/<name>/
-    generation-prefix: G       # must match this agent's lineage; `born` issues G1 by default
+    generation-prefix: G       # the prefix `born` will use at this agent's first activation; not a generation
     class: personal            # crew / personal / worker / service
     purpose: "<role (human-readable)>"
     status: active
@@ -214,9 +214,10 @@ the gate fails open. The v1.93 cold-boot walk found exactly that split: one pers
 cycle-blocking and two rated it friction, purely because of which tool each ran next.
 
 **`type: agent`, and `name:` is the lowercase slug.** `type: executive` does not satisfy the mint
-tool's provenance lookup; neither does a capitalised display name. `generation-prefix` must match
-what `tropo-lineage.py born` actually wrote to `agents/<name>/lineage.jsonl` — the lineage is the
-truth and `born` never reads this registry.
+tool's provenance lookup; neither does a capitalised display name. `generation-prefix` must be the
+prefix this agent's lineage will carry. Nothing is born here: `tropo-lineage.py born` issues the
+generation at the agent's first activation and records it in `agents/<name>/lineage.jsonl`. The
+lineage is the truth and `born` never reads this registry.
 
 One entry per agent (the agent is one entity across its three files — do not add separate rows for
 the briefing/activation).
@@ -266,8 +267,8 @@ After creating the agent, before reporting success, verify:
 1. `agents/<name>/` exists as a folder
 2. `agents/<name>/workspace/` exists as a folder
 3. `agents/<name>/<name>-charter.md`, `<name>-briefing.md`, `<name>-activation.md` all exist
-4. Charter, briefing, and activation carry three distinct `uid:` values, and their pointer fields resolve to one another
-5. Every file has `owner: <founder-name>` in frontmatter
+4. Charter, briefing, and activation carry three distinct `uid:` values, and the pointers this skill creates resolve: the activation file's `charter_file` and `briefing_file`, and the briefing's `charter_file`. The charter's optional `generation_log` and `briefing_package` are not required to resolve
+5. The charter, the briefing, the activation file and the memory surface have `owner: <founder-name>` in frontmatter. The three exceptions of Rule 5 are not checked for it: `CAPSULE.md` carries `owner: <agent-name>`, and the copied `AGENTS.md` and `sessions.md` carry no `owner:`
 6. `agents/<name>/.tropo-capsule/memory/agent-memory.md` exists with `owner:` populated — verify at THAT path, not `agents/<name>/memory.md`
 7. `agents/<name>/sessions.md` exists with agent name
 8. `agents/<name>/AGENTS.md` and `agents/<name>/CAPSULE.md` exist
@@ -275,7 +276,7 @@ After creating the agent, before reporting success, verify:
 10. `vault/00-index.jsonl` contains all three distinct UIDs and their charter, briefing, and activation paths after Step 12 — the current discovery surface (`agents/00-index.md` retired v1.74)
 11. A `tropo.broadcast.crew` creation event was emitted (verify with `tropo-query-events.py`) carrying the correct UID (`channels/ops.md` retired v1.61)
 12. Zero `[FILL:...]` or `[agent-name]` placeholders survive in any authored file
-13. **`agents/<name>/<name>-activation.md` contains a non-empty `## Routing` section** (D4.9 / [playbook.capsule v2.3 §Subtypes §Concierge-Paths](../capsules/playbook.capsule.md)). The section MUST list at minimum the four bounce intents (project creation / team setup / new standalone agent / system updates) and one inline-handling clause. Validation: grep the activation file for `^## Routing$` heading + ≥ 4 bounce-bullets in the section body. If missing or partial, the template was not copied correctly or was edited away — halt and re-copy from `vault/templates/tropo-executive-activation.template.md`.
+13. **`agents/<name>/<name>-activation.md` contains a non-empty `## Routing` section** (D4.9 / [playbook.capsule v2.3 §Subtypes §Concierge-Paths](../capsules/tropo-playbook.capsule.md)). The section MUST list at minimum the four bounce intents (project creation / team setup / new standalone agent / system updates) and one inline-handling clause. Validation: grep the activation file for `^## Routing$` heading + ≥ 4 bounce-bullets in the section body. If missing or partial, the template was not copied correctly or was edited away — halt and re-copy from `vault/templates/tropo-executive-activation.template.md`.
 
 If any check fails, halt and report the specific check number to the calling playbook. The calling playbook decides whether to retry or escalate to the founder.
 
@@ -304,7 +305,7 @@ The templates referenced above (`executive-charter.template.md`, `executive-brie
  - **lineage** → fills in the `lineage_note:` frontmatter field + any narrative in Identity section
  - **captain context** → fills in Mission section (who the founder is and what success looks like)
  - **crew relationships** → for solo end-user agents, typically empty or single-line ("Solo agent — reports to [founder-name] directly")
- - **boot paths** → already handled by the `boot_protocol: full` frontmatter field — no body content needed
+ - **boot paths** → already handled by the `boot_protocol: playbook` frontmatter field — no body content needed
  - **retirement acts** → fills in the Retirement Protocol body section
 
 3. **Charter frontmatter paths — `generation_log`, `briefing_package`, `living_transfer`.** These point to crew-infrastructure paths (generation-log.md, briefing-package/ folder, transfers/living-transfer.md). End-user agents typically don't need generation tracking or briefing packages. For end-user agents, these fields MAY be left at template defaults (paths that would be valid if ever created) or set to `null` — the agent does not use them at boot and the paths resolve on-demand if the founder ever creates them. A v1.4 template amendment will split end-user vs crew templates; v1.3 uses this adaptation note.
@@ -327,7 +328,7 @@ The templates referenced above (`executive-charter.template.md`, `executive-brie
 
 ## End-User vs Crew Standard
 
-This skill governs **end-user agent creation** via the three-file pattern. Argo crew agents use the **thin-loader pattern** per [agent-configurator.capsule v2.1 (3210818a)](../capsules/agent-configurator.capsule.md). The two patterns are deliberately distinct:
+This skill governs **end-user agent creation** via the three-file pattern. Argo crew agents use the **thin-loader pattern** per [agent-configurator.capsule v2.1 (3210818a)](../capsules/tropo-agent-configurator.capsule.md). The two patterns are deliberately distinct:
 
 | Dimension | End-user (this skill) | Argo crew (thin-loader) |
 |---|---|---|
@@ -344,11 +345,10 @@ If a caller asks which pattern to use for their agent, default to this skill (en
 
 ## Related
 
-- [playbook.capsule v2.0 (e7b3c509)](../capsules/playbook.capsule.md) — governs the playbooks that call this skill
-- [first-vault-setup.playbook.md v4.0](../playbooks/first-vault-setup.playbook.md) — the source this skill was extracted from (currently active; superseded by concierge-paths library at v1.3 ship close)
-- [agent-configurator.capsule v2.1 (3210818a)](../capsules/agent-configurator.capsule.md) — the crew-side counterpart (do not mix)
-- [charter-schema.md](../schema/charter-schema.md) — the required charter frontmatter
-- [tropo-create-governed-folder.md](tropo-create-governed-folder.md) — reusable sub-skill for folder+CAPSULE+AGENTS.md creation
+- [playbook.capsule v2.0 (e7b3c509)](../capsules/tropo-playbook.capsule.md) — governs the playbooks that call this skill
+- [first-vault-setup.playbook.md v4.0](../../.tropo/playbooks/first-vault-setup.playbook.md) — the source this skill was extracted from (currently active; superseded by concierge-paths library at v1.3 ship close)
+- [agent-configurator.capsule v2.1 (3210818a)](../capsules/tropo-agent-configurator.capsule.md) — the crew-side counterpart (do not mix)
+- [charter-schema.md](../../.tropo/schema/charter-schema.md) — the required charter frontmatter
 - [tropo-register-file.md](tropo-register-file.md) — reusable sub-skill for agent-registry.yaml updates
 
 ---

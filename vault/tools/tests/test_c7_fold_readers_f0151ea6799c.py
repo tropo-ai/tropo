@@ -79,23 +79,43 @@ def live_frontmatter(fm: dict) -> str:
 
 # ── AC1 ──────────────────────────────────────────────────────────────────────────────────
 class FastPath(unittest.TestCase):
-    """AC1: Group 2 step 4 states the agent's own fold after close, with the sweep as backstop."""
+    """AC1: the agent's own fold after close, with the sweep as backstop, is stated where the boot reads it.
 
-    def step4(self) -> str:
+    RE-POINTED by f01592f200c8's cutover (step 5), not loosened. The cut fast path has no numbered Group 2
+    step 4: its statement is the fast path's one memory line (nothing curated at boot, the log never read at
+    boot, each agent folds its own surface after its close), and the sweep as backstop is the canonical
+    playbook's, which the cut fast path points to. Every fact this class asserted before is still asserted,
+    each where it now lives, and the old mechanism sentence is now refused in BOTH places and in the whole of
+    each, not only in one line."""
+
+    PLAYBOOK = ROOT / "vault" / "playbooks" / "99341618.md"
+
+    def memory_line(self) -> str:
         lines = [ln for ln in FAST_PATH.read_text(encoding="utf-8").splitlines()
-                 if ln.startswith("4. In parallel: **agent memory**")]
-        self.assertEqual(len(lines), 1, "Group 2 step 4 must be exactly one line")
+                 if ln.startswith("No memory is curated at boot")]
+        self.assertEqual(len(lines), 1, "the fast path must carry exactly one memory line")
         return lines[0]
 
+    def canon_curation_paragraph(self) -> str:
+        paragraphs = [p for p in self.PLAYBOOK.read_text(encoding="utf-8").split("\n\n")
+                      if p.startswith("**Memory curation is not the booting agent's job")]
+        self.assertEqual(len(paragraphs), 1, "the canonical playbook must carry exactly one curation paragraph")
+        return paragraphs[0]
+
     def test_old_mechanism_sentence_absent(self):
-        self.assertNotIn("curation is the weekly fleet-ops sweep", self.step4().lower())
+        old = "curation is the weekly fleet-ops sweep"
+        self.assertNotIn(old, FAST_PATH.read_text(encoding="utf-8").lower())
+        self.assertNotIn(old, self.PLAYBOOK.read_text(encoding="utf-8").lower())
 
     def test_fold_after_close_stated(self):
-        step = self.step4()
-        self.assertNotIn("curation is the weekly fleet-ops sweep", step.lower())
-        self.assertIn("folds its own surface as the step after its retirement broadcast", step)
-        self.assertIn("backstop", step)
-        self.assertIn("**no curation at boot**", step)
+        line = self.memory_line()
+        self.assertNotIn("curation is the weekly fleet-ops sweep", line.lower())
+        self.assertIn("each agent folds its own surface after its close", line)
+        self.assertIn("No memory is curated at boot", line)
+        self.assertIn("never read at boot", line)
+        paragraph = self.canon_curation_paragraph()
+        self.assertIn("each agent folds its own surface as the step after its retirement broadcast", paragraph)
+        self.assertIn("backstop", paragraph)
 
     def test_derivations_fresh(self):
         findings, checked, drifted = validate().check_boot_derivation_fresh(ROOT)

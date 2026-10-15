@@ -15,6 +15,7 @@ implementation_kind: python-script
 cli_command: "python3 vault/tools/tropo-preflight.py [--json] [--quiet]"
 script_path: vault/tools/tropo-preflight.py
 belt: true
+belt_moment: boot and recover
 belt_invocation: "python3 vault/tools/tropo-preflight.py"
 belt_example: "python3 vault/tools/tropo-preflight.py --json"
 trigger_description: "First command on any new machine, and the first thing to run when a tool dies on an import."

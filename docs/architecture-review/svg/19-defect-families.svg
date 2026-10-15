@@ -1,0 +1,309 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 1544" font-family="Helvetica, Arial, sans-serif" role="img">
+  <title>The defect-family map at public release v1.102.0: the eight families of failure in the crew Studio's record of 411 instances (release v1.96.0 to crew commit 7567d1b81), each with a bar splitting its instances into cured, partly cured, live, unknown and disputed, and a badge for where its cure stands. A, C and F are drawn as one condition holding 242 of the 411; H is seven of the 43 instances that fit none of A to G, and the other 36 fit no family.</title>
+  <defs>
+    <style>
+      .title { font-size: 26px; font-weight: bold; fill: #1a2332; }
+      .subtitle { font-size: 14px; fill: #5a6a7a; }
+      .stamp { font-size: 13px; font-weight: bold; fill: #5a6a7a; }
+      .band-label { font-size: 14px; font-weight: bold; fill: #ffffff; }
+      .band-label-dark { font-size: 14px; font-weight: bold; fill: #2c4a6e; letter-spacing: 0.6px; }
+      .fam-title { font-size: 15px; font-weight: bold; fill: #1a2332; }
+      .fam-title-sm { font-size: 14px; font-weight: bold; fill: #1a2332; }
+      .count { font-size: 13px; fill: #5a6a7a; }
+      .num { font-size: 13px; fill: #2c3742; }
+      .num-b { font-weight: bold; }
+      .badge-red { font-size: 12.5px; font-weight: bold; fill: #9c2b2b; }
+      .badge-amber { font-size: 12.5px; font-weight: bold; fill: #b08a4a; }
+      .badge-green { font-size: 12.5px; font-weight: bold; fill: #4a8a6b; }
+      .badge-navy { font-size: 12.5px; font-weight: bold; fill: #2c4a6e; }
+      .line { font-size: 13px; fill: #2c3742; }
+      .line-green { font-size: 13px; font-weight: bold; fill: #4a8a6b; }
+      .line-red { font-size: 13px; font-weight: bold; fill: #9c2b2b; }
+      .line-navy { font-size: 13px; font-weight: bold; fill: #2c4a6e; }
+      .reflex { font-size: 12.5px; fill: #5a6a7a; font-style: italic; }
+      .spine-hd { font-size: 15px; font-weight: bold; fill: #ffffff; }
+      .spine-sub { font-size: 13px; fill: #e6edf4; }
+      .legend { font-size: 13px; fill: #2c3742; }
+      .caption { font-size: 12.5px; fill: #5a6a7a; font-style: italic; }
+    </style>
+    <marker id="arw" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#2c4a6e"/>
+    </marker>
+    <pattern id="hatch" patternUnits="userSpaceOnUse" width="5" height="5" patternTransform="rotate(45)">
+      <rect width="5" height="5" fill="#ffffff"/>
+      <line x1="0" y1="0" x2="0" y2="5" stroke="#5a6a7a" stroke-width="2.4"/>
+    </pattern>
+  </defs>
+
+  <rect width="1280" height="1544" fill="#ffffff"/>
+
+  <text x="40" y="48" class="title">The defect-family map — eight families</text>
+  <text x="40" y="72" class="subtitle">Organised by the shape of the mistake, not its date. Counts and incidents: the crew Studio’s record, 411 instances from release v1.96.0 to commit 7567d1b81 (the pin).</text>
+
+  <!-- ============ PANEL: the structural finding, A + C + F ============ -->
+  <rect x="40" y="100" width="1200" height="538" rx="6" fill="#eef2f6" stroke="#2c4a6e" stroke-width="1.5"/>
+  <rect x="40" y="100" width="1200" height="30" rx="6" fill="#2c4a6e"/>
+  <rect x="40" y="118" width="1200" height="12" fill="#2c4a6e"/>
+  <text x="56" y="121" class="band-label">THE STRUCTURAL FINDING — A, C and F describe one condition, seen from three angles.</text>
+
+  <!-- Family A -->
+  <rect x="56" y="146" width="376" height="354" rx="4" fill="#ffffff" stroke="#9c2b2b" stroke-width="2"/>
+  <text x="72" y="174" class="fam-title">A — one fact, two readers,</text>
+  <text x="72" y="192" class="fam-title">one of them updated</text>
+  <text x="72" y="214" class="count">111 of the 411 instances — the dominant family</text>
+  <rect x="72.0" y="223" width="198.3" height="10" fill="#4a8a6b"/>
+  <rect x="270.3" y="223" width="49.6" height="10" fill="#b08a4a"/>
+  <rect x="319.9" y="223" width="74.4" height="10" fill="#9c2b2b"/>
+  <rect x="394.3" y="223" width="12.4" height="10" fill="#d5dce3"/>
+  <rect x="406.7" y="223" width="9.3" height="10" fill="url(#hatch)"/>
+  <rect x="72" y="223" width="344" height="10" fill="none" stroke="#8a99a8" stroke-width="0.75"/>
+  <text x="72" y="251" class="num"><tspan class="num-b">64</tspan> cured · <tspan class="num-b">16</tspan> partly · <tspan class="num-b">24</tspan> live · <tspan class="num-b">4</tspan> unknown · <tspan class="num-b">3</tspan> disputed</text>
+  <text x="72" y="275" class="badge-green">FIRE-AUTH READER CURED · SHIPPED v1.96.0</text>
+  <line x1="72" y1="286" x2="416" y2="286" stroke="#c5d0da" stroke-width="1"/>
+  <text x="72" y="306" class="line-navy">release_authorization.py:675 →</text>
+  <text x="72" y="323" class="line">run_journal_event_type reads event, else type:</text>
+  <text x="72" y="340" class="line">a published run re-authorizes</text>
+  <text x="72" y="357" class="line-green">the 8-hex step-uid pattern was removed for v1.97.0</text>
+  <text x="72" y="374" class="line-red">its sibling at :866 still reads a decision uid</text>
+  <text x="72" y="391" class="line-red">as 8 hex</text>
+  <text x="72" y="408" class="line">v1.97.0: the fast build path never stamped the</text>
+  <text x="72" y="425" class="line">briefing: 43 minutes, a superseded package and</text>
+  <text x="72" y="442" class="line">a second signoff. v1.98.0: the update manifest</text>
+  <text x="72" y="459" class="line">said 1.96.0 for seven minutes</text>
+  <text x="72" y="483" class="reflex">Reflex: when an output format changes, visit every reader.</text>
+
+  <!-- Family C -->
+  <rect x="452" y="146" width="376" height="354" rx="4" fill="#ffffff" stroke="#9c2b2b" stroke-width="2"/>
+  <text x="468" y="174" class="fam-title">C — the instrument that cannot fail,</text>
+  <text x="468" y="192" class="fam-title">or cannot pass</text>
+  <text x="468" y="214" class="count">91 of the 411 instances</text>
+  <rect x="468.0" y="223" width="170.1" height="10" fill="#4a8a6b"/>
+  <rect x="638.1" y="223" width="71.8" height="10" fill="#b08a4a"/>
+  <rect x="709.9" y="223" width="60.5" height="10" fill="#9c2b2b"/>
+  <rect x="770.4" y="223" width="18.9" height="10" fill="#d5dce3"/>
+  <rect x="789.3" y="223" width="22.7" height="10" fill="url(#hatch)"/>
+  <rect x="468" y="223" width="344" height="10" fill="none" stroke="#8a99a8" stroke-width="0.75"/>
+  <text x="468" y="251" class="num"><tspan class="num-b">45</tspan> cured · <tspan class="num-b">19</tspan> partly · <tspan class="num-b">16</tspan> live · <tspan class="num-b">5</tspan> unknown · <tspan class="num-b">6</tspan> disputed</text>
+  <text x="468" y="275" class="badge-green">ZERO-TEST GUARD SHIPPED v1.100.0</text>
+  <line x1="468" y1="286" x2="812" y2="286" stroke="#c5d0da" stroke-width="1"/>
+  <text x="468" y="306" class="line">zero tests matched, yet Ran 0 tests, OK, exit 0:</text>
+  <text x="468" y="323" class="line">41 of 92 acceptance criteria could go green blind</text>
+  <text x="468" y="340" class="line-navy">tropo-verify.py grades Ran 0 VACUOUS since v1.100.0;</text>
+  <text x="468" y="357" class="line">the lock warns on it (tropo-lock-dev-spec.py:622)</text>
+  <text x="468" y="374" class="line">v1.99.0’s suite runner counted 19 files green that</text>
+  <text x="468" y="391" class="line">measured zero tests; from v1.100.0 it measures 12 of</text>
+  <text x="468" y="408" class="line">them for real and reports the other 7 EMPTY — <tspan class="line-green">CURED</tspan></text>
+  <text x="468" y="425" class="line">a sweep closed fourteen records that were not done</text>
+  <text x="468" y="449" class="reflex">Reflex: ask what input makes this check skip.</text>
+
+  <!-- Family F -->
+  <rect x="848" y="146" width="376" height="354" rx="4" fill="#ffffff" stroke="#9c2b2b" stroke-width="2"/>
+  <text x="864" y="174" class="fam-title">F — the machine never fired</text>
+  <text x="864" y="214" class="count">40 of the 411 instances</text>
+  <rect x="864.0" y="223" width="86.0" height="10" fill="#4a8a6b"/>
+  <rect x="950.0" y="223" width="68.8" height="10" fill="#b08a4a"/>
+  <rect x="1018.8" y="223" width="163.4" height="10" fill="#9c2b2b"/>
+  <rect x="1182.2" y="223" width="17.2" height="10" fill="#d5dce3"/>
+  <rect x="1199.4" y="223" width="8.6" height="10" fill="url(#hatch)"/>
+  <rect x="864" y="223" width="344" height="10" fill="none" stroke="#8a99a8" stroke-width="0.75"/>
+  <text x="864" y="251" class="num"><tspan class="num-b">10</tspan> cured · <tspan class="num-b">8</tspan> partly · <tspan class="num-b">19</tspan> live · <tspan class="num-b">2</tspan> unknown · <tspan class="num-b">1</tspan> disputed</text>
+  <text x="864" y="275" class="badge-amber">CANDIDATE REHEARSAL SHIPS, UNPROVEN</text>
+  <line x1="864" y1="286" x2="1208" y2="286" stroke="#c5d0da" stroke-width="1"/>
+  <text x="864" y="306" class="line">fire --authorize never completed a real release:</text>
+  <text x="864" y="323" class="line">refused at v1.98.0, its tool removed in v1.100.0</text>
+  <text x="864" y="340" class="line">v1.94.0 built, then deferred: status: pre-ship</text>
+  <text x="864" y="357" class="line-green">promote (tropo-publish-release.py:3436)</text>
+  <text x="864" y="374" class="line-green">fired v1.96.0</text>
+  <text x="864" y="391" class="line">first-boot walk: offered in the founder’s v1.96.0</text>
+  <text x="864" y="408" class="line">dry run on 2026-09-09; he asked for something else</text>
+  <text x="864" y="425" class="line-red">WAKE-DISCIPLINE.md:121 — emit pushes, drain</text>
+  <text x="864" y="442" class="line-red">fetches — yet neither shipped tool does either</text>
+  <text x="864" y="466" class="reflex">Disclosed: v1.95 took 28 hand gestures, crew-wide, against</text>
+  <text x="864" y="483" class="reflex">a target of 3; the founder’s own acts numbered about nine.</text>
+
+  <!-- connectors into the spine -->
+  <line x1="244" y1="500" x2="244" y2="528" stroke="#2c4a6e" stroke-width="1.5" marker-end="url(#arw)"/>
+  <line x1="640" y1="500" x2="640" y2="528" stroke="#2c4a6e" stroke-width="1.5" marker-end="url(#arw)"/>
+  <line x1="1036" y1="500" x2="1036" y2="528" stroke="#2c4a6e" stroke-width="1.5" marker-end="url(#arw)"/>
+
+  <!-- the spine -->
+  <rect x="56" y="532" width="1168" height="90" rx="4" fill="#2c4a6e"/>
+  <text x="76" y="561" class="spine-hd">One condition: a declared thing and a wired thing drifting apart, with no instrument sensitive to the gap.</text>
+  <text x="76" y="584" class="spine-sub">A is one fact read or written two ways. C is the instrument that would have caught it, returning a verdict it could not have failed to return.</text>
+  <text x="76" y="604" class="spine-sub">F is a capability declared built that has never run. Together A, C and F hold 242 of the 411 instances.</text>
+
+  <!-- ============ BAND: the other four families ============ -->
+  <text x="40" y="670" class="band-label-dark">THE OTHER FOUR FAMILIES</text>
+  <line x1="264" y1="665" x2="1240" y2="665" stroke="#c5d0da" stroke-width="1"/>
+
+  <!-- Family B -->
+  <rect x="40" y="684" width="288" height="366" rx="4" fill="#ffffff" stroke="#9c2b2b" stroke-width="2"/>
+  <text x="56" y="712" class="fam-title-sm">B — a gate that reads</text>
+  <text x="56" y="730" class="fam-title-sm">"a record exists" where it</text>
+  <text x="56" y="748" class="fam-title-sm">means "a record says pass"</text>
+  <text x="56" y="770" class="count">15 of the 411 instances</text>
+  <rect x="56.0" y="779" width="85.3" height="10" fill="#4a8a6b"/>
+  <rect x="141.3" y="779" width="17.1" height="10" fill="#b08a4a"/>
+  <rect x="158.4" y="779" width="119.5" height="10" fill="#9c2b2b"/>
+  <rect x="277.9" y="779" width="17.1" height="10" fill="#d5dce3"/>
+  <rect x="294.9" y="779" width="17.1" height="10" fill="url(#hatch)"/>
+  <rect x="56" y="779" width="256" height="10" fill="none" stroke="#8a99a8" stroke-width="0.75"/>
+  <text x="56" y="807" class="num"><tspan class="num-b">5</tspan> cured · <tspan class="num-b">1</tspan> partly · <tspan class="num-b">7</tspan> live</text>
+  <text x="56" y="824" class="num"><tspan class="num-b">1</tspan> unknown · <tspan class="num-b">1</tspan> disputed</text>
+  <text x="56" y="848" class="badge-amber">FIX PROPOSED, NOT SHIPPED</text>
+  <line x1="56" y1="859" x2="312" y2="859" stroke="#c5d0da" stroke-width="1"/>
+  <text x="56" y="879" class="line">Named by the chief architect</text>
+  <text x="56" y="896" class="line">2026-09-07 after three dead ends of</text>
+  <text x="56" y="913" class="line">one shape in a day. The fix — every</text>
+  <text x="56" y="930" class="line">gate names the verdict it protects —</text>
+  <text x="56" y="947" class="line">is in no shipped tool.</text>
+  <text x="56" y="964" class="line">v1.100.0’s proof collected the</text>
+  <text x="56" y="981" class="line">shipped tests and never ran them:</text>
+  <text x="56" y="998" class="line">28 newly failing tests in 12 files,</text>
+  <text x="56" y="1015" class="line">then v1.100.1.</text>
+
+  <!-- Family D -->
+  <rect x="344" y="684" width="288" height="366" rx="4" fill="#ffffff" stroke="#9c2b2b" stroke-width="2"/>
+  <text x="360" y="712" class="fam-title-sm">D — the fix lands where the</text>
+  <text x="360" y="730" class="fam-title-sm">author was looking, and not</text>
+  <text x="360" y="748" class="fam-title-sm">one line over</text>
+  <text x="360" y="770" class="count">32 of the 411 instances</text>
+  <rect x="360.0" y="779" width="160.0" height="10" fill="#4a8a6b"/>
+  <rect x="520.0" y="779" width="40.0" height="10" fill="#b08a4a"/>
+  <rect x="560.0" y="779" width="56.0" height="10" fill="#9c2b2b"/>
+  <rect x="360" y="779" width="256" height="10" fill="none" stroke="#8a99a8" stroke-width="0.75"/>
+  <text x="360" y="807" class="num"><tspan class="num-b">20</tspan> cured · <tspan class="num-b">5</tspan> partly · <tspan class="num-b">7</tspan> live</text>
+  <text x="360" y="824" class="num"><tspan class="num-b">0</tspan> unknown · <tspan class="num-b">0</tspan> disputed</text>
+  <text x="360" y="848" class="badge-red">RESIDUE STILL SHIPPING</text>
+  <line x1="360" y1="859" x2="616" y2="859" stroke="#c5d0da" stroke-width="1"/>
+  <text x="360" y="879" class="line-red">54 markdown files in the box</text>
+  <text x="360" y="896" class="line-red">name channels/ops.md or</text>
+  <text x="360" y="913" class="line-red">channels/alerts.md; neither ships.</text>
+  <text x="360" y="930" class="line">STUDIO.md:58 uid width — <tspan class="line-green">CURED</tspan></text>
+  <text x="360" y="947" class="line">A refusal reader knew CONTROL</text>
+  <text x="360" y="964" class="line">REFUSED, not CONTROL DID NOT</text>
+  <text x="360" y="981" class="line">APPLY: 8 of 13 control-backed</text>
+  <text x="360" y="998" class="line">criteria — <tspan class="line-green">CURED</tspan></text>
+
+  <!-- Family E -->
+  <rect x="648" y="684" width="288" height="366" rx="4" fill="#ffffff" stroke="#9c2b2b" stroke-width="2"/>
+  <text x="664" y="712" class="fam-title-sm">E — prose addressed to an</text>
+  <text x="664" y="730" class="fam-title-sm">agent is a request, not a wire</text>
+  <text x="664" y="770" class="count">26 of the 411 instances</text>
+  <rect x="664.0" y="779" width="108.3" height="10" fill="#4a8a6b"/>
+  <rect x="772.3" y="779" width="29.5" height="10" fill="#b08a4a"/>
+  <rect x="801.8" y="779" width="68.9" height="10" fill="#9c2b2b"/>
+  <rect x="870.8" y="779" width="39.4" height="10" fill="#d5dce3"/>
+  <rect x="910.2" y="779" width="9.8" height="10" fill="url(#hatch)"/>
+  <rect x="664" y="779" width="256" height="10" fill="none" stroke="#8a99a8" stroke-width="0.75"/>
+  <text x="664" y="807" class="num"><tspan class="num-b">11</tspan> cured · <tspan class="num-b">3</tspan> partly · <tspan class="num-b">7</tspan> live</text>
+  <text x="664" y="824" class="num"><tspan class="num-b">4</tspan> unknown · <tspan class="num-b">1</tspan> disputed</text>
+  <text x="664" y="848" class="badge-navy">BOOT READS OBSERVED SINCE v1.96.0</text>
+  <line x1="664" y1="859" x2="920" y2="859" stroke="#c5d0da" stroke-width="1"/>
+  <text x="664" y="879" class="line">The concierge skipped three of nine</text>
+  <text x="664" y="896" class="line">boot steps and wrote that into her</text>
+  <text x="664" y="913" class="line">report; a companion did one of six</text>
+  <text x="664" y="930" class="line">declared reads, asserting six. Both</text>
+  <text x="664" y="947" class="line">sat in a PASS.</text>
+  <text x="664" y="964" class="line-navy">tropo-boot-read-observe.py</text>
+  <text x="664" y="981" class="line">runs by hook; it records reads,</text>
+  <text x="664" y="998" class="line">never comprehension.</text>
+  <text x="664" y="1015" class="line">2026-09-28: an agent broke three</text>
+  <text x="664" y="1032" class="line">rules he had read at boot that day.</text>
+
+  <!-- Family G -->
+  <rect x="952" y="684" width="288" height="366" rx="4" fill="#ffffff" stroke="#9c2b2b" stroke-width="2"/>
+  <text x="968" y="712" class="fam-title-sm">G — near-misses inside the</text>
+  <text x="968" y="730" class="fam-title-sm">verification discipline itself</text>
+  <text x="968" y="770" class="count">53 of the 411 instances</text>
+  <rect x="968.0" y="779" width="159.4" height="10" fill="#4a8a6b"/>
+  <rect x="1127.4" y="779" width="29.0" height="10" fill="#b08a4a"/>
+  <rect x="1156.4" y="779" width="9.7" height="10" fill="#9c2b2b"/>
+  <rect x="1166.0" y="779" width="53.1" height="10" fill="#d5dce3"/>
+  <rect x="1219.2" y="779" width="4.8" height="10" fill="url(#hatch)"/>
+  <rect x="968" y="779" width="256" height="10" fill="none" stroke="#8a99a8" stroke-width="0.75"/>
+  <text x="968" y="807" class="num"><tspan class="num-b">33</tspan> cured · <tspan class="num-b">6</tspan> partly · <tspan class="num-b">2</tspan> live</text>
+  <text x="968" y="824" class="num"><tspan class="num-b">11</tspan> unknown · <tspan class="num-b">1</tspan> disputed</text>
+  <text x="968" y="848" class="badge-amber">PARTLY INSTRUMENTED</text>
+  <line x1="968" y1="859" x2="1224" y2="859" stroke="#c5d0da" stroke-width="1"/>
+  <text x="968" y="879" class="line">A self-authored suite passed sixteen</text>
+  <text x="968" y="896" class="line">tests naming broken behaviour; a</text>
+  <text x="968" y="913" class="line">non-author rewrite (149 tests) found</text>
+  <text x="968" y="930" class="line">the runner never passed a required</text>
+  <text x="968" y="947" class="line">argument. v1.98.0: 1,596 members</text>
+  <text x="968" y="964" class="line">reported byte-identical; the diff had</text>
+  <text x="968" y="981" class="line">errored. Nine differed. Cold readers</text>
+  <text x="968" y="998" class="line">scored 7 of 7, quoting absent text.</text>
+  <text x="968" y="1015" class="line-navy">tropo-verify.py runs as non-author;</text>
+  <text x="968" y="1032" class="line">check 22, approver ≠ executor, warns.</text>
+
+  <!-- ============ BAND: family H and the remainder ============ -->
+  <text x="40" y="1086" class="band-label-dark">AN EIGHTH FAMILY, AND THE 36 THAT FIT NONE</text>
+  <line x1="420" y1="1081" x2="1240" y2="1081" stroke="#c5d0da" stroke-width="1"/>
+
+  <!-- Family H -->
+  <rect x="40" y="1100" width="592" height="280" rx="4" fill="#ffffff" stroke="#9c2b2b" stroke-width="2"/>
+  <text x="56" y="1128" class="fam-title">H — true where the author stands, false where it ships</text>
+  <text x="56" y="1150" class="count">7 of the 411 instances — seven of the 43 that fit none of A to G</text>
+  <rect x="56.0" y="1159" width="160.0" height="10" fill="#4a8a6b"/>
+  <rect x="216.0" y="1159" width="160.0" height="10" fill="#b08a4a"/>
+  <rect x="376.0" y="1159" width="240.0" height="10" fill="#9c2b2b"/>
+  <rect x="56" y="1159" width="560" height="10" fill="none" stroke="#8a99a8" stroke-width="0.75"/>
+  <text x="56" y="1187" class="num"><tspan class="num-b">2</tspan> cured · <tspan class="num-b">2</tspan> partly · <tspan class="num-b">3</tspan> live · <tspan class="num-b">0</tspan> unknown · <tspan class="num-b">0</tspan> disputed</text>
+  <text x="56" y="1211" class="badge-red">LIVE IN THE v1.102.0 UPGRADE</text>
+  <line x1="56" y1="1222" x2="616" y2="1222" stroke="#c5d0da" stroke-width="1"/>
+  <text x="56" y="1242" class="line">One reader, run in two places: every check runs where the thing is true.</text>
+  <text x="56" y="1259" class="line">Applying v1.102.0 to a customer’s Studio replaced their modified import tool</text>
+  <text x="56" y="1276" class="line">and reported nothing.</text>
+  <text x="56" y="1293" class="line-red">tropo-apply-image.py replaces every shipped file outside Studio state,</text>
+  <text x="56" y="1310" class="line-red">edited or not, and its receipt gives the number replaced, not their names.</text>
+  <text x="56" y="1327" class="line">At least nine more were filed under A, C and G for want of this family,</text>
+  <text x="56" y="1344" class="line">among them: the studio tree measured zero dead links where the candidate</text>
+  <text x="56" y="1361" class="line">box had four.</text>
+
+  <!-- The remainder and the whole record -->
+  <rect x="648" y="1100" width="592" height="280" rx="4" fill="#ffffff" stroke="#c5d0da" stroke-width="2"/>
+  <text x="664" y="1128" class="fam-title">36 instances fit none of the eight families</text>
+  <text x="664" y="1150" class="count">the 43 that fit none of A to G, less the seven of H</text>
+  <rect x="664.0" y="1159" width="62.2" height="10" fill="#4a8a6b"/>
+  <rect x="726.2" y="1159" width="155.6" height="10" fill="#b08a4a"/>
+  <rect x="881.8" y="1159" width="108.9" height="10" fill="#9c2b2b"/>
+  <rect x="990.7" y="1159" width="233.3" height="10" fill="#d5dce3"/>
+  <rect x="664" y="1159" width="560" height="10" fill="none" stroke="#8a99a8" stroke-width="0.75"/>
+  <text x="664" y="1187" class="num"><tspan class="num-b">4</tspan> cured · <tspan class="num-b">10</tspan> partly · <tspan class="num-b">7</tspan> live · <tspan class="num-b">15</tspan> unknown · <tspan class="num-b">0</tspan> disputed</text>
+  <line x1="664" y1="1207" x2="1224" y2="1207" stroke="#c5d0da" stroke-width="1"/>
+  <text x="664" y="1233" class="fam-title">All 411 instances, release v1.96.0 to the pin</text>
+  <rect x="664.0" y="1242" width="264.3" height="10" fill="#4a8a6b"/>
+  <rect x="928.3" y="1242" width="95.4" height="10" fill="#b08a4a"/>
+  <rect x="1023.7" y="1242" width="125.4" height="10" fill="#9c2b2b"/>
+  <rect x="1149.1" y="1242" width="57.2" height="10" fill="#d5dce3"/>
+  <rect x="1206.3" y="1242" width="17.7" height="10" fill="url(#hatch)"/>
+  <rect x="664" y="1242" width="560" height="10" fill="none" stroke="#8a99a8" stroke-width="0.75"/>
+  <text x="664" y="1270" class="num"><tspan class="num-b">194</tspan> cured · <tspan class="num-b">70</tspan> partly · <tspan class="num-b">92</tspan> live · <tspan class="num-b">42</tspan> unknown · <tspan class="num-b">13</tspan> disputed</text>
+  <text x="664" y="1296" class="line">A 111 + B 15 + C 91 + D 32 + E 26 + F 40 + G 53 + H 7 + none 36 = 411</text>
+  <text x="664" y="1318" class="reflex">H is counted once: its seven come out of the 43, not on top of them.</text>
+
+  <!-- ============ LEGEND ============ -->
+  <line x1="40" y1="1404" x2="1240" y2="1404" stroke="#c5d0da" stroke-width="1"/>
+  <rect x="40" y="1420" width="14" height="10" fill="#4a8a6b"/>
+  <text x="62" y="1429" class="legend">PROVEN</text>
+  <text x="62" y="1446" class="reflex">in the bars: cured, proven against the world</text>
+  <rect x="310" y="1420" width="14" height="10" fill="#b08a4a"/>
+  <text x="332" y="1429" class="legend">RULED BUT UNBUILT, UNPROVEN, or HELD</text>
+  <text x="332" y="1446" class="reflex">in the bars: partly cured</text>
+  <rect x="650" y="1420" width="14" height="10" fill="#9c2b2b"/>
+  <text x="672" y="1429" class="legend">KNOWN BROKEN or UNLANDED CURE</text>
+  <text x="672" y="1446" class="reflex">in the bars: live</text>
+  <rect x="950" y="1420" width="14" height="10" fill="#2c4a6e"/>
+  <text x="972" y="1429" class="legend">BUILT AND IN ROUTINE USE</text>
+  <text x="972" y="1446" class="reflex">here: a wired cure or a tool in use</text>
+  <rect x="40" y="1460" width="14" height="10" fill="#d5dce3" stroke="#8a99a8" stroke-width="0.75"/>
+  <text x="62" y="1469" class="legend">UNKNOWN — no reading at the pin</text>
+  <rect x="310" y="1460" width="14" height="10" fill="url(#hatch)" stroke="#8a99a8" stroke-width="0.75"/>
+  <text x="332" y="1469" class="legend">DISPUTED — two readings conflict</text>
+  <text x="650" y="1469" class="reflex">Every family border is red: each family still holds live instances.</text>
+
+  <text x="40" y="1497" class="caption">Each bar divides one family’s instances by their state at the pin, as shares of that family. File and line citations are measured in the v1.102.0 box; dated incidents</text>
+  <text x="40" y="1514" class="caption">come from crew Studio records. Instance counts and states are the crew’s instance table (instances-411.json, crew commit 8f6c9f25c; family_h marks the seven of H). No family on this page is closed.</text>
+  <text x="1240" y="1536" text-anchor="end" class="stamp">measured 2026-10-04 · v1.102.0</text>
+</svg>

@@ -110,7 +110,16 @@ class DocsGateFixture:
         return _git("rev-parse", "HEAD", cwd=self.dir)
 
     def gate(self, commit):
-        return gate.run_gate(self.dir, commit)
+        # The page scans (f0154be3ef86) come back clean: these cases judge the docs snapshot, and this
+        # fixture has no app to build. test_publish_gate_page_scans_f0154be3ef86.py covers the scans.
+        clean = gate.SitePayloads(
+            privacy={"scan": "privacy", "cases": [{"id": "PR1-a", "passed": True, "findings": [], "routes": ["/"]}]},
+            voice={"scan": "voice", "cases": [{"id": "PR2-a", "passed": True, "findings": [], "routes": ["/"]}],
+                   "exempt_routes": []},
+            checked="page scans: stubbed clean (this fixture has no app to build)",
+            routes=["/"],
+        )
+        return gate.run_gate(self.dir, commit, lambda root, commit, prefix: clean)
 
     def cleanup(self):
         shutil.rmtree(self.dir, ignore_errors=True)

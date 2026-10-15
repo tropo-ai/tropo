@@ -14,10 +14,12 @@ migration_note: "2026-08-27 consolidation (Mike-directed, two-canonical-document
 # Tropo-OS — Orientation (kernel thin pointer)
 
 **The canonical orientation surface is [the Studio Map](../docs/tropo-studio-map.md)** —
-capabilities, rules, locations, and the moment index, one hop from everything. **Read it in full
-at boot** (boot-fast-path Step 3a, Mike-ruled 2026-08-30 — a whole read, not a §2-only skim);
-reach for it again at need afterward for any specific lookup. The boot digest carries the binding
-find-things rules every boot.
+capabilities, rules, locations, and the moment index, one hop from everything. **At boot, an
+established agent's orientation is its boot view and the [toolbelt](toolbelt.md) inside it** (the
+systems, the tools by moment, the crew); the Map stays canonical and is read at need, for any
+capability, rule or location the toolbelt does not answer (Agent Lifecycle v4 slice 1,
+f01592f200c8; until then it was a whole read at boot, Mike-ruled 2026-08-30). The boot digest
+carries the binding find-things rules every boot.
 
 **Degraded floor (canonical unreachable):** current truth is `vault/00-index.jsonl` (FTS +
 relationships at `vault/00-index.sqlite`); capability catalogs sit beside this file

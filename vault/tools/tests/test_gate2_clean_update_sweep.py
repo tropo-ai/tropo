@@ -21,12 +21,16 @@ floor test passed."
 Exit 0 = all non-skipped behaviors PASS, Exit 1 = at least one FAIL.
 """
 
+import ast
 import importlib.util
+import inspect
 import json
 import os
 import re
 import subprocess
 import sys
+import traceback
+import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -148,7 +152,9 @@ def b3_update_discovery_contract():
     spec = importlib.util.spec_from_file_location("gen", MANIFEST_GEN)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    manifest = mod.build_manifest(mod.load_release_catalog(mod.INDEX_PATH))
+    # The catalog is read from the release entries' own front matter (f01509d2252a AC10, d9e5a093e): `load_release_catalog` takes an
+    # optional entries folder (default `RELEASE_ENTRIES_DIR`) and no longer a path to the index, which the generator stopped having.
+    manifest = mod.build_manifest(mod.load_release_catalog())
     up_to_date = mod.render_for_client(manifest, manifest["current"])
     available = mod.render_for_client(manifest, manifest["updates"][0]["version"]) if manifest["updates"] else None
     migration_required = mod.render_for_client(manifest, "0.0.1")
@@ -358,6 +364,14 @@ def b16_e2e_housekeeping_fixture():
               f"floor_test_passes={floor_test_passes} floor_test_stdout_tail={(r.stdout or '')[-200:]!r}")
 
 
+#: The sweep's behaviors, in order: the unittest face below runs exactly these, and a guard test holds this tuple equal to the behaviors
+#: `main()` calls (read from main's own source), so the face cannot drift from the script or stop measuring.
+BEHAVIORS = (b1_namespace_predicate, b2_playbook_reconciliation, b3_update_discovery_contract, b4_incompatibility_halt_documented,
+             b5_state_machine_rehomed, b6_v11_mechanisms_verbatim, b7_covenant_receipt, b8_concierge_route_reconciled,
+             b9_migrations_and_steward_revalidated, b10_floor_test, b11_covenant_gauntlet_wired, b12_po_walk,
+             b13_receipt_last_structural, b14_dual_hash_receipt, b15_confirm_hard_stop, b16_e2e_housekeeping_fixture)
+
+
 def main() -> int:
     b1_namespace_predicate()
     b2_playbook_reconciliation()
@@ -392,5 +406,65 @@ def main() -> int:
     return 1 if fails else 0
 
 
+# --------------------------------------------------------------------------- #
+# The unittest face (Argus 2636): the same behaviors as tests, so a runner reports #
+# a measured status with a test count and a census can name a failing behavior.   #
+# --------------------------------------------------------------------------- #
+def _behavior_number(function) -> int:
+    return int(re.match(r"b(\d+)_", function.__name__).group(1))
+
+
+class GateTwoSweep(unittest.TestCase):
+    """One test per behavior of the sweep. Each runs its behavior alone and requires exactly one recorded result for it: a PASS passes, a
+    SKIPPED skips (the Po walk, by design), a FAIL fails naming the behavior and its detail, and a behavior that raises is an ERROR named
+    for the behavior (the stale-interface crash of 2026-09-19 would have read `ERROR: test_behavior_03_...`, not a bare traceback)."""
+
+
+def _behavior_test(function):
+    number = _behavior_number(function)
+
+    def test(self):
+        del results[:]
+        function()
+        self.assertEqual(len(results), 1, "behavior %d recorded %d results: a behavior that measures nothing is not a pass" % (number, len(results)))
+        _n, desc, verdict, detail = results[0]
+        if verdict == "SKIPPED":
+            self.skipTest(detail)
+        self.assertEqual(verdict, "PASS", "behavior %d %s: %s" % (number, desc, detail))
+
+    test.__name__ = "test_behavior_%02d_%s" % (number, function.__name__.split("_", 1)[1])
+    return test
+
+
+for _function in BEHAVIORS:
+    _test = _behavior_test(_function)
+    setattr(GateTwoSweep, _test.__name__, _test)
+
+
+class SweepFaceCannotMeasureNothing(unittest.TestCase):
+    """The face may never read green by measuring nothing: it has exactly the behaviors the script's `main()` runs, read from main's own
+    source, and BEHAVIORS names them in order."""
+
+    def test_the_face_has_one_test_for_each_behavior_main_runs(self):
+        called = [node.func.id for node in ast.walk(ast.parse(inspect.getsource(main)))
+                  if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and re.match(r"b\d+_", node.func.id)]
+        face = sorted(name for name in dir(GateTwoSweep) if name.startswith("test_behavior_"))
+        self.assertGreaterEqual(len(called), 16, "main() calls fewer than the 16 behaviors this sweep has")
+        self.assertEqual([function.__name__ for function in BEHAVIORS], called, "BEHAVIORS is not the list main() calls, in order")
+        self.assertEqual(face, sorted("test_behavior_%02d_%s" % (_behavior_number(function), function.__name__.split("_", 1)[1])
+                                      for function in BEHAVIORS), "the face does not hold one test per behavior")
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    # Script mode keeps its report and its exit. A crash in `main()` (an uncaught exception exits 1) is printed as before and no longer ends
+    # the run before the face can name it. Then the face runs, to stderr in unittest's own words, so a runner reads `Ran N tests` and a census
+    # reads `FAIL:`/`ERROR:` lines from the same command.
+    try:
+        code = main()
+    except Exception:  # noqa: BLE001 - the traceback is printed; the exit stays 1, as an uncaught exception left it
+        traceback.print_exc()
+        code = 1
+    face = unittest.TestSuite([unittest.defaultTestLoader.loadTestsFromTestCase(GateTwoSweep),
+                               unittest.defaultTestLoader.loadTestsFromTestCase(SweepFaceCannotMeasureNothing)])
+    outcome = unittest.TextTestRunner(stream=sys.stderr, verbosity=1).run(face)
+    sys.exit(code if code else (0 if outcome.wasSuccessful() else 1))

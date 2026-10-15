@@ -27,6 +27,10 @@ This is a Tropo Studio. You are the Studio concierge.
 
 **The portability principle (OP-14):** Extreme portability requires memory sovereignty. Harness stores are session-scoped, harness-locked, and generation-blind. Tropo memory is persistent, cross-harness, and read by every successor. Write there — always.
 
+## Files the Box Ships Are Tropo's
+
+Every file the Tropo box ships (listed in `tropo-image-manifest.json` at the Studio root) is Tropo-governed, and the next upgrade overwrites it with Tropo's copy, except the few Studio-owned files an upgrade never replaces, such as `STUDIO.md` and this file. Make your changes in Studio-owned files, and send a fix to a Tropo file upstream to Tropo rather than keeping it in your copy; `vault/tools/tropo-commit.py` warns when a commit changes a file the next upgrade will overwrite.
+
 ## Compacted session? Continue — do not activate
 
 > If this agent session was compacted or auto-compacted, or you no longer remember completing boot, do not activate and never run `born`. Run `python3 vault/tools/tropo-compact-continue.py --agent <slug>` before any other work.

@@ -17,6 +17,9 @@ governance_category: work-management
 created: 2026-09-20
 created_by: talos-t87
 governed_by: 8dd772a0
+trigger_description: Reach for this to keep your working list current - take over its unfinished rows at boot (show), then add, set, rank, done or drop a row as work is taken, changes, waits or finishes - and to make or work any other governed list of ordered rows.
+belt: true
+belt_moment: create and change records
 ---
 
 Dev-spec `f0152f241971`, design brief `f015fd68af36`. Session L1 under argus-a189's
@@ -45,6 +48,8 @@ STUDIO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(STUDIO / "vault" / "tools"))
 
 from lib import list_rows  # noqa: E402
+from lib import origin_ids  # noqa: E402
+from lib import release_pages_signal  # noqa: E402
 
 
 def _load_minter():
@@ -428,27 +433,71 @@ def _emit_row_changed(actor: str, data: dict) -> tuple:
     return emitted.get("event_uid") or emitted.get("id"), ""
 
 
+#: f015075f4be2 B7: the lists whose rows-index refresh failed in this process, so the release
+#: pages are told (index_ok=False) instead of trusting an index the write could not refresh.
+_ROWS_INDEX_FAILED: set = set()
+
+
 def _refresh_rows_index(list_uid: str) -> None:
     """Contract item 7: the rows index follows the write. A failure warns and never
-    undoes the row (AC5)."""
+    undoes the row (AC5).
+
+    The `--only` child is told (lib/release_pages_signal) that this gesture makes the one release-page call itself,
+    `_refresh_release_pages` below, which covers the list too; without that the child made a second call of its own. On a path that never
+    reaches that call (a plain list, a working list with no actor) the gesture makes it through `_refresh_release_pages_for_list` instead."""
     import subprocess
     tool = STUDIO / "vault" / "tools" / "tropo-rebuild-index.py"
     if not tool.is_file():
         print(f"WARN: rows index not refreshed for {list_uid}: no tropo-rebuild-index.py "
               f"in this Studio; the row IS written", file=sys.stderr)
+        _ROWS_INDEX_FAILED.add(list_uid)
         return
     try:
         done = subprocess.run([sys.executable, "-B", str(tool), "--only", list_uid],
-                              capture_output=True, text=True, timeout=300, cwd=STUDIO)
+                              capture_output=True, text=True, timeout=300, cwd=STUDIO,
+                              env=release_pages_signal.child_env())
     except (OSError, subprocess.TimeoutExpired) as exc:
         print(f"WARN: rows index not refreshed for {list_uid} ({type(exc).__name__}); the row "
               f"IS written. Re-run: python3 vault/tools/tropo-rebuild-index.py --only {list_uid}",
               file=sys.stderr)
+        _ROWS_INDEX_FAILED.add(list_uid)
         return
     if done.returncode != 0 or "[WARN] list_rows not refreshed" in (done.stdout + done.stderr):
         print(f"WARN: rows index not refreshed for {list_uid}; the row IS written. Re-run: "
               f"python3 vault/tools/tropo-rebuild-index.py --only {list_uid}\n"
               f"  {(done.stderr or done.stdout).strip()[-300:]}", file=sys.stderr)
+        _ROWS_INDEX_FAILED.add(list_uid)
+
+
+def _refresh_release_pages(before: dict, row: dict, *, index_ok: bool, list_uid: str | None = None) -> None:
+    """The release pages after a row's change event (dev-spec f015075f4be2, B7).
+
+    Touched is the record the row names, OLD and NEW (a row re-pointed away from a record
+    must still refresh the page that showed it), and, when the gesture changed the row
+    (`list_uid` given), the list itself: the call the `--only` child made for the list's
+    own index row before A213 2664 made this the gesture's one call. A row naming no record
+    and no list calls nothing.
+    Advisory: it never raises into the gesture and prints nothing on stdout."""
+    touched = [uid for uid in dict.fromkeys([str(list_uid or "").strip()]
+                                            + [str(r.get("item_record") or "").strip() for r in (before, row)]) if uid]
+    if not touched:
+        return
+    try:
+        from lib import release_board_refresh
+        release_board_refresh.refresh_after_write(STUDIO, touched, gesture="list", index_ok=index_ok)
+    except Exception as exc:  # noqa: BLE001 - a release page is never the gate
+        print(f"release pages: not refreshed ({type(exc).__name__}); repair: "
+              f"python3 vault/tools/tropo-render-roadmap.py --refresh-releases", file=sys.stderr)
+
+
+def _refresh_release_pages_for_list(list_uid: str) -> None:
+    """The gesture's one release-page call on a path that never reaches its change event (A213 2674).
+
+    `_refresh_rows_index` silences its `--only` child on every rows-index refresh, because the gesture makes the one call itself after the row's
+    change event. A PLAIN list sends no event, and a WORKING list with no actor stops before it, so on those two paths the gesture makes that call
+    here instead, and it covers exactly what the silenced child's call covered at 9a0190574: the list uid alone, never the record the row names.
+    Every early return after a rows-index refresh must come through here."""
+    _refresh_release_pages({}, {}, index_ok=list_uid not in _ROWS_INDEX_FAILED, list_uid=list_uid)
 
 
 def _judgment_line(root, event_uid: str) -> str:
@@ -603,6 +652,8 @@ def _record_gesture(args, header, data_path, rows, row, before, *, verb, gesture
     _emit_warnings(row, header, list_uid)
     print(f"[DONE] {verb}")
     if not working:
+        if is_change:
+            _refresh_release_pages_for_list(list_uid)   # a plain list sends no event: this is the gesture's one call
         return 0
 
     context = row.get("item_change_context") if isinstance(row.get("item_change_context"), dict) else {}
@@ -628,8 +679,11 @@ def _record_gesture(args, header, data_path, rows, row, before, *, verb, gesture
     if not actor:
         print(f"WARN: row written, event NOT recorded: no actor (pass --as, set TROPO_AGENT, or "
               f"give the list an owner). Re-send: {resend}", file=sys.stderr)
+        if is_change:
+            _refresh_release_pages_for_list(list_uid)   # no event without an actor: this is the gesture's one call
         return EVENT_NOT_RECORDED_EXIT
     event_uid, error = _send_change(list_uid, row, actor, actor_source)
+    _refresh_release_pages(before, row, index_ok=list_uid not in _ROWS_INDEX_FAILED, list_uid=list_uid if is_change else None)
     if event_uid is None:
         print(f"WARN: row written, event NOT recorded ({error}). Re-send: {resend}", file=sys.stderr)
         return EVENT_NOT_RECORDED_EXIT
@@ -715,7 +769,12 @@ def action_add(args) -> int:
         raise SystemExit(f"ERROR: --item-id {args.item_id} already names a row on this list "
                          f"(row {args.item_id}). Pass another id, or none to have one generated. "
                          f"Nothing was written.")
-    row = {"item_id": args.item_id or list_rows.next_item_id(rows)}
+    # The next id is taken above origin's copy of this list too, and a list that lacks an id origin holds is refused
+    # (f015be998a98): a rewound file would otherwise re-mint r<n> for a row origin already has.
+    minted = origin_ids.next_row_id(STUDIO, data_path, rows)
+    if minted.refusal:
+        raise SystemExit(f"ERROR: {minted.refusal}")
+    row = {"item_id": args.item_id or minted.item_id}
     if args.text:
         row["item_text"] = args.text
     if args.record:

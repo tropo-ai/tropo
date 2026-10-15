@@ -472,8 +472,36 @@ class BothBootPathsRunTheCheck(unittest.TestCase):
         self.assertIn("#### Step 0.0d — Studio Identity Check", text)
         self.assertIn("route to Po by name", text)
 
+    #: What the cut fast path (f01592f200c8's cutover, step 5) states in its one "Studio identity" line. The old
+    #: fast path carried a paragraph headed "STUDIO IDENTITY CHECK"; the cutover cut it to this line. Each piece is
+    #: a fact the old paragraph also carried: the command, the section it reads, and the three verdicts.
+    IDENTITY_LINE = "- **Studio identity:**"
+    IDENTITY_LINE_PIECES = ("tropo-studio-status.py --as <slug> --no-emit", "`studio identity` section",
+                            "`[OK]`: proceed", "No verdict: warn and continue", "`[WARN]`: halt and route to Po")
+
+    @classmethod
+    def identity_line_problems(cls, text: str) -> list:
+        lines = [ln for ln in text.splitlines() if ln.startswith(cls.IDENTITY_LINE)]
+        if len(lines) != 1:
+            return ["the fast path must carry exactly one Studio identity line, found %d" % len(lines)]
+        return ["the Studio identity line lacks %r" % piece for piece in cls.IDENTITY_LINE_PIECES if piece not in lines[0]]
+
     def test_fast_path_carries_the_step_and_is_fresh(self) -> None:
-        self.assertIn("STUDIO IDENTITY CHECK", FAST_PATH.read_text(encoding="utf-8"))
+        """RE-POINTED by the cutover, not loosened: the step is asserted as its command, its section and all
+        three verdicts, where it was a heading phrase before."""
+        self.assertEqual(self.identity_line_problems(FAST_PATH.read_text(encoding="utf-8")), [])
+
+    def test_the_identity_line_check_can_fail(self) -> None:
+        """The mutation for the test above: the line itself removed, and each piece removed from it, one at a time."""
+        text = FAST_PATH.read_text(encoding="utf-8")
+        lines = text.split("\n")
+        at = next(i for i, ln in enumerate(lines) if ln.startswith(self.IDENTITY_LINE))
+        self.assertTrue(self.identity_line_problems("\n".join(lines[:at] + lines[at + 1:])), "the line removed")
+        for piece in self.IDENTITY_LINE_PIECES:
+            mutated_line = lines[at].replace(piece, "", 1)
+            self.assertNotEqual(mutated_line, lines[at], "the mutation did not take: %r" % piece)
+            problems = self.identity_line_problems("\n".join(lines[:at] + [mutated_line] + lines[at + 1:]))
+            self.assertEqual(problems, ["the Studio identity line lacks %r" % piece])
 
 
 class PoRunsGenesisAndNamesTheStudio(unittest.TestCase):

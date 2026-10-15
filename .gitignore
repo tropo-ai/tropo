@@ -1,0 +1,76 @@
+# Tropo Studio: Git defaults
+#
+# This file is yours. Edit it as you like; a Tropo upgrade never replaces it.
+# It keeps machine-scope files out of your history: files a Tropo tool writes
+# for THIS machine (indexes, locks, flags, caches, cursors). Committed, they
+# mislead every other clone, and each writer recreates its file when it is
+# missing, so a fresh clone needs none of them.
+#
+# When a release adds a default, the update walk runs
+#   python3 vault/tools/tropo-git-defaults.py --template <staged image>/.gitignore
+# which appends only the lines missing here and never edits or reorders yours.
+# To opt out of one default, keep the line `!<pattern>`; the tool will not add
+# that pattern back.
+#
+# Ignoring a path does not untrack it. If one of these was committed before this
+# file existed, run `git rm --cached <path>` yourself; the tool prints the line.
+#
+# Tracked on purpose, so NOT listed: .tropo-studio/tool-log/ (the record of
+# which tools your agents ran, shared between your machines through git).
+
+# ── Derived index (rebuilt from your governed files) ──
+vault/00-index.jsonl
+vault/00-archive-index.jsonl
+vault/00-project-tree.jsonl
+vault/00-index.sqlite
+vault/00-index.sqlite-wal
+vault/00-index.sqlite-shm
+vault/00-index.sqlite.tmp
+vault/00-index.sqlite.tmp-*
+vault/events/00-events-index.sqlite
+vault/events/00-events-index.sqlite-wal
+vault/events/00-events-index.sqlite-shm
+vault/events/.sqlite-autorebuild-cooldown.json
+00-tropo-nav/
+.tropo-studio/shards/
+
+# ── Per-machine runtime state (rewritten by the tools as they run) ──
+.tropo/flags/
+.tropo/cache/update-manifest.json
+.tropo-studio/telemetry/
+.tropo-studio/gardener-wall-clock.json
+.tropo-studio/locks/
+.tropo-studio/event-writer-instance.json
+.tropo-studio/extract-cache/
+.tropo-studio/compact-continue/
+.tropo-studio/pipeline-close/
+.tropo-studio/lock-transactions/
+.tropo-studio/dirty-counter.json
+.tropo-studio/slow-suite-runs.json
+playbook-runs/*/continuation/drained-events*.jsonl
+playbook-runs/*/continuation/*.lock
+agents/*/.tropo-capsule/memory/.fold.lock
+vault/events/.cursor-*.json
+vault/events/receipts/*.jsonl
+
+# ── Backups an update or a migration leaves on this machine ──
+vault/updates/backups/
+.migration-backup-*/
+
+# ── Stray machine-local SQLite files ──
+/00-index.sqlite
+vault/00-group-registry.sqlite
+
+# ── Operating-system, bytecode and editor-state noise ──
+.DS_Store
+Thumbs.db
+*.pyc
+__pycache__/
+.pytest_cache/
+.obsidian/workspace.json
+
+# ── Secrets: never commit credentials, not even to a private remote (`*.key` is not listed: Keynote files use it) ──
+.env
+*.pem
+*.p12
+credentials.json

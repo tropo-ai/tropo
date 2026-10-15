@@ -1,0 +1,14 @@
+{
+  "what": "The capsule-definition capsule exactly as it stood on main at version 1.2 (ERM B2's amendment, which landed before this build), the base the 'only the eight edits changed' test compares the amended capsule (1.3) against, hunk by hunk (AC7, AC11).",
+  "snapshot_file": "capsule-definition-1.2-968d9a581.txt",
+  "source_path": "vault/capsules/tropo-capsule-definition.capsule.md",
+  "measured_at_commit": "968d9a5818ba3201b32223fa51c71f01a49a41b6",
+  "command": "git show 968d9a5818ba3201b32223fa51c71f01a49a41b6:vault/capsules/tropo-capsule-definition.capsule.md",
+  "version": "1.2",
+  "sha256": "0310ee21c94571f62ac975565ae29d90db93090d7d4a57b63c5fa1c21cf13f58",
+  "supersedes_as_base": "capsule-definition-1.1-31647285d.txt (kept unchanged: it is version 1.1 by definition; the test no longer compares against it because ERM B2 took 1.2 first)",
+  "stored_as_txt": "so no tool that globs vault for *.capsule.md can mistake the snapshot for a governed capsule",
+  "measured_by": "talos-t110 (model: sonnet 5.5)",
+  "measured_at": "2026-10-07T05:32Z",
+  "remeasure_when": "only if a later amendment to this capsule lands on main before this build does; then this snapshot is replaced by that capsule's bytes together with its provenance, and the test's allowed hunks stay the eight edits."
+}

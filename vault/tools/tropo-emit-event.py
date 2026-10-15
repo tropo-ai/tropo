@@ -62,7 +62,9 @@ member_of: ["8dd772a0"]
 schema_version: 2
 extraction_scope: ship
 belt: true
-belt_invocation: "python3 vault/tools/tropo-emit-event.py --as <name> ..."
+belt_moment: talk to the crew
+belt_invocation: "python3 vault/tools/tropo-emit-event.py --as <name> --work <uid> ..."
+belt_hint: "`--work` names the record the event is about."
 belt_example: "python3 vault/tools/tropo-emit-event.py --type tropo.message.sent --as talos --lifecycle ephemeral --subject <party_uid> --data '{\"body\": \"...\"}'"
 ---
 

@@ -2022,7 +2022,8 @@ def _suite_result(version: str) -> tuple:
 
 def _suite_reason_needed(result) -> bool:
     """A reason is asked for anything but COMPLETE with no new or unknown red.
-    Pre-existing reds are shown and need none."""
+    Accepted reds (named by the accepted-failures list the capture archived) are shown and need none.
+    The typed-reason path is unchanged by f0153453e447: it only reads the renamed classes."""
     return bool(result.needs_reason)
 
 

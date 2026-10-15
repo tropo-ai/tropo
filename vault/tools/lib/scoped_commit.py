@@ -408,6 +408,389 @@ def commit_paths(root, paths, message: str, *, lock_wait: float = DEFAULT_LOCK_W
                         marked_new=marked, others_staged=others, notes=notes)
 
 
+# --------------------------------------------------------------------------- #
+# commit_blobs: commit PREPARED BYTES through a private index (f0154b0493ed)   #
+# --------------------------------------------------------------------------- #
+#
+# commit_paths above takes each named path's WORKING-TREE bytes (`git commit
+# --only`), so a neighbour's uncommitted paragraph in a shared file rides along,
+# and a blob prepared in the shared index is ignored. The retirement close needs
+# the opposite: it computes the bytes it OWNS for each path (HEAD's blob plus
+# only what it wrote) and must commit exactly those, leaving every neighbour's
+# committed, staged and uncommitted work as it found it.
+#
+# Modelled on lib/authority_chain.py (_index_write_lock, _prepare_signing_tree,
+# _prepare_published_index, _publish_verified_commit, _restore_exact_index),
+# INCLUDING ITS LOCK AND ITS ORDER (review 285 R1, spec v0.5): one conventional
+# index lock is held from the shared-index snapshot to the end of publication;
+# the prepared shared index is installed FIRST and the ref is moved LAST; if the
+# ref is refused the saved index is restored exactly. Nothing that can fail the
+# transaction follows the ref update, so no failure leaves a new HEAD over an old
+# index, and a failure is never reported as rolled back once the ref has moved.
+
+#: THE ORDER OF THE TRANSACTION, one auditable line. v0.5 (review 285 R1): take
+#: the index lock, snapshot the shared index, prepare its replacement, install it,
+#: and move the ref last. v0.4 moved the ref first and took the lock afterwards,
+#: which leaves an interval where HEAD holds the commit while the shared index
+#: still describes the previous tree and nothing stops an ordinary `git commit`
+#: from reversing it; the control `ref-before-index` restores that order.
+COMMIT_BLOBS_ORDER = ("lock", "snapshot", "commit", "prepare", "install", "ref")
+
+
+def _git_raw(root: Path, *args: str, stdin: bytes | None = None, env: dict | None = None,
+             timeout: int = 120) -> subprocess.CompletedProcess:
+    """Bytes in, bytes out: a blob is bytes and must never pass through a text decode."""
+    return subprocess.run(['git', '-C', str(root), *args], input=stdin,
+                          env=env if env is not None else _env(), capture_output=True,
+                          timeout=timeout)
+
+
+def _raw_tail(cp: subprocess.CompletedProcess, n: int = 300) -> str:
+    out = (cp.stderr or b'') + (cp.stdout or b'')
+    return out.decode('utf-8', 'replace').strip()[-n:]
+
+
+def _stage_entry(root: Path, path: str, env: dict) -> tuple | None:
+    """(mode, sha) of `path` at stage 0 in the index `env` names; None when absent;
+    ('unmerged', '') when the path has conflict stages."""
+    cp = _git_raw(root, 'ls-files', '--stage', '-z', '--', path, env=env)
+    if cp.returncode != 0:
+        raise _Refusal(f'could not read the index entry of {path}: {_raw_tail(cp)}')
+    entries = [e for e in cp.stdout.decode('utf-8', 'replace').split('\0') if e]
+    found = []
+    for entry in entries:
+        meta, _, name = entry.partition('\t')
+        if name != path:
+            continue
+        mode, sha, stage = meta.split()
+        found.append((mode, sha, stage))
+    if not found:
+        return None
+    if len(found) > 1 or found[0][2] != '0':
+        return ('unmerged', '')
+    return (found[0][0], found[0][1])
+
+
+def _tree_entry(root: Path, commit: str, path: str) -> tuple | None:
+    cp = _git_raw(root, 'ls-tree', '-z', commit, '--', path)
+    if cp.returncode != 0:
+        raise _Refusal(f'could not read {path} in {commit[:12]}: {_raw_tail(cp)}')
+    for entry in cp.stdout.decode('utf-8', 'replace').split('\0'):
+        meta, _, name = entry.partition('\t')
+        if name == path:
+            mode, kind, sha = meta.split()
+            if kind != 'blob':
+                raise _Refusal(f'{path} is a {kind} in {commit[:12]}, not a file; this commits files only')
+            return (mode, sha)
+    return None
+
+
+def _index_env(index_file: Path) -> dict:
+    env = _env()
+    env['GIT_INDEX_FILE'] = str(index_file)
+    return env
+
+
+def commit_blobs(root, blobs: dict, message: str, expected_head: str, *,
+                 lock_wait: float = 10.0, fault=None) -> CommitResult:
+    """Commit exactly `blobs` ({studio-relative path: bytes}) on top of `expected_head`.
+
+    The commit is built in a PRIVATE index (`read-tree <expected_head>`, one
+    `update-index --cacheinfo` per prepared blob, `write-tree`, `commit-tree`), so no
+    working-tree byte and no other staged entry can reach it. The shared index is
+    then updated for exactly the committed paths, and only where its entry still
+    equals the old HEAD's blob: a path someone staged differently keeps its staged
+    entry and is named in `notes`. Working-tree files are never written.
+
+    `fault`, when given, is called with a named point ('before-index-install',
+    'after-index-install') so a test can pause or stop the transaction there; it is
+    the caller's hook, never read from the environment here.
+
+    Returns a CommitResult: COMMITTED (sha set; the ref moved), NOTHING (the blobs
+    already equal `expected_head`), REFUSED (a path is unusable; nothing touched),
+    LOCK_TIMEOUT (the index lock stayed held; never deleted here), or FAILED, whose
+    detail always says whether anything was published."""
+    import shutil
+    import stat
+    import tempfile
+
+    fault = fault or (lambda point: None)
+    root = Path(root)
+    top = _git(root, 'rev-parse', '--show-toplevel')
+    if top.returncode != 0:
+        return CommitResult(REFUSED, f'not a git work tree: {root}')
+    root = Path(top.stdout.strip())
+    if not (message or '').strip():
+        return CommitResult(REFUSED, 'a commit message is required')
+    head = _git(root, 'rev-parse', '--verify', '-q', f'{expected_head}^{{commit}}')
+    if head.returncode != 0:
+        return CommitResult(REFUSED, f'expected HEAD {expected_head!r} is not a commit; nothing was touched')
+    expected = head.stdout.strip()
+    try:
+        if not blobs:
+            raise _Refusal('no paths were named')
+        prepared = {}
+        for named, raw in blobs.items():
+            path = normalize(root, [named])[0]
+            if not isinstance(raw, (bytes, bytearray)):
+                raise _Refusal(f'{path}: a prepared blob must be bytes')
+            if path in prepared:
+                raise _Refusal(f'{path} was named twice')
+            prepared[path] = bytes(raw)
+        old_entries = {p: _tree_entry(root, expected, p) for p in prepared}
+    except _Refusal as refusal:
+        return CommitResult(REFUSED, str(refusal) + ' Nothing was staged or committed.')
+
+    git_dir = _git(root, 'rev-parse', '--git-dir')
+    index_rel = _git(root, 'rev-parse', '--git-path', 'index')
+    if git_dir.returncode != 0 or index_rel.returncode != 0:
+        return CommitResult(FAILED, 'could not locate the git directory; nothing was published')
+    git_dir = Path(git_dir.stdout.strip())
+    git_dir = git_dir if git_dir.is_absolute() else root / git_dir
+    index_path = Path(index_rel.stdout.strip())
+    index_path = index_path if index_path.is_absolute() else root / index_path
+    lock_path = index_path.with_name(index_path.name + '.lock')
+
+    state = {'fd': None, 'txn': None, 'saved': None, 'installed': False, 'moved': False,
+             'commit': None, 'kept': [], 'notes': []}
+
+    def blob_sha(path):
+        cp = _git_raw(root, 'hash-object', '-w', '--stdin', stdin=prepared[path])
+        if cp.returncode != 0:
+            raise _Refusal(f'could not write the blob for {path}: {_raw_tail(cp)}')
+        return cp.stdout.decode().strip()
+
+    def make_commit():
+        """The private index and the commit object: nothing shared is touched."""
+        try:
+            txn = state['txn'] or Path(tempfile.mkdtemp(prefix='tropo-close-', dir=str(git_dir)))
+        except OSError as error:
+            raise _NotPublished(f'could not make a transaction folder in {git_dir}: {error}. '
+                                f'HEAD and the shared index are unchanged.')
+        state['txn'] = txn
+        private = txn / 'private.index'
+        env = _index_env(private)
+        try:
+            cp = _git_raw(root, 'read-tree', expected, env=env)
+            if cp.returncode != 0:
+                raise _Refusal(f'could not read {expected[:12]} into a private index: {_raw_tail(cp)}')
+            shas = {}
+            for path in prepared:
+                shas[path] = blob_sha(path)
+                mode = (old_entries[path] or ('100644', ''))[0]
+                cp = _git_raw(root, 'update-index', '--add', '--cacheinfo', f'{mode},{shas[path]},{path}',
+                              env=env)
+                if cp.returncode != 0:
+                    raise _Refusal(f'could not place {path} in the private index: {_raw_tail(cp)}')
+            tree = _git_raw(root, 'write-tree', env=env)
+            if tree.returncode != 0:
+                raise _Refusal(f'write-tree failed: {_raw_tail(tree)}')
+            tree = tree.stdout.decode().strip()
+            old_tree = _git(root, 'rev-parse', f'{expected}^{{tree}}').stdout.strip()
+            if tree == old_tree:
+                raise _Nothing()
+            made = _git_raw(root, 'commit-tree', tree, '-p', expected, '-F', '-',
+                            stdin=message.encode('utf-8'))
+            if made.returncode != 0:
+                raise _Refusal(f'commit-tree failed: {_raw_tail(made)}')
+        except _Refusal as refusal:
+            raise _NotPublished(f'{refusal}. HEAD and the shared index are unchanged.')
+        state['commit'] = made.stdout.decode().strip()
+        state['shas'] = shas
+
+    def take_lock():
+        deadline = time.monotonic() + lock_wait
+        delay = 0.05
+        while True:
+            try:
+                state['fd'] = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+                return
+            except FileExistsError:
+                if time.monotonic() >= deadline:
+                    raise _LockHeld(f'the index lock {lock_path} is held by another operation '
+                                    f'(waited {lock_wait:g}s); it was left in place: it may be a live '
+                                    f"agent's. Nothing was published.")
+                time.sleep(delay)
+                delay = min(delay * 2, 0.5)
+            except OSError as error:
+                raise _NotPublished(f'could not take the index lock {lock_path}: {error}. '
+                                    f'HEAD and the shared index are unchanged.')
+
+    def snapshot():
+        existed = index_path.exists()
+        state['saved'] = (existed, index_path.read_bytes() if existed else b'',
+                          stat.S_IMODE(index_path.stat().st_mode) if existed else 0o644)
+
+    def prepare():
+        """The replacement shared index: the saved one, with exactly each committed path
+        set to the new blob where its entry still equals the old HEAD's blob."""
+        existed, content, mode = state['saved']
+        txn = state['txn']
+        target = txn / 'prepared.index'
+        if existed:
+            target.write_bytes(content)
+            os.chmod(target, mode)
+        else:
+            cp = _git_raw(root, 'read-tree', expected, env=_index_env(target))
+            if cp.returncode != 0:
+                raise _NotPublished(f'could not initialise a replacement index: {_raw_tail(cp)}')
+        env = _index_env(target)
+        for path in prepared:
+            current = _stage_entry(root, path, env)
+            if current != old_entries[path]:
+                state['kept'].append(path)
+                continue
+            mode_bits = (old_entries[path] or ('100644', ''))[0]
+            cp = _git_raw(root, 'update-index', '--add', '--cacheinfo',
+                          f"{mode_bits},{state['shas'][path]},{path}", env=env)
+            if cp.returncode != 0:
+                raise _NotPublished(f'could not prepare {path} in the replacement index: {_raw_tail(cp)}')
+        state['prepared'] = target
+
+    def install():
+        fault('before-index-install')
+        try:
+            os.replace(state['prepared'], index_path)
+        except OSError as error:
+            raise _NotPublished(f'could not install the prepared index at {index_path}: {error}. '
+                                f'HEAD and the shared index are unchanged.')
+        state['installed'] = True
+
+    def move_ref():
+        subject = message.strip().splitlines()[0][:200]
+        cp = _git(root, 'update-ref', '-m', f'commit: {subject}', 'HEAD', state['commit'], expected)
+        if cp.returncode != 0:
+            raise _RefRefused(_tail(cp, 300))
+        state['moved'] = True
+
+    def restore():
+        """The saved index, exactly (bytes and mode), when the ref did not move."""
+        if not state['installed']:
+            return 'the shared index was never replaced'
+        state['restored'] = True
+        existed, content, mode = state['saved']
+        try:
+            if not existed:
+                index_path.unlink()
+            else:
+                back = state['txn'] / 'restore.index'
+                back.write_bytes(content)
+                os.chmod(back, mode)
+                os.replace(back, index_path)
+            return 'the shared index was restored exactly'
+        except OSError as error:
+            return f'THE SHARED INDEX COULD NOT BE RESTORED ({error}); inspect {index_path}'
+
+    steps = {'lock': take_lock, 'snapshot': snapshot, 'commit': make_commit, 'prepare': prepare,
+             'install': install, 'ref': move_ref}
+    result = None
+    try:
+        published = 0
+        for step in COMMIT_BLOBS_ORDER:
+            steps[step]()
+            if step in ('install', 'ref'):
+                published += 1
+                if published == 1:
+                    # Between the two publication writes, whichever the order runs first.
+                    fault('after-index-install')
+        changes = [('M' if old_entries[p] else 'A', p) for p in prepared]
+        notes = []
+        if state['kept']:
+            notes.append('kept staged (the shared entry differed from the old HEAD, so it was left '
+                         'as someone staged it): ' + ', '.join(state['kept']))
+        result = CommitResult(COMMITTED, f'{len(prepared)} path(s) committed from prepared blobs',
+                              sha=state['commit'], changes=changes, others_staged=list(state['kept']),
+                              notes=notes)
+    except _Nothing:
+        result = CommitResult(NOTHING, 'the prepared blobs already equal HEAD; nothing was touched')
+    except _LockHeld as held:
+        result = CommitResult(LOCK_TIMEOUT, str(held))
+    except _NotPublished as failure:
+        if state['moved']:
+            # The ref already moved (only an order that moves it first can get here): the
+            # commit IS published, and that is said, never reported as rolled back.
+            result = CommitResult(COMMITTED, f'published {state["commit"][:12]}, but: {failure}',
+                                  sha=state['commit'], notes=[str(failure)])
+        else:
+            result = CommitResult(FAILED, f'not published: {failure} {restore()}.')
+    except _RefRefused as refused:
+        result = CommitResult(FAILED, f'not published: the ref update was refused ({refused}); HEAD '
+                                      f'moved after {expected[:12]} was read. {restore()}. The commit '
+                                      f'{state["commit"][:12]} exists but is on no branch.')
+    except Exception as error:  # noqa: BLE001 — a git that hangs or a disk that fails mid-step
+        if state['moved']:
+            result = CommitResult(COMMITTED, f'published {state["commit"][:12]}, but: {error}',
+                                  sha=state['commit'], notes=[f'{type(error).__name__}: {error}'])
+        else:
+            result = CommitResult(FAILED, f'not published: {type(error).__name__}: {error}. {restore()}.')
+    finally:
+        # Spec step 6, "refused OR ERRORS" (sa.skeptic 290 finding 5): ANY exit between the
+        # index install and the ref update (an interrupt included, which no except above
+        # catches) restores the saved index while the lock is still held, so the close's blobs
+        # are never left staged over the old HEAD for a neighbour's next commit to publish.
+        if state['installed'] and not state['moved'] and not state.get('restored'):
+            state['notes'].append(f'interrupted between the index install and the ref update: {restore()}')
+        released = True
+        if state['fd'] is not None:
+            try:
+                os.close(state['fd'])
+            except OSError:
+                pass
+            try:
+                lock_path.unlink()
+            except FileNotFoundError:
+                pass
+            except OSError as error:
+                released = False
+                state['notes'].append(f'THE INDEX LOCK COULD NOT BE RELEASED ({error}): {lock_path} is '
+                                      f'still in place and blocks every git writer until it is removed')
+        if state['txn'] is not None:
+            shutil.rmtree(state['txn'], ignore_errors=True)
+    if result is not None and not released:
+        result.notes = list(result.notes) + state['notes']
+        result.detail += ' ' + ' '.join(state['notes'])
+    return result
+
+
+class _Nothing(Exception):
+    pass
+
+
+class _LockHeld(Exception):
+    pass
+
+
+class _NotPublished(Exception):
+    pass
+
+
+class _RefRefused(Exception):
+    pass
+
+
+def head_state(root) -> tuple:
+    """Where this tree's HEAD is, asked BEFORE anything is committed: ('branch', name),
+    ('detached', None) or ('unknown', None) when `root` is not a git work tree or git cannot
+    answer. 'unknown' is never a reason to refuse here: commit_paths refuses a non-repository
+    in its own words, and a question about git must not invent a second refusal.
+
+    f0158609acd0: tropo-commit used to find out which branch it was on only at push time,
+    after the commit had already landed on whatever branch the shared tree was checked out on
+    (2026-09-28, argus-a203 onto vela-v85's C5 branch)."""
+    root = Path(root)
+    try:
+        inside = _git(root, 'rev-parse', '--is-inside-work-tree', timeout=30)
+        if inside.returncode != 0 or inside.stdout.strip() != 'true':
+            return 'unknown', None
+        named = _git(root, 'symbolic-ref', '-q', '--short', 'HEAD', timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return 'unknown', None
+    name = named.stdout.strip()
+    if named.returncode == 0 and name:
+        return 'branch', name
+    return ('detached', None) if named.returncode == 1 else ('unknown', None)
+
+
 def push_fast_forward(root, remote: str = 'origin', branch: str = 'main') -> tuple:
     """Push HEAD to remote/branch only as a fast-forward. Returns (pushed: bool, detail).
 

@@ -10,8 +10,8 @@ domain: Memory curation — async index-time ranker for v3 memory substrate. Sco
 spawnable_by: all-executives
 commissioned: 2026-05-12
 commissioned_by: argus-a59
-modified: '2026-09-30'
-modified_by: argus-a205
+modified: '2026-10-05'
+modified_by: talos-t106
 governed_by: b4e2a718
 capsule_version: '1.4'
 cost_tier: standard-high  # f0153984a89f item 5, vela-v77 2026-09-04 -- see agents/sa/commission-quickref.md for the per-harness model translation
@@ -19,7 +19,8 @@ extraction_scope: ship
 schema_version: 2
 archetype: dialogue-capable
 ships_in_v: v1.26.0
-version: '2.2'
+version: '2.3'
+v2_3_note: 'talos-t106, 2026-10-05, spec f0154b0493ed step B: an agent-scope fold, the weekly backstop and the fallback included, is done with tropo-memory-fold.py, never by hand. begin fixes the boundary N and takes the create-only snapshot first and prints the unfolded lines; publish writes the boundary and the fold fields itself after a section-aware compare-and-swap against the successor''s edits; status and reconcile finish a fold whose session died. The surface''s frontmatter last_curated_boundary is the one authoritative boundary; jsonl boundary_marker rows are a legacy fallback for a surface that carries none. The A3 sentence below is kept, with the meaning of "current end" fixed to the end at begin.'
 v2_2_note: 'argus-a205, 2026-09-30, on metis-g149 review (evts 1133-1136): restores the v1.1 and v1.2 obligations the agents/sa copy never carried, verbatim where current. v1.2: the LOCKED 47c26a60 reinforcement rules. v1.1 (Memory v3.0, c8f1e3b4): agent-memory.md authorship per memory.capsule §Surface Schema (A3, A5, A6/A6b mirror, A7), the scope-aware Phase 1 reads, the Phase 8b pre-fold snapshot, and the entry-versus-surface NOT-DO rules. Not restored: the F5 boot gate, the boot and retire triggers and the retirement-canonical fold, all retired in v2.0. The stale composition line saying the playbooks dispatch the curator at boot and retire is corrected. Every v2.0 and v2.1 fold, cadence and sweep rule is kept.'
 v1_1_amendment_note: 'v1.1 → v1.2 amendment 2026-07-22 by talos-t35 under LOCKED memory-reinforcement dev-spec 47c26a60 (activation b233b7ac), Mike-endorsed + Mike-authorized memory.capsule v1.6 lock-break. One surgical concern: the recurrence signal. (1) MERGE REINFORCEMENT INCREMENT (Phase 6/7) — on a HUMAN-RATIFIED merge, the survivor gains reinforcement_count += (merged.reinforcement_count + 1) and the merged entry''s contributing generation(s) append (deduplicated) to the survivor''s reinforced_by; a rejected/deferred merge touches NEITHER field. Every +1 is a confirmed human thumbs-up — no auto-merge, no write-time similarity matching, no silent increment (NO RUNAWAY BY CONSTRUCTION). (2) SCORING (Phase 2) — the composite gains the reinforce_signal term (log-compressed, reinforce_cap=100) per score-formula-doctrine v1.1; the five weights sum to 1.0. reinforcement_count (re-learns) is KEPT STRICTLY SEPARATE from reference_count (reads). (3) Detection stays curator-time (async, off the critical path) — unchanged. Existing fold / F5 gate / surface-authorship / verification-before-use / tier-transition logic PRESERVED UNCHANGED.'
 v2_1_note: 'talos-t97, 2026-09-28, C7 f0151ea6799c (locked by argus-a201): since 2026-09-26 (Mike, pinned f015c1cfcda2) each agent folds its own surface as the step after its retirement broadcast. That is the primary path, and trigger: weekly-sweep is the backstop for surfaces their agents did not fold. The class now carries the fold rule''s concision rules 1, 3 and 6 (f01543be8238 §3). Four v2.0 sentences are superseded and kept here as history. The heading "trigger: weekly-sweep — the normal dispatch mode". The sentence "This is how memory curation happens now, full stop." The sentence "A retiring agent now only appends raw session memories; it never spawns this agent." The example title "Weekly sweep (the normal mode, v2.0)". v2_0_note below stays as the history of the 2026-09-04 ruling.'
@@ -75,6 +76,15 @@ Since 2026-09-26 ([`f015c1cfcda2`](../../../.tropo-studio/memory/entries/f015c1c
 1. **A pin is one line**: the rule, stated as an instruction, of **at most 280 characters**, with **at most one why-clause**. The story, the quotes and the evidence live in the entry file the pin links to.
 2. **A reinforcement is a count, not a paragraph**: `[x4, last T93]`. If the new instance taught something the rule does not say, rewrite the rule's line. If it is a different lesson, it becomes its own pin.
 3. **Top-of-Mind holds at most 12 pins** (the target; the memory capsule's 15 is the hard cap), ordered by how often they change what you do. A pin not leaned on for three generations moves to topic tier, and its entry file stays.
+
+**Whoever folds, the fold is done with the tool** (`vault/tools/tropo-memory-fold.py`, spec `f0154b0493ed` step B), never by hand, and this agent's fallback and weekly-sweep folds are no exception:
+
+1. `begin --agent <slug> --by <folder-id> --generation <the agent's last generation>` fixes the boundary N (the newline-terminated lines of `agent-memories.jsonl` at that moment), takes the create-only snapshot **first**, and prints the unfolded lines `prior_boundary + 1 .. N`. Nothing is read or composed before it.
+2. Compose the new surface in scratch (Top-of-Mind at 12 pins or fewer, 15 the hard cap; demote and promote per this class's scoring rule).
+3. `publish --fold <id> --draft <path>` refuses a stale fold, a changed snapshot, a dead link, or a draft that loses a concurrent edit by the successor (every line the successor added must be in the draft, in its own section; every line it removed must be gone). It writes `last_curated_boundary`, `last_curated`, `last_curated_generation`, `curated_by` and `last_fold` itself, replaces the surface atomically and records a receipt in `folds.jsonl`. Do not write those fields in the draft.
+4. A fold that died is finished with `status` and then `reconcile`, never begun again from scratch. A fold the tool calls `unknown` is a person's decision (the tool never replays it): name it and skip that agent.
+
+The surface's frontmatter `last_curated_boundary` is the one authoritative boundary. `boundary_marker` rows in the jsonl are a legacy fallback for a surface that carries none.
 
 ---
 
@@ -240,9 +250,9 @@ S.reinforced_by = dedup( (S.reinforced_by or []) + (M.reinforced_by or []) + M.c
 - **§Living-Transfer-from-Predecessor** — a MIRROR of the letter whose canonical home is `agents/<slug>/transfers/<GEN>.md` (A6b). Age the mirror per A6: fold what is durable into §Top-of-Mind, drop the rest. Never age, fold or drop a per-generation letter file, and never delete the double-write.
 - **§History** and **§Memories** — pointers only (to `history/` and to `agent-memories.jsonl`); never inline content.
 
-**A3 boundary update:** after writing the surface, set `last_curated_boundary` to the current end of `agent-memories.jsonl`. The jsonl itself is never modified.
+**A3 boundary update:** after writing the surface, set `last_curated_boundary` to the current end of `agent-memories.jsonl`. The jsonl itself is never modified. For an agent-scope fold, "the current end" is the end fixed by `tropo-memory-fold.py begin` before anything was read, never the end at the moment of writing: a line appended during the fold belongs to the successor. The tool writes the boundary at publish.
 
-**Vault scope: regenerate `.tropo-studio/memory/memory-current.md`** as a curated pointer index of `tier: current` entries:
+**Vault scope: render `.tropo-studio/memory/memory-current.md`'s current tier with `python3 vault/tools/tropo-memory-tier.py render`; never rebuild it from `tier: current` entries.** That rebuild would drop 32 of the 45 rows the tier holds today (f015dcf61b39 AC4). The tier's membership and order change only through `tropo-memory-tier.py add <uid>` or `drop <uid> --reason <why> --as <agent>`, each carrying the ratification this activation record already holds; each row's text renders from its entry's `rule:` field. The file's shape, for the Topics and Historical tiers you still curate:
 
 ```markdown
 ---
@@ -387,7 +397,7 @@ Curator:
      unfolded jsonl lines), vault (34 days since last_compacted)
   4. Curates each in turn -- folds STM, rescores, surfaces recommendations
   5. Vela ratifies each target's recommendations in the same session
-  6. Curator applies ratified subsets, regenerates each target's surface (agent-memory.md for an agent; memory-current.md for the vault),
+  6. Curator applies ratified subsets, regenerates each target's surface (agent-memory.md for an agent; for the vault, renders memory-current.md's current tier through tropo-memory-tier.py render and its add or drop),
      writes ONE consolidated [DONE] covering all 3 targets + the 2 skipped
      (metis, orpheus -- neither tripped this week), then [SHUTDOWN]
 ```

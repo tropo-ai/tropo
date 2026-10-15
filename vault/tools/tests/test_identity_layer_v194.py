@@ -195,7 +195,30 @@ class IdentityLayerReceipt(unittest.TestCase):
         self.assertTrue(has_marker(src("vault/tools/lib/folder_sidecar.py")))
 
     def test_row_import_walker(self) -> None:
-        self.assertTrue(has_marker(src("vault/tools/tropo-import-walker.py"), 2))
+        # L2 f015945ad868 moved the marker-uid check out of the walker into
+        # lib/folder_ancestry.py, where it routes through the shape authority
+        # instead of a hand-typed pattern: the walker keeps one such site, and
+        # the moved one has its own row below, checked by behavior.
+        self.assertTrue(has_marker(src("vault/tools/tropo-import-walker.py"), 1))
+
+    def test_row_folder_ancestry(self) -> None:
+        from lib import folder_ancestry
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            for width, name in ((8, "narrow"), (12, "wide"), (10, "neither")):
+                marker = root / name / ".tropo-studio" / ".tropo-folder.md"
+                marker.parent.mkdir(parents=True)
+                marker.write_text("---\nuid: " + "ab12cd34ef56"[:width].ljust(width, "0") + "\n---\n")
+
+            def read(path: Path) -> dict:
+                return {"uid": path.read_text().split("uid:")[1].split()[0]}
+
+            def found(name: str):
+                return folder_ancestry.nearest_governed_folder_uid(
+                    root / name / "child", boundary=root, read_frontmatter=read)
+            self.assertEqual(found("narrow"), "ab12cd34")
+            self.assertEqual(found("wide"), "ab12cd34ef56")
+            self.assertIsNone(found("neither"))
 
 
     def test_row_emit_event(self) -> None:

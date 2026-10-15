@@ -1,0 +1,15 @@
+# Your Studio's folder vocabulary for the batch importer (tropo-import-batch.py).
+#
+# This file belongs to your Studio: Tropo ships it empty and never replaces it on an update.
+# Empty (or comments only) means Tropo imposes no folder fields: a folder entry in an import
+# manifest takes only the standard fields (path, class, description, parent, tags, relations).
+#
+# To declare a field of your own, uncomment and edit, under one `fields:` key:
+#
+# fields:
+#   <field-name>:              # lowercase letters, digits, dash or underscore
+#     required: true           # every folder entry must set it (default: false)
+#     values: [<a>, <b>]       # the only values allowed (omit to allow any text)
+#
+# A declared field is written into the folder's marker and its mirror; a value outside its
+# list, or a required field a folder does not set, is refused when the manifest is planned.

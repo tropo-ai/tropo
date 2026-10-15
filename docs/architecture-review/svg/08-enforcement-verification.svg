@@ -1,0 +1,264 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 1364" font-family="Helvetica, Arial, sans-serif" role="img">
+  <title>Governance and enforcement at v1.102.0: one guard registry (the checks, the schedule and one roster of 33 gates) run by five tools, each at its own boundary; and the 2026-09-01 ruling that lets a decidable claim refuse while everything else warns, with the override log that ruling calls for ruled and not built.</title>
+  <defs>
+    <style>
+      .title { font-size: 26px; font-weight: bold; fill: #1a2332; }
+      .subtitle { font-size: 14px; fill: #5a6a7a; }
+      .panel-title { font-size: 15px; font-weight: bold; fill: #1a2332; }
+      .layer-label { font-size: 13px; font-weight: bold; fill: #2c4a6e; letter-spacing: 0.4px; }
+      .node { font-size: 13px; font-weight: bold; fill: #1a2332; }
+      .node-sub { font-size: 11.5px; fill: #2c3742; }
+      .label { font-size: 11px; fill: #5a6a7a; }
+      .arrow-label { font-size: 11px; fill: #5a6a7a; }
+      .quote { font-size: 12px; fill: #5a6a7a; font-style: italic; }
+      .stamp { font-size: 11px; fill: #5a6a7a; }
+      .pill { font-size: 11px; font-weight: bold; }
+      .caption { font-size: 12px; fill: #5a6a7a; font-style: italic; }
+    </style>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#5a6a7a"/>
+    </marker>
+    <marker id="ah-steel" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#3a6b8a"/>
+    </marker>
+    <marker id="ah-navy" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#2c4a6e"/>
+    </marker>
+    <marker id="ah-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#b08a4a"/>
+    </marker>
+  </defs>
+
+  <rect width="1280" height="1364" fill="#fafbfc"/>
+
+  <text x="40" y="46" class="title">Governance and Enforcement — One Guard Registry, Five Run Points</text>
+  <text x="40" y="70" class="subtitle">A deterministic gate may assert only what is mechanically decidable; everything else warns. Product facts: v1.102.0. Crew Studio facts: commit 7567d1b81.</text>
+
+  <!-- ================= BAND 1 — ONE DEFINITION ================= -->
+  <rect x="40" y="90" width="1200" height="178" rx="10" fill="#eef2f6" stroke="#c5d0da"/>
+  <text x="60" y="118" class="panel-title">ONE DEFINITION — the guard registry lives in vault/tools/lib/, and no gate may amend it</text>
+
+  <rect x="60" y="134" width="572" height="130" rx="4" fill="#ffffff" stroke="#2c4a6e" stroke-width="2"/>
+  <text x="76" y="158" class="node">build_guards.py — 752 lines · the checks</text>
+  <text x="76" y="178" class="node-sub">17 guards, each a function returning the problems it found (seven also return captured</text>
+  <text x="76" y="194" class="node-sub">output or a note); an empty list is a pass. build-no-studio-identity stops every unzipped</text>
+  <text x="76" y="210" class="node-sub">box from beginning life as the same Studio. build-no-absolute-paths answers v1.90, when</text>
+  <text x="76" y="226" class="node-sub">three maintainer .sh scripts hard-coded to one machine came one paste from public, but it</text>
+  <text x="76" y="242" class="node-sub">reads only vault/tools and .tropo/scripts and skips .sh files: a literal repeat passes it.</text>
+  <text x="76" y="259" class="label">13 of the 17 read the assembled box; the other 4 read only pre-build inputs.</text>
+
+  <rect x="648" y="134" width="572" height="130" rx="4" fill="#ffffff" stroke="#2c4a6e" stroke-width="2"/>
+  <text x="664" y="158" class="node">release_gates.py — 494 lines · the schedule</text>
+  <text x="664" y="180" class="node-sub">PHASES — five, ordered, closed: lock-static · candidate · pre-freeze ·</text>
+  <text x="664" y="197" class="node-sub">pre-outward-fire · post-publication-reconcile.</text>
+  <text x="664" y="214" class="node-sub">INPUT_FIRST_AVAILABLE maps 33 inputs to when each first exists in the world;</text>
+  <text x="664" y="231" class="node-sub">a gate declares only its inputs and first_evaluable_phase() takes the latest.</text>
+  <text x="664" y="252" class="label">A Gate with no refusal_class is refused at construction. Gates describe; the registry decides.</text>
+
+  <!-- ================= BAND 2 — ONE ROSTER, FIVE RUN POINTS ================= -->
+  <text x="40" y="318" class="layer-label">ONE ROSTER, FIVE RUN POINTS</text>
+
+  <line x1="346" y1="266" x2="346" y2="322" stroke="#5a6a7a" stroke-width="1.5" marker-end="url(#ah)"/>
+  <text x="356" y="296" class="arrow-label">one definition, two readers: the roster's gate verifiers and the build tool's wrappers</text>
+
+  <line x1="934" y1="266" x2="934" y2="322" stroke="#5a6a7a" stroke-width="1.5" marker-end="url(#ah)"/>
+  <text x="944" y="296" class="arrow-label">builds its roster from it</text>
+
+  <!-- the roster -->
+  <rect x="60" y="326" width="1160" height="152" rx="4" fill="#ffffff" stroke="#3a6b8a" stroke-width="2"/>
+  <text x="76" y="350" class="node">tropo-release-preflight.py — 2,233 lines · the roster</text>
+  <text x="1204" y="350" class="label" text-anchor="end">What it replaced: a build that stopped at its first failing guard, eight attempts for v1.94 (:1094-1095).</text>
+  <text x="76" y="372" class="node-sub">build_registry() registers 24 gates, and 33 once the publisher hands in its outward verifiers: 6 lock-static governance rows, 17 build guards, ship-python-floor and 9 fire rows.</text>
+  <text x="76" y="389" class="node-sub">No row names its own phase: the registry computes it from the inputs the row declares. Every row carries a refusal_class, a harm, a result_meaning and a cure; none may be empty.</text>
+
+  <!-- the five phases, with the gates the registry computes to each -->
+  <rect x="76" y="404" width="216" height="60" rx="3" fill="#eef2f6" stroke="#3a6b8a"/>
+  <text x="88" y="425" class="node">lock-static</text>
+  <text x="88" y="442" class="label">11 gates: 6 governance rows,</text>
+  <text x="88" y="456" class="label">4 build guards, ship-python-floor</text>
+
+  <rect x="304" y="404" width="216" height="60" rx="3" fill="#eef2f6" stroke="#3a6b8a"/>
+  <text x="316" y="425" class="node">candidate</text>
+  <text x="316" y="442" class="label">13 gates: the build guards that</text>
+  <text x="316" y="456" class="label">read the assembled box</text>
+
+  <rect x="532" y="404" width="216" height="60" rx="3" fill="#fdf7ec" stroke="#b08a4a"/>
+  <text x="544" y="425" class="node" style="fill:#7a5c22">pre-freeze</text>
+  <text x="544" y="442" class="label">no gate registered</text>
+  <text x="544" y="456" class="label">(3 inputs first exist here)</text>
+
+  <rect x="760" y="404" width="216" height="60" rx="3" fill="#eef2f6" stroke="#3a6b8a"/>
+  <text x="772" y="425" class="node">pre-outward-fire</text>
+  <text x="772" y="442" class="label">9 gates, registered only when the</text>
+  <text x="772" y="456" class="label">publisher hands in its verifiers</text>
+
+  <rect x="988" y="404" width="216" height="60" rx="3" fill="#fdf7ec" stroke="#b08a4a"/>
+  <text x="1000" y="425" class="node" style="fill:#7a5c22">post-publication-reconcile</text>
+  <text x="1000" y="442" class="label">no gate registered</text>
+  <text x="1000" y="456" class="label">(6 inputs first exist here)</text>
+
+  <!-- roster to run points -->
+  <!-- one roster fans out to all five tools along a bus; the pill on each tool, not the phase box above it, names what it runs -->
+  <line x1="640" y1="478" x2="640" y2="490" stroke="#5a6a7a" stroke-width="1.5"/>
+  <line x1="170" y1="490" x2="1110" y2="490" stroke="#5a6a7a" stroke-width="1.5"/>
+  <line x1="170" y1="490" x2="170" y2="528" stroke="#5a6a7a" stroke-width="1.5" marker-end="url(#ah)"/>
+  <line x1="405" y1="490" x2="405" y2="528" stroke="#5a6a7a" stroke-width="1.5" marker-end="url(#ah)"/>
+  <line x1="640" y1="490" x2="640" y2="528" stroke="#5a6a7a" stroke-width="1.5" marker-end="url(#ah)"/>
+  <line x1="875" y1="490" x2="875" y2="528" stroke="#5a6a7a" stroke-width="1.5" marker-end="url(#ah)"/>
+  <line x1="1110" y1="490" x2="1110" y2="528" stroke="#5a6a7a" stroke-width="1.5" marker-end="url(#ah)"/>
+  <text x="182" y="506" class="arrow-label">every tool loads the whole roster</text>
+  <text x="182" y="520" class="arrow-label">and runs the phases on its pill</text>
+
+  <g transform="translate(0,16)">
+  <!-- run point 1 -->
+  <rect x="60" y="516" width="220" height="142" rx="4" fill="#ffffff" stroke="#3a6b8a" stroke-width="2"/>
+  <text x="72" y="540" class="node">tropo-lock-release-plan.py</text>
+  <text x="72" y="562" class="node-sub">Before it locks a release plan</text>
+  <text x="72" y="579" class="node-sub">(:806). Every refusal is named at</text>
+  <text x="72" y="596" class="node-sub">once and stops the lock; a check</text>
+  <text x="72" y="613" class="node-sub">that cannot run only warns.</text>
+  <rect x="72" y="626" width="96" height="22" rx="3" fill="#eef2f6" stroke="#2c4a6e"/>
+  <text x="82" y="641" class="pill" fill="#2c4a6e">LOCK-STATIC</text>
+
+  <!-- run point 2 -->
+  <rect x="295" y="516" width="220" height="142" rx="4" fill="#ffffff" stroke="#3a6b8a" stroke-width="2"/>
+  <text x="307" y="540" class="node">tropo-build-release.py</text>
+  <text x="307" y="562" class="node-sub">Step 0.4 before any write and</text>
+  <text x="307" y="579" class="node-sub">Step 10.9 on the assembled box:</text>
+  <text x="307" y="596" class="node-sub">every guard, one report. The seal</text>
+  <text x="307" y="613" class="node-sub">needs every candidate gate at PASS.</text>
+  <rect x="307" y="626" width="176" height="22" rx="3" fill="#eef2f6" stroke="#2c4a6e"/>
+  <text x="317" y="641" class="pill" fill="#2c4a6e">LOCK-STATIC + CANDIDATE</text>
+
+  <!-- run point 3 -->
+  <rect x="530" y="516" width="220" height="142" rx="4" fill="#ffffff" stroke="#3a6b8a" stroke-width="2"/>
+  <text x="542" y="540" class="node">tropo-release-folder.py</text>
+  <text x="542" y="562" class="node-sub">On the unzipped box (:1118).</text>
+  <text x="542" y="579" class="node-sub">Any verdict but pass stops it; the</text>
+  <text x="542" y="596" class="node-sub">rows become the gate: lines of</text>
+  <text x="542" y="613" class="node-sub">release-proof.json.</text>
+  <rect x="542" y="626" width="86" height="22" rx="3" fill="#eef2f6" stroke="#2c4a6e"/>
+  <text x="552" y="641" class="pill" fill="#2c4a6e">CANDIDATE</text>
+
+  <!-- run point 4 -->
+  <rect x="765" y="516" width="220" height="142" rx="4" fill="#ffffff" stroke="#3a6b8a" stroke-width="2"/>
+  <text x="777" y="540" class="node">tropo-publish-release.py</text>
+  <text x="777" y="562" class="node-sub">Hands in its 9 verifiers and runs</text>
+  <text x="777" y="579" class="node-sub">every fire precondition before</text>
+  <text x="777" y="596" class="node-sub">anyone is asked (:2775). Exit 0</text>
+  <text x="777" y="613" class="node-sub">green, 2 refused, 3 incomplete.</text>
+  <rect x="777" y="626" width="134" height="22" rx="3" fill="#eef2f6" stroke="#2c4a6e"/>
+  <text x="787" y="641" class="pill" fill="#2c4a6e">PRE-OUTWARD-FIRE</text>
+
+  <!-- run point 5 -->
+  <rect x="1000" y="516" width="220" height="142" rx="4" fill="#ffffff" stroke="#3a6b8a" stroke-width="2"/>
+  <text x="1012" y="540" class="node">tropo-release-preflight.py</text>
+  <text x="1012" y="562" class="node-sub">Its own CLI: one --phase, or all;</text>
+  <text x="1012" y="579" class="node-sub">--requirements prints each gate's</text>
+  <text x="1012" y="596" class="node-sub">harm and cure. Exit 0 pass, 2</text>
+  <text x="1012" y="613" class="node-sub">refusal, 3 operational error.</text>
+  <rect x="1012" y="626" width="136" height="22" rx="3" fill="#eef2f6" stroke="#2c4a6e"/>
+  <text x="1022" y="641" class="pill" fill="#2c4a6e">ANY PHASE, OR ALL</text>
+
+  <!-- what the record shows -->
+  <rect x="60" y="672" width="508" height="22" rx="3" fill="#e6f1ea" stroke="#4a8a6b"/>
+  <text x="70" y="687" class="pill" fill="#2f6b4f">CANDIDATE PHASE ON RECORD FOR ALL 9 RELEASES v1.95.0 TO v1.102.0 · CREW STUDIO</text>
+  <text x="582" y="687" class="label">v1.95's first candidate, 2026-09-06: all 12 box gates in one pass, 10 PASS and 2 REFUSED (crew Studio, f015ba71c711).</text>
+
+  <rect x="60" y="702" width="431" height="22" rx="3" fill="#e6f1ea" stroke="#4a8a6b"/>
+  <text x="70" y="717" class="pill" fill="#2f6b4f">41 REGISTRY TESTS GREEN · CREW STUDIO SWEEP COMMITTED 2026-09-28</text>
+  <rect x="505" y="702" width="453" height="22" rx="3" fill="#fdf1f1" stroke="#9c2b2b"/>
+  <text x="515" y="717" class="pill" fill="#9c2b2b">IN THE BOX THE SUITE CANNOT PASS: ITS FIXTURE TEMPLATE IS NOT SHIPPED</text>
+
+  <!-- ================= BAND 3 — WHAT A GATE MAY ASSERT ================= -->
+  <text x="40" y="760" class="layer-label">WHAT A GATE MAY ASSERT — the ruling that changed the standard, 2026-09-01 · .tropo-studio/memory/entries/f015eb797361.md</text>
+  <text x="40" y="780" class="quote">"fail loudly, but allow for easy human override with a strong lean towards fixing issues with the inputs into the machinery at the root cause."</text>
+
+  <rect x="40" y="798" width="370" height="62" rx="4" fill="#eef2f6" stroke="#c5d0da"/>
+  <text x="56" y="818" class="node" font-size="12">The cold-boot invariant (sacrosanct)</text>
+  <text x="56" y="836" class="label">The validate gate may WARN on a hand-written file but must</text>
+  <text x="56" y="852" class="label">never hard-reject it. ADR-044 clause 5, bfcd1a5b (crew Studio).</text>
+
+  <rect x="440" y="798" width="400" height="62" rx="4" fill="#ffffff" stroke="#2c4a6e" stroke-width="2"/>
+  <text x="640" y="823" class="node" text-anchor="middle">Is the claim mechanically DECIDABLE?</text>
+  <text x="640" y="843" class="node-sub" text-anchor="middle" style="fill:#5a6a7a">Shape, not truth.</text>
+
+  <rect x="870" y="798" width="370" height="62" rx="4" fill="#eef2f6" stroke="#c5d0da"/>
+  <text x="886" y="818" class="node" font-size="12">The reflex it retires: "add a check to the gate"</text>
+  <text x="886" y="836" class="label">19 v1.94 acceptance criteria carried malformed command fields.</text>
+  <text x="886" y="852" class="label">Crew Studio routing: "route them to Argus as inputs to fix."</text>
+
+  <!-- warn path: steel, 2px, straight down into WARN -->
+  <line x1="520" y1="860" x2="520" y2="903" stroke="#3a6b8a" stroke-width="2" marker-end="url(#ah-steel)"/>
+  <text x="506" y="887" class="arrow-label" style="fill:#3a6b8a" text-anchor="end" font-weight="bold">NO — warns</text>
+
+  <!-- refuse path: navy, 3px, straight down into REFUSED -->
+  <line x1="760" y1="860" x2="760" y2="901" stroke="#2c4a6e" stroke-width="3" marker-end="url(#ah-navy)"/>
+  <text x="782" y="887" class="arrow-label" style="fill:#2c4a6e" font-weight="bold">YES — may refuse</text>
+  </g>
+
+  <g transform="translate(0,40)">
+
+  <rect x="40" y="882" width="580" height="167" rx="4" fill="#ffffff" stroke="#3a6b8a" stroke-width="2"/>
+  <text x="56" y="906" class="node">WARN — and route it to a person</text>
+  <text x="56" y="926" class="node-sub">Everything not mechanically decidable warns. The validate-time gate is</text>
+  <text x="56" y="943" class="node-sub">warn-by-construction: on FAIL findings tropo-rebuild-vault.py prints them</text>
+  <text x="56" y="960" class="node-sub">and completes the rebuild anyway, exiting 8 (:345-355, :627-631).</text>
+  <text x="56" y="982" class="node-sub">WORKED — lock-verify-commands-runnable, preflight:624-632: reading each</text>
+  <text x="56" y="999" class="node-sub">whitespace token of a verify command as a path made this gate refuse two</text>
+  <text x="56" y="1016" class="node-sub">TRUE rows at the v1.95 ignition. Since 2026-09-20 a path argument that is not</text>
+  <text x="56" y="1033" class="node-sub">there is said, never refused; the program a command runs is judged strictly.</text>
+
+  <rect x="660" y="882" width="580" height="167" rx="4" fill="#ffffff" stroke="#2c4a6e" stroke-width="3"/>
+  <text x="676" y="906" class="node">REFUSED — with a named class</text>
+  <text x="676" y="926" class="node-sub">A decidable claim may refuse. GateOutcome carries a typed verdict — pass,</text>
+  <text x="676" y="943" class="node-sub">refused, operational-error, skipped-inputs-absent — never a bare exit code;</text>
+  <text x="676" y="960" class="node-sub">each gate also names a refusal_class, so a caller branches on the kind of failure.</text>
+  <text x="676" y="982" class="node-sub">WORKED — preflight:387-396: an unresolvable `python3 -m unittest` id IS</text>
+  <text x="676" y="999" class="node-sub">decidable (static ast.parse, never import), and the harm is a spec locked</text>
+  <text x="676" y="1016" class="node-sub">carrying a criterion nobody can ever run. Kept as a refusal, same ruling.</text>
+
+  <!-- override chain -->
+  <line x1="330" y1="1049" x2="330" y2="1077" stroke="#b08a4a" stroke-width="2" marker-end="url(#ah-amber)"/>
+  <text x="340" y="1068" class="arrow-label" style="fill:#7a5c22">clause 2: override must be easy AND logged · clause 3: the override log is the root-cause instrument</text>
+
+  <rect x="40" y="1079" width="1200" height="202" rx="4" fill="#ffffff" stroke="#b08a4a" stroke-width="2" stroke-dasharray="6 4"/>
+  <text x="56" y="1105" class="node" style="fill:#7a5c22">THE OVERRIDE LOG — RULED, NOT BUILT. Clause 3 rests on an artifact that does not exist; clause 2's logging half is built one mechanism at a time.</text>
+  <text x="56" y="1126" class="node-sub">No event type records an override: none of the 33 registered types (vault/tools/lib/event_types.py) matches override | waiv | exempt | disposition, nor does any of the 35 types</text>
+  <text x="56" y="1143" class="node-sub">across 18,859 events in the crew Studio's streams and 00-events.jsonl. No tool counts which overrides repeat, so clause 3 has no instrument. Three mechanisms sit near the hole:</text>
+
+  <rect x="56" y="1157" width="378" height="108" rx="4" fill="#ffffff" stroke="#3a6b8a" stroke-width="2"/>
+  <text x="68" y="1179" class="node">The governed skip logs its own override</text>
+  <text x="68" y="1199" class="node-sub">A skip_request, a skip_authorization naming who authorized it</text>
+  <text x="68" y="1215" class="node-sub">and a step_skipped row land in one run's run.jsonl; a skipped</text>
+  <text x="68" y="1231" class="node-sub">release instrument also gets a skipped receipt (9e7003b1.py:5415,</text>
+  <text x="68" y="1247" class="node-sub">:5512). Read one run at a time: nothing counts repeats across runs.</text>
+
+  <rect x="450" y="1157" width="378" height="108" rx="4" fill="#ffffff" stroke="#3a6b8a" stroke-width="2"/>
+  <text x="462" y="1179" class="node">Three debt baselines record what is exempt</text>
+  <text x="462" y="1199" class="node-sub">22, 22 and 269 rows in .tropo/*-debt-baseline.json: a known</text>
+  <text x="462" y="1215" class="node-sub">signature warns, a new or changed one errors. Each file names</text>
+  <text x="462" y="1231" class="node-sub">one authority and one captured_at; no row records who overrode</text>
+  <text x="462" y="1247" class="node-sub">what, when, or why.</text>
+
+  <rect x="844" y="1157" width="378" height="108" rx="4" fill="#fdf7ec" stroke="#b08a4a" stroke-width="2"/>
+  <text x="856" y="1179" class="node" style="fill:#7a5c22">The right shape exists once, by hand (crew Studio)</text>
+  <text x="856" y="1199" class="node-sub">principal_disposition: accepted_with_exceptions, written beside</text>
+  <text x="856" y="1215" class="node-sub">raw_walk_verdict: SHIP-BLOCKED on the v1.95 cold-walk record</text>
+  <text x="856" y="1231" class="node-sub">f0152fdb44ff. Defined by no capsule, read by no tool.</text>
+
+  <!-- legend -->
+  <rect x="40" y="1295" width="14" height="14" rx="2" fill="#2c4a6e"/>
+  <rect x="58" y="1295" width="14" height="14" rx="2" fill="#3a6b8a"/>
+  <text x="78" y="1307" class="label">navy / steel — built, in routine use</text>
+  <rect x="290" y="1295" width="14" height="14" rx="2" fill="#4a8a6b"/>
+  <text x="310" y="1307" class="label">proven — has run</text>
+  <rect x="420" y="1295" width="14" height="14" rx="2" fill="#b08a4a"/>
+  <text x="440" y="1307" class="label">ruled but unbuilt</text>
+  <rect x="550" y="1295" width="14" height="14" rx="2" fill="#9c2b2b"/>
+  <text x="570" y="1307" class="label">known broken</text>
+  <rect x="670" y="1295" width="14" height="14" rx="2" fill="#ffffff" stroke="#b08a4a" stroke-width="2" stroke-dasharray="4 3"/>
+  <text x="690" y="1307" class="label">dashed = does not exist</text>
+  <text x="1240" y="1307" class="stamp" text-anchor="end">measured 2026-10-04 · v1.102.0</text>
+  </g>
+</svg>

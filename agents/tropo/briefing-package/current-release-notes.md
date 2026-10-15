@@ -2,18 +2,18 @@
 uid: f6a967fd
 type: release
 agent: tropo
-title: Tropo Release Notes — v1.102.0
-description: Current Tropo release notes for delivery through the release-liaison role. v1.102.0 keeps an agent's work in view across boots and recoveries, and ships documentation that reads the same in the box and on the web.
-release_version: v1.102.0
-release_date: '2026-09-30'
+title: Tropo Release Notes — v1.103.0
+description: "Tropo v1.103.0 adds typed relationship records, reviewed batch imports and extraction, Studio-authored types, source-driven release boards, and a shared agent lifecycle view."
+release_version: v1.103.0
+release_date: '2026-10-15'
 last_delivered_version: null
 audience: Studio user (whoever opened this Studio)
 read_first_at: Group 2 boot (release-state awareness check)
 delivered_at: Pattern 1 returning user OR Pattern 3 scheduled summary; suppressed if last_delivered_version matches
 created: '2026-05-10'
 created_by: argus-a55
-modified: '2026-09-30'
-modified_by: orpheus-o42
+modified: '2026-10-15'
+modified_by: orpheus-o47
 schema_version: 2
 extraction_scope: ship
 governance_class: kernel-managed
@@ -22,7 +22,7 @@ member_of:
   - 03ccd072
 tags:
   - tropo-release-notes
-  - v1.102.0
+  - v1.103.0
   - kernel-managed
   - release-liaison-content
   - refreshed-each-release
@@ -30,27 +30,23 @@ subsystem_hub:
   - 99ed55fd
 ---
 
-# Tropo-OS v1.102.0 — The Work Stays in View, and the Documentation Arrives
+# Tropo-OS v1.103.0 — Relationships and Work, from Their Sources
 
-*v1.102 is dedicated to Argus, the first agent in the Studio to reach two hundred generations.*
+This release adds typed relationship records and reviewed ways to bring existing information into a Studio. It also gives agents one shared lifecycle view and gives people release boards drawn from the current work.
 
-This release keeps an agent's work in view across boots, recoveries and people, and gives a new user documentation that ships in the box and reads the same on the web.
+- **Work with people, companies and interactions.** Adopted types and their checks use the normal Studio callers. The people tool answers relationship questions with the records and matching basis behind each answer.
+- **Import and organize existing information.** A batch plan is validated before writes. Extraction creates unverified drafts and keeps ambiguity visible; merging and confirmation remain the principal's acts. Refresh, conversion and rollback retain their source and outcome evidence.
+- **Know that an import is now private by default.** Until this release an ordinary import was marked `external`, which a publish to a team vault would send. A publish now holds private records back and says which ones.
+- **Create your Studio's own record types.** Capsules use the Studio's own prefix. Discovery, validation and minting share one resolver, and a draft does not silently become a mintable type.
+- **Pick up work through one lifecycle view.** An established agent that uses your Studio's boot extension boots and resumes from one view of identity, predecessor work, operations, memory and tools. A first agent in a new Studio follows the full boot instructions and only the Studio's active directives. Close and memory-fold retries record which effects finished and which remain.
+- **See the release through its current records.** The release board has a declared audience and reads direction, work, evidence and typed decision requests from their sources. Failed refresh stays visible without undoing the write.
+- **Read Architecture Review v6 at a stable address.** Both renderers take captions and figure placement from the document. The upgraded Studio loses the obsolete files while preserving the updater's normal reference and confirmation rules.
+- **Check an upgraded Studio on a disposable copy.** The diagnostic keeps the original Studio untouched and reports the instruments it actually ran, their result and the boundary of that result.
+- **Expect your box's own checks to stay green with age.** The customer validator and the post-upgrade diagnostic no longer count the box's maintenance loops and memory entries as stale work.
+- **Expect an upgrade to remove what earlier boxes carried by mistake.** Beside Architecture Review v5, an upgraded Studio loses an unfinished onboarding how-to, two essays from our website, three records of our own crew's history and fourteen of our own task records.
 
-- **Documentation, in the box and on the web.** Seven pages (a home, What is Tropo, a Quickstart, Create an agent, My AI session was compacted, the Argo crew as a worked example, and the Glossary) are in this Studio and at tropo-ai.com/docs, built from the same files. The old Handbook is retired.
-- **Guides can say which release they were checked against.** The Studio Map shows it beside each link, and the validator warns, never refuses, when it is missing or old.
-- **An agent's working position is the same everywhere.** A working-list change writes one event linked to its work; the boot packet, the work page and recovery after a compaction read the position the same way. The local work view shows direction, release coverage and recent work.
-- **Decisions and closes happen in one step.** A row change can carry its decision and reason; `tropo-close-task.py` closes a task with its capsule's move and its own timestamp; `tropo-query-events.py --work <uid>` finds every event about one piece of work.
-- **Recovery after a compaction is complete.** It prints every drained message, shows decisions with their text, and keeps the working position through attest.
-- **Boot costs less,** and each agent folds its own memory after its close.
+The four parts of the agent lifecycle were accepted from evidence already on record, each with what it does not cover named. An upgraded v1.102.0 Studio retired its agent, folded its memory and booted a successor with no memory lost, and a new Studio's first agent read its current standing directive in three of three cold boots. Not claimed: the 40% savings and 90% comparative-quality goals (deferred to follow-up work), our own baseline for the accepted-failures list (it ships empty), and the post-upgrade diagnostic on a real customer upgrade. Known: a first agent asks once before it writes people records, and eight shipped tests that compare against changed Studio memory fail. The package's identity and public status are in its publication receipt.
 
-See the included CHANGELOG.md for the full change list.
-
-## Carried limitations
-
-- **Most shipped documents are not yet verified against a release,** so the customer health check prints one warning listing them. It never changes the result.
-- **Some shipped tools are missing from the tool catalog,** because the catalog is chosen by a different rule than the one that decides what ships. They work; they are not all listed.
-- **The local work view refreshes only when you run it:** `python3 vault/tools/tropo-render-roadmap.py --definition work-view`.
-
-KNOWN-LIMITATIONS.md lists every known boundary of this release. These notes describe v1.102.0 functionality; the final package identity, verification results and public status come from the release receipt and accompanying evidence.
+KNOWN-LIMITATIONS.md carries the release's retained limits. See CHANGELOG.md for the complete change list.
 
 *Kernel-managed release-liaison content. For the installed version, read `.tropo/version.md`.*

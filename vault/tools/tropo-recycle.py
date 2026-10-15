@@ -24,6 +24,7 @@ member_of:
 schema_version: 2
 trigger_description: "Soft-delete governed entries (mv to recycle/). Never use rm."
 belt: true
+belt_moment: create and change records
 extraction_scope: ship
 title: "tropo-recycle — Soft-delete governed vault entries"
 belt_invocation: "python3 vault/tools/tropo-recycle.py <uid>"

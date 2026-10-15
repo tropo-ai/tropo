@@ -9,7 +9,9 @@ SELF-CONTAINED BY DESIGN: no studio imports, stdlib only — it must run inside 
 downloaded release with nothing but Python. Run it from the release root, or pass --release-dir.
 Two checks read the RELEASE's own code, never a studio's: 6 loads the box's fenced frontmatter
 reader (vault/tools/lib/governed_path.py) by path, and 6b runs the box's path validator; a box
-missing either fails that check as "cannot verify".
+missing either fails that check as "cannot verify". Check 6 also loads the box's mint registry
+reader and mint companion classifier (vault/tools/lib/mint_registry_rows.py, mint_companion.py)
+by path; a box without them recognises no mint companion and says why (f015e126ac0f).
 Writes a machine + human readable verdict; exit 0 = all PASS, nonzero = at least one FAIL.
 
 PROTOTYPE (Argus A115, 2026-06-17) — lock-ready for the v1.72 cycle, which wires it into
@@ -37,7 +39,13 @@ REQUIRED = [
 #: its scope is `ship` (test_release_harness_preflight_v186: "release extraction must remain a
 #: positive ship-scope filter"), and v1.101.0 shipped 251 of 251 `ship`, so a reference record
 #: in a box is a leak (f0156dcd2699, from sa.skeptic 224).
-PRIVATE_SCOPES = ("argo-private", "argo-reference", "reference-only")
+#:
+#: The private scope's spellings (f015064996f3): `private`, the Studio-neutral value the importer
+#: now writes, and `argo-private`, its synonym forever. A COPY of
+#: vault/tools/lib/private_scope.PRIVATE_EXTRACTION_SCOPES, because this checker imports nothing
+#: from a Studio; test_private_scope_f015064996f3 fails the moment the two differ.
+PRIVATE_SPELLINGS = ("argo-private", "private")
+PRIVATE_SCOPES = PRIVATE_SPELLINGS + ("argo-reference", "reference-only")
 
 #: Every top-level line inside a CLOSED frontmatter block that a YAML reader takes as the
 #: `extraction_scope` key (column 0; bare or quoted; any spacing before the colon), with its raw
@@ -102,7 +110,10 @@ def _genesis_record(block: str) -> bool:
                for shape in _GENESIS_SHAPES)
 
 
-_PRIVATE_WORD = re.compile(r"(?<![\w-])argo-private(?![\w-])")
+#: Either private spelling as a whole word inside a value this check cannot read as one word.
+_PRIVATE_WORD = re.compile(
+    r"(?<![\w-])(?:" + "|".join(re.escape(s) for s in sorted(PRIVATE_SPELLINGS, key=len, reverse=True))
+    + r")(?![\w-])")
 _MERGE_KEY = re.compile(r"^<<[ \t]*:", re.M)
 _BOM = chr(0xFEFF)   # a byte-order mark, spelled out: no invisible character in this source
 #: Where a governed record lives outside vault/files: markdown, and a tool's module docstring,
@@ -142,8 +153,9 @@ def _tool_block(text: str, tool_reader):
 
 def private_scope_sweep(root: Path, reader, tool_reader=None) -> dict:
     """Every governed record in the box OUTSIDE the vault/files entries the allowlist reads,
-    recursive, and which of them is argo-private: {"private": [(path, scope)], "unreadable":
-    [(path, why)], "examined": N} (f0156dcd2699 What to Do 6).
+    recursive, and which of them is private, either spelling (PRIVATE_SPELLINGS, f015064996f3):
+    {"private": [(path, scope)], "unreadable": [(path, why)], "examined": N} (f0156dcd2699
+    What to Do 6).
 
     The allowlist reads only `vault/files/*.md`, and v1.101.0 shipped two argo-private
     records from `vault/tools/tests/fixtures/`, where the build copies wholesale. Outside
@@ -154,13 +166,24 @@ def private_scope_sweep(root: Path, reader, tool_reader=None) -> dict:
     line inside a truncated record still counts; a block still open at the reader's ceiling
     is unreadable, as above. A tool's frontmatter is read through the box's own
     lib/python_tool_frontmatter, loaded by path when not given; a box without a usable one
-    reads every tool as unreadable, never clean."""
-    sweep = {"private": [], "unreadable": [], "examined": 0}
+    reads every tool as unreadable, never clean.
+
+    A visible mint companion is not judged by its own scope (f015e126ac0f, Argus A209's
+    ruling), by the rule release Step 10.0 applies: the BOX's mint registry binds the file's
+    box-relative path AND the file's sha256 equals that row's recorded `mint_template_sha256`.
+    Such a template states the DEFAULT of what it mints; it is listed in `sweep["companions"]`
+    (box-relative paths) and not examined. The registry is read through the box's own
+    lib/mint_registry_rows and judged through its lib/mint_companion, both loaded by path (see
+    _box_companion_index). When either module is absent or fails to load, or the registry
+    cannot be read, nothing is a companion, every file is judged by its own scope as before,
+    and `sweep["no_companion"]` says why: never an exemption, never silent."""
+    sweep = {"private": [], "unreadable": [], "examined": 0, "companions": [], "no_companion": ""}
     allowlisted = root / "vault" / "files"
     ceiling = getattr(reader, "FRONTMATTER_CEILING", 1 << 20)
     tool_unusable = ""
     if tool_reader is None:
         tool_reader, tool_unusable = _box_tool_reader(root)
+    classifier, companions, sweep["no_companion"] = _box_companion_index(root)
     for path in sorted(root.rglob("*")):
         suffix = path.suffix.lower()
         if suffix not in _SWEPT_SUFFIXES or not path.is_file():
@@ -168,6 +191,9 @@ def private_scope_sweep(root: Path, reader, tool_reader=None) -> dict:
         if path.parent == allowlisted and path.suffix == ".md":
             continue
         rel = path.relative_to(root).as_posix()
+        if companions and classifier.is_visible_mint_companion(root, path, companions):
+            sweep["companions"].append(rel)
+            continue
         text = None
         if suffix == ".py":
             try:
@@ -206,8 +232,10 @@ def private_scope_sweep(root: Path, reader, tool_reader=None) -> dict:
                 continue
         sweep["examined"] += 1
         stated, unread = _scope_values(text)
-        if "argo-private" in stated or any(_PRIVATE_WORD.search(raw) for raw in unread):
-            sweep["private"].append((rel, "argo-private"))
+        named = [word for word in stated if word in PRIVATE_SPELLINGS] + [
+            hit.group(0) for raw in unread for hit in [_PRIVATE_WORD.search(raw)] if hit]
+        if named:
+            sweep["private"].append((rel, named[0]))
         # A value this check cannot read may say argo-private on its next line or through an
         # alias (`ship` over `  argo-private`; `*a`; `>`), so it fails here as it does in
         # vault/files: unreadable, never clean (sa.skeptic 225).
@@ -285,6 +313,74 @@ def _box_tool_reader(root: Path):
             and callable(getattr(module, "module_docstring", None))):
         return None, "present and loads, but has no tool_frontmatter and module_docstring"
     return module, ""
+
+
+def _box_mint_module(root: Path, file_name: str, needs: tuple):
+    """(the box's own vault/tools/lib/<file_name>, or None; why it is not usable), for check
+    6's mint companion rule (f015e126ac0f). Standard library only, so loaded BY PATH from the
+    box as the two readers above are: no bytecode written, and a module that fails to load is
+    taken back out of sys.modules. Absent, failing to load, and lacking a function it `needs`
+    read differently."""
+    import importlib.util
+    path = root / "vault" / "tools" / "lib" / file_name
+    if not path.is_file():
+        return None, "absent"
+    name = f"_test_harness_box_{path.stem}_{abs(hash(str(path)))}"
+    previous = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True   # the mint modules too: check 6 leaves the box as found
+    try:
+        spec = importlib.util.spec_from_file_location(name, path)
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
+        spec.loader.exec_module(module)
+    except Exception as exc:  # noqa: BLE001 - a module that cannot load recognises nothing
+        sys.modules.pop(name, None)
+        failed = f"{exc.__class__.__name__}: {exc}"
+        return None, f"present and failed to load ({failed})"[:300]
+    finally:
+        sys.dont_write_bytecode = previous
+    lacking = [attr for attr in needs if not callable(getattr(module, attr, None))]
+    if lacking:
+        return None, f"present and loads, but has no {' and no '.join(lacking)}"
+    return module, ""
+
+
+def _box_companion_index(root: Path):
+    """(the box's companion classifier or None, its companion index, why nothing can be a
+    companion or "") for check 6, from the BOX's own mint registry (f015e126ac0f, Argus A209).
+
+    One reader: the registry is read through the box's lib/mint_registry_rows, the module
+    template_leg.load_mint_registry reads it through, so there is no second parse and no PyYAML
+    here. The rule is lib/mint_companion's, the one Step 10.0 applies: the registry binds the
+    path AND the file's sha256 equals the row's recorded `mint_template_sha256`. There is no
+    byte-current proof here (it needs the capsules' YAML): a registry that parses but describes
+    other bytes simply matches no file. An unreadable registry is a named refusal, never an
+    exemption: nothing is a companion, and the reason is quoted with the box's own location
+    taken out, since the detail lands in test-report.md, which ships."""
+    rows_reader, why = _box_mint_module(root, "mint_registry_rows.py", ("read_registry",))
+    if rows_reader is None:
+        return None, {}, (f"the box's mint registry reader (vault/tools/lib/mint_registry_rows.py) "
+                          f"is {_without_the_box(why, root)}")
+    classifier, why = _box_mint_module(root, "mint_companion.py",
+                                       ("companion_index", "is_visible_mint_companion"))
+    if classifier is None:
+        return None, {}, (f"the box's mint companion classifier (vault/tools/lib/mint_companion.py) "
+                          f"is {_without_the_box(why, root)}")
+    try:
+        rows, _raw = rows_reader.read_registry(root)
+        companions = classifier.companion_index(rows)
+    except Exception as exc:  # noqa: BLE001 - a registry that cannot be read binds nothing, said
+        said = _without_the_box(f"{exc.__class__.__name__}: {exc}", root)[:300]
+        return None, {}, f"the box's mint registry could not be read ({said})"
+    return classifier, companions, ""
+
+
+def _without_the_box(text: str, root: Path) -> str:
+    """`text` with the box's own location replaced by `<box>`: an OSError names the file it
+    could not read by its absolute path, and a machine path must never reach test-report.md."""
+    for location in sorted({str(root), os.path.realpath(root)}, key=len, reverse=True):
+        text = text.replace(location, "<box>")
+    return text
 
 
 def private_scope_census(vfiles: Path, reader) -> dict:
@@ -523,12 +619,23 @@ def run_checks(root: Path):
             problems.append(f"UNREADABLE, not clean: {unreadable[:5]}{'…' if len(unreadable) > 5 else ''}")
         genesis = (f"; {len(census['genesis'])} genesis record(s) of a booted Studio, which "
                    f"state no scope by design" if census["genesis"] else "")
+        # f015e126ac0f: the mint templates the sweep did not judge by their own scope, named
+        # every one, and when it could recognise none, why. Neither changes the verdict.
+        mint_notes = []
+        if sweep["no_companion"]:
+            mint_notes.append(f"⚠ NO MINT COMPANION RECOGNISED: {sweep['no_companion']}, so every "
+                              f"template was judged by its own scope")
+        if sweep["companions"]:
+            mint_notes.append(f"⚠ NOT JUDGED BY ITS OWN SCOPE, {len(sweep['companions'])} visible "
+                              f"mint companion(s), each bound by the box's mint registry at its "
+                              f"recorded sha256 (its scope line is the default of what it mints): "
+                              f"{', '.join(sweep['companions'])}")
         results.append(_check(
             "no private/reference-only scope leaked into vault/files", not problems,
-            f"clean ({census['examined']} entries, each read to its closing fence; "
-            f"{sweep['examined']} governed records elsewhere in the box, none argo-private"
-            f"{genesis})" if not problems
-            else "; ".join(problems)))
+            "; ".join([f"clean ({census['examined']} entries, each read to its closing fence; "
+                       f"{sweep['examined']} governed records elsewhere in the box, none argo-private"
+                       f"{genesis})" if not problems
+                       else "; ".join(problems)] + mint_notes)))
 
     # 6b. No maintainer machine paths anywhere in the box (v1.90.0, metis-g110).
     #

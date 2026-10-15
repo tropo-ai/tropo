@@ -1,0 +1,259 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 1222" font-family="Helvetica, Arial, sans-serif" role="img">
+  <title>Memory architecture at public release v1.102.0 — three scopes of index and pin bodies, the 32,768-byte ceiling on an agent's index with the stated but unenforced route for what a fold cuts, and curation as the agent's own fold after retirement with a weekly sweep behind it. Counts marked crew Studio are measured in the crew's own Studio.</title>
+  <defs>
+    <style>
+      .title { font-size: 26px; font-weight: bold; fill: #1a2332; }
+      .subtitle { font-size: 14px; fill: #5a6a7a; }
+      .stamp { font-size: 11.5px; fill: #5a6a7a; }
+      .panel-title { font-size: 15px; font-weight: bold; fill: #1a2332; }
+      .box-title { font-size: 13px; font-weight: bold; fill: #1a2332; }
+      .box-title-w { font-size: 13px; font-weight: bold; fill: #ffffff; }
+      .box-title-amber { font-size: 13px; font-weight: bold; fill: #7a5a1f; }
+      .box-sub { font-size: 11px; fill: #5a6a7a; }
+      .box-sub-navy { font-size: 11px; fill: #cfe0ee; }
+      .box-sub-steel { font-size: 11px; fill: #d6e6ef; }
+      .box-sub-amber { font-size: 11px; fill: #1a2332; }
+      .box-sub-green { font-size: 11px; fill: #2f6b4f; }
+      .box-sub-red { font-size: 11px; fill: #9c2b2b; }
+      .label { font-size: 11.5px; fill: #44525f; }
+      .label-red { font-size: 11.5px; fill: #9c2b2b; }
+      .layer-label { font-size: 11px; font-weight: bold; fill: #5a6a7a; letter-spacing: 0.6px; }
+      .layer-label-green { font-size: 11px; font-weight: bold; fill: #2f6b4f; letter-spacing: 0.6px; }
+      .layer-label-amber { font-size: 11px; font-weight: bold; fill: #7a5a1f; letter-spacing: 0.6px; }
+      .mono { font-family: Menlo, Consolas, monospace; font-size: 11px; fill: #2c4a6e; }
+      .mono-w { font-family: Menlo, Consolas, monospace; font-size: 11px; fill: #cfe0ee; }
+      .caption { font-size: 11.5px; fill: #5a6a7a; font-style: italic; }
+      .edge { stroke: #8aa0b5; stroke-width: 1.8; fill: none; }
+      .edge-green { stroke: #4a8a6b; stroke-width: 2; fill: none; }
+      .edge-amber { stroke: #b08a4a; stroke-width: 2; fill: none; }
+    </style>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#8aa0b5"/>
+    </marker>
+    <marker id="arr-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#4a8a6b"/>
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#b08a4a"/>
+    </marker>
+  </defs>
+
+  <rect width="1280" height="1222" fill="#ffffff"/>
+
+  <text x="40" y="46" class="title">Memory architecture — three scopes, one bounded index, where a fold puts its cuts</text>
+  <text x="40" y="70" class="subtitle">As shipped at v1.102.0: the index-and-bodies shape is built, the 32,768-byte ceiling on an agent's index stands, and the route for what a fold cuts is stated but not checked.</text>
+  <text x="40" y="89" class="subtitle">Counts with no mark are the shipped box. Counts marked crew Studio are the crew's own Studio at commit 7567d1b81.</text>
+
+  <!-- ============ SCOPE BAND ============ -->
+
+  <!-- agent scope -->
+  <rect x="40" y="108" width="420" height="376" rx="4" fill="#eef2f6" stroke="#c5d0da"/>
+  <text x="56" y="133" class="panel-title">agent scope · 0 folders ship</text>
+  <text x="56" y="153" class="mono">agents/&lt;slug&gt;/.tropo-capsule/memory/</text>
+
+  <rect x="56" y="168" width="388" height="54" rx="4" fill="#2c4a6e"/>
+  <text x="70" y="190" class="box-title-w">agent-memory.md</text>
+  <text x="70" y="209" class="box-sub-navy">THE boot read · spec_version 3.0 · scored index lines</text>
+
+  <rect x="56" y="230" width="388" height="24" rx="4" fill="#ffffff" stroke="#4a8a6b"/>
+  <text x="70" y="246" class="box-sub-green">covered by check_agent_memory_bound</text>
+
+  <rect x="56" y="262" width="388" height="50" rx="4" fill="#3a6b8a"/>
+  <text x="70" y="283" class="box-title-w">entries/&lt;uid&gt;.md — the pin bodies</text>
+  <text x="70" y="301" class="box-sub-steel">score · tier · last_referenced · reference_count</text>
+
+  <rect x="56" y="320" width="388" height="44" rx="4" fill="#3a6b8a"/>
+  <text x="70" y="339" class="box-title-w">agent-memories.jsonl</text>
+  <text x="70" y="356" class="box-sub-steel">append-only, never truncated · never boot-read</text>
+
+  <rect x="56" y="372" width="388" height="44" rx="4" fill="#ffffff" stroke="#c5d0da"/>
+  <text x="70" y="391" class="box-title">history/ — read on need, never at boot</text>
+  <text x="70" y="408" class="box-sub">frozen per-generation snapshots of the surface</text>
+
+  <rect x="56" y="424" width="388" height="48" rx="4" fill="#ffffff" stroke="#c5d0da"/>
+  <text x="70" y="443" class="box-sub">none ships: the folder is made at an agent's first boot</text>
+  <text x="70" y="460" class="box-sub">crew Studio: 21 folders · 8 surfaces under the bound check</text>
+
+  <!-- studio scope -->
+  <rect x="480" y="108" width="420" height="376" rx="4" fill="#eef2f6" stroke="#c5d0da"/>
+  <text x="496" y="133" class="panel-title">studio scope · 1 folder</text>
+  <text x="496" y="153" class="mono">.tropo-studio/memory/</text>
+
+  <rect x="496" y="168" width="388" height="54" rx="4" fill="#2c4a6e"/>
+  <text x="510" y="190" class="box-title-w">memory-current.md</text>
+  <text x="510" y="209" class="box-sub-navy">THE boot read here · a different name, the same role</text>
+
+  <rect x="496" y="230" width="388" height="24" rx="4" fill="#ffffff" stroke="#9c2b2b"/>
+  <text x="510" y="246" class="box-sub-red">NOT covered — 7,611 bytes as shipped, bounded by nothing</text>
+
+  <rect x="496" y="262" width="388" height="50" rx="4" fill="#3a6b8a"/>
+  <text x="510" y="283" class="box-title-w">entries/&lt;uid&gt;.md — 24 bodies</text>
+  <text x="510" y="301" class="box-sub-steel">same shape as agent scope · all 24 carry type: memory</text>
+
+  <rect x="496" y="320" width="388" height="44" rx="4" fill="#3a6b8a"/>
+  <text x="510" y="339" class="box-title-w">agent-memories.jsonl</text>
+  <text x="510" y="356" class="box-sub-steel">append-only episodic log · folds advance a marker</text>
+
+  <rect x="496" y="372" width="388" height="44" rx="4" fill="#ffffff" stroke="#c5d0da"/>
+  <text x="510" y="391" class="box-title">history/ — read on need, never at boot</text>
+  <text x="510" y="408" class="box-sub">not shipped at this scope · crew Studio: a retired MEMORY.md</text>
+
+  <rect x="496" y="424" width="388" height="48" rx="4" fill="#ffffff" stroke="#c5d0da"/>
+  <text x="510" y="443" class="box-sub">crew Studio: 98 bodies · index 39,223 bytes,</text>
+  <text x="510" y="460" class="box-sub">6,455 past the agent ceiling, and no check bounds it</text>
+
+  <!-- doctrine scope -->
+  <rect x="920" y="108" width="320" height="376" rx="4" fill="#eef2f6" stroke="#c5d0da"/>
+  <text x="936" y="133" class="panel-title">doctrine scope · 1 record</text>
+  <text x="936" y="153" class="mono">vault/files/&lt;uid&gt;.md</text>
+
+  <rect x="936" y="168" width="288" height="50" rx="4" fill="#2c4a6e"/>
+  <text x="950" y="189" class="box-title-w">type: memory</text>
+  <text x="950" y="207" class="box-sub-navy">memory_scope: doctrine · ships as 7191d685</text>
+
+  <rect x="936" y="226" width="288" height="24" rx="4" fill="#ffffff" stroke="#c5d0da"/>
+  <text x="950" y="242" class="box-sub">no index file, no jsonl, no fold</text>
+
+  <!-- inset: index names at the agent and studio scopes, framed apart from the doctrine record -->
+  <rect x="928" y="257" width="304" height="221" rx="4" fill="#ffffff" stroke="#c5d0da"/>
+  <text x="936" y="273" class="layer-label">AGENT AND STUDIO INDEX NAMES</text>
+  <text x="936" y="288" class="box-sub">crew Studio: 21 agent folders + the studio folder</text>
+  <text x="936" y="304" class="mono">agent-memory.md</text>
+  <text x="1224" y="304" class="mono" text-anchor="end">12</text>
+  <text x="936" y="320" class="mono">memory-current.md</text>
+  <text x="1224" y="320" class="mono" text-anchor="end">6</text>
+  <text x="936" y="336" class="mono">MEMORY.md</text>
+  <text x="1224" y="336" class="mono" text-anchor="end">3</text>
+  <text x="936" y="352" class="mono">both of the first two</text>
+  <text x="1224" y="352" class="mono" text-anchor="end">1</text>
+  <text x="936" y="369" class="box-sub">as shipped: 1 folder, 1 name (memory-current.md)</text>
+
+  <rect x="936" y="378" width="288" height="44" rx="4" fill="#3a6b8a"/>
+  <text x="950" y="397" class="box-title-w">resolve() — step 1 of 5, shipped</text>
+  <text x="950" y="414" class="box-sub-steel">memory.md first, else the old name · v1.96.0</text>
+
+  <rect x="936" y="428" width="288" height="44" rx="4" fill="#ffffff" stroke="#b08a4a" stroke-dasharray="6 4"/>
+  <text x="950" y="447" class="box-title-amber">file rename — steps 2–5 not started</text>
+  <text x="950" y="464" class="box-sub">crew Studio spec f0153a6df07f · status: draft</text>
+
+  <!-- ============ CEILING BAND ============ -->
+  <rect x="40" y="504" width="1200" height="356" rx="4" fill="#fdf8ef" stroke="#d8c49a"/>
+  <text x="60" y="531" class="panel-title">The ceiling — one index per agent folder; the route for what will not fit is stated, and no check enforces it</text>
+  <text x="60" y="551" class="label">check_agent_memory_bound · vault/tools/tropo-validate.py:10513 · bounds in vault/tools/lib/memory_surfaces.py:79-87 — WARN &gt; 16,384 B · ERROR &gt; 32,768 B · WARN &gt; 12, ERROR &gt; 15 Top-of-Mind pins</text>
+
+  <!-- source -->
+  <rect x="60" y="646" width="270" height="100" rx="4" fill="#2c4a6e"/>
+  <text x="74" y="668" class="box-title-w">agent-memory.md</text>
+  <text x="74" y="688" class="box-sub-navy">the one bounded surface</text>
+  <text x="74" y="704" class="box-sub-navy">resolved as memory.md first, else this name</text>
+  <text x="74" y="720" class="box-sub-navy">none ships · crew Studio: 8 under the check</text>
+  <text x="74" y="737" class="mono-w">spec_version: "3.0", or absent</text>
+
+  <path class="edge" d="M 330 696 L 348 696" marker-end="url(#arr)"/>
+
+  <!-- the wall -->
+  <rect x="352" y="566" width="20" height="260" fill="#2c4a6e"/>
+  <text transform="rotate(-90 362 696)" x="362" y="700" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#ffffff">32,768 B — ERROR</text>
+
+  <!-- the route -->
+  <path class="edge-green" d="M 374 636 L 434 636" marker-end="url(#arr-green)"/>
+  <rect x="440" y="566" width="410" height="140" rx="4" fill="#ffffff" stroke="#4a8a6b"/>
+  <text x="454" y="585" class="layer-label-green">THE ROUTE · SHIPPED, AND PROVEN IN THE CREW STUDIO</text>
+  <text x="454" y="606" class="box-title">where a fold puts what it cuts</text>
+  <text x="454" y="624" class="box-sub">entries/&lt;uid&gt;.md — story and evidence; one index line stays</text>
+  <text x="454" y="640" class="box-sub">topic tier, indexed in topics/ — a pin unused for three generations</text>
+  <text x="454" y="656" class="box-sub">history/ — a snapshot of the surface, taken before the fold</text>
+  <text x="454" y="676" class="box-sub-green">crew Studio 2026-09-07: 24 bodies cost the index 393 B (66e7d4fa0)</text>
+  <text x="454" y="692" class="box-sub-green">crew Studio 2026-09-26: a fold took 32,748 B to 4,451 B (0570c5ab4)</text>
+
+  <!-- what holds a fold to the route -->
+  <path class="edge-amber" d="M 374 772 L 434 772" marker-end="url(#arr-amber)"/>
+  <rect x="440" y="718" width="410" height="108" rx="4" fill="#ffffff" stroke="#b08a4a"/>
+  <text x="454" y="737" class="layer-label-amber">WHAT HOLDS A FOLD TO THE ROUTE · A RULE, NO CHECK</text>
+  <text x="454" y="758" class="box-title-amber">stated in the fold step; enforced by nothing</text>
+  <text x="454" y="776" class="box-sub">the ERROR asks for a curator dispatch, names no destination (:10626)</text>
+  <text x="454" y="792" class="box-sub">no shipped check makes a fold record what it cut or where it went</text>
+  <text x="454" y="808" class="box-sub">“Nothing is deleted” — crew Studio task f01543be8238, rule 9, status: new</text>
+
+  <!-- evidence -->
+  <rect x="870" y="566" width="350" height="260" rx="4" fill="#ffffff" stroke="#d8c49a"/>
+  <text x="884" y="590" class="box-title">Measured in the crew Studio</text>
+  <text x="884" y="612" class="layer-label">RECORDED 2026-09-07, AT THE RECOVERY</text>
+  <text x="884" y="632" class="label">an Argus fold had ended at 32,753 B — 15 bytes of headroom</text>
+  <text x="884" y="650" class="label">Argus v2 surface: 56 pins → v3 surface: 15 pins</text>
+  <text x="884" y="668" class="label">Vela ended at 32,703 B — 65 bytes clear</text>
+  <text x="884" y="686" class="label">34 entry bodies carry recovered_from:</text>
+  <text x="884" y="704" class="label">25 Argus · 8 Talos · 1 Vela</text>
+  <text x="884" y="730" class="layer-label">MEASURED 2026-10-04</text>
+  <text x="884" y="750" class="label">0 of 5 executive surfaces past the freshness gate</text>
+  <text x="884" y="768" class="label">nearest the ceiling: Vela, 29,521 B — 3,247 bytes clear</text>
+  <text x="884" y="794" class="caption">In the box since v1.74.0 (2026-07-11): a 16,384 B WARN;</text>
+  <text x="884" y="810" class="caption">it stood while the Argus fold reached 32,753 B.</text>
+
+  <text x="60" y="846" class="label">Also outside the gate: agents/&lt;slug&gt;/directors/ capsules — the check reads one index per agents/&lt;slug&gt;/.tropo-capsule/memory/ and does not recurse.</text>
+
+  <!-- ============ CURATION BAND ============ -->
+  <rect x="40" y="880" width="1200" height="292" rx="4" fill="#eef2f6" stroke="#c5d0da"/>
+  <text x="60" y="907" class="panel-title">Curation — the agent folds its own surface after its retirement broadcast; a weekly sweep stands behind it; nothing at boot</text>
+
+  <rect x="60" y="923" width="270" height="90" rx="4" fill="#2c4a6e"/>
+  <text x="74" y="945" class="box-title-w">BOOT</text>
+  <text x="74" y="965" class="box-sub-navy">reads agent-memory.md as it stands</text>
+  <text x="74" y="981" class="box-sub-navy">no dispatch, no staleness arithmetic</text>
+  <text x="74" y="997" class="mono-w">99341618.md:402, :410</text>
+
+  <path class="edge" d="M 330 968 L 348 968" marker-end="url(#arr)"/>
+
+  <rect x="350" y="923" width="270" height="90" rx="4" fill="#3a6b8a"/>
+  <text x="364" y="945" class="box-title-w">WORK</text>
+  <text x="364" y="965" class="box-sub-steel">append to agent-memories.jsonl</text>
+  <text x="364" y="981" class="box-sub-steel">Tropo paths only — OP-14</text>
+  <text x="364" y="997" class="mono-w">operating-principles.md:324</text>
+
+  <path class="edge" d="M 620 968 L 638 968" marker-end="url(#arr)"/>
+
+  <rect x="640" y="923" width="270" height="90" rx="4" fill="#2c4a6e"/>
+  <text x="654" y="945" class="box-title-w">RETIRE</text>
+  <text x="654" y="965" class="box-sub-navy">step 1: raw append to the jsonl</text>
+  <text x="654" y="981" class="box-sub-navy">after the close: fold your own surface</text>
+  <text x="654" y="997" class="mono-w">e2c7d185.md:100</text>
+
+  <rect x="940" y="923" width="280" height="90" rx="4" fill="#b08a4a"/>
+  <text x="954" y="945" class="box-title">sa.memory-curator — weekly backstop</text>
+  <text x="954" y="965" class="box-sub-amber">class-def 50c0bdce v2.2 ships, with no schedule</text>
+  <text x="954" y="981" class="box-sub-amber">crew Studio: loop 4a895e0f · last_run 2026-09-20</text>
+  <text x="954" y="997" class="box-sub-amber">fired only on the principal's word</text>
+
+  <!-- the surface, and who touches it -->
+  <rect x="60" y="1040" width="850" height="32" rx="4" fill="#2c4a6e"/>
+  <text x="74" y="1061" class="box-title-w">agent-memory.md — the surface the next boot reads</text>
+
+  <path class="edge" d="M 195 1040 L 195 1016" marker-end="url(#arr)"/>
+  <text x="204" y="1031" class="label">read as it stands</text>
+
+  <path class="edge" d="M 775 1013 L 775 1037" marker-end="url(#arr)"/>
+  <text x="766" y="1031" class="label" text-anchor="end">the fold: snapshot · compose in scratch · compare-and-swap · one commit</text>
+
+  <path class="edge-amber" d="M 1080 1013 L 1080 1056 L 914 1056" marker-end="url(#arr-amber)"/>
+  <text x="926" y="1074" class="label">only a surface its agent did not fold</text>
+
+  <text x="60" y="1098" class="label">Dated history, crew Studio commits: curator dispatch came off retirement 2026-08-29 (4e3146813; loop dispatch came off boot, 691095b6d); the last self-fold and the boot gate went 2026-09-04 (19539afe7, ed79e444a);</text>
+  <text x="60" y="1116" class="label">folding went back to the agent, after the close, 2026-09-26 (e2c7d185.md:148). v1.102.0 is the first public release that carries the step.</text>
+  <text x="60" y="1138" class="label-red">One shipped contract has not caught up — tropo-memory.capsule.md v1.7 (locked, §A4, line 257) calls the retirement fold canonical; the crew Studio's v1.8 of 2026-09-30 restates it and is not in this release.</text>
+  <text x="60" y="1156" class="label">Crew Studio drift: 87 of 431 entry bodies have no type: memory line (0 of the 24 shipped), and all 34 recovered pins carry slug uids where UID_SHAPES = {8, 12} — linkable, but unfindable by the index.</text>
+
+  <!-- ============ LEGEND + STAMP ============ -->
+  <rect x="40" y="1190" width="14" height="12" fill="#2c4a6e"/>
+  <rect x="58" y="1190" width="14" height="12" fill="#3a6b8a"/>
+  <text x="78" y="1200" class="box-sub">navy / steel — BUILT, in routine use</text>
+  <rect x="268" y="1190" width="14" height="12" fill="#4a8a6b"/>
+  <text x="288" y="1200" class="box-sub">PROVEN — here, in the crew Studio</text>
+  <rect x="478" y="1190" width="14" height="12" fill="#b08a4a"/>
+  <text x="498" y="1200" class="box-sub">RULED — unbuilt, unenforced or held</text>
+  <rect x="700" y="1190" width="14" height="12" fill="#9c2b2b"/>
+  <text x="720" y="1200" class="box-sub">KNOWN BROKEN, or a cure not landed</text>
+  <path d="M 928 1196 L 956 1196" stroke="#b08a4a" stroke-width="2" stroke-dasharray="6 4"/>
+  <text x="964" y="1200" class="box-sub">does not exist yet</text>
+
+  <text x="1240" y="1200" class="stamp" text-anchor="end">measured 2026-10-04 · v1.102.0</text>
+</svg>

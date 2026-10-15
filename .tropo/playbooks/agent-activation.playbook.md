@@ -16,7 +16,7 @@ history: Amendment history and provenance notes (1 blocks as of 2026-09-04) live
 
 **Established agents:** if the activation pointer declares `agent_uid:` and the unified entry contains `§Boot-Extension`, use [boot-fast-path](../boot-fast-path.md) and [boot-digest](../boot-digest.md), the fingerprint-gated derivations of the canonical playbook.
 
-**Open the read window before the fast-path:** once this is a new activation and the slug is resolved, run `python3 vault/tools/tropo-boot-read-report.py --begin --agent <slug> --harness <actual-harness>` and keep only the token it returns, for Group 5's `--window-id`; the fast-path's own read then counts without a re-read.
+**Open the read window before the fast-path:** once this is a new activation and the slug is resolved, run `python3 vault/tools/tropo-boot-read-report.py --begin --agent <slug> --harness <actual-harness>` (`claude` for Claude Code; `codex`, `gemini`, or `unknown`) and keep only the token it returns, for Group 5's `--window-id`; the fast-path's own read then counts without a re-read.
 
 **If either derivation is absent, read the [canonical playbook](../../vault/playbooks/99341618.md) and proceed.** This is normal in a fresh release box: per-Studio derivations are deliberately excluded because their fingerprints belong to the Studio that generated them. All other agents also use the canonical playbook.
 

@@ -1,0 +1,11 @@
+---
+uid: 'a0a0a008'
+name: gone
+type: capsule-definition
+extends: core
+version: '1.0'
+status: retired
+template_enforced_from: '2026-01-01'
+---
+
+# gone capsule (retired and declaring no mint mode: its row must come through byte for byte)

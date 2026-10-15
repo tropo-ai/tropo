@@ -41,7 +41,16 @@ R = _load("tropo_render_map_doc_currency", "tropo-render-studio-map.py")
 KB_CAPSULE = TREE / "vault/capsules/tropo-kb-article.capsule.md"
 HOWTO_CAPSULE = TREE / "vault/capsules/tropo-how-to.capsule.md"
 MAP = TREE / "docs/tropo-studio-map.md"
-REVIEW_V5 = TREE / "docs/architecture-review-v5/tropo-l1-architecture-review.md"
+#: The Architecture Review at its stable path (dev-spec f01513370a02): no edition number, kept across
+#: editions. v6 is the first edition there; its `supersedes` names the v5 record this spec stamped.
+REVIEW = TREE / "docs/architecture-review/tropo-l1-architecture-review.md"
+
+
+def write_review(studio: "Studio") -> None:
+    """f01513370a02 item 4: the Map renderer refuses when the Review is missing at its stable path.
+    This one has no Appendix A rows, so it gives the Map no figures and no fingerprint label: a
+    fixture that renders the Map tests what it tested before the Review became required."""
+    studio.write(REVIEW.relative_to(TREE).as_posix(), "---\nuid: 'dddd4444'\ntitle: \"Review\"\n---\n\n# Review\n")
 
 
 def stamp(release: str, at: str = "2026-09-14", by: str = "orpheus-o40") -> dict:
@@ -564,6 +573,7 @@ class MapLabels(unittest.TestCase):
             "verified_by: metis-g121\n---\n\n# Map\n\nSee [A](../vault/files/a.md) and [S](../vault/skills/s.md).\n")
         self.studio.write("vault/templates/root-docs/studio-map-resources.md",
                           "---\ntitle: Resources\n---\n\n- [A guide](vault/files/a.md) — why it helps\n")
+        write_review(self.studio)
         out = R.render(source, root=self.studio.root)
         self.assertIsNone(R._DOC_CURRENCY_ROOT, "render() leaves no label root behind")
         self.assertEqual(len(re.findall(r'<span class="doc-currency" title=', out)), 2,
@@ -595,6 +605,7 @@ class FingerprintCovers(unittest.TestCase):
         studio = Studio()
         try:
             doc = studio.write("vault/files/a.md", doc_text("a", fields=stamp("1.98.0")))
+            write_review(studio)
             source = studio.write(
                 "docs/tropo-studio-map.md",
                 "---\ntitle: \"Map\"\nverified_at: '2026-09-05'\nverified_against_release: '1.93.0'\n"
@@ -640,7 +651,11 @@ class MapMigration(unittest.TestCase):
 
 
 class MigrationProof(unittest.TestCase):
-    """AC9 — one tagged commit added verification fields to exactly the Map and Review v5."""
+    """AC9 — one tagged commit added verification fields to exactly the Map and Review v5.
+
+    The commit is history: it stamped v5 at the path v5 had then. Since v6 moved the Review to its
+    stable path (dev-spec f01513370a02), each stamped file is named by the uid it carried in that
+    commit, and the Review's is the record the shipped Review at the stable path supersedes."""
 
     EVIDENCE = TREE / "agents/orpheus/.tropo-capsule/workspace/o40/doc-currency-stamp-evidence.json"
 
@@ -670,13 +685,18 @@ class MigrationProof(unittest.TestCase):
             elif current and re.match(r"^\+(verified_against_release|verified_at|verified_by):", line):
                 key, value = line[1:].split(":", 1)
                 added.setdefault(current, {})[key] = R._fm_scalar(f"{key}:{value}", key)
-        self.assertEqual(set(added), {"docs/tropo-studio-map.md",
-                                      "docs/architecture-review-v5/tropo-l1-architecture-review.md"})
-        cited = {"docs/tropo-studio-map.md": "d8ad25d0c",
-                 "docs/architecture-review-v5/tropo-l1-architecture-review.md": "51803f445"}
-        for path, commit in cited.items():
+        map_uid = R._fm_scalar(frontmatter_of(MAP), "uid")
+        v5_uid = R._fm_scalar(frontmatter_of(REVIEW), "supersedes")
+        self.assertTrue(map_uid, "the Map carries no uid")
+        self.assertTrue(v5_uid, f"{REVIEW.relative_to(TREE)} names no record it supersedes")
+        by_uid = {R._fm_scalar(R._split_frontmatter(self.git("show", f"{commits[0]}:{path}"))[0], "uid"): fields
+                  for path, fields in added.items()}
+        self.assertEqual(len(by_uid), len(added), f"two stamped files carry one uid: {sorted(added)}")
+        self.assertEqual(set(by_uid), {map_uid, v5_uid}, f"the stamped files were {sorted(added)}")
+        cited = {map_uid: "d8ad25d0c", v5_uid: "51803f445"}
+        for uid, commit in cited.items():
             tree_version = self.git("show", f"{commit}:.tropo/version.md").split()[0].lstrip("v")
-            self.assertEqual(added[path]["verified_against_release"], tree_version, path)
+            self.assertEqual(by_uid[uid]["verified_against_release"], tree_version, uid)
         evidence = json.loads(self.EVIDENCE.read_text(encoding="utf-8"))
         self.assertEqual(evidence["result"]["eligible_for_stamp"], [],
                          "the census yielded no eligible stamps, so none may appear in the migration")

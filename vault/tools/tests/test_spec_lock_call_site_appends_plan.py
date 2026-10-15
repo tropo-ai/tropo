@@ -42,6 +42,9 @@ SPEC_UID = "10c52001"
 PLAN_UID = "b1a52001"
 RIVAL_UID = "b1a52002"
 VERSION = "9.9.9"
+CONTROL_LYING_SUCCESS = "--control-lying-success" in sys.argv
+if CONTROL_LYING_SUCCESS:
+    sys.argv.remove("--control-lying-success")
 
 
 class TheLockAppendsToItsPlan(unittest.TestCase):
@@ -50,6 +53,13 @@ class TheLockAppendsToItsPlan(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp(prefix="lock-appends-plan-")).resolve()
         self.studio = temp_studio.TempStudio(self.tmp / "studio").build()
         self.before = temp_studio.production_fingerprint()
+        if CONTROL_LYING_SUCCESS:
+            tool = self.studio.tools / "tropo-lock-dev-spec.py"
+            source = tool.read_text()
+            check = ('                        if not isinstance(members, list) or dev_spec_uid not in [str(m) for m in members]:\n'
+                     '                            raise ValueError("proposed plan does not list the spec; repair dev_spec_uids")\n')
+            self.assertEqual(source.count(check), 1, "control did not find exactly one truth check")
+            tool.write_text(source.replace(check, "", 1))
         self.studio.write_entry("cd1fcd25", [
             "type: pipeline", "title: dev-pipeline", "status: active",
             "version: 2.0.0", "children:", "  - 0c6518ef", "  - fa3a49c8"])
@@ -79,7 +89,7 @@ class TheLockAppendsToItsPlan(unittest.TestCase):
             "type: release-plan", f"title: plan {uid}", f"status: {status}",
             f"release_version: '{VERSION}'", members_line])
 
-    def _lock(self) -> subprocess.CompletedProcess:
+    def _lock(self, injected_append: bool = False, unreadable_plan: bool = False) -> subprocess.CompletedProcess:
         script = self.studio.root / "run_gesture.py"
         script.write_text(
             "import sys\n"
@@ -94,6 +104,20 @@ class TheLockAppendsToItsPlan(unittest.TestCase):
             "_mspec = _ilu.spec_from_file_location('mint_seed', STUDIO / 'vault' / 'tools' / 'tropo-mint-id.py')\n"
             "_mint = _ilu.module_from_spec(_mspec); _mspec.loader.exec_module(_mint)\n"
             "_mint.mint_studio_identity(root=STUDIO, minted_by='fixture-genesis')\n"
+            + ("lockdev.append_uid_to_plan_list = lambda text, uid: (text, False)\n"
+               if injected_append else "") +
+            ("_resolve = lockdev.resolve_plan_for_spec\n"
+             "def resolve_then_lose_read(*args, **kwargs):\n"
+             "    result = _resolve(*args, **kwargs)\n"
+             "    original_read = Path.read_text\n"
+             "    def fail_plan(path, *a, **kw):\n"
+             "        if path == result[0]:\n"
+             "            raise OSError('injected plan read failure after resolution')\n"
+             "        return original_read(path, *a, **kw)\n"
+             "    Path.read_text = fail_plan\n"
+             "    return result\n"
+             "lockdev.resolve_plan_for_spec = resolve_then_lose_read\n"
+             if unreadable_plan else "") +
             f"code, message = lockdev.lock_dev_spec({SPEC_UID!r}, 'talos-t63')\n"
             "print(f'EXIT={code}')\n"
             "print(message)\n",
@@ -138,6 +162,46 @@ class TheLockAppendsToItsPlan(unittest.TestCase):
         result = self._lock()
         self.assertIn("EXIT=1", result.stdout)
         self.assertEqual(plan.read_text(), once)
+
+    def test_a_silent_noop_appender_cannot_claim_success(self) -> None:
+        """Control plant: the old absent-key writer returns unchanged, without raising."""
+        plan = self._plan(members_line="")
+        before = plan.read_text()
+        result = self._lock(injected_append=True)
+        self.assertIn("EXIT=0", result.stdout, result.stderr)
+        self.assertIn("plan=none", result.stdout, "a lying plan success line escaped")
+        self.assertIn(f"release-plan {PLAN_UID}", result.stderr)
+        self.assertIn("NOT appended", result.stderr)
+        self.assertEqual(plan.read_text(), before)
+
+    def test_an_already_listed_member_is_truthful_without_a_plan_write(self) -> None:
+        plan = self._plan(members_line=f"dev_spec_uids:\n  - {SPEC_UID} # already listed")
+        before = plan.read_text()
+        result = self._lock()
+        self.assertIn("EXIT=0", result.stdout, result.stderr)
+        self.assertIn(f"plan={PLAN_UID}", result.stdout)
+        self.assertEqual(plan.read_text(), before)
+
+    def test_an_unsupported_list_warns_and_preserves_the_plan(self) -> None:
+        plan = self._plan(members_line="dev_spec_uids: [deadbeef]")
+        before = plan.read_text()
+        result = self._lock()
+        self.assertIn("EXIT=0", result.stdout, result.stderr)
+        self.assertIn("plan=none", result.stdout)
+        self.assertIn(f"release-plan {PLAN_UID}", result.stderr)
+        self.assertIn("NOT appended", result.stderr)
+        self.assertEqual(plan.read_text(), before)
+
+    def test_a_plan_unreadable_after_resolution_warns_and_lock_proceeds(self) -> None:
+        plan = self._plan()
+        before = plan.read_text()
+        result = self._lock(unreadable_plan=True)
+        self.assertIn("EXIT=0", result.stdout, result.stderr)
+        self.assertIn("plan=none", result.stdout)
+        self.assertIn(f"release-plan {PLAN_UID}: unreadable", result.stderr)
+        self.assertEqual(result.stderr.count("[WARN] release-plan"), 1)
+        self.assertIn("NOT appended", result.stderr)
+        self.assertEqual(plan.read_text(), before)
 
     # ---------------------------------------------------------- arm 2: no plan
 

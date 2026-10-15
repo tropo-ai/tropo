@@ -45,7 +45,7 @@ writes_scope:
 - .tropo/skill-catalog.md
 - .tropo/sa-agent-catalog.md
 governance_category: lifecycle
-description: 'Reads three sources and emits three agent-canonical catalogs: vault/00-index.jsonl filtered by type:tool → .tropo/tool-catalog.md; .tropo/skills/*.skill.md filtered by type:how-to → .tropo/skill-catalog.md; agents/sa/<name>/<name>.md filtered by type:session-agent → .tropo/sa-agent-catalog.md. Each filter requires extraction_scope:ship and status active. Per Mike-A52 mirror-Claude-Code lock 2026-05-09: catalog filenames preserve user-facing language (tool / skill / sa-agent) even though underlying schema types are tool / how-to / session-agent — the translation happens here. Idempotent — clean re-runs produce byte-identical output.'
+description: 'Reads three sources and emits three agent-canonical catalogs: vault/00-index.jsonl filtered by type:tool → .tropo/tool-catalog.md; vault/skills/*.md filtered by type:how-to → .tropo/skill-catalog.md; agents/sa/<name>/<name>.md filtered by type:session-agent → .tropo/sa-agent-catalog.md. The tool catalog selects tools by the ship list (the resolver the box build uses, f01571591815); the skill and sa-agent catalogs require extraction_scope:ship; all require status active. Per Mike-A52 mirror-Claude-Code lock 2026-05-09: catalog filenames preserve user-facing language (tool / skill / sa-agent) even though underlying schema types are tool / how-to / session-agent — the translation happens here. Idempotent — clean re-runs produce byte-identical output.'
 domain_tags:
 - catalog-generator
 - agent-canonical-substrate
@@ -56,8 +56,8 @@ domain_tags:
 trigger_description: Reach for this any time the three Tropo capability catalogs need to be regenerated — typically after adding/amending vault entries with type:tool/how-to/session-agent (new capabilities, edited trigger_description, status changes that affect catalog membership). Also re-run as part of build-release.py preflight to ensure shipped Studios get fresh catalogs. Run with --apply to write; without --apply for dry-run preview that surfaces missing-trigger-description warnings without modifying files.
 created: 2026-05-09
 created_by: argus-a53
-modified: 2026-05-09
-modified_by: argus-a53
+modified: 2026-10-06
+modified_by: talos-t108
 governed_by: d5e1b4a3
 capsule_version: '2.5'
 schema_version: 2
@@ -84,11 +84,14 @@ Reads three sources, emits three agent-canonical catalogs:
     Source                                                  Type filter           Catalog
     ─────────────────────────────────────────────────────── ─────────────────────  ────────────────────────────
     vault/00-index.jsonl                                    type: tool             .tropo/tool-catalog.md
-    .tropo/skills/*.skill.md (frontmatter)                  type: how-to           .tropo/skill-catalog.md
+    vault/skills/*.md (frontmatter)                         type: how-to           .tropo/skill-catalog.md
     agents/sa/<name>/<name>.md (frontmatter)                type: session-agent    .tropo/sa-agent-catalog.md
 
 Each catalog filter:
-    extraction_scope: ship  (catalogs are agent-facing surfaces; non-ship don't appear)
+    tools:           the ship list (f01571591815): lib/ship_verdict's resolver, the one the box build
+                     calls on every path, on each tool record's own path. `extraction_scope:` is the
+                     author's declaration and one input to that resolver, not the filter.
+    skills, sa.*:    extraction_scope: ship  (catalogs are agent-facing surfaces; non-ship don't appear)
     presence-of trigger_description (per Q2 hybrid lock; entries without are emitted as WARNINGs)
 
 Each catalog entry:
@@ -176,15 +179,59 @@ def parse_frontmatter(text: str) -> dict | None:
 # "It is a small amount in the grand scheme." The 16th belt tool (preflight /
 # smoke) had been failing the generator, which aborts the vault rebuild partway
 # through — so a cap nobody had revisited was silently breaking every rebuild.
-BELT_BUDGET_CHARS = 6700   # ADR-048; +3000 by Mike 2026-08-02 (was 3700)
+# Toolbelt v2 (f01592f200c8 / f0157f3cea35): the belt replaces the Studio Map and
+# the orientation pointer as a boot read and gains the systems and the crew, so
+# 10,000 chars and 32 entries (the slice's reviewed caps).
+BELT_BUDGET_CHARS = 10000  # v2; was 6700 (ADR-048; +3000 by Mike 2026-08-02)
 # Entry count is a loose guard now that bytes are the real gate. Kept so a
 # runaway promotion still trips something before the budget does.
-BELT_MAX_ENTRIES = 25       # generator fails if more than this carry belt: true
+BELT_MAX_ENTRIES = 32       # generator fails if more than this carry belt: true
+
+#: The seven moments of an agent's working day, in order (f01592f200c8 AC16).
+#: Every belt entry names exactly one in its own `belt_moment:` frontmatter
+#: (Argus A208's ruling, evt 2065: the field joins belt, belt_invocation and
+#: belt_example, which this generator already reads from the tool itself).
+BELT_MOMENTS = (
+    "boot and recover",
+    "find and read",
+    "create and change records",
+    "talk to the crew",
+    "verify and land",
+    "close and release",
+    "retire",
+)
+
+#: The major systems (f0157f3cea35), Studio-generic because a box regenerates its
+#: own belt: (system, what it is, where it lives, how to enter it). An entry ending
+#: in `.py` is a tool and must be ON THE BELT; any other entry is a file to read
+#: and must exist on disk. Either miss fails the generation, naming the system, so
+#: this table and the tools below cannot drift apart (A208's ruling, evt 2065).
+BELT_SYSTEMS = (
+    ("Vault and index", "every governed record, one home each, indexed",
+     "vault/files/, vault/00-index.jsonl", "tropo-vault-search.py"),
+    ("Event bus", "messages between agents; main is the bus",
+     "vault/events/", "tropo-emit-event.py"),
+    ("Work model", "tasks, specs, decisions, working lists, the roadmap",
+     "vault/files/, vault/lists/", "tropo-list.py"),
+    ("Boot and lineage", "who you are, which generation, this boot's run",
+     "agents/<slug>/lineage.jsonl, playbook-runs/", "tropo-boot-run.py"),
+    ("Memory", "what each agent and the Studio keep across generations",
+     "agents/<slug>/.tropo-capsule/memory/, .tropo-studio/memory/",
+     "vault/skills/tropo-memory-write.md"),
+    ("Verification and landing", "checks that can fail, controls, scoped commits",
+     "vault/tools/tests/", "tropo-verify.py"),
+    ("Releases", "what ships, placed on the roadmap", "vault/files/", "tropo-roadmap.py"),
+    ("Session agents", "sa.* classes dispatched for one bounded job",
+     "agents/sa/", "agents/sa/commission-quickref.md"),
+    ("Studio-ops", "maintenance loops and Studio health, read every boot",
+     "vault/studio-ops/", "tropo-studio-status.py"),
+)
 
 
 def _extract_python_frontmatter(text: str) -> dict | None:
-    """Extract YAML frontmatter from a Python triple-quote docstring (\"\"\"\\n---\\n...)."""
-    m = re.search(r'"""\s*\n---\n(.*?)\n---\n', text, re.DOTALL)
+    """Extract YAML frontmatter from a Python triple-quote docstring (\"\"\"\\n---\\n...).
+    The fence may also open on the docstring's own line (\"\"\"---), as tropo-scope's does."""
+    m = re.search(r'"""\s*\n?---\n(.*?)\n---\n', text, re.DOTALL)
     if not m:
         return None
     fm_text = m.group(1)
@@ -265,63 +312,275 @@ def collect_belt_entries(vault_root: Path) -> list[dict]:
     return entries
 
 
-def emit_belt_card(entries: list[dict]) -> str:
-    """Render the toolbelt reference card (~3KB budget; vault-search always last)."""
-    vault_search_uid = "943149d4"
-    core = [e for e in entries if e.get("uid") != vault_search_uid]
-    tail = [e for e in entries if e.get("uid") == vault_search_uid]
-    ordered = core + tail
+def belt_problems(vault_root: Path, entries: list[dict]) -> list[str]:
+    """Every reason this belt cannot be emitted, each naming its tool or system. Empty is
+    good. A belt entry with no moment, or one outside the seven, would render under no
+    heading; a system whose entry tool is off the belt or missing would point at nothing."""
+    problems = []
+    for e in entries:
+        moment = e.get("belt_moment")
+        if moment not in BELT_MOMENTS:
+            problems.append(f"{e.get('_path')}: belt_moment is {moment!r}, not one of {list(BELT_MOMENTS)}")
+    on_belt = {Path(e.get("_path", "")).name for e in entries}
+    for system, _what, _where, entry in BELT_SYSTEMS:
+        if entry.endswith(".py"):
+            if not (vault_root / "vault" / "tools" / entry).is_file():
+                problems.append(f"system {system!r}: entry tool vault/tools/{entry} does not exist")
+            elif entry not in on_belt:
+                problems.append(f"system {system!r}: entry tool {entry} is not on the belt")
+        elif not (vault_root / entry).is_file():
+            problems.append(f"system {system!r}: entry {entry} does not exist")
+    return problems
 
+
+def belt_date(vault_root: Path, entries: list[dict]) -> str:
+    """The date of the newest commit touching a belt source (every belt entry's file and
+    this generator), so two generations over the same sources are byte-identical
+    (f01592f200c8 AC6). With no git (a box mid-build), the run's own date, which the
+    release's step 9b.4 then pins to the commit date as it always has."""
+    import subprocess
+    paths = sorted({e["_path"] for e in entries if e.get("_path")}
+                   | {"vault/tools/tropo-generate-capability-catalogs.py"})
+    try:
+        out = subprocess.run(["git", "log", "-1", "--format=%cs", "--", *paths], cwd=str(vault_root),
+                             capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return GENERATED_AT
+    stamp = out.stdout.strip()
+    return stamp if out.returncode == 0 and re.fullmatch(r"\d{4}-\d{2}-\d{2}", stamp) else GENERATED_AT
+
+
+#: YAML's spellings of null, compared without letter case: `party_uid: null` is no party, though
+#: parse_frontmatter keeps it as the (truthy) text "null".
+_YAML_NULLS = frozenset({"", "null", "~", "none"})
+
+_LINEAGE: list = []
+
+
+def _scalar(value) -> str:
+    """A frontmatter scalar as the entry means it: surrounding quotes off, and "" for YAML's null
+    spellings. A list is not a scalar."""
+    if not isinstance(value, str):
+        return ""
+    text = value.strip()
+    if len(text) >= 2 and text[0] == text[-1] and text[0] in "'\"":
+        text = text[1:-1].strip()
+    return "" if text.lower() in _YAML_NULLS else text
+
+
+def _lineage_reader():
+    """tropo-lineage.py, the one reader of a lineage (`read_lines`, `current`), loaded by path because
+    its name is hyphenated, as tropo-render-roadmap.py and tropo-validate.py load it. It lives beside
+    this tool and ships with it; a copy without it cannot say who is between sessions, and a second
+    parse here is the defect this replaced (f01553573895), so that is refused by name."""
+    if not _LINEAGE:
+        import importlib.util
+        path = Path(__file__).resolve().parent / "tropo-lineage.py"
+        try:
+            spec = importlib.util.spec_from_file_location("_catalogs_lineage_reader", str(path))
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+        except (OSError, ImportError) as exc:
+            sys.exit(f"ERROR: tropo-lineage.py could not be loaded beside this generator ({exc}); the crew "
+                     "directory reads every lineage through it and is not built without it")
+        _LINEAGE.append(module)
+    return _LINEAGE[0]
+
+
+def session_marker(live: dict | None, lines: list[dict]) -> str:
+    """A crew row's session column from `current(lines)`'s answer and the SAME lines: `live` while the
+    latest generation is not retired, `between sessions (<generation> retired <date>)` once it is.
+    current() keeps no date, so the date is that generation's own retirement line's `at`: the first
+    one after the last birth, which is the line current() itself counted. `never born` is said, not
+    raised, when there is no birth (collect_crew lists no such agent)."""
+    if live is None:
+        return "never born"
+    if not live.get("retired"):
+        return "live"
+    gen, at = live.get("gen"), ""
+    for line in lines:
+        if line.get("t") == "born":
+            at = ""
+        elif line.get("t") == "retired" and line.get("gen") == gen and not at:
+            at = str(line.get("at") or "")
+    return f"between sessions ({gen} retired {at[:10]})" if at else f"between sessions ({gen} retired)"
+
+
+def collect_crew(vault_root: Path) -> list[tuple[str, str, str, str]]:
+    """(agent, role, party uid, session) for every crew agent of this Studio (f01553573895, Argus A209's
+    ruling): a unified entry `vault/agents/*.md` of type agent with a real party uid (present, not
+    empty, not null), whose `state` is not `archived` (the agent capsule's withdrawal marker), and whose
+    lineage holds a birth. `status` is not read: `tropo-lineage.py retire` writes `retired` into it at
+    every session's close, so it cannot tell a withdrawn agent from one between sessions. Letter case is
+    never a distinction. The session column is `session_marker`'s, from the lineage tool's own
+    generation-aware reader, never the file's last line: a predecessor's retirement written after its
+    successor's birth leaves the agent live. A box lists its own agents, never Argo's."""
+    lineage = _lineage_reader()
+    crew = []
+    for entry in sorted((vault_root / "vault" / "agents").glob("*.md")):
+        fm = parse_frontmatter(entry.read_text(encoding="utf-8")) or {}
+        slug, party = _scalar(fm.get("agent")), _scalar(fm.get("party_uid"))
+        if not slug or not party or _scalar(fm.get("type")).lower() != "agent":
+            continue
+        if _scalar(fm.get("state")).lower() == "archived":
+            continue
+        try:
+            lines = lineage.read_lines(lineage.lineage_path(vault_root, slug))
+        except (SystemExit, OSError) as unreadable:
+            # read_lines refuses a line it cannot parse, as every birth does; an unread lineage
+            # cannot show a birth, so the agent is not listed, and that is said rather than silent.
+            print(f"note: {slug} is not in the crew directory: "
+                  f"{(str(unreadable).splitlines() or ['its lineage is unreadable'])[0]}", file=sys.stderr)
+            continue
+        live = lineage.current(lines)
+        if live is None:  # no birth in the lineage: never commissioned, not crew
+            continue
+        crew.append((slug, _scalar(fm.get("role")), party, session_marker(live, lines)))
+    return sorted(crew)
+
+
+def belt_membership_report(vault_root: Path, entries: list[dict], heavy: int = 30) -> list[str]:
+    """From the tool-call log (f0157f3cea35): belt tools no agent called in the last seven
+    days, and tools called at least `heavy` times there that are off the belt. Hook-origin
+    calls are not agents' choices and are left out. Printed for the release that corrects
+    the belt from evidence; it never changes the belt, and an unreadable log is said."""
+    import subprocess
+    script = vault_root / "vault" / "tools" / "tropo-drain-tool-telemetry.py"
+    try:
+        out = subprocess.run([sys.executable, str(script), "report", "--json"], cwd=str(vault_root),
+                             capture_output=True, text=True, timeout=300)
+        tools = json.loads(out.stdout)["tools"]
+    except Exception as exc:  # noqa: BLE001  the report is advice; its absence is a sentence
+        return [f"membership report unavailable ({type(exc).__name__}: {str(exc)[:100]})"]
+    return membership_lines(tools, entries, heavy)
+
+
+def membership_lines(tools: dict, entries: list[dict], heavy: int = 30) -> list[str]:
+    """The report's two lines from the telemetry report's `tools` map (name -> {origins: {...}})."""
+    calls = {name: sum(n for origin, n in (row.get("origins") or {}).items() if origin != "hook")
+             for name, row in tools.items()}
+    on_belt = {Path(e.get("_path", "")).name for e in entries if e.get("_kind") == "tool"}
+    idle = sorted(n for n in on_belt if not calls.get(n))
+    busy = sorted(((c, n) for n, c in calls.items() if c >= heavy and n not in on_belt), reverse=True)
+    return [
+        "belt tools no agent called in the last 7 days: " + (", ".join(idle) or "none"),
+        f"tools called {heavy}+ times in the last 7 days, off the belt: "
+        + (", ".join(f"{n} ({c})" for c, n in busy) or "none"),
+    ]
+
+
+def _belt_trigger(e: dict, limit: int = 150) -> str:
+    """The trigger line's first sentence, cut at `limit` with an ellipsis (and no period after it)."""
+    trigger = e.get("trigger_description") or e.get("domain") or e.get("description", "")
+    first = str(trigger).split(". ")[0].rstrip(".")
+    if not first:
+        return ""
+    return first[: limit - 3].rstrip() + "..." if len(first) > limit else first + "."
+
+
+def _belt_hint(e: dict) -> str:
+    """The tool's own `belt_hint:` (f01592f200c8 AC16), in full. A route a reader needs that the first
+    sentence of the trigger does not carry (a flag, a file, a sibling tool) is written once, in the
+    owning tool's frontmatter, and rendered after its trigger. It is never cut: `_belt_trigger` cutting
+    at 150 characters is what lost the mint invocation. The budget is the gate on its size. It is read by
+    `_extract_python_frontmatter`, which ends a value at a space and a hash (a YAML comment): a hint
+    carries none."""
+    return " ".join(str(e.get("belt_hint") or "").split())
+
+
+def _belt_command(e: dict) -> str:
+    """The invocation as a reader types it: YAML's escaped quotes unescaped."""
+    return _belt_invocation(e).replace('\\"', '"')
+
+
+def emit_belt_card(entries: list[dict], date: str = GENERATED_AT,
+                   crew: list[tuple[str, str, str, str]] | None = None) -> str:
+    """Render toolbelt v2 (f01592f200c8 step 2, f0157f3cea35): the systems, the tools
+    grouped by moment with each tool's own trigger line, and the crew directory, whose
+    fourth column is each agent's session (f01553573895)."""
     lines = [
         "---",
         "uid: toolbelt",
         "name: toolbelt",
         "type: catalog",
         "kind: belt",
-        f"generated_at: {GENERATED_AT}",
+        f"generated_at: {date}",
         "generated_by: generate-capability-catalogs.py",
         "extraction_scope: ship",
         "---",
         "",
         "# Tropo Toolbelt",
         "",
-        f"*{len(entries)} core tools. Derived from `belt: true` frontmatter — do not hand-edit.*",
+        f"*The Studio's systems, its {len(entries)} core tools by the moment you reach for them, and the crew. "
+        "Generated from each tool's own `belt:` frontmatter; do not hand-edit.*",
+        "",
+        "## Systems",
+        "",
+        "| System | What it is | Where it lives | Enter with |",
+        "|---|---|---|---|",
+    ]
+    for system, what, where, entry in BELT_SYSTEMS:
+        lines.append(f"| {system} | {what} | `{where}` | `{entry}` |")
+    for moment in BELT_MOMENTS:
+        group = sorted((e for e in entries if e.get("belt_moment") == moment),
+                       key=lambda e: Path(e.get("_path", "")).name)
+        if not group:
+            continue
+        lines += ["", f"## {moment[0].upper()}{moment[1:]}", ""]
+        for e in group:
+            text = " ".join(part for part in (_belt_trigger(e), _belt_hint(e)) if part)
+            lines.append(f"- `{_belt_command(e)}`" + (f" — {text}" if text else ""))
+    lines += ["", "## Crew", "",
+              "*Every agent with a party UID, running or not. Session: `live` while its generation runs, "
+              "`between sessions (<generation> retired <date>)` after it retires; either way it is crew and "
+              "addressable by event at its party UID. An archived entry is withdrawn and not listed. A dated retirement "
+              "does not establish that a successor is coming or that the agent has returned; whether an agent has been "
+              "withdrawn is in `00-crew-brief.md`.*",
+              "", "| Agent | Role | Party UID | Session |", "|---|---|---|---|"]
+    for slug, role, party, session in crew or []:
+        lines.append(f"| {slug} | {role} | `{party}` | {session} |")
+    if not crew:
+        lines.append("| (no crew agent) | | | |")
+    lines += [
         "",
         "---",
         "",
+        "*Anything not here? → `python3 vault/tools/tropo-vault-search.py <query>`*",
+        "",
+        f"*Tropo Toolbelt | {date} | v2 (f01592f200c8)*",
     ]
-    for e in ordered:
-        name = _belt_name(e)
-        invocation = _belt_invocation(e)
-        example = e.get("belt_example") or invocation
-        trigger = e.get("trigger_description") or e.get("domain") or e.get("description", "")
-        if trigger:
-            first_sent = trigger.split(". ")[0].rstrip(".")
-            if len(first_sent) > 160:
-                first_sent = first_sent[:157] + "..."
-            trigger = first_sent + "."
-        lines.append(f"### {name}")
-        if trigger:
-            lines.append(trigger)
-            lines.append("")
-        lines.append("```")
-        lines.append(invocation)
-        lines.append("```")
-        if example != invocation:
-            lines.append(f"*Example:* `{example}`")
-        lines.append("")
-    lines.append("---")
-    lines.append("")
-    lines.append("*Anything not here? → `python3 vault/tools/tropo-vault-search.py <query>`*")
-    lines.append("")
-    lines.append(f"*Tropo Toolbelt | {GENERATED_AT} | v1.15 substrate*")
     return "\n".join(lines) + "\n"
+
+
+def _ship_verdict():
+    """lib/ship_verdict, the module the box build resolves every path through (f01571591815).
+    It lives beside this tool, which ships wholesale with it; a copy without it cannot say what
+    ships, and guessing from `extraction_scope` is the defect this replaced, so that is refused
+    by name rather than falling back."""
+    here = str(Path(__file__).resolve().parent)
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    try:
+        from lib import ship_verdict
+    except ImportError as exc:
+        sys.exit(f"ERROR: lib/ship_verdict is not beside this generator ({exc}); the tool catalog is "
+                 "selected by the ship list and cannot be built without it")
+    return ship_verdict
+
+
+def ships_in_box(resolver, rec: dict) -> bool:
+    """Does the box build ship this tool's record? The ship list's own answer: the resolver the
+    build calls on every source path, which weighs the manifest's FILE and folder rows and the
+    record's scope. `extraction_scope:` is the author's declaration and feeds that resolver; it is
+    not the verdict (a manifest DENY beats `ship`; a FILE row ships an `argo-reference` tool)."""
+    return resolver.resolve(rec.get("path") or rec.get("script_path") or "").ships
 
 
 def collect_tools(vault_root: Path) -> list[dict]:
     index = vault_root / "vault" / "00-index.jsonl"
     if not index.exists():
         return []
+    resolver = _ship_verdict().build_resolver(vault_root)
     out = []
     for line in index.read_text().splitlines():
         if not line.strip():
@@ -329,7 +588,7 @@ def collect_tools(vault_root: Path) -> list[dict]:
         rec = json.loads(line)
         if rec.get("type") != "tool":
             continue
-        if rec.get("extraction_scope") != "ship":
+        if not ships_in_box(resolver, rec):
             continue
         if rec.get("status") in ("deprecated", "superseded"):
             continue
@@ -377,14 +636,14 @@ def emit_tool_catalog(tools: list[dict]) -> str:
         "kind: tool",
         f"generated_at: {GENERATED_AT}",
         "generated_by: generate-capability-catalogs.py (v1.15)",
-        "source: vault/00-index.jsonl filtered by type:tool + extraction_scope:ship",
+        "source: vault/00-index.jsonl filtered by type:tool + the ship list (lib/ship_verdict, the resolver the box build uses)",
         "governed_by: d5e1b4a3   # tool.capsule v1.4",
         "extraction_scope: ship",
         "---",
         "",
         "# Tropo Tool Catalog",
         "",
-        f"*Auto-generated {GENERATED_AT} from vault entries with `type: tool` + `extraction_scope: ship`. Hand-authored content lives in each entry's `trigger_description:` field. Do not edit this file directly — re-run the generator instead.*",
+        f"*Auto-generated {GENERATED_AT} from vault entries with `type: tool` that the ship list ships (the box build's own resolver, so a tool a stranger receives is catalogued and one the manifest withholds is not; `extraction_scope:` is the author's declaration, not the filter). Hand-authored content lives in each entry's `trigger_description:` field. Do not edit this file directly — re-run the generator instead.*",
         "",
         "## How to invoke",
         "",
@@ -435,14 +694,14 @@ def emit_skill_catalog(skills: list[dict]) -> str:
         "kind: skill",
         f"generated_at: {GENERATED_AT}",
         "generated_by: generate-capability-catalogs.py (v1.15)",
-        "source: .tropo/skills/*.skill.md filtered by type:how-to + extraction_scope:ship",
+        "source: vault/skills/*.md filtered by type:how-to + extraction_scope:ship",
         "governed_by: a7c3f489   # how-to.capsule v1.3",
         "extraction_scope: ship",
         "---",
         "",
         "# Tropo Skill Catalog",
         "",
-        f"*Auto-generated {GENERATED_AT} from `.tropo/skills/*.skill.md` files with `type: how-to` + `extraction_scope: ship`. Skills ARE how-tos in Tropo (codification, not invention — the canonical capsule type is `how-to`; user-facing surface uses 'skill' per Mike-A52 mirror-Claude-Code lock 2026-05-09). Hand-authored content lives in each skill file's `trigger_description:` field. Do not edit this file directly — re-run the generator instead.*",
+        f"*Auto-generated {GENERATED_AT} from `vault/skills/*.md` files with `type: how-to` + `extraction_scope: ship`. Skills ARE how-tos in Tropo (codification, not invention — the canonical capsule type is `how-to`; user-facing surface uses 'skill' per Mike-A52 mirror-Claude-Code lock 2026-05-09). Hand-authored content lives in each skill file's `trigger_description:` field. Do not edit this file directly — re-run the generator instead.*",
         "",
         "## How to invoke",
         "",
@@ -558,6 +817,9 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--apply", action="store_true", help="Write catalogs (default: dry-run preview)")
     parser.add_argument("--vault-path", help="Explicit vault root")
+    parser.add_argument("--membership-report", action="store_true",
+                        help="also compare the belt with the last 7 days of the tool-call log "
+                             "(off by default: the vault rebuild runs this generator)")
     args = parser.parse_args()
 
     vault_root = find_vault_root(args.vault_path)
@@ -573,7 +835,7 @@ def main() -> int:
 
     belt_entries = collect_belt_entries(vault_root)
 
-    print(f"\nTools (type:tool, extraction_scope:ship, status:active): {len(tools)}")
+    print(f"\nTools (type:tool, on the ship list, status:active): {len(tools)}")
     print(f"Skills (type:how-to, extraction_scope:ship, status:active): {len(skills)}")
     print(f"Sa.* agents (type:session-agent, extraction_scope:ship, status:active): {len(sas)}")
     print(f"Belt entries (belt: true): {len(belt_entries)}")
@@ -582,6 +844,16 @@ def main() -> int:
         print(f"\nERROR: {len(belt_entries)} entries carry belt: true — cap is {BELT_MAX_ENTRIES}.", file=sys.stderr)
         print("Remove belt: true from the lowest-priority entries and re-run.", file=sys.stderr)
         return 1
+    problems = belt_problems(vault_root, belt_entries)
+    if problems:
+        print(f"\nERROR: the toolbelt cannot be emitted ({len(problems)} problem(s)):", file=sys.stderr)
+        for problem in problems:
+            print("  " + problem, file=sys.stderr)
+        return 1
+    if args.membership_report:
+        print("\nToolbelt membership, from the tool-call log:")
+        for line in belt_membership_report(vault_root, belt_entries):
+            print("  " + line)
 
     missing_td = []
     for collection, label in [(tools, "tool"), (skills, "skill"), (sas, "sa-agent")]:
@@ -599,7 +871,7 @@ def main() -> int:
     tool_catalog = emit_tool_catalog(tools)
     skill_catalog = emit_skill_catalog(skills)
     sa_catalog = emit_sa_agent_catalog(sas)
-    belt_card = emit_belt_card(belt_entries)
+    belt_card = emit_belt_card(belt_entries, belt_date(vault_root, belt_entries), collect_crew(vault_root))
 
     belt_size = len(belt_card)
     if belt_size > BELT_BUDGET_CHARS:

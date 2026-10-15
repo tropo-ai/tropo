@@ -24,6 +24,10 @@ refs:
   - 2ddad3be
 schema_version: 2
 extraction_scope: ship
+trigger_description: Reach for this after you create or change one governed record, to run its type's capsule checks on that record alone by uid; exit 0 is PASS and 1 is FAIL, so it serves as a gate step's verification command. A SKIP for a type with no checks validated nothing.
+belt: true
+belt_moment: verify and land
+belt_hint: "A type's rules: `vault/capsules/tropo-<type>.capsule.md`. A locked spec's criterion changes only by `tropo-bounded-amend.py <before> <after> <anchor> --allow ACn --note <why>`."
 ---
 
 EXIT CODES:
@@ -67,6 +71,13 @@ DISPATCHER: "dict[str, tuple[str, str] | list[tuple[str, str]]]" = {
     # `check-one c447eb6a` printed "no check-family registered — SKIP".
     "release-plan": ("lib.release_capsule_contract", "run_all_release_plan_checks"),
     "build":        ("lib.release_capsule_contract", "run_all_build_checks"),
+    # ERM B1 (f015e652f0dc): the person capsule's 14 checks, the same entry
+    # tropo-validate's "person records" section calls.
+    "person":       ("lib.person_checks",            "run_all_person_checks"),
+    # ERM B2 (f01569bcd334): the company and interaction capsules' checks, the same
+    # entries tropo-validate's "company records" and "interaction records" sections call.
+    "company":      ("lib.company_checks",           "run_all_company_checks"),
+    "interaction":  ("lib.interaction_checks",       "run_all_interaction_checks"),
 }
 
 
@@ -260,7 +271,15 @@ def run_generic_mint_checks(uid: str, entry_type: str, vault: Path) -> list[str]
     try:
         leg = template_leg.load_verifier_template(vault, entry_type)
     except template_leg.TemplateLegError as exc:
-        capsule_path = template_leg.capsule_path_for_type(vault, entry_type)
+        # The shared resolver (f015219a69e7): the capsule that governs the type,
+        # a Studio's own included. It refuses only when two capsules of one
+        # origin declare the type, which is a binding defect, never a SKIP.
+        try:
+            capsule_path = template_leg.capsule_path_for_type(vault, entry_type)
+        except template_leg.TemplateLegError as resolve_exc:
+            return [
+                f"[ERROR] {uid} ({entry_type}): TEMPLATE-BINDING — {resolve_exc}"
+            ]
         if not capsule_path.exists() and not capsule_path.is_symlink():
             return []
         try:
@@ -325,6 +344,8 @@ def run_generic_mint_checks(uid: str, entry_type: str, vault: Path) -> list[str]
             f"[FAIL] {uid} ({entry_type}): INCOMPLETE — required placeholder survived: "
             f"\"{placeholder_text}\""
         )
+    if entry_type == "capsule-definition":
+        findings.extend(capsule_definition_findings(uid, instance_path, instance_text, vault))
 
     # f0153f767778 (Po's Finding 8b): this said "(tool defect, not an authoring
     # gap)", the inverse of the case that hit it -- a token quoted in a code
@@ -362,12 +383,21 @@ def run_generic_mint_checks(uid: str, entry_type: str, vault: Path) -> list[str]
         )
     elif (
         not grandfathered
-        and instance_fm["capsule_version"] != leg.capsule_version
+        # f015f273c38c: the stamp is legal when it is the bound capsule's version OR
+        # one the capsule declares compatible (`compatible_capsule_versions`, an
+        # explicit list). Only this check reads the declaration: MISSING-SECTION
+        # above is still gated by `grandfathered` alone, so a compatible stamp is
+        # never a section exemption.
+        and not leg.accepts_stamp(instance_fm["capsule_version"])
     ):
+        declared = (
+            f"; it declares compatible {list(leg.compatible_versions)!r}"
+            if leg.compatible_versions else ""
+        )
         findings.append(
             f"[FAIL] {uid} ({entry_type}): CAPSULE-VERSION — stamped "
             f"{instance_fm['capsule_version']!r}, bound capsule is "
-            f"{leg.capsule_version!r}"
+            f"{leg.capsule_version!r}{declared}"
         )
 
     for field_name, allowed in leg.enum_hints().items():
@@ -378,6 +408,34 @@ def run_generic_mint_checks(uid: str, entry_type: str, vault: Path) -> list[str]
                 f"not one of {allowed} (template: {leg.capsule_path.name})"
             )
 
+    return findings
+
+
+def capsule_definition_findings(uid: str, instance_path: Path, instance_text: str, vault: Path) -> list[str]:
+    """f015219a69e7 AC5: a structurally valid draft is not a completed capsule.
+
+    Two findings for a capsule-definition record, beside the generic tier: its
+    filename, read by the same discovery the registry and the mint use (a Studio
+    capsule is <prefix>-<type>.capsule.md declaring name: <type>, never tropo-), and
+    each of its three legs (schema, template, verifier) whose named placeholder
+    still survives. The generic tier cannot see the template leg: it blanks a
+    capsule's whole §Template section, where a draft's template leg is unfilled."""
+    findings: list[str] = []
+    try:
+        rel = instance_path.relative_to(vault)
+    except ValueError:
+        rel = None
+    if rel is not None and rel.parent.as_posix() == template_leg.CAPSULES_REL.as_posix() \
+            and rel.name.endswith(template_leg.CAPSULE_SUFFIX):
+        entry = template_leg.discover_capsules(vault).entry_named(rel.name)
+        if entry is not None and entry.error:
+            findings.append(f"[ERROR] {uid} (capsule-definition): CAPSULE-FILENAME — {entry.error}")
+    for leg, count, section in template_leg.unfilled_capsule_legs(instance_text):
+        findings.append(
+            f"[FAIL] {uid} (capsule-definition): INCOMPLETE-LEG — leg {leg} ({count}) is unfilled: "
+            f"its placeholder survives under '{section}'; a structurally valid draft is not a "
+            "completed capsule"
+        )
     return findings
 
 

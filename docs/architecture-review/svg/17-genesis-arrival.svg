@@ -1,0 +1,247 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 1240" font-family="Helvetica, Arial, sans-serif" role="img">
+  <title>Genesis and arrival at v1.102.0 — where Studio identity is minted: the held v1.94.0 build minted it inside the box; since v1.95.0 the box ships content only and identity is minted on the customer's machine. Below, the nine steps of The First Five Minutes that Po runs at arrival, with what four founder walks proved and what is unproven.</title>
+  <defs>
+    <style>
+      .title { font-size: 26px; font-weight: bold; fill: #1a2332; }
+      .subtitle { font-size: 14px; fill: #5a6a7a; }
+      .stamp { font-size: 13px; font-weight: bold; fill: #5a6a7a; }
+      .layer-label { font-size: 13px; font-weight: bold; fill: #ffffff; }
+      .rule-label { font-size: 12.5px; font-weight: bold; fill: #ffffff; }
+      .box-title { font-size: 14px; font-weight: bold; fill: #1a2332; }
+      .box-title-red { font-size: 14px; font-weight: bold; fill: #9c2b2b; }
+      .box-title-green { font-size: 14px; font-weight: bold; fill: #4a8a6b; }
+      .box-title-amber { font-size: 14px; font-weight: bold; fill: #b08a4a; }
+      .box-sub { font-size: 11.5px; fill: #44525f; }
+      .box-sub-mono { font-size: 11.5px; fill: #44525f; }
+      .hub { font-size: 12.5px; font-weight: bold; fill: #1a2332; }
+      .hub-amber { font-size: 12.5px; font-weight: bold; fill: #b08a4a; }
+      .hub-green { font-size: 12.5px; font-weight: bold; fill: #4a8a6b; }
+      .hub-sub { font-size: 11.5px; fill: #5a6a7a; }
+      .panel-head { font-size: 13px; font-weight: bold; fill: #1a2332; }
+      .caption { font-size: 12px; fill: #5a6a7a; font-style: italic; }
+      .caption-red { font-size: 12px; fill: #9c2b2b; font-style: italic; }
+      .legend { font-size: 11.5px; fill: #5a6a7a; }
+    </style>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#5a6a7a"/>
+    </marker>
+  </defs>
+
+  <rect width="1280" height="1240" fill="#fafbfc"/>
+
+  <text x="40" y="48" class="title">Genesis and arrival</text>
+  <text x="40" y="76" class="subtitle">A box is a folder of files; it becomes a Studio at genesis. v1.94.0 minted identity at build time and was held; since v1.95.0 it is minted on the customer's machine.</text>
+
+  <!-- ===== The rule ===== -->
+  <rect x="40" y="98" width="1200" height="34" rx="4" fill="#2c4a6e"/>
+  <text x="56" y="120" class="rule-label">THE RULE — the box ships content, never identity  ·  package_state_exclusions.py:274, reason at :358: "shipping ours makes customer genesis a silent no-op"</text>
+
+  <!-- ===== LEFT: v1.94.0, held (crew Studio records) ===== -->
+  <rect x="40" y="150" width="590" height="30" rx="4" fill="#9c2b2b"/>
+  <text x="56" y="170" class="layer-label">v1.94.0  ·  IDENTITY MINTED IN THE BOX  ·  built, held, never published</text>
+  <rect x="40" y="180" width="590" height="400" rx="4" fill="#eef2f6" stroke="#9c2b2b" stroke-width="1.5"/>
+
+  <rect x="56" y="192" width="558" height="63" rx="4" fill="#ffffff" stroke="#c5d0da"/>
+  <text x="70" y="214" class="box-title">Build step 9b — the rebuild ran inside the assembled box</text>
+  <text x="70" y="232" class="box-sub">The exclusion named in THE RULE ran and held: the manifest in that box was</text>
+  <text x="70" y="247" class="box-sub">not the crew's own. The rebuild then minted a fresh one, inside the box.</text>
+
+  <line x1="335" y1="257" x2="335" y2="273" stroke="#5a6a7a" stroke-width="1.5" marker-end="url(#ah)"/>
+
+  <rect x="56" y="275" width="558" height="93" rx="4" fill="#ffffff" stroke="#9c2b2b" stroke-width="1.5"/>
+  <text x="70" y="297" class="box-title-red">.tropo/studio-identity.md — 1,197 bytes, in the zip</text>
+  <text x="70" y="315" class="box-sub">studio_id: b4e250caf19a   ·   mint_prefix: b4e2</text>
+  <text x="70" y="330" class="box-sub">entity_name: tropo-os-v1.94.0</text>
+  <text x="70" y="345" class="box-sub">vault/files/b4e2bf548d91.md — the vault-entity anchor</text>
+  <text x="70" y="360" class="box-sub">vault/files/b4e2150ee638.md — the studio inbox project</text>
+
+  <line x1="335" y1="370" x2="335" y2="386" stroke="#5a6a7a" stroke-width="1.5" marker-end="url(#ah)"/>
+
+  <rect x="56" y="388" width="558" height="93" rx="4" fill="#ffffff" stroke="#9c2b2b" stroke-width="1.5"/>
+  <text x="70" y="410" class="box-title-red">Every customer would have read the same identity</text>
+  <text x="70" y="428" class="box-sub">The genesis gates test presence, not provenance: a manifest is already</text>
+  <text x="70" y="443" class="box-sub">there, so customer genesis is a silent no-op. Every governed uid such a</text>
+  <text x="70" y="458" class="box-sub">Studio mints is b4e2 + 8-hex local, so the prefix cannot tell two</text>
+  <text x="70" y="473" class="box-sub">Studios apart when they federate. Two studios seen carrying it, 2026-09-05.</text>
+
+  <line x1="335" y1="483" x2="335" y2="499" stroke="#5a6a7a" stroke-width="1.5" marker-end="url(#ah)"/>
+
+  <rect x="56" y="501" width="558" height="63" rx="4" fill="#ffffff" stroke="#b08a4a" stroke-width="1.5"/>
+  <text x="70" y="523" class="box-title-amber">HELD — versioned, deferred, never published</text>
+  <text x="70" y="541" class="box-sub">publish_state: deferred-by-mike, 2026-09-05. No public tag v1.94.0 exists.</text>
+  <text x="70" y="556" class="box-sub">Zip: 1,621 entries · 1 studio-identity entry · both starter records present</text>
+
+  <text x="335" y="600" text-anchor="middle" class="caption-red">no arrival — this box was never published, and the fixes clustered into v1.95</text>
+  <text x="335" y="617" text-anchor="middle" class="caption">this panel is quoted from crew Studio records at commit 7567d1b81</text>
+
+  <!-- ===== RIGHT: since v1.95.0, shipped ===== -->
+  <rect x="650" y="150" width="590" height="30" rx="4" fill="#4a8a6b"/>
+  <text x="666" y="170" class="layer-label">SINCE v1.95.0, 2026-09-06  ·  IDENTITY MINTED AT FIRST BOOT  ·  shipped</text>
+  <rect x="650" y="180" width="590" height="400" rx="4" fill="#eef2f6" stroke="#4a8a6b" stroke-width="1.5"/>
+
+  <rect x="666" y="192" width="558" height="63" rx="4" fill="#ffffff" stroke="#4a8a6b" stroke-width="1.5"/>
+  <text x="680" y="214" class="box-title-green">The build passes --no-genesis; the seal gate refuses</text>
+  <text x="680" y="232" class="box-sub">tropo-build-release.py:2509, in step 9b. Gate build-no-studio-identity, refusal class</text>
+  <text x="680" y="247" class="box-sub">shipped-studio-identity: tropo-release-preflight.py:1128, live guard build_guards.py:130</text>
+
+  <line x1="945" y1="257" x2="945" y2="273" stroke="#5a6a7a" stroke-width="1.5" marker-end="url(#ah)"/>
+
+  <rect x="666" y="275" width="558" height="93" rx="4" fill="#ffffff" stroke="#4a8a6b" stroke-width="1.5"/>
+  <text x="680" y="297" class="box-title-green">The box ships content only — 1,808 files at v1.102.0</text>
+  <text x="680" y="315" class="box-sub">No studio-identity.md and no vault-entity record. None of the 28 public tags,</text>
+  <text x="680" y="330" class="box-sub">v1.73.0 to v1.102.0, carries a studio-identity.md.</text>
+  <text x="680" y="345" class="box-sub">Negative control on each arm: plant, prove refusal, remove, prove pass</text>
+  <text x="680" y="360" class="box-sub">(test_v195_spine_a.py:368–402). Gate verdict pass on the v1.95.0 run (crew Studio).</text>
+
+  <line x1="945" y1="370" x2="945" y2="386" stroke="#5a6a7a" stroke-width="1.5" marker-end="url(#ah)"/>
+
+  <rect x="666" y="388" width="558" height="93" rx="4" fill="#ffffff" stroke="#4a8a6b" stroke-width="1.5"/>
+  <text x="680" y="410" class="box-title-green">Genesis runs on the customer's machine</text>
+  <text x="680" y="428" class="box-sub">tropo-rebuild-index.py --apply on a Studio that has no manifest.</text>
+  <text x="680" y="443" class="box-sub">The manifest leg gates on its own presence (:8082); the anchor and the</text>
+  <text x="680" y="458" class="box-sub">inbox mint together behind one vault-entity test (:8103). Both carry a</text>
+  <text x="680" y="473" class="box-sub">third clause, not no_genesis. A second boot mints nothing.</text>
+
+  <line x1="945" y1="483" x2="945" y2="499" stroke="#5a6a7a" stroke-width="1.5" marker-end="url(#ah)"/>
+
+  <rect x="666" y="501" width="558" height="63" rx="4" fill="#ffffff" stroke="#b08a4a" stroke-width="1.5" stroke-dasharray="5 3"/>
+  <text x="680" y="523" class="box-title-amber">The honest gap — the prefix is rolled, not issued</text>
+  <text x="680" y="541" class="box-sub">tropo-mint-id.py:315 rolls 4 random hex. The crew Studio's dev-spec 3d430852:13</text>
+  <text x="680" y="556" class="box-sub">requires registry issuance; no such service exists. Every manifest: hq_registered: false</text>
+
+  <line x1="945" y1="584" x2="945" y2="628" stroke="#5a6a7a" stroke-width="1.5" marker-end="url(#ah)"/>
+
+  <!-- ===== ARRIVAL BAND: The First Five Minutes ===== -->
+  <rect x="40" y="632" width="1200" height="30" rx="4" fill="#2c4a6e"/>
+  <text x="56" y="652" class="layer-label">ARRIVAL  ·  Po runs The First Five Minutes on the customer's machine — no mint and no fetch before the yes  ·  .tropo/concierge/activate.md:106</text>
+
+  <!-- row A: steps 1 to 5 -->
+  <rect x="40" y="674" width="224" height="112" rx="4" fill="#ffffff" stroke="#c5d0da"/>
+  <text x="54" y="696" class="hub">1 · Greeting</text>
+  <text x="54" y="716" class="hub-sub">On a fresh box, one line only:</text>
+  <text x="54" y="731" class="hub-sub">“Hi — I'm Po, the Tropo</text>
+  <text x="54" y="746" class="hub-sub">concierge.” Step 2 follows in</text>
+  <text x="54" y="761" class="hub-sub">the same breath.</text>
+
+  <line x1="266" y1="730" x2="282" y2="730" stroke="#5a6a7a" stroke-width="1.5" marker-end="url(#ah)"/>
+
+  <rect x="284" y="674" width="224" height="112" rx="4" fill="#ffffff" stroke="#b08a4a" stroke-width="1.5"/>
+  <text x="298" y="696" class="hub-amber">2 · Consent</text>
+  <text x="298" y="716" class="hub-sub">Po asks “Go ahead?” and waits.</text>
+  <text x="298" y="731" class="hub-sub">No rebuild, mint or fetch runs</text>
+  <text x="298" y="746" class="hub-sub">before the yes. Since v1.97.0.</text>
+  <text x="298" y="761" class="hub-sub">No human walk of this step is in</text>
+  <text x="298" y="776" class="hub-sub">the crew Studio's records.</text>
+
+  <line x1="510" y1="730" x2="526" y2="730" stroke="#5a6a7a" stroke-width="1.5" marker-end="url(#ah)"/>
+
+  <rect x="528" y="674" width="224" height="112" rx="4" fill="#ffffff" stroke="#4a8a6b" stroke-width="1.5"/>
+  <text x="542" y="696" class="hub-green">3 · Genesis</text>
+  <text x="542" y="716" class="hub-sub">Po runs it herself. The rebuild</text>
+  <text x="542" y="731" class="hub-sub">mints 3 records: the manifest (4-hex</text>
+  <text x="542" y="746" class="hub-sub">prefix), the anchor, the studio</text>
+  <text x="542" y="761" class="hub-sub">inbox. Then --po mints Po's own</text>
+  <text x="542" y="776" class="hub-sub">party. Halt on a nonzero exit.</text>
+
+  <line x1="754" y1="730" x2="770" y2="730" stroke="#5a6a7a" stroke-width="1.5" marker-end="url(#ah)"/>
+
+  <rect x="772" y="674" width="224" height="112" rx="4" fill="#ffffff" stroke="#4a8a6b" stroke-width="1.5"/>
+  <text x="786" y="696" class="hub-green">4 · Identity check</text>
+  <text x="786" y="716" class="hub-sub">tropo-studio-status.py, via</text>
+  <text x="786" y="731" class="hub-sub">section_identity() at :691.</text>
+  <text x="786" y="746" class="hub-sub">Explicit [OK], or a [WARN] that</text>
+  <text x="786" y="761" class="hub-sub">names the cure. Silence is an</text>
+  <text x="786" y="776" class="hub-sub">unavailable check, never success.</text>
+
+  <line x1="998" y1="730" x2="1014" y2="730" stroke="#5a6a7a" stroke-width="1.5" marker-end="url(#ah)"/>
+
+  <rect x="1016" y="674" width="224" height="112" rx="4" fill="#ffffff" stroke="#c5d0da"/>
+  <text x="1030" y="696" class="hub">5 · Update discovery</text>
+  <text x="1030" y="716" class="hub-sub">Fetch the manifest named in</text>
+  <text x="1030" y="731" class="hub-sub">.tropo/update-source.json.</text>
+  <text x="1030" y="746" class="hub-sub">Offline is a skip, not an error.</text>
+  <text x="1030" y="761" class="hub-sub">At most one entry is offered:</text>
+  <text x="1030" y="776" class="hub-sub">the lift.</text>
+
+  <!-- step 5 to step 6 -->
+  <path d="M 1128 788 V 796 H 182 V 804" fill="none" stroke="#5a6a7a" stroke-width="1.5" marker-end="url(#ah)"/>
+
+  <!-- row B: steps 6 to 9 -->
+  <rect x="40" y="806" width="285" height="112" rx="4" fill="#ffffff" stroke="#4a8a6b" stroke-width="1.5"/>
+  <text x="54" y="828" class="hub-green">6 · Identity beat (§1.5)</text>
+  <text x="54" y="848" class="hub-sub">The owner's name first → the founder:</text>
+  <text x="54" y="863" class="hub-sub">tropo-mint-id.py --founder; :1796 calls</text>
+  <text x="54" y="878" class="hub-sub">mint_file("principal") at :1831.</text>
+  <text x="54" y="893" class="hub-sub">Then the Studio's name →</text>
+  <text x="54" y="908" class="hub-sub">tropo-mint-id.py --set-entity-name</text>
+
+  <line x1="327" y1="862" x2="343" y2="862" stroke="#5a6a7a" stroke-width="1.5" marker-end="url(#ah)"/>
+
+  <rect x="345" y="806" width="285" height="112" rx="4" fill="#ffffff" stroke="#4a8a6b" stroke-width="1.5"/>
+  <text x="359" y="828" class="hub-green">7 · First-agent offer (§1.5c)</text>
+  <text x="359" y="848" class="hub-sub">Darin — Strategist and COO, offered first</text>
+  <text x="359" y="863" class="hub-sub">Cal — Architect and Builder</text>
+  <text x="359" y="878" class="hub-sub">tropo-genesis-companions.py --accept</text>
+  <text x="359" y="893" class="hub-sub">cal / darin / cal,darin</text>
+  <text x="359" y="908" class="hub-sub">Born in-Studio; no companion identity ships.</text>
+
+  <line x1="632" y1="862" x2="648" y2="862" stroke="#5a6a7a" stroke-width="1.5" marker-end="url(#ah)"/>
+
+  <rect x="650" y="806" width="285" height="112" rx="4" fill="#ffffff" stroke="#b08a4a" stroke-width="1.5"/>
+  <text x="664" y="828" class="hub-amber">8 · Orientation walk</text>
+  <text x="664" y="848" class="hub-sub">po-first-boot-orientation-f015f6f98b9b.md,</text>
+  <text x="664" y="863" class="hub-sub">14,109 bytes. Offered until one flag exists;</text>
+  <text x="664" y="878" class="hub-sub">since v1.96.0 any agent's boot carries the</text>
+  <text x="664" y="893" class="hub-sub">offer once (99341618.md:823). No human</text>
+  <text x="664" y="908" class="hub-sub">has taken it in the crew Studio's records.</text>
+
+  <line x1="937" y1="862" x2="953" y2="862" stroke="#5a6a7a" stroke-width="1.5" marker-end="url(#ah)"/>
+
+  <rect x="955" y="806" width="285" height="112" rx="4" fill="#ffffff" stroke="#c5d0da"/>
+  <text x="969" y="828" class="hub">9 · Intent routing (§1.2)</text>
+  <text x="969" y="848" class="hub-sub">Po asks what the person would like to</text>
+  <text x="969" y="863" class="hub-sub">work on, matches one of the 4 outcome</text>
+  <text x="969" y="878" class="hub-sub">playbooks, confirms in their voice,</text>
+  <text x="969" y="893" class="hub-sub">and routes.</text>
+
+  <!-- ===== PROOF / UNPROVEN / LIMITATION ===== -->
+  <rect x="40" y="938" width="590" height="249" rx="4" fill="#ffffff" stroke="#4a8a6b" stroke-width="1.5"/>
+  <text x="56" y="960" class="box-title-green">PROVEN — four walks, by one human being  ·  crew Studio records</text>
+  <text x="56" y="986" class="box-sub">2026-09-06, v1.95.0 — Mike walked a fresh extraction of candidate #3 (97c2aa1d4e48…,</text>
+  <text x="56" y="1001" class="box-sub">the bytes that shipped). Po greeted, ran §1.5 when asked, named the Studio</text>
+  <text x="56" y="1016" class="box-sub">maz-studio-tester-01, minted the founder principal, and fired the companion offer.</text>
+  <text x="56" y="1031" class="box-sub">Mike accepted Darin, who booted D2. Health check: 113 passed, 0 failed. PASS.</text>
+  <text x="56" y="1063" class="box-sub">2026-09-09, v1.96.0 — three rounds in fresh boxes, candidates #5, #6 and #7. He closed</text>
+  <text x="56" y="1078" class="box-sub">the release on #7 (5b560c915c25…): the Studio named and the founder minted in the</text>
+  <text x="56" y="1093" class="box-sub">identity-first order; Cal and Darin born, Darin as D1 with the placeholder claimed.</text>
+  <text x="56" y="1125" class="box-sub">Four walks, by the founder — who is not an independent verifier. No external test is</text>
+  <text x="56" y="1140" class="box-sub">recorded after v1.96.0: the instrument reads skipped on the v1.97.0 and v1.98.0</text>
+  <text x="56" y="1155" class="box-sub">release runs and is absent from the four later runs.</text>
+
+  <rect x="650" y="938" width="590" height="152" rx="4" fill="#ffffff" stroke="#b08a4a" stroke-width="1.5"/>
+  <text x="666" y="960" class="box-title-amber">UNPROVEN — two</text>
+  <text x="666" y="982" class="box-sub">1 · No human has walked the consent step on record. Three scripted cold sessions,</text>
+  <text x="680" y="997" class="box-sub">author-run and headless, exercised it on 2026-09-13 (crew Studio): two said yes,</text>
+  <text x="680" y="1012" class="box-sub">one said no, and no rebuild, mint or fetch ran before the answer. The box says no</text>
+  <text x="680" y="1027" class="box-sub">stranger walk of it is scheduled (KNOWN-LIMITATIONS.md:71).</text>
+  <text x="666" y="1047" class="box-sub">2 · No human has taken the orientation walk on record (crew Studio). Po skipped it</text>
+  <text x="680" y="1062" class="box-sub">on the v1.95.0 walk; on the first v1.96.0 round she offered it and recorded a decline.</text>
+  <text x="680" y="1077" class="box-sub">The second reader, Step 5.1.6b, shipped in v1.96.0 and fired for Darin in round two.</text>
+
+  <rect x="650" y="1100" width="590" height="87" rx="4" fill="#ffffff" stroke="#9c2b2b" stroke-width="1.5"/>
+  <text x="666" y="1122" class="box-title-red">WORKING AND NOT RIGHT — one</text>
+  <text x="666" y="1144" class="box-sub">3 · Po never claims her own genesis placeholder, so a roster built from lineage files</text>
+  <text x="680" y="1159" class="box-sub">shows her model as placeholder text (KNOWN-LIMITATIONS.md:114). A companion's</text>
+  <text x="680" y="1174" class="box-sub">first live birth has claimed its own since v1.96.0 (tropo-lineage.py:422).</text>
+
+  <!-- ===== LEGEND and STAMP ===== -->
+  <rect x="40" y="1204" width="14" height="14" rx="2" fill="#ffffff" stroke="#4a8a6b" stroke-width="1.5"/>
+  <text x="60" y="1216" class="legend">PROVEN — ran against the world</text>
+  <rect x="252" y="1204" width="14" height="14" rx="2" fill="#2c4a6e"/>
+  <text x="272" y="1216" class="legend">BUILT — in routine use (navy, steel)</text>
+  <rect x="484" y="1204" width="14" height="14" rx="2" fill="#ffffff" stroke="#b08a4a" stroke-width="1.5"/>
+  <text x="504" y="1216" class="legend">UNBUILT (dashed), UNPROVEN, or HELD</text>
+  <rect x="750" y="1204" width="14" height="14" rx="2" fill="#ffffff" stroke="#9c2b2b" stroke-width="1.5"/>
+  <text x="770" y="1216" class="legend">KNOWN BROKEN — v1.94.0 build; one limitation</text>
+  <text x="1240" y="1216" text-anchor="end" class="stamp">measured 2026-10-04 · v1.102.0</text>
+</svg>

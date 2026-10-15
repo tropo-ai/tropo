@@ -26,6 +26,35 @@ MARKER = re.compile(r'<!--\s*tropo-boot-read\s+(\{.*?\})\s*-->')
 # grammar as a §Boot-Extension; `{slug}` / `{agent_uid}` fill per agent.
 DEFAULT_DECLARATIONS = '.tropo/boot-fast-path.md'
 
+# The harness names `--harness` takes (f015ab311beb). Only `claude` is observable; codex, gemini and
+# unknown are real answers that report "not observable in this harness". A value outside this list is
+# a typo, not a harness, and says so instead of borrowing the unobservable words: an agent that
+# follows "relay the diagnostic" exactly used to lose its read report to a spelling. `claude-code`,
+# the product's own name, is an alias of `claude`.
+HARNESS_UNOBSERVABLE = ('codex', 'gemini', 'unknown')
+HARNESS_ACCEPTED = ('claude',) + HARNESS_UNOBSERVABLE
+HARNESS_ALIASES = {'claude-code': 'claude'}
+
+
+class UnknownHarness(ValueError):
+    """--harness named something that is not a harness: a misuse (exit 2), not an unobservable harness."""
+
+
+def resolve_harness(value):
+    """The canonical harness name for a --harness value.
+
+    Absent is an ordinary unobservable diagnostic (ValueError, exit 0) that says what to pass; a value
+    that is not a harness raises UnknownHarness naming it and the accepted values."""
+    name = (value or '').strip().lower()
+    if not name:
+        raise ValueError('no harness named: pass --harness ' + '|'.join(HARNESS_ACCEPTED) +
+                         ' (or set TROPO_BOOT_READ_HARNESS)')
+    name = HARNESS_ALIASES.get(name, name)
+    if name not in HARNESS_ACCEPTED:
+        raise UnknownHarness('unknown harness %r: accepted values are %s (claude-code is an alias of claude)'
+                             % (value, ', '.join(HARNESS_ACCEPTED)))
+    return name
+
 # Two independent claims, deliberately not collapsed. A read is OBSERVED when a
 # successful in-window Read row carries the file's current content version; line
 # COVERAGE is the weaker, separate claim about which lines that row proved. Native
@@ -348,7 +377,7 @@ def observe(verb, payload, root):
 
 def report(args):
     root = Path(args.vault_root).resolve()
-    harness = args.harness or os.environ.get('TROPO_BOOT_READ_HARNESS')
+    harness = resolve_harness(args.harness or os.environ.get('TROPO_BOOT_READ_HARNESS'))
     if harness != 'claude':
         raise ValueError('not observable in this harness')
     session = args.session_id or os.environ.get('TROPO_BOOT_READ_SESSION_ID')
@@ -453,6 +482,11 @@ def report_main(default_root):
         if args.begin and (args.audit or args.window_id):
             raise ValueError('begin cannot consume an existing window')
         result = report(args)
+    except UnknownHarness as exc:
+        # A misuse, like an argparse usage error: name it on stderr and exit 2. It is never the
+        # unobservable diagnostic, which is what a real harness that cannot be observed gets.
+        print(str(exc), file=sys.stderr)
+        return 2
     except Exception as exc:
         result = dict(status='unobservable', summary=str(exc))
     if args.agent and not args.begin and not args.audit:
@@ -470,7 +504,7 @@ def report_main(default_root):
             result['orient_delivery'] = dict(
                 status='unavailable', reason=str(error),
                 rerun=(f'python3 vault/tools/tropo-orient.py --boot --as {args.agent} '
-                       f'--generation {args.generation or "<generation>"} --packet --bounded'),
+                       f'--generation {args.generation or "<generation>"} --view'),
                 recovery_attempted=False, observed_reads=False, use=None)
         result['boot_run'] = boot_run_state(Path(args.vault_root), args.agent, args.generation)
     if args.json:

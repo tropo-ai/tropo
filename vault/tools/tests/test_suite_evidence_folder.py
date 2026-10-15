@@ -30,6 +30,7 @@ for _p in (str(TOOLS), str(TESTS)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+from lib import accepted_failures as af  # noqa: E402
 from lib import suite_capture as sc  # noqa: E402
 
 RUNNER = TOOLS / "tropo-run-suites.py"
@@ -116,6 +117,15 @@ class ObserverControls(_Tmp):
 
     OPTIONS = ["--timeout", "2", "--json"]
 
+    #: The runner's own ENVIRONMENTAL_SKIPS has been empty since dev-spec f0153453e447 (its one entry ran
+    #: green), so the fixture set plants the entry its skip accounting needs on the runner instance each
+    #: of its two runs loads. The mechanism under test is the runner's, not any real entry.
+    ENV_SKIP = {"test_authority_chain.py": "fixture: a suite that cannot pass on an ordinary machine"}
+
+    @classmethod
+    def plant_skip(cls, runner, observer=None):
+        runner.ENVIRONMENTAL_SKIPS = dict(cls.ENV_SKIP)
+
     @classmethod
     def setUpClass(cls):
         cls._shared = tempfile.TemporaryDirectory(prefix="t-observer-")
@@ -125,6 +135,7 @@ class ObserverControls(_Tmp):
         cls.fixtures = write_fixtures(base / "fixtures", OBSERVER_FIXTURES)
         runner = sc.load_runner(RUNNER)
         runner.TESTS_DIR = cls.fixtures
+        cls.plant_skip(runner)
         stdout, stderr = io.StringIO(), io.StringIO()
         saved = sys.argv
         try:
@@ -135,7 +146,7 @@ class ObserverControls(_Tmp):
             sys.argv = saved
         cls.baseline = json.loads(stdout.getvalue())
         cls.observed_dir = base / "observed"
-        cls.observed = sc.observe_runner(RUNNER, cls.observed_dir, cls.OPTIONS, cls.fixtures)
+        cls.observed = sc.observe_runner(RUNNER, cls.observed_dir, cls.OPTIONS, cls.fixtures, cls.plant_skip)
 
     @classmethod
     def tearDownClass(cls):
@@ -291,11 +302,26 @@ def unittest_fail(*labels, footer="FAILED (failures={n})") -> str:
 
 
 class _Evidence(_Tmp):
-    def folder(self, suites, *, baseline=None, run=None, runner_extra=None, name="folder"):
+    def folder(self, suites, *, baseline=None, listed=None, run=None, runner_extra=None, name="folder"):
+        """`listed`: an accepted-failures list, archived with the evidence as the capture archives it
+        (a document, or raw bytes for one that is not readable). `baseline`: a raw record passed
+        through untouched, which is how a fixture plants a LEGACY release baseline record."""
         observed = make_observed(self.tmp / f"{name}-observed", suites, runner_extra=runner_extra)
         folder = self.tmp / name
-        sc.write_evidence(folder, PROOF, observed, run or good_run(suites), baseline)
+        data = af.dumps(listed) if isinstance(listed, dict) else listed
+        sc.write_evidence(folder, PROOF, observed, run or good_run(suites), baseline, accepted_list=data)
         return folder
+
+    @staticmethod
+    def listing(*keys, kind="stale-test", subcase=None) -> dict:
+        """A valid accepted-failures list naming `keys` (method-level unless `subcase`)."""
+        entries = [{"suite": k.split("::", 1)[0], "key": k, "subcase": subcase, "kind": kind,
+                    "reason": f"why {k} is red", "owner": "talos", "task": "f015aaaaaaaa",
+                    "since": "2026-10-01", "by": "talos-t102"} for k in keys]
+        doc = af.empty_list()
+        doc["entries"] = entries
+        doc["ceiling"] = {"total": len(entries), "undispositioned": 0}
+        return doc
 
     def baseline(self, suites, name="baseline.json", **info) -> dict:
         path = self.tmp / name
@@ -465,12 +491,16 @@ class S1OneClassifier(_Evidence):
         self.assertEqual(result.state, sc.TAMPERED, sc.render_line(result))
         self.assertIn("disagrees with the archive", result.detail)
 
-    def test_the_clean_line_names_its_baseline_and_counts(self):
-        folder = self.folder({"test_a.py": GREEN, "test_b.py": {"status": "EMPTY", "tests": 0}},
-                             baseline=self.baseline({"test_a.py": {"status": "green", "tests": 3}}))
+    def test_the_clean_line_names_its_list_and_counts(self):
+        listing = self.listing()
+        folder = self.folder({"test_a.py": GREEN, "test_b.py": {"status": "EMPTY", "tests": 0}}, listed=listing)
         line = sc.render_line(self.classify(folder))
-        self.assertTrue(line.startswith("suites: COMPLETE vs v1.100.1 — 2 files, 1 green, 0 red "), line)
-        self.assertIn("1 empty, 0 timeout, 0 skipped; probes ok; writes: 0 generated", line)
+        sha12 = af.sha12(af.dumps(listing))
+        self.assertTrue(line.startswith(
+            f"suites: COMPLETE vs accepted-failures {sha12} (0 entries, 0 undispositioned) — "
+            "2 files, 1 green, 0 red "), line)
+        self.assertIn("(0 accepted, 0 new, 1 unknown), 0 cleared, 1 empty, 0 timeout, 0 skipped; "
+                      "probes ok; writes: 0 generated", line)
 
     def test_a_suite_that_skips_two_tests_prints_the_skip_clause_identically_on_both_readers(self):
         """Argus A195 evt 1437: a skip must not read as clean. Both real readers print
@@ -511,59 +541,32 @@ class S1OneClassifier(_Evidence):
         self.assertEqual(result.classes["unknown"], ["test_a.py::K.test_x"])
         self.assertTrue(result.needs_reason)
 
-    def test_the_tracked_bootstrap_reproduces_and_matches_the_recorded_v1_100_1_capture(self):
-        """Converted once by the promoted extractor from Metis G146's retained capture:
-        regenerating it must reproduce the tracked file byte for byte, and it must carry
-        the numbers the spec recorded from her run, and her integrity verdict."""
-        tracked = STUDIO / sc.BOOTSTRAP_REL
-        doc = sc.bootstrap_from_capture(STUDIO)
-        self.assertEqual(sc.bootstrap_bytes(doc), tracked.read_bytes(),
-                         "the tracked bootstrap is not what the converter produces")
-        self.assertEqual(doc["release_commit"], sc.BOOTSTRAP_COMMIT)
-        # 381 green / 9 empty as first converted; the anchored counts (Argus A195 evt
-        # 1440) read test_d5_server_side_proof.py (Ran 6, OK skipped=6) as EMPTY, all
-        # skipped, and drop the librarian suite's 48 skips an embedded title supplied.
-        self.assertEqual({k: doc["counts"][k] for k in ("files", "green", "red", "empty", "tests")},
-                         {"files": 432, "green": 380, "red": 42, "empty": 10, "tests": 7695})
-        d5 = doc["suites"]["test_d5_server_side_proof.py"]
-        self.assertEqual((d5["status"], d5["reported"], d5["executed"]), ("EMPTY", 6, 0))
-        self.assertEqual(sum(s["skipped"] or 0 for s in doc["suites"].values()), 39)
-        unnamed = [n for n, s in doc["suites"].items() if s["status"] in ("RED", "ERROR")
-                   and all(sc._is_synthetic(i["key"]) for i in s["identities"])]
-        self.assertEqual(len(unnamed), 2, "v1.100.1 had exactly two reds with no parsed identity")
-        self.assertIs(doc["integrity_valid"], False)
-        self.assertEqual(doc["source_archive_errors"], [])
-        self.assertEqual(sc.timeout_for(doc), 1980)
-        releases = self.tmp / "releases"
-        record = sc.resolve_baseline("1.100.1", candidate_version="1.101.0",
-                                     candidate_folder=releases / "v1.101.0", releases_dir=releases,
-                                     bootstrap_path=tracked)
-        self.assertTrue(record["bootstrap"])
-        self.assertEqual(record["sha256"], sc.digest(tracked.read_bytes()))
-
-    def test_baseline_pin_rules(self):
-        releases = self.tmp / "releases"
-        (releases / "v1.101.0").mkdir(parents=True)
-        bootstrap = self.tmp / "bootstrap.json"
-        bootstrap.write_text(json.dumps({"release_commit": sc.BOOTSTRAP_COMMIT, "integrity_valid": False,
-                                         "suites": {}}))
-        kw = dict(candidate_version="1.101.0", candidate_folder=releases / "v1.101.0",
-                  releases_dir=releases, bootstrap_path=bootstrap)
-        self.assertIsNone(sc.resolve_baseline(None, **kw))
-        with self.assertRaises(sc.UsageError):
-            sc.resolve_baseline("1.101.0", **kw)
-        with self.assertRaises(sc.UsageError):
-            sc.resolve_baseline("1.100.1", **{**kw, "candidate_folder": releases / "v1.100.1"})
-        boot = sc.resolve_baseline("1.100.1", **kw)
-        self.assertTrue(boot["bootstrap"])
-        self.assertIs(boot["integrity_valid"], False)
-        other = sc.resolve_baseline("1.99.0", **kw)
-        self.assertFalse(other["bootstrap"], "a release other than 1.100.1 never uses the bootstrap")
-        self.assertIn("no retained evidence", other["problem"])
+    def test_a_legacy_release_baseline_record_reads_every_red_unknown_and_says_so(self):
+        """A folder captured before f0153453e447 holds a prior-release baseline record with no `kind`.
+        It keeps verifying, but it is described and never used: every red reads unknown."""
         red = {"status": "RED", "tests": 1, "attempts": [("script", 1, "", unittest_fail("test_x (__main__.K)"))]}
-        result = self.classify(self.folder({"test_a.py": red}, baseline=other))
+        legacy = self.baseline({"test_a.py": {"status": "RED", "tests": 1, "identities": [
+            {"key": "test_a.py::K.test_x", "subcase": None}]}})
+        result = self.classify(self.folder({"test_a.py": red}, baseline=legacy))
+        self.assertEqual(result.state, sc.COMPLETE, sc.render_line(result))
         self.assertEqual(result.classes["unknown"], ["test_a.py::K.test_x"])
-        self.assertIn("vs v1.99.0 (baseline no retained evidence for this release)", sc.render_line(result))
+        self.assertEqual(result.classes["accepted"] + result.classes["new"], [])
+        self.assertIn("vs legacy release baseline v1.100.1", sc.render_line(result))
+        self.assertTrue(result.needs_reason)
+
+    def test_an_unreadable_or_invalid_archived_list_reads_every_red_unknown_with_the_problem(self):
+        red = {"status": "RED", "tests": 1, "attempts": [("script", 1, "", unittest_fail("test_x (__main__.K)"))]}
+        broken = self.listing("test_a.py::K.test_x")
+        broken["ceiling"]["total"] = 7        # a hand-raised ceiling
+        for label, listed, needle in (("hand-edited", broken, "ceiling.total is 7 but the list has 1 entries"),
+                                      ("unreadable", b"{not json", "not readable JSON")):
+            with self.subTest(list=label):
+                result = self.classify(self.folder({"test_a.py": red}, listed=listed, name=f"list-{label}"))
+                self.assertEqual(result.state, sc.COMPLETE, sc.render_line(result))
+                self.assertEqual(result.classes["unknown"], ["test_a.py::K.test_x"])
+                self.assertEqual(result.classes["accepted"] + result.classes["new"], [])
+                self.assertIn(needle, result.baseline["problem"])
+                self.assertIn("list problem: ", sc.render_line(result))
 
 
 class S2FailureIdentity(_Evidence):
@@ -603,27 +606,24 @@ if __name__ == "__main__": unittest.main(verbosity=1)
     def _red(self, *labels):
         return {"status": "RED", "tests": 4, "attempts": [("script", 1, "", unittest_fail(*labels))]}
 
-    def test_a_baseline_naming_one_makes_it_pre_existing_and_the_others_new(self):
-        base = self.baseline({"test_a.py": {"status": "RED", "tests": 4,
-                                            "identities": [{"key": "test_a.py::K.test_a", "subcase": None}]}})
+    def test_a_list_naming_one_makes_it_accepted_and_the_others_new(self):
         result = self.classify(self.folder(
             {"test_a.py": self._red("test_a (__main__.K)", "test_b (__main__.K)", "test_c (__main__.K)")},
-            baseline=base))
-        self.assertEqual(result.classes["pre_existing"], ["test_a.py::K.test_a"])
+            listed=self.listing("test_a.py::K.test_a")))
+        self.assertEqual(result.classes["accepted"], ["test_a.py::K.test_a"])
         self.assertEqual(result.classes["new"], ["test_a.py::K.test_b", "test_a.py::K.test_c"])
         self.assertEqual(result.classes["unknown"], [])
 
-    def test_subcases_a_pre_existing_b_new_and_unretained_subcase_unknown(self):
-        base = self.baseline({
-            "test_a.py": {"status": "RED", "tests": 4, "identities": [
-                {"key": "test_a.py::K.test_p", "subcase": "(n=1)"},
-                {"key": "test_a.py::K.test_q", "subcase": None}]}})
+    def test_subcases_a_null_entry_accepts_them_all_and_a_subcase_entry_only_its_own(self):
+        listing = self.listing("test_a.py::K.test_q")                      # method-level: every subcase
+        listing["entries"] += self.listing("test_a.py::K.test_p", subcase="(n=1)")["entries"]   # one subcase only
+        listing["ceiling"]["total"] = 2
         result = self.classify(self.folder({"test_a.py": self._red(
             "test_p (__main__.K) (n=1)", "test_p (__main__.K) (n=2)", "test_q (__main__.K) (n=9)")},
-            baseline=base))
-        self.assertEqual(result.classes["pre_existing"], ["test_a.py::K.test_p (n=1)"])
+            listed=listing))
+        self.assertEqual(result.classes["accepted"], ["test_a.py::K.test_p (n=1)", "test_a.py::K.test_q (n=9)"])
         self.assertEqual(result.classes["new"], ["test_a.py::K.test_p (n=2)"])
-        self.assertEqual(result.classes["unknown"], ["test_a.py::K.test_q (n=9)"])
+        self.assertEqual(result.classes["unknown"], [])
 
 
 #: Metis G146's preserved AC10 rehearsal archive (b13a46a82). The real outputs Argus
@@ -753,40 +753,40 @@ class S3NothingFallsThrough(_Evidence):
                                  [f"{suite}::{status}"])
 
     def test_green_to_import_error_is_new_and_asks(self):
-        base = self.baseline({"test_imp.py": {"status": "green", "tests": 5}})
         result = self.classify(self.folder(
             {"test_imp.py": {"status": "RED", "tests": 0,
                              "attempts": [("script", 1, "", "ImportError: gone\n")]},
-             "test_ok.py": GREEN}, baseline=base))
+             "test_ok.py": GREEN}, listed=self.listing()))
         self.assertEqual(result.state, sc.COMPLETE)
         self.assertEqual(result.classes["new"], ["test_imp.py::RED"])
         self.assertTrue(result.needs_reason)
 
-    def test_green_with_tests_now_empty_or_unmeasured_is_new(self):
-        base = self.baseline({"test_e.py": {"status": "green", "tests": 5},
-                              "test_u.py": {"status": "green", "tests": 5}})
+    def test_a_suite_now_empty_or_unmeasured_is_never_accepted_reads_unknown_and_asks(self):
+        """An EMPTY or UNMEASURED suite's synthetic identity is never an entry, so no list can accept
+        it: it reads unknown (the list cannot judge it), the state is INCOMPLETE, and a reason is asked."""
+        listing = self.listing()
         result = self.classify(self.folder(
             {"test_e.py": {"status": "EMPTY", "tests": 0}, "test_u.py": {"status": "UNMEASURED", "tests": 0},
-             "test_ok.py": GREEN}, baseline=base))
-        self.assertEqual(result.classes["new"], ["test_e.py::EMPTY", "test_u.py::UNMEASURED"])
+             "test_ok.py": GREEN}, listed=listing))
+        self.assertEqual(result.classes["unknown"], ["test_e.py::EMPTY", "test_u.py::UNMEASURED"])
+        self.assertEqual(result.classes["accepted"] + result.classes["new"], [])
+        self.assertTrue(result.needs_reason)
 
-    def test_a_red_where_the_baseline_cannot_answer_is_unknown(self):
-        cannot = {"test_absent.py": None,
-                  "test_zero.py": {"status": "green", "tests": 0},
-                  "test_empty.py": {"status": "EMPTY", "tests": 0},
-                  "test_unm.py": {"status": "UNMEASURED", "tests": 0},
-                  "test_to.py": {"status": "TIMEOUT", "tests": 0},
-                  "test_anon.py": {"status": "RED", "tests": 0,
-                                   "identities": [{"key": "test_anon.py::RED", "subcase": None}]}}
-        base = self.baseline({k: v for k, v in cannot.items() if v})
+    def test_a_red_under_no_usable_list_is_unknown_and_asks(self):
+        """No record at all, a legacy release record, an invalid list, an unreadable one: the list
+        cannot judge, so nothing reads accepted or new, and the publisher asks."""
         suites = {name: {"status": "RED", "tests": 1,
                          "attempts": [("script", 1, "", unittest_fail("test_x (__main__.K)"))]}
-                  for name in cannot}
-        result = self.classify(self.folder(suites, baseline=base))
-        self.assertEqual(sorted(result.classes["unknown"]),
-                         sorted(f"{name}::K.test_x" for name in cannot))
-        self.assertEqual(result.classes["new"] + result.classes["pre_existing"], [])
-        self.assertTrue(result.needs_reason)
+                  for name in ("test_a.py", "test_b.py")}
+        invalid = self.listing("test_a.py::K.test_x")
+        invalid["ceiling"]["undispositioned"] = 4
+        for label, kw in (("no record", {}), ("legacy record", {"baseline": self.baseline({})}),
+                          ("invalid list", {"listed": invalid}), ("unreadable list", {"listed": b"[["})):
+            with self.subTest(baseline=label):
+                result = self.classify(self.folder(suites, name=f"unusable-{label.replace(' ', '-')}", **kw))
+                self.assertEqual(sorted(result.classes["unknown"]), ["test_a.py::K.test_x", "test_b.py::K.test_x"])
+                self.assertEqual(result.classes["new"] + result.classes["accepted"], [])
+                self.assertTrue(result.needs_reason)
 
 
 # ---------------------------------------------------------------------------
@@ -1085,14 +1085,14 @@ class S5PreparedRoot(_S5PreparedRootCases, _Capture):
         upstream, repo, main, side = self._upstream_and_repo()
         with mock.patch.object(sc, "_fetch_history", return_value={"source": "fetch removed"}):
             summary, result = self._capture_repo(repo, main, side)
-        self.assertEqual(result.classes["unknown"], ["test_nested.py::N.test_side_commit_reaches_a_nested_bare_clone"])
+        self.assertEqual(result.classes["new"], ["test_nested.py::N.test_side_commit_reaches_a_nested_bare_clone"])
 
     def test_no_origin_records_local_only_and_proceeds(self):
         upstream, repo, main, side = self._upstream_and_repo(with_origin=False)
         summary, result = self._capture_repo(repo, main, side)
         self.assertEqual(summary["run"]["history_source"], "local-only")
         self.assertEqual(result.state, sc.COMPLETE, sc.render_line(result))
-        self.assertEqual(result.classes["unknown"], ["test_nested.py::N.test_side_commit_reaches_a_nested_bare_clone"])
+        self.assertEqual(result.classes["new"], ["test_nested.py::N.test_side_commit_reaches_a_nested_bare_clone"])
 
     def test_a_linked_worktrees_gitfile_captures_as_its_clone_does(self):
         """AC10's first real run (talos-t92, 2026-09-26): the build passes --repo as
@@ -1140,13 +1140,108 @@ if __name__ == "__main__": unittest.main()
         self.assertEqual(result.state, sc.INCOMPLETE, sc.render_line(result))
         self.assertEqual(result.failed_probes, ["pid1"])
         self.assertIn("probes failed: pid1", sc.render_line(result))
-        self.assertEqual(result.classes["unknown"], ["test_red.py::R.test_bad"])
+        self.assertEqual(result.classes["new"], ["test_red.py::R.test_bad"])   # the fixture root carries no list
 
     def test_passing_probes_leave_the_same_run_complete(self):
         root = make_root(self.tmp, {"test_ok.py": PASSING})
         summary, result = self.capture(root)
         self.assertEqual(result.state, sc.COMPLETE, sc.render_line(result))
         self.assertIn("probes ok", sc.render_line(result))
+
+
+class S12TheListIsArchived(_Capture):
+    """AC7 (dev-spec f0153453e447) — the capture copies the accepted-failures list from the release
+    commit's tree into its archive, records where it came from, and classifies against that copy
+    and nothing else."""
+
+    RED_SUITE = S6ProbesRecorded.RED_SUITE
+    KEY = "test_red.py::R.test_bad"
+
+    def _root(self, *keys):
+        extra = {af.LIST_REL: af.dumps(_Evidence.listing(*keys)).decode()} if keys else None
+        return make_root(self.tmp, {"test_red.py": self.RED_SUITE, "test_ok.py": PASSING}, extra=extra)
+
+    def _archived(self, folder):
+        import tarfile
+        with tarfile.open(folder / sc.ARCHIVE_NAME) as tar:
+            return tar.extractfile(sc.ARCHIVED_LIST).read()
+
+    def _edit_member(self, folder, name, data):
+        """Replace one archive member and bring the summary's archive hash along, so the edit is caught
+        by the per-member hashes and not by the whole-archive byte check that comes first."""
+        import tarfile
+        tar_path, out = folder / sc.ARCHIVE_NAME, folder / "edited.tar"
+        with tarfile.open(tar_path) as src, tarfile.open(out, "w") as dst:
+            for member in src.getmembers():
+                content = src.extractfile(member).read() if member.isfile() else None
+                if member.name == name:
+                    member.size, content = len(data), data
+                dst.addfile(member, io.BytesIO(content) if content is not None else None)
+        out.replace(tar_path)
+        summary = json.loads((folder / sc.SUMMARY_NAME).read_text())
+        summary["archive_sha256"] = sc.digest(tar_path.read_bytes())
+        (folder / sc.SUMMARY_NAME).write_text(json.dumps(summary, indent=1, sort_keys=True) + "\n")
+
+    def test_the_release_commits_list_is_archived_and_its_record_names_where_it_came_from(self):
+        root = self._root(self.KEY)
+        listed = (root / af.LIST_REL).read_bytes()
+        summary, result = self.capture(root)
+        self.assertEqual(summary["baseline"], {"kind": af.RECORD_KIND, "path": af.LIST_REL,
+                                               "sha256": sc.digest(listed), "commit": head_of(root)})
+        self.assertEqual(self._archived(self.tmp / "folder"), listed)
+        self.assertEqual(result.state, sc.COMPLETE, sc.render_line(result))
+        self.assertEqual((result.classes["accepted"], result.classes["new"]), ([self.KEY], []))
+        line = sc.render_line(result)
+        self.assertIn(f"vs accepted-failures {sc.digest(listed)[:12]} (1 entries, 0 undispositioned)", line)
+        self.assertIn("(1 accepted, 0 new, 0 unknown), 0 cleared", line)
+
+    def test_a_list_changed_after_the_capture_leaves_the_folders_verdict_unchanged(self):
+        root = self._root(self.KEY)
+        summary, first = self.capture(root)
+        # Pin the first answer as the RIGHT one before comparing anything with it: two identically wrong
+        # answers (both TAMPERED, say) would compare equal and pass. The control af-read-working-tree
+        # found exactly that hole in the first version of this test.
+        self.assertEqual((first.state, first.classes["accepted"], first.classes["new"]), (sc.COMPLETE, [self.KEY], []))
+        (root / af.LIST_REL).write_text(af.dumps(_Evidence.listing()).decode())   # main moves on: no entries
+        again = sc.classify(self.tmp / "folder", {"release_commit": head_of(root), "content_sha256": "d" * 64})
+        self.assertEqual((again.classes, sc.render_line(again)), (first.classes, sc.render_line(first)))
+        (root / af.LIST_REL).unlink()                                               # and then the file is gone
+        gone = sc.classify(self.tmp / "folder", {"release_commit": head_of(root), "content_sha256": "d" * 64})
+        self.assertEqual(gone.classes, first.classes)
+
+    def test_an_edit_to_the_archived_copy_reads_tampered_through_the_member_hashes(self):
+        root = self._root(self.KEY)
+        summary, result = self.capture(root)
+        folder = self.tmp / "folder"
+        proof = {"release_commit": head_of(root), "content_sha256": "d" * 64}
+        self.assertEqual(sc.classify(folder, proof).state, sc.COMPLETE)
+        self._edit_member(folder, sc.ARCHIVED_LIST, af.dumps(_Evidence.listing()))   # the red is no longer listed
+        edited = sc.classify(folder, proof)
+        self.assertEqual(edited.state, sc.TAMPERED, sc.render_line(edited))
+        self.assertIn(f"archive member edited: {sc.ARCHIVED_LIST}", edited.detail)
+
+    def test_an_absent_list_is_archived_as_the_empty_form_and_every_red_is_new(self):
+        root = self._root()                       # no list in the release commit's tree
+        summary, result = self.capture(root)
+        empty = af.dumps(af.empty_list())
+        self.assertEqual(self._archived(self.tmp / "folder"), empty)
+        self.assertEqual(summary["baseline"]["sha256"], sc.digest(empty))
+        self.assertEqual((result.classes["accepted"], result.classes["new"]), ([], [self.KEY]))
+        self.assertIn("(0 entries, 0 undispositioned)", sc.render_line(result))
+
+    def test_a_list_read_before_the_run_cannot_be_rewritten_by_a_suite(self):
+        """The list is read from the clone BEFORE the observed run: a suite that rewrites it changes
+        nothing the capture judges against."""
+        rewriter = ('import unittest\nfrom pathlib import Path\n'
+                    'class W(unittest.TestCase):\n'
+                    f'    def test_w(self): Path({af.LIST_REL!r}).write_text("{{}}")\n'
+                    'if __name__ == "__main__": unittest.main()\n')
+        root = make_root(self.tmp, {"test_red.py": self.RED_SUITE, "test_w.py": rewriter},
+                         extra={af.LIST_REL: af.dumps(_Evidence.listing(self.KEY)).decode()})
+        listed = (root / af.LIST_REL).read_bytes()
+        summary, result = self.capture(root)
+        self.assertEqual(summary["baseline"]["sha256"], sc.digest(listed))
+        self.assertEqual(result.classes["accepted"], [self.KEY])
 
 
 # ---------------------------------------------------------------------------
@@ -1235,7 +1330,7 @@ class S7FolderAndCaller(_Folder):
         self.assertTrue(call["proof_on_disk"], "the capture ran before the proof was written")
         self.assertEqual(call["folder"].resolve(), self.folder.resolve())
         self.assertEqual(call["proof"]["release_commit"], "c" * 40)
-        self.assertIsNone(call["kwargs"]["baseline"], "no pin: no baseline")
+        self.assertNotIn("baseline", call["kwargs"], "the capture takes no baseline: it archives the list itself")
 
     def test_no_suite_evidence_with_a_reason_writes_skipped_and_captures_nothing(self):
         self.assertEqual(self.main("--plan", "p", "--no-suite-evidence", "--reason", "intermediate"), 0)
@@ -1410,10 +1505,11 @@ class S8ReasonNotRefusal(_Evidence):
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def release(self, suites, baseline=None):
+    def release(self, suites, baseline=None, listed=None):
         folder = self.releases / f"v{VERSION}"
         observed = make_observed(self.tmp / f"obs-{len(list(self.tmp.glob('obs-*')))}", suites)
-        sc.write_evidence(folder, PROOF, observed, good_run(suites), baseline)
+        data = af.dumps(listed) if isinstance(listed, dict) else listed
+        sc.write_evidence(folder, PROOF, observed, good_run(suites), baseline, accepted_list=data)
         return folder, release_files(folder)
 
     def fire(self, answers, *, tty=True):
@@ -1482,13 +1578,35 @@ class S8ReasonNotRefusal(_Evidence):
                 self.assertEqual(self.journal(), [])
 
     def test_a_new_red_in_a_complete_capture_also_asks(self):
-        base = self.baseline({"test_a.py": {"status": "green", "tests": 3}})
         self.release({"test_a.py": {"status": "RED", "tests": 1,
                                     "attempts": [("script", 1, "", unittest_fail("test_x (__main__.K)"))]},
-                      "test_b.py": GREEN}, baseline=base)
+                      "test_b.py": GREEN}, listed=self.listing())
         code, recorded, asked = self.fire(["reviewed test_x"])
         self.assertEqual(asked.call_count, 1)
         self.assertEqual(recorded[0]["suite_state"], sc.COMPLETE)
+
+    def test_an_unknown_red_in_a_complete_capture_asks_too(self):
+        """A folder captured before f0153453e447 holds a legacy release baseline: its reds read unknown,
+        and unknown asks exactly as new does."""
+        self.release({"test_a.py": {"status": "RED", "tests": 1,
+                                    "attempts": [("script", 1, "", unittest_fail("test_x (__main__.K)"))]},
+                      "test_b.py": GREEN}, baseline=self.baseline({}))
+        code, recorded, asked = self.fire(["reviewed test_x"])
+        self.assertEqual(asked.call_count, 1)
+        self.assertEqual(self.journal()[0]["suite_counts"]["unknown_reds"], 1)
+
+    def test_an_accepted_red_in_a_complete_capture_asks_nothing(self):
+        """The typed-reason path is unchanged (AC7): it asks exactly when the state is not COMPLETE or
+        a new or unknown red exists. A red the archived list names asks nothing."""
+        self.release({"test_a.py": {"status": "RED", "tests": 1,
+                                    "attempts": [("script", 1, "", unittest_fail("test_x (__main__.K)"))]},
+                      "test_b.py": GREEN}, listed=self.listing("test_a.py::K.test_x"))
+        code, recorded, asked = self.fire([])
+        self.assertEqual(code, 7, "stopped after the yes")
+        asked.assert_not_called()
+        self.assertEqual(recorded[0]["suite_state"], sc.COMPLETE)
+        self.assertEqual(self.journal()[0]["suite_counts"]["accepted_reds"], 1)
+        self.assertEqual(self.journal()[0]["suite_counts"]["new_reds"], 0)
 
 
 NESTED_SUITE = '''import json, os, sys, unittest

@@ -34,8 +34,7 @@ spawnable_by:
 governance_category: lifecycle
 domain: Report declared file reads observed in the current activation, or explicit
   unobservability.
-trigger_description: Run begin before declared boot reads and report before the greeting,
-  with the same explicit window token; unsupported harnesses report unobservable.
+trigger_description: Run begin before declared boot reads and report before the greeting, with the same explicit window token; unsupported harnesses report unobservable.
 input:
   type: object
   properties:
@@ -60,13 +59,16 @@ input:
       type: boolean
     json:
       type: boolean
+belt: true
+belt_moment: boot and recover
+belt_hint: "No Claude observer: `--harness codex` (or gemini, unknown) reports unobservable and claims no read."
 ---
 
 ## Intent
 Report declared file reads observed in the current activation, or explicit unobservability. This reports evidence, never comprehension or complete boot correctness.
 
 ## Invocation Protocol
-Use `python3 vault/tools/tropo-boot-read-report.py --begin --agent darin --harness claude`, then report with `--window-id` and that exact returned token. Use `--harness codex` or `gemini` for explicit unsupported-harness output.
+Use `python3 vault/tools/tropo-boot-read-report.py --begin --agent darin --harness claude`, then report with `--window-id` and that exact returned token. `claude-code` is accepted as an alias of `claude`. Use `--harness codex`, `gemini` or `unknown` for explicit unsupported-harness output.
 
 ## Input / Output
 The input schema is declared above. Observer prints a recording or unavailable diagnostic. Reporter prints per-item coverage and a summary; --json returns structured status, items and counts. Begin returns its window token.
@@ -78,7 +80,7 @@ Runtime receipts contain metadata, ranges and hashes, never file content. They a
 Run the appropriate ObserverContract/ReportContract and ShippedContract classes in [contract tests](tests/test_boot_read_report.py). Actual native hook behavior is separately verified on candidate bytes; synthetic envelopes cannot prove a harness ran.
 
 ## Failure Modes
-Unsupported harness, absent session/window, unavailable locking backend, invalid receipt or unknown coverage prints an explicit diagnostic and exits zero. Argument misuse retains argparse usage errors. No missing evidence becomes done. Historical audit is labeled and cannot substitute for a current greeting.
+Unsupported harness, absent session/window, unavailable locking backend, invalid receipt or unknown coverage prints an explicit diagnostic and exits zero; so does a missing --harness, which says what to pass. A `--harness` value that is not claude, claude-code, codex, gemini or unknown is a typo, not an unobservable harness: it names the value and the accepted values on stderr and exits 2. Argument misuse retains argparse usage errors. No missing evidence becomes done. Historical audit is labeled and cannot substitute for a current greeting.
 """
 from pathlib import Path
 from lib.boot_reads import report_main

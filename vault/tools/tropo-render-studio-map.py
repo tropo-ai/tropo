@@ -1,5 +1,59 @@
 #!/usr/bin/env python3
-"""tropo-render-studio-map.py — B-7 (f01564310146): a DERIVED RENDER of the
+"""
+---
+uid: f01534aab09a
+title: render-studio-map — Tool
+name: tropo-render-studio-map
+type: tool
+status: active
+owner: metis
+domain: "Render the Studio Map as the human page boards/po/studio-map.html from governed sources; --check-stale says whether that page is still current."
+spawnable_by:
+  - all-executives
+transport: cli
+implementation_kind: python-script
+cli_command: "python3 vault/tools/tropo-render-studio-map.py [--vault-path PATH] [--check-stale] [--box] [--overlay [STUDIO_PATH]]"
+script_path: vault/tools/tropo-render-studio-map.py
+input:
+  type: object
+  properties:
+    check-stale:
+      type: boolean
+      description: "Render nothing; exit 1 and print both fingerprints when the page no longer matches its inputs."
+    box:
+      type: boolean
+      description: "Render for a shipped box: no live overlay, no absolute path from this machine."
+    overlay:
+      type: string
+      description: "Append the live 'This studio' section read from that studio (defaults to --vault-path)."
+    vault-path:
+      type: string
+      description: "The Studio root (default .)."
+destructive: false
+audit_required: false
+writes_scope:
+  - boards/po/studio-map.html
+governance_category: update
+description: "A derived render of the canonical Studio Map, never a board: the whole document renders unconditionally, with a subsystem diagram generated from the governed hubs, a resources section from one declared file, and an optional live overlay (--overlay) or box mode (--box). --check-stale compares the page's fingerprint with every committed input it was rendered from."
+trigger_description: "Reach for this whenever docs/tropo-studio-map.md or a source the Map is rendered from changes and the human page boards/po/studio-map.html must be regenerated, and before a release to confirm that page is current (--check-stale). Never hand-edit the HTML: this is its only writer."
+created: 2026-10-05
+created_by: talos-t106
+governed_by: d5e1b4a3
+member_of:
+  - 8dd772a0
+schema_version: 2
+extraction_scope: ship
+refs:
+  - f01564310146
+  - f01571591815
+tags:
+  - tool
+  - cli
+  - studio-map
+  - render
+---
+
+tropo-render-studio-map.py — B-7 (f01564310146): a DERIVED RENDER of the
 canonical Studio Map, never a board. Takes boards/_shared/board.css for
 STYLE ONLY — no fill-the-shape workflow, no judgment about what to surface;
 the whole document renders, unconditionally, because a render is not a
@@ -110,8 +164,9 @@ CONTROL_REL = Path(".tropo") / "TROPO-CONTROL.md"
 DIGEST_REL = Path(".tropo") / "boot-digest.md"
 PRINCIPLES_REL = Path(".tropo-studio") / "operating-principles.md"
 VERSION_REL = Path(".tropo") / "version.md"
-REVIEW_REL = Path("docs") / "architecture-review-v5" / "tropo-l1-architecture-review.md"
-REVIEW_HTML_REL = Path("docs") / "architecture-review-v5" / "tropo-l1-architecture-review.html"
+#: The Review's stable path (dev-spec f01513370a02): no edition number, kept across editions.
+REVIEW_REL = Path("docs") / "architecture-review" / "tropo-l1-architecture-review.md"
+REVIEW_HTML_REL = Path("docs") / "architecture-review" / "tropo-l1-architecture-review.html"
 CREW_BRIEF_REL = Path("00-crew-brief.md")
 
 #: The index types counted per hub, in display order, and the words a human
@@ -1230,22 +1285,33 @@ def review_figures(root: Path) -> "list[dict]":
     is actually on disk are returned, so a caption never points at nothing."""
     path = Path(root) / REVIEW_REL
     if not path.is_file():
-        return []
+        # f01513370a02 item 4: a missing Review is an error that names the path. Before v6
+        # this returned [] and the Map rendered without its figures, so a Review moved
+        # without its readers went unnoticed.
+        raise RenderInputError(
+            f"the Architecture Review is missing at {REVIEW_REL.as_posix()} — the Map's figures "
+            "and their captions are read from it"
+        )
     figs: "list[dict]" = []
     for line in _section_lines(path.read_text(encoding="utf-8"), "Appendix A"):
         stripped = line.strip()
         if not stripped.startswith("|"):
             continue
-        cells = [c.strip() for c in stripped.strip("|").split("|")]
-        if len(cells) < 2:
+        # f01513370a02 item 4: the caption is the rest of the row, read whole. Splitting
+        # at every `|` cut a caption that holds one at its first pipe.
+        first, sep, rest = stripped[1:].partition("|")
+        if not sep:
             continue
-        m = re.search(r"svg/([0-9]{2}-[a-z0-9-]+)\.svg", cells[0])
+        caption = rest.strip()
+        if caption.endswith("|"):
+            caption = caption[:-1].rstrip()  # the row's closing pipe, not the caption's
+        m = re.search(r"svg/([0-9]{2}-[a-z0-9-]+)\.svg", first)
         if not m or m.group(1) not in FIGURE_FILES:
             continue
         rel = REVIEW_REL.parent / "svg" / f"{m.group(1)}.svg"
         if not (Path(root) / rel).is_file():
             continue
-        figs.append({"file": f"{m.group(1)}.svg", "caption": cells[1], "path": rel.as_posix()})
+        figs.append({"file": f"{m.group(1)}.svg", "caption": caption, "path": rel.as_posix()})
     figs.sort(key=lambda f: f["file"])
     return figs
 
@@ -1790,7 +1856,8 @@ def check_staleness(
 
 
 def main(argv: "list[str] | None" = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    # The docstring opens with the tool's governed frontmatter (f01571591815); --help shows the prose.
+    parser = argparse.ArgumentParser(description=__doc__.split("\n---\n", 2)[-1].strip())
     parser.add_argument("--vault-path", default=".")
     parser.add_argument(
         "--check-stale",
@@ -1842,12 +1909,12 @@ def main(argv: "list[str] | None" = None) -> int:
             return 1
         try:
             projection = build_projection(root)
+            is_stale, rendered_fp, current_fp = check_staleness(
+                output_path, source_path, resources_path, projection, root=root
+            )
         except RenderInputError as exc:
             print(f"REFUSAL: {exc}", file=sys.stderr)
             return 1
-        is_stale, rendered_fp, current_fp = check_staleness(
-            output_path, source_path, resources_path, projection, root=root
-        )
         if is_stale:
             print(
                 f"STALE: {output_path} was rendered from {rendered_fp} but its "

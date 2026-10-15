@@ -143,6 +143,21 @@ def _load_tropo_roots():
 
 tropo_roots = _load_tropo_roots()
 
+
+def _load_private_scope():
+    """lib/private_scope (f015064996f3): the private scope's two spellings, defined once.
+    Loaded by path outside either ``lib`` package, like tropo_roots; standard library only."""
+    path = Path(__file__).resolve().with_name("lib") / "private_scope.py"
+    spec = importlib.util.spec_from_file_location("_release_manifest_private_scope", path)
+    if spec is None or spec.loader is None:
+        raise ImportError("private_scope helper could not be loaded")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+private_scope = _load_private_scope()
+
 # ─── Configuration ───────────────────────────────────────────────────────────
 
 VALID_SOURCE_MODES = {
@@ -157,7 +172,9 @@ FOLDER_ONLY_MODES = {"recursive-ship-all", "recursive-ship-tagged", "explicit-ch
 FILE_ONLY_MODES = {"direct-copy"}
 ANY_KIND_MODES = {"skip"}
 
-VALID_EXTRACTION_SCOPES = {"ship", "argo-reference", "argo-private"}
+#: `private` is the Studio-neutral private value and `argo-private` its synonym forever
+#: (f015064996f3); both come from lib/private_scope.py, the one set.
+VALID_EXTRACTION_SCOPES = {"ship", "argo-reference"} | private_scope.PRIVATE_EXTRACTION_SCOPES
 VALID_KINDS = {"folder", "file"}
 VALID_CLEANUP_KEYS = {"strip_markers", "broken_link_policy", "rewrite_uid_refs"}
 LEGAL_OVERRIDE_CHILD_MODES = {"direct-copy", "skip"}  # Check 18 (capsule Check 20)
@@ -412,7 +429,7 @@ def check_entry(
     # Check 6 — extraction_scope enum
     es = entry.extraction_scope
     if es and es not in VALID_EXTRACTION_SCOPES:
-        findings.append(Finding("P0", "C6-extraction-scope-enum", uid, f"extraction_scope '{es}' not in {sorted(VALID_EXTRACTION_SCOPES)}", "use one of: ship | argo-reference | argo-private"))
+        findings.append(Finding("P0", "C6-extraction-scope-enum", uid, f"extraction_scope '{es}' not in {sorted(VALID_EXTRACTION_SCOPES)}", "use one of: ship | argo-reference | private (argo-private is its synonym)"))
 
     # Check 7 — parent resolves OR is null (root)
     parent = entry.parent

@@ -8,8 +8,8 @@ title: Tropo Playbooks
 description: Living history of Tropo Playbooks — playbook spec v2.2, executor, compensation, run-folder model, pipeline subtype, skills + actions as the inline reflex layer, marketplace (forward-look).
 owner: argus
 created: 2026-04-14 00:00:00+00:00
-modified: 2026-05-26
-modified_by: orpheus-o11
+modified: 2026-10-06
+modified_by: orpheus-o44
 tags:
   - playbooks
   - tps
@@ -116,7 +116,7 @@ Charter dated 2026-09-05 by metis-g121; the subsystem list was ruled by Mike on 
 
 ## Current account
 
-The current architecture of this subsystem is Architecture Review v5, sections 11 — Pipelines, playbooks, loops — and 13 — Callable surfaces, with section 12 — Recurring machinery — studio-ops v2.0 — covering what dispatches the loops; measured at commit 51803f445 on 2026-09-08 and shipped in this Studio at docs/architecture-review-v5/.
+The current architecture of this subsystem is Architecture Review v6, sections 11 — Pipelines, playbooks, loops — and 13 — Callable surfaces, with section 12 — Recurring machinery — studio-ops v2.0 — covering what dispatches the loops; measured on 2026-10-04 against public release v1.102.0 and shipped in this Studio at docs/architecture-review/.
 
 ## History
 

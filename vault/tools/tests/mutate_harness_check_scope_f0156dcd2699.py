@@ -136,8 +136,8 @@ MUTATIONS: dict = {
         UNREAD + "test_a_reader_without_the_named_error_cannot_pass",
         SCOPE + "test_a_clean_box_passes"),
     "reference-scope-not-private": (  # the stale tuple: reference-only, which no record carries
-        [(CHECKER, 'PRIVATE_SCOPES = ("argo-private", "argo-reference", "reference-only")\n',
-          'PRIVATE_SCOPES = ("argo-private", "reference-only")\n')],
+        [(CHECKER, 'PRIVATE_SCOPES = PRIVATE_SPELLINGS + ("argo-reference", "reference-only")\n',
+          'PRIVATE_SCOPES = PRIVATE_SPELLINGS + ("reference-only",)\n')],
         SCOPE + "test_a_reference_scope_is_a_leak",
         SCOPE + "test_a_private_scope_near_the_top_fails_too"),
     "private-word-in-unread-unnamed": (  # `!!str argo-private` reads only unreadable
@@ -198,8 +198,11 @@ MUTATIONS: dict = {
 
     # ── What to Do 6: the whole box, and the genesis pair ────────────────────────────────
     "sweep-removed": (              # check 6 reads vault/files only, as it did
+        # The empty sweep has the sweep's whole shape (f015e126ac0f added its mint companion
+        # keys), so the mutated check fails by assertion, not by a KeyError.
         [(CHECKER, "        sweep = private_scope_sweep(root, reader)\n",
-          '        sweep = {"private": [], "unreadable": [], "examined": 0}\n')],
+          '        sweep = {"private": [], "unreadable": [], "examined": 0, "companions": [], '
+          '"no_companion": ""}\n')],
         SWEEP + "test_a_private_fixture_under_vault_tools_fails_by_path",
         SCOPE + "test_a_clean_box_passes"),
     "sweep-skips-unterminated": (   # a private record that lost its fence is not a record
@@ -216,8 +219,8 @@ MUTATIONS: dict = {
         SWEEP + "test_reference_use_and_prose_outside_vault_files_pass",
         SWEEP + "test_a_private_fixture_under_vault_tools_fails_by_path"),
     "sweep-fails-reference-use": (  # argo-reference outside vault/files refuses the release
-        [(CHECKER, '        if "argo-private" in stated or any(',
-          '        if "argo-reference" in stated or "argo-private" in stated or any(')],
+        [(CHECKER, '        named = [word for word in stated if word in PRIVATE_SPELLINGS] + [\n',
+          '        named = [word for word in stated if word in PRIVATE_SPELLINGS + ("argo-reference",)] + [\n')],
         SWEEP + "test_reference_use_and_prose_outside_vault_files_pass",
         SWEEP + "test_a_private_fixture_under_vault_tools_fails_by_path"),
     "genesis-exemption-removed": (  # L1 after first boot fails the pair genesis writes
@@ -239,7 +242,7 @@ MUTATIONS: dict = {
     # ── What to Do 5: the build refuses a packed private record, read at source ─────────
     "copy-file-notes-nothing": (    # the chokepoint copies without reading the source's scope
         [(BUILDER, "    SHIP_CENSUS.copied(dst, source_rel, decision.verdict)\n"
-                   "    _note_packed_scope(src, dst, source_rel)\n",
+                   "    _note_packed_scope(src, dst, source_rel, root)\n",
           "    SHIP_CENSUS.copied(dst, source_rel, decision.verdict)\n")],
         PACKED + "test_a_private_fixture_under_vault_tools_refuses_the_build_by_name",
         PACKED + "test_an_unarmed_build_says_the_refusal_did_not_run"),
@@ -410,7 +413,7 @@ MUTATIONS: dict = {
         PACKED + "test_a_private_fixture_under_vault_tools_refuses_the_build_by_name"),
     "generated-copy-unnoted": (
         [(BUILDER, "        SHIP_CENSUS.copied(dst, source_rel, _V_GENERATED, verdict_exempt)\n"
-                   "        _note_packed_scope(src, dst, source_rel)\n",
+                   "        _note_packed_scope(src, dst, source_rel, root)\n",
           "        SHIP_CENSUS.copied(dst, source_rel, _V_GENERATED, verdict_exempt)\n")],
         PACKED + "test_each_hand_mutation_the_lens_found_is_pinned",
         PACKED + "test_a_private_fixture_under_vault_tools_refuses_the_build_by_name"),

@@ -84,7 +84,7 @@ sys.path.insert(0, str(STUDIO / "vault" / "tools"))
 # be imported stops this tool before it reads or writes anything (Argus A202's ruling RB8).
 sys.path.insert(0, str(STUDIO / ".tropo" / "scripts"))
 from lib._identity import _get_principal_class, _resolve_principal_uid  # noqa: E402
-from lib import event_identity, event_types, governed_path  # noqa: E402
+from lib import event_identity, event_types, governed_path, release_pages_signal  # noqa: E402
 from lib.lifecycle_machine import parse_capsule_lifecycle_machine  # noqa: E402
 
 import yaml  # noqa: E402
@@ -743,25 +743,47 @@ def emit_close(actor: str, data: dict) -> tuple:
     return emitted.get("event_uid") or emitted.get("id"), ""
 
 
-def refresh_index(uid: str) -> None:
+def refresh_index(uid: str) -> bool:
     """The index follows the write, before the emit; a failure warns with the exact re-run and
-    never undoes the write (the slice's AC5, as tropo-list.py's _refresh_rows_index)."""
+    never undoes the write (the slice's AC5, as tropo-list.py's _refresh_rows_index).
+    Returns whether the refresh succeeded: the release pages are told when it did not
+    (dev-spec f015075f4be2 B6, index_ok=False).
+
+    The `--only` child is told (lib/release_pages_signal) that this gesture makes the one release-page call itself,
+    `refresh_release_pages` after the close event; without that the child made a second call on the same uid."""
     rerun = f"python3 vault/tools/tropo-rebuild-index.py --only {uid}"
     tool = STUDIO / "vault" / "tools" / "tropo-rebuild-index.py"
     if not tool.is_file():
         warn(f"index not refreshed for {uid}: no tropo-rebuild-index.py here; the close IS "
              f"written. Re-run: {rerun}")
-        return
+        return False
     try:
         done = subprocess.run([sys.executable, "-B", str(tool), "--only", uid],
-                              capture_output=True, text=True, timeout=300, cwd=STUDIO)
+                              capture_output=True, text=True, timeout=300, cwd=STUDIO,
+                              env=release_pages_signal.child_env())
     except (OSError, subprocess.TimeoutExpired) as exc:
         warn(f"index not refreshed for {uid} ({type(exc).__name__}); the close IS written. "
              f"Re-run: {rerun}")
-        return
+        return False
     if done.returncode != 0:
         warn(f"index not refreshed for {uid}; the close IS written. Re-run: {rerun}\n  "
              f"{(done.stderr or done.stdout).strip()[-300:]}")
+        return False
+    return True
+
+
+def refresh_release_pages(uid: str, *, index_ok: bool) -> None:
+    """The release pages after the close event (dev-spec f015075f4be2, B6).
+
+    Called AFTER emit_close, because the page's history reads the close event and the
+    index refresh precedes it. Advisory: it never raises into the close and prints nothing
+    on stdout (the adapter's one line goes to stderr)."""
+    try:
+        from lib import release_board_refresh
+        release_board_refresh.refresh_after_write(STUDIO, [uid], gesture="close-task", index_ok=index_ok)
+    except Exception as exc:  # noqa: BLE001 - a release page is never the gate
+        print(f"release pages: not refreshed ({type(exc).__name__}); repair: "
+              f"python3 vault/tools/tropo-render-roadmap.py --refresh-releases", file=sys.stderr)
 
 
 # ── the gates ───────────────────────────────────────────────────────────────
@@ -1027,8 +1049,9 @@ def close(args) -> int:
           + (f", after the implied moves {', '.join(values['implied_moves'])}" if implied else "")
           + (", the closer recorded as the acceptor" if acceptors["recorded"] else ""))
 
-    refresh_index(uid)
+    index_ok = refresh_index(uid)
     event_uid, error = emit_close(actor, event_data(uid, values))
+    refresh_release_pages(uid, index_ok=index_ok)
     if event_uid is None:
         print(f"WARN: {uid} is closed and its event is NOT recorded ({error}). Re-run: "
               f"python3 vault/tools/tropo-close-task.py {uid} --resolution {resolution} --as {actor}",

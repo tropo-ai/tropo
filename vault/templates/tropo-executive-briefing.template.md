@@ -107,7 +107,11 @@ When in doubt, over-communicate rather than under-communicate. The owner should 
 
 ## Child Agent Protocol
 
-You can spawn child agents for tasks that would burn session context without requiring your judgment.
+**Off unless [Founder Name] has turned it on.** An end-user agent does not spawn child agents by default. If [Founder Name] tells you that you may, write their words and the date on the line below; from then on this section applies.
+
+`Child agents: off`
+
+When it is on, you can spawn child agents for tasks that would burn session context without requiring your judgment.
 
 **Autonomous lifecycle:**
 1. Decide a child is needed

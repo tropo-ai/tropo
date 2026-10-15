@@ -7,12 +7,12 @@ name: render-roadmap
 type: tool
 status: active
 owner: talos
-domain: "Render boards/roadmap.html from the active roadmap: the declared horizon including empty releases, each release's rows in source order with live record state, ungroomed work, and what carries a label but no row."
+domain: "Render boards/roadmap.html from the active roadmap: the declared horizon including empty releases, each release's rows in source order with live record state, ungroomed work, and what carries a label but no row. Also each release plan's page under boards/releases/, and their states."
 spawnable_by:
 - all-executives
 transport: cli
 implementation_kind: python-script
-cli_command: "python3 vault/tools/tropo-render-roadmap.py [--studio-root PATH] [--definition release-board|work-view] [--as AGENT] [--release-plan UID] [--days N] [--out PATH]"
+cli_command: "python3 vault/tools/tropo-render-roadmap.py [--studio-root PATH] [--definition release-board|work-view|release-page] [--as AGENT] [--release-plan UID] [--days N] [--out PATH] | --refresh-releases [--plan UID ... | --touched UID ...] | --releases-status"
 script_path: vault/tools/tropo-render-roadmap.py
 input:
   type: object
@@ -23,14 +23,27 @@ input:
     out:
       type: string
       description: "Output HTML path (--out); defaults to boards/roadmap.html under the studio root."
+    refresh_releases:
+      type: boolean
+      description: "Re-render the release pages (--refresh-releases): every plan, the --plan ones, or the pages the --touched records affect."
+    plan:
+      type: array
+      description: "With --refresh-releases: a release plan uid to re-render (--plan, repeatable); the repair command a non-current page names."
+    touched:
+      type: array
+      description: "With --refresh-releases: records just written (--touched UID ...); only the pages they affect."
+    releases_status:
+      type: boolean
+      description: "Read-only (--releases-status): each release page's path, state, failed fingerprint and repair command."
 created: 2026-09-10
 created_by: talos-t67
-trigger_description: "Reach for this to re-render boards/roadmap.html when the roadmap record was edited directly rather than through the groomer, which re-renders on its own. Reads the governed release-board definition if one exists and falls back to the shipped default otherwise. Every placed record's title, type, status and owner is read LIVE from source at render time, so a row never copies them and a board can only go stale by the age of the render itself."
+trigger_description: "Reach for this to render our work view (--definition work-view --as <viewer>, written to boards/local/work.html): what is next on each active agent's working list, and with --release-plan <uid> that release's direction and recent work; and to re-render boards/roadmap.html when the roadmap record was edited directly rather than through the groomer, which re-renders on its own. Reads the governed release-board definition if one exists and falls back to the shipped default otherwise. Every placed record's title, type, status and owner is read LIVE from source at render time, so a row never copies them and a board can only go stale by the age of the render itself. For the release pages under boards/releases/: --releases-status lists each page's state, and --refresh-releases --plan <uid> is the repair command a stale, unavailable or unconfigured page names."
 governance_category: read
 writes_scope:
 - boards/roadmap.html
 - boards/local/work.html
 - boards/local/.gitignore
+- boards/releases/
 governed_by: 8dd772a0
 schema_version: 2
 refs:
@@ -180,13 +193,45 @@ WORK_VIEW_DEFINITION = {
     ],
 }
 
+#: Dev-spec f015075f4be2: the release page. One page per release plan, keyed by the plan's
+#: uid (boards/releases/<plan-uid>.html and its .json sidecar), rendered by the after-write
+#: adapter lib/release_board_refresh -- never by _render_document, which draws one board to one
+#: path. The import is guarded: the whole-roadmap and work-view modes never depend on it, and
+#: an adapter that cannot load is reported by the release-page modes alone.
+RELEASE_PAGE = "release-page"
+try:
+    from lib import release_board_refresh as _release_pages  # noqa: E402
+    _RELEASE_PAGES_ERROR = None
+except Exception as _error:  # noqa: BLE001 - reported by --refresh-releases / --releases-status
+    _release_pages, _RELEASE_PAGES_ERROR = None, f"{type(_error).__name__}: {_error}"
+
 #: name -> (shipped default definition, default output under the Studio root).
 DEFINITIONS = {
     "release-board": (DEFAULT_DEFINITION, Path("boards") / "roadmap.html"),
     "work-view": (WORK_VIEW_DEFINITION, Path("boards") / "local" / "work.html"),
 }
-#: The on-read page's folder: git ignores everything in it but this file.
-LOCAL_GITIGNORE = "*\n!.gitignore\n"
+if _release_pages is not None:
+    #: The output is a folder: the plan's uid names each page in it.
+    DEFINITIONS[RELEASE_PAGE] = (_release_pages.SHIPPED_DEFINITION, work_view.RELEASES_RELATIVE)
+#: boards/local holds the user's reading surface: the work view and the pages beside it commit and sync like
+#: every other board (Mike, 2026-10-01, task f01523e2dd0a; it was "git ignores everything in it" under slice
+#: f015ead18727 AC8). Only this machine's own working state stays out of git: the saved request, the fetch note, the
+#: refresh status, the log and both locks (named, so a page that happens to start with `work-` is never swallowed),
+#: the atomic writer's temp files, and the C5 verification-walk pages, which are evidence and move out of boards/ in
+#: part 3 of the same task. The committed boards/local/.gitignore is this text, held equal by a test.
+LOCAL_GITIGNORE = (
+    "# boards/local is the user's reading surface: it commits and syncs like every other board.\n"
+    "# Only this machine's own working state stays out of git (task f01523e2dd0a).\n"
+    "work-request.json\n"
+    "work-fetch.json\n"
+    "work-refresh-status.json\n"
+    "work-refresh.log\n"
+    "work-publish.lock\n"
+    "work-refresh.lock\n"
+    ".work-*\n"
+    "# C5 verification-walk pages are evidence, not a reading surface; part 3 moves them out of boards/.\n"
+    "c5-*.html\n"
+)
 
 ROLE_HORIZON = "horizon"
 ROLE_PLACED = "placed"
@@ -397,6 +442,11 @@ def render_offroad(roadmap, section, studio_root, out_dir) -> str:
     return f"<ul>{''.join(items)}</ul>"
 
 
+class ViewerUnresolved(LookupError):
+    """No reader resolves the viewer's label: the agent-to-party reader refused it, and so did the one
+    principal resolver (task f015d76b76e2, ruling 1). Its text names both."""
+
+
 class ViewerContext:
     """Who the page is rendered FOR, and which of the uids it names they may see.
 
@@ -412,16 +462,82 @@ class ViewerContext:
         self._projection = self._viewer = None
         self.contributors = set()
         self.failed_sources = False
+        #: f015d76b76e2: the viewer projection's own refusals, each its `Result.error` verbatim, in the order
+        #: met and each once. The page's banner and the command's output are built from these and from nothing
+        #: else (refusal_lines); empty means the projection refused nothing, and then there is no banner.
+        self.refusals = []
         if not as_agent:
             self.why_unresolved = "no viewer named (pass --as, or set TROPO_AGENT)"
             return
+        #: The labels the viewer's own working list may be owned under (render_whats_next asks open_position
+        #: under each): an agent's own label, or a principal's slug and uid (Argus A215's ruling 2 and addendum).
+        self.own_labels = []
         try:
             from lib import orient_boot_current, viewer_projection as vp
-            principal = orient_boot_current.principal_for(studio_root, as_agent)
+            principal, self.own_labels = self._principal(orient_boot_current, studio_root, as_agent)
             self._projection = vp.ViewerProjection.from_repo_root(studio_root)
             self._viewer = vp.Viewer(principal_uid=principal)
+        except ViewerUnresolved as refused:  # both readers refused: said whole, never cut
+            self.why_unresolved = f"visibility unresolved for {as_agent}: {refused}"
         except Exception as error:  # noqa: BLE001 — fail closed, and say why
             self.why_unresolved = f"visibility unresolved for {as_agent}: {type(error).__name__}: {error}"[:240]
+
+    @staticmethod
+    def _principal(orient_boot_current, studio_root, label: str) -> str:
+        """The principal the page is rendered for (task f015d76b76e2, Argus A215's ruling 1).
+
+        The agent-to-party reader answers first, exactly as before, so every label that resolved keeps its
+        answer byte for byte; only a label it refuses goes on to the one principal resolver,
+        `_resolve_principal_uid`. The renderer looks nothing up of its own. When both refuse, the refusal
+        names both readers in their own terms (the resolver's is to return None). Returns the principal and
+        the labels the viewer's own working list may be owned under."""
+        try:
+            return orient_boot_current.principal_for(studio_root, label), [label]
+        except ValueError as agent_refusal:
+            # principal_for's refusal is a plain ValueError ("agent principal unavailable; repair the existing
+            # agent identity"), and only that goes on to the resolver (Argus 3061, Metis 1835). Anything else,
+            # a ValueError subclass such as a decode error included, is the agent reader failing: it propagates
+            # and __init__ fails closed, saying why.
+            if type(agent_refusal) is not ValueError:
+                raise
+            first = f"{type(agent_refusal).__name__}: {agent_refusal}"
+        refused = f"neither reader resolves {label!r}: orient_boot_current.principal_for refused it ({first}), "
+        try:
+            resolver = ViewerContext._principal_resolver()
+        except Exception as error:  # noqa: BLE001 - a resolver that cannot load resolves nothing
+            raise ViewerUnresolved(refused + "and the principal resolver _resolve_principal_uid could not be "
+                                   f"loaded ({type(error).__name__}: {error})") from None
+        resolved = resolver._resolve_principal_uid(label, Path(studio_root))
+        if resolved is None:
+            raise ViewerUnresolved(refused + "and _resolve_principal_uid returned None (unresolvable, superseded "
+                                   "or not registered)")
+        # Ruling 2's addendum: her list may be owned under either label her own record carries. The resolver
+        # returns the uid alone, so the record it found is read back by that uid through the module's own
+        # record reader (`_principal_fm`, as `_resolve_principal_uid` and `_get_principal_class` read it);
+        # nothing is resolved a second time.
+        record = resolver._principal_fm(resolved, Path(studio_root)) or {}
+        return str(resolved), ([str(record["slug"])] if record.get("slug") else []) + [str(resolved)]
+
+    @staticmethod
+    def _principal_resolver():
+        """`.tropo/scripts/lib/_identity.py`, loaded BY FILE PATH from the Studio this tool lives in, once per
+        process, as lib/people_index and lib/interaction_checks load it. Never `import lib._identity`: this file
+        is itself loaded by path (tropo-roadmap.py's board render), where `lib` is vault/tools/lib alone. Loaded
+        only for a label principal_for refused, so an agent's render never depends on it."""
+        import hashlib
+        import importlib.util
+        path = _TOOLS.parents[1] / ".tropo" / "scripts" / "lib" / "_identity.py"
+        name = "_render_roadmap_identity_" + hashlib.sha256(str(path).encode("utf-8")).hexdigest()[:16]
+        held = sys.modules.get(name)
+        if held is not None:
+            return held
+        spec = importlib.util.spec_from_file_location(name, path)
+        if spec is None or spec.loader is None or not path.is_file():
+            raise ImportError(f"the principal resolver is not at {path}")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        sys.modules[name] = module
+        return module
 
     def visible(self, uids) -> set | None:
         """The subset of `uids` this viewer may see, or None when that cannot be known."""
@@ -430,9 +546,40 @@ class ViewerContext:
         result = self._projection.filter_visible_uids(sorted(set(uids)), self._viewer)
         if not result.ok:
             self.why_unresolved = f"visibility unresolved: {result.error}"[:240]
+            if str(result.error) not in self.refusals:
+                self.refusals.append(str(result.error))
             return None
         self.contributors.update(result.value)
         return set(result.value)
+
+
+def refusal_entries(viewer) -> list:
+    """Why this page shows the viewer less, as (source, line), in the refusers' own words (task f015d76b76e2).
+
+    First, when no viewer was resolved, `why_unresolved` whole: the class docstring's "the page says why"
+    (Argus A215's ruling 1; when both readers refused, it names both). Then one line per refusal the viewer
+    projection returned while the page was built, carrying its `Result.error` text whole: what this Studio
+    needs for the viewer to see more (Argus A214's ruling: built from the projection's own refusal, never from
+    a guess at the cause). [] when nothing was refused."""
+    entries = []
+    why = getattr(viewer, "why_unresolved", None)
+    if why and getattr(viewer, "_viewer", None) is None:
+        entries.append(("viewer", f"the viewer was not resolved: {why}"))
+    entries += [("projection", f"the viewer projection refused visibility for {viewer.as_agent}; what this Studio "
+                 f"needs for this viewer to see more, in the projection's own words: {refusal}")
+                for refusal in getattr(viewer, "refusals", None) or []]
+    return entries
+
+
+def refusal_lines(viewer) -> list:
+    """The command's output: the same lines as the page's banner."""
+    return [line for _source, line in refusal_entries(viewer)]
+
+
+def refusal_banner(viewer) -> str:
+    """The page's banner: those lines as escaped text, with no link and no markup of their own; '' when none."""
+    return "".join(f"<p class='warn' data-viewer-refusal='{source}' role='status'>{html.escape(line)}</p>"
+                   for source, line in refusal_entries(viewer))
 
 
 def active_agents(studio_root: Path) -> list[str]:
@@ -498,7 +645,23 @@ def render_whats_next(section, studio_root, out_dir, viewer: ViewerContext,
                    f"viewer projection as <code>{html.escape(viewer.as_agent or 'nobody')}</code>; "
                    "judgments and provenance from the committed stream files under "
                    "<code>vault/events/streams/</code>.</p>")
-    positions = {agent: list_rows.open_position(studio_root, agent) for agent in active_agents(studio_root)}
+    agents = active_agents(studio_root)
+    positions = {agent: list_rows.open_position(studio_root, agent) for agent in agents}
+    # f015d76b76e2, Argus A215's ruling 2: a resolved viewer's own position joins the active agents', through
+    # the same one position reader, asked under each label her list may be owned under (ViewerContext.own_labels;
+    # open_position keys a working list by its wrapper's owner text). Each list found is shown once. Only where
+    # no position stands at all does one absent position say she has none, so the section still goes on to the
+    # backlog; beside the agents' positions nothing is added for a list not found (an inactive agent viewer's
+    # page stays as it was). Whether its words may be shown is still the one visible() call.
+    own_labels = ([label for label in getattr(viewer, "own_labels", None) or [] if label not in positions]
+                  if getattr(viewer, "_viewer", None) is not None else [])
+    if own_labels:
+        asked = [(label, list_rows.open_position(studio_root, label)) for label in own_labels]
+        found = {}
+        for label, position in asked:
+            if position["outcome"] != "absent" and position.get("uid") not in [p.get("uid") for p in found.values()]:
+                found[label] = position
+        positions.update(found or ({} if positions else dict(asked[:1])))
     loaded_events = getattr(viewer, 'events', None)
     recorded_events = (loaded_events if loaded_events is not None else work_view.load_events(studio_root)).get('events', [])
     names = set()
@@ -661,8 +824,8 @@ def load_definition(studio_root: Path, name: str = "release-board", viewer=None)
 
 
 def _ensure_local_folder(out_dir: Path) -> None:
-    """`boards/local/` holds pages rendered on read: git ignores all of it but its
-    own .gitignore, which IS tracked, so no clone ever commits one viewer's page."""
+    """`boards/local/` holds the user's reading surface, which commits and syncs like every other board;
+    its own .gitignore (tracked) keeps only this machine's working state out of git (LOCAL_GITIGNORE)."""
     gitignore = out_dir / ".gitignore"
     if not gitignore.is_file() or gitignore.read_text(encoding="utf-8") != LOCAL_GITIGNORE:
         work_view.atomic_text(gitignore, LOCAL_GITIGNORE)
@@ -671,7 +834,7 @@ def _ensure_local_folder(out_dir: Path) -> None:
 def _render_document(studio_root: Path | str = None, out_path: Path | str = None, *,
            definition_name: str = "release-board", as_agent: str | None = None,
            release_plan: str | None = None, days: int = work_view.DEFAULT_DAYS,
-           work_viewer=None, prepared_definition=None):
+           work_viewer=None, prepared_definition=None, spelled_root: Path | str | None = None):
     studio_root = Path(studio_root) if studio_root else Path(__file__).resolve().parents[2]
     out_path = Path(out_path) if out_path else studio_root / DEFINITIONS.get(
         definition_name, DEFINITIONS["release-board"])[1]
@@ -708,6 +871,8 @@ def _render_document(studio_root: Path | str = None, out_path: Path | str = None
     ]
     if definition_name == 'work-view':
         page.append(work_view.filter_controls())
+    # The viewer projection is asked while the sections render, so its refusal banner goes in here afterwards.
+    banner_at = len(page)
     if roadmap is not None:
         page.append(f"<p class='meta'>{html.escape(roadmap.title)} · "
                     f"<code>{html.escape(roadmap.uid)}</code></p>")
@@ -743,6 +908,9 @@ def _render_document(studio_root: Path | str = None, out_path: Path | str = None
         else:
             body = render_unknown(section, out_dir)
         page.append(_section(title, body, note=note))
+    banner = refusal_banner(viewer) if viewer is not None else ""
+    if banner:
+        page.insert(banner_at, banner)
 
     stamp = _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%SZ")
     if definition_name == 'work-view':
@@ -754,20 +922,32 @@ def _render_document(studio_root: Path | str = None, out_path: Path | str = None
         f"{html.escape(definition_origin)}. This board is RENDERED — rerun to "
         f"refresh.</p></body></html>")
 
+    # Task f01523e2dd0a part 2: the page names no machine (a home directory is ~, the Studio's root is .).
+    document = work_view.portable_paths("\n".join(page), studio_root, spelled_root)
     if definition_name == 'work-view':
-        return '\n'.join(page)
-    out_path.write_text("\n".join(page), encoding="utf-8")
+        return document
+    out_path.write_text(document, encoding="utf-8")
     return out_path
 
 
 def render(studio_root=None, out_path=None, *, definition_name='release-board',
            as_agent=None, release_plan=None, days=work_view.DEFAULT_DAYS, not_integrated=False,
-           request_context=None):
+           request_context=None, spelled_root=None):
+    if definition_name == RELEASE_PAGE:
+        # One board to one path is not what a release page is: each plan has its own page.
+        raise ValueError('release pages are plan-keyed under boards/releases; render them with '
+                         '--refresh-releases [--plan UID] (refresh_release_pages)')
     root = (Path(studio_root) if studio_root else Path(__file__).resolve().parents[2]).resolve()
+    # The root is resolved for every containment check below, which throws away the spelling the caller used. The page
+    # pass needs that spelling (a row may name the Studio the way its author reached it), so it travels separately
+    # (Metis review 312).
+    spelled = spelled_root or (Path(os.path.abspath(studio_root)) if studio_root else None)
     if definition_name != 'work-view':
         return _render_document(root, out_path, definition_name=definition_name,
-                                as_agent=as_agent, release_plan=release_plan, days=days)
-    out = (Path(out_path) if out_path else root / 'boards/local/work.html').absolute()
+                                as_agent=as_agent, release_plan=release_plan, days=days, spelled_root=spelled)
+    # The default is DEFINITIONS' own (it was a second literal, so the declared one was read by nothing here and a
+    # mutation of it could not fail: f015dacf0b1b's "render-into-roadmap" miss).
+    out = (Path(out_path) if out_path else root / DEFINITIONS['work-view'][1]).absolute()
     lexical = root / 'boards/local'
     if out.is_relative_to(lexical) and not work_view.managed_path(root, out):
         raise ValueError('managed output symlink escapes boards/local')
@@ -797,14 +977,18 @@ def render(studio_root=None, out_path=None, *, definition_name='release-board',
             raise ValueError('event recording unavailable')
         document = _render_document(root, out, definition_name=definition_name,
                                     as_agent=as_agent, release_plan=release_plan, days=days,
-                                    work_viewer=viewer, prepared_definition=prepared)
+                                    work_viewer=viewer, prepared_definition=prepared, spelled_root=spelled)
         if same_request and viewer.failed_sources:
             raise ValueError('a contributing source could not be read')
         return document
-    return work_view.publish(root, out, identity, viewer, build, expected=saved)
+    published = work_view.publish(root, out, identity, viewer, build, expected=saved)
+    for line in refusal_lines(viewer):          # the banner, in the command's output as on the page
+        print(f"work-view: {line}")
+    return published
 
 
 def refresh_work_view(root, fetched=False, not_integrated=False):
+    spelled = Path(os.path.abspath(root))        # as the caller reached the Studio; `root` below is resolved
     root = Path(root).resolve()
     # Validate the boundary before every branch, including corrupt/missing
     # context without a fetch. Failure handling must not follow an escaped link.
@@ -854,11 +1038,12 @@ def refresh_work_view(root, fetched=False, not_integrated=False):
             'tip': work_view.git_fact(root, 'rev-parse', 'refs/remotes/origin/main')}))
     return render(root, out, definition_name='work-view', as_agent=saved.get('as_agent'),
                   release_plan=identity.get('release'), days=identity['days'], not_integrated=not_integrated,
-                  request_context=saved)
+                  request_context=saved, spelled_root=spelled)
 
 
 def detach_refresh(root, fetched=False, not_integrated=False):
     import subprocess
+    spelled = Path(os.path.abspath(root))        # the worker is told the Studio as the caller reached it
     root = Path(root).resolve()
     local = root / 'boards/local'
     if local.resolve() != local:
@@ -867,7 +1052,7 @@ def detach_refresh(root, fetched=False, not_integrated=False):
     if not (local / 'work-request.json').exists() or saved == {'unconfigured': True}:
         print('work-view: no view configured')
         return None
-    command = [sys.executable, '-B', str(Path(__file__).resolve()), '--studio-root', str(root),
+    command = [sys.executable, '-B', str(Path(__file__).resolve()), '--studio-root', str(spelled),
                '--refresh-work-view', '--background-worker']
     if fetched:
         command.append('--fetch-succeeded')
@@ -893,6 +1078,69 @@ def strip_render_clock(document: str) -> str:
                      if FOOTER_MARKER not in line)
 
 
+def refresh_release_pages(root, *, plans=(), touched=()) -> int:
+    """`--refresh-releases` (dev-spec f015075f4be2): the release pages, through the adapter.
+
+    `--plan UID` (repeatable) is the repair command every non-current page names: it
+    re-renders those plans whatever their fingerprint, every plan when none is named.
+    `--touched UID ...` is an after-write refresh for the named records (the cockpit's
+    call, B9): only the pages they affect, and nothing when their fingerprints are
+    unchanged. One stdout line per page the call reached; the adapter's own line goes to
+    stderr. Exit 0 when the call ran and no page it reached is left stale, unavailable or
+    unknown (`unconfigured` is the honest page of an undeclared audience, not a failure);
+    else 1."""
+    if _release_pages is None:
+        print(f"release pages: not refreshed: the adapter could not be loaded ({_RELEASE_PAGES_ERROR})",
+              file=sys.stderr)
+        return 1
+    if touched:
+        result = _release_pages.refresh_after_write(root, list(touched), gesture="cli")
+    else:
+        result = _release_pages.refresh_plans(root, list(plans) or None, gesture="repair")
+    if result.refused or result.error:
+        return 1
+    for plan_uid, outcome in sorted(result.plans.items()):
+        page = (work_view.RELEASES_RELATIVE / f"{plan_uid}.html").as_posix()
+        note = "written" if outcome.wrote else "unchanged"
+        if outcome.state == "unknown" and outcome.reason:
+            note = outcome.reason
+        print(f"release page: {page} {outcome.state} ({note})")
+    if not result.plans:
+        print("release pages: no page affected" if touched else "release pages: no release plan")
+    failed = [o for o in result.plans.values() if o.state in ("stale", "unavailable", "unknown")]
+    return 1 if failed else 0
+
+
+def releases_status(root) -> int:
+    """`--releases-status` (AC7): per plan, the page, its state, the failed fingerprint and
+    the repair command. Read-only (it reads the sidecars), deterministic, exit 0."""
+    if _release_pages is None:
+        print(f"release pages: status unavailable: the adapter could not be loaded ({_RELEASE_PAGES_ERROR})")
+        return 0
+    try:
+        states = _release_pages.release_states(root)
+    except Exception as error:  # noqa: BLE001 - a status that cannot read says so, and is still exit 0
+        print(f"release pages: status unavailable ({type(error).__name__}: {error})")
+        return 0
+    if not states:
+        print("release pages: none")
+        return 0
+    counts: dict = {}
+    for entry in states:
+        counts[entry.get("state") or "unknown"] = counts.get(entry.get("state") or "unknown", 0) + 1
+    print(f"release pages: {len(states)} ("
+          + ", ".join(f"{n} {state}" for state, n in sorted(counts.items())) + ")")
+    for entry in states:
+        current = entry.get("state") == "current"
+        failed = "-" if current else (entry.get("fingerprint") or "none")
+        repair = "-" if current else (entry.get("repair") or work_view.release_repair(entry["plan_uid"]))
+        print(f"{entry['plan_uid']}  {Path(entry['page']).as_posix()}  {entry.get('state') or 'unknown'}"
+              f"  failed fingerprint: {failed}  repair: {repair}")
+        if not current and entry.get("failure"):
+            print(f"    failure: {entry['failure']}")
+    return 0
+
+
 def _positive_days(value: str) -> int:
     """--days N: a positive integer (AC1). Zero or negative is refused, not clamped."""
     try:
@@ -914,8 +1162,20 @@ def main(argv=None) -> int:
     parser.add_argument('--background-worker', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--not-integrated', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument("--definition", default="release-board", choices=sorted(DEFINITIONS),
-                        help="which board: release-board (boards/roadmap.html, the default) or "
-                             "work-view (boards/local/work.html, rendered on read, never committed)")
+                        help="which board: release-board (boards/roadmap.html, the default), "
+                             "work-view (boards/local/work.html, rendered on read; it commits and "
+                             "syncs like every other board, and names no machine's paths), or "
+                             "release-page (one page per release plan, boards/releases/<plan-uid>.html; "
+                             "the same as --refresh-releases, with --release-plan as its --plan)")
+    parser.add_argument("--refresh-releases", action="store_true",
+                        help="re-render the release pages: every plan, the --plan ones (the repair "
+                             "command each non-current page names), or those the --touched records affect")
+    parser.add_argument("--plan", action="append", default=[], metavar="UID",
+                        help="with --refresh-releases: one release plan to re-render (repeatable)")
+    parser.add_argument("--touched", nargs="+", action="extend", default=[], metavar="UID",
+                        help="with --refresh-releases: records just written; only the pages they affect")
+    parser.add_argument("--releases-status", action="store_true",
+                        help="read-only: each release page's path, state, failed fingerprint and repair command")
     parser.add_argument("--as", dest="as_agent", default=None,
                         help="the viewer the work view is rendered for; else TROPO_AGENT")
     parser.add_argument("--release-plan", default=None,
@@ -926,6 +1186,21 @@ def main(argv=None) -> int:
                         help=f"the history window in days (positive integer, default "
                              f"{work_view.DEFAULT_DAYS})")
     args = parser.parse_args(argv)
+    release_mode = args.refresh_releases or args.definition == RELEASE_PAGE
+    if args.releases_status and (release_mode or args.plan or args.touched):
+        parser.error("--releases-status reads; it takes no --refresh-releases, --plan or --touched")
+    if (args.plan or args.touched) and not release_mode:
+        parser.error("--plan and --touched go with --refresh-releases")
+    if args.plan and args.touched:
+        parser.error("--refresh-releases takes --plan (the repair) or --touched (after a write), not both")
+    if (release_mode or args.releases_status) and (args.out or args.refresh_work_view):
+        parser.error("release pages are plan-keyed under boards/releases; --out and --refresh-work-view do not apply")
+    if args.releases_status:
+        return releases_status(args.studio_root or Path(__file__).resolve().parents[2])
+    if release_mode:
+        plans = list(args.plan) + ([args.release_plan] if args.release_plan else [])
+        return refresh_release_pages(args.studio_root or Path(__file__).resolve().parents[2],
+                                     plans=plans, touched=args.touched)
     try:
         root = args.studio_root or Path(__file__).resolve().parents[2]
         if args.refresh_work_view:

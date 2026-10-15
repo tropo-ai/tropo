@@ -18,6 +18,9 @@ version: "0.3"
 version_note: '0.3 (argus-a175, f015f176a9d4): a first live birth claims the sole unretired studio-genesis placeholder once; original lineage is preserved and later generations advance normally. Prior 0.2 (talos-t46, 5fffbbe9 AC6): best-effort lifecycle-field sync onto the unified entry after the append — status/generation/predecessor/last_session/last_updated/born_at/retired_at, frontmatter only, body and voice untouched, every failure a swallowed warning. The lineage line remains the only record; the card is a convenience surface.'
 schema_version: 2
 extraction_scope: ship
+trigger_description: Reach for this to retire when the principal ends your session (retire --agent <slug> --letter <file>), to be born at a cold activation (born; the fast path names it), and to read who holds a generation (who). The lineage file it appends to is the state.
+belt: true
+belt_moment: retire
 ---
 
 THE WHOLE LIFECYCLE:
@@ -71,6 +74,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from lib.governed_path import UID_HEX_PATTERN, is_governed_uid_shape  # noqa: E402
+# f0154b0493ed step A: the close journal and its reconcilers. Standard library only at
+# import; it reads git only inside its delivery functions, after the lineage append.
+from lib import close_effects  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 GEN_RE = re.compile(r"^([A-Za-z.\-_]*?)(\d+)$")
@@ -89,7 +95,10 @@ def read_lines(path):
     if not path.exists():
         return []
     out = []
-    for n, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+    # A line ends at "\n" only (close_effects.text_lines): append() writes ensure_ascii=False,
+    # so a --note holding U+2028, U+2029 or U+0085 is raw in its row, and str.splitlines()
+    # cut that row in two and stopped every later birth (T106 round 4).
+    for n, raw in enumerate(close_effects.text_lines(path.read_text(encoding="utf-8")), 1):
         if not raw.strip():
             continue
         try:
@@ -174,8 +183,36 @@ def _retirement_body(root, agent, record, headline):
     return " ".join(sentences)
 
 
-def announce(root, agent, record):
+def _stream_from_emit(out):
+    """The event stream file an emit wrote, from the emitter's own printed id.
+
+    The emitter prints one JSON line carrying `id: evt_<writer>_<n>`, and the writer is
+    the stream's file name. A birth commits THAT file and no other: the whole events
+    folder would also take whatever a neighbour had half-written there. None when the
+    output carries no such id, which only ever means "commit fewer files".
+    """
+    for line in reversed((out or "").strip().splitlines()):
+        try:
+            found = re.fullmatch(r"evt_([0-9a-f]+)_\d+", str(json.loads(line).get("id") or ""))
+        except (ValueError, AttributeError):
+            continue
+        if found:
+            return f"vault/events/streams/{found.group(1)}.jsonl"
+    return None
+
+
+def announce(root, agent, record, wrote=None, close=None, reconcile=None):
     """Tell the crew. AFTER the line is on disk, and it can never affect the birth.
+
+    `wrote`, when given, is a list that gains the event stream path the emit wrote, so a
+    caller can commit exactly that file (f01562c7263e).
+
+    `close` and `reconcile` are the retirement close's (f0154b0493ed): `close` is stamped
+    on the event as `data.close`, the marker its reconciler reads, and `reconcile()` is
+    asked BEFORE attempt 2 or 3, because an emitter that wrote its event and then hung
+    or died before answering has already sent it. It returns the stream paths of the
+    event it found, [] when the streams are readable and hold none, or None when they
+    cannot be read: then nothing is re-sent, because nobody can tell.
 
     Mike's requirement, 2026-08-05: one gesture writes both homes. The lineage
     file answers "who is this agent and what is their history". The event log
@@ -228,6 +265,8 @@ def announce(root, agent, record):
                "t": record["t"], "headline": headline,
                "body": body,
                "lineage": f"agents/{agent}/lineage.jsonl"}
+    if close:
+        payload["close"] = close
     # A11 (00d776ae W1): birth/retirement broadcasts rendered as BLANK rows in
     # every drain — the emit carried no --subject, so the crew's list surfaces
     # showed `subj=` with nothing anchoring the row. The subject is the
@@ -237,8 +276,11 @@ def announce(root, agent, record):
     subject_args = []
     entry = resolve_entry(root, agent)
     if entry:
-        pm = re.search(r"^party_uid:\s*(%s)\s*$" % UID_HEX_PATTERN,
-                       entry.read_text(encoding="utf-8"), re.MULTILINE)
+        try:
+            pm = re.search(r"^party_uid:\s*(%s)\s*$" % UID_HEX_PATTERN,
+                           entry.read_text(encoding="utf-8"), re.MULTILINE)
+        except OSError:   # an unreadable entry costs the subject, never the broadcast
+            pm = None
         if pm:
             subject_args = ["--subject", pm.group(1)]
     # BOUNDED RETRY — f0155913b62c defect 3. argus-a189's close reported
@@ -260,14 +302,29 @@ def announce(root, agent, record):
     for attempt in range(3):
         if attempt:
             time.sleep(0.75 * attempt)
+        if attempt and reconcile is not None:
+            seen = reconcile()
+            if seen is None:
+                return (f"crew broadcast: attempt {attempt} did not answer and the event streams "
+                        f"cannot be read, so whether it landed is unknown; NOT re-sent. "
+                        f"last refusal: {last}")
+            if seen:
+                if wrote is not None:
+                    wrote.extend(seen)
+                return None
         try:
             r = subprocess.run(
                 [sys.executable, str(tool), "--type", "tropo.broadcast.crew",
                  "--source", f"/agents/{agent}", "--as", agent,
                  "--lifecycle", "evergreen"] + subject_args +
                 ["--data", json.dumps(payload)],
-                capture_output=True, text=True, timeout=30, cwd=str(root))
+                capture_output=True, text=True, timeout=close_effects.emit_timeout(30),
+                cwd=str(root))
             if r.returncode == 0:
+                if wrote is not None:
+                    stream = _stream_from_emit(r.stdout)
+                    if stream:
+                        wrote.append(stream)
                 return None
             last = _last_meaningful_line(r.stderr) or _last_meaningful_line(r.stdout) \
                 or f"exit {r.returncode}"
@@ -460,16 +517,41 @@ def cmd_born(args):
         # carries; without this the entry's model: goes stale on every sleeve change.
         born_fields["model"] = args.model
     sync_entry(root, args.agent, born_fields)
-    told = announce(root, args.agent, record)
+    wrote = []
+    told = announce(root, args.agent, record, wrote)
     if told:
         notes.append(told)
     stranded = unmerged_note(root)
     if stranded:
         notes.append(stranded)
+    # f01562c7263e: a birth on main is committed and pushed, so the crew's other clones can
+    # see it (a birth only this clone knows about is a birth that did not happen for them,
+    # and another machine could be issued the same generation). After every write, by
+    # pathspec: the lineage file, the unified entry this birth synced, and the one event
+    # stream its broadcast wrote. Never refuses: any failure is a note, and the line is
+    # already on disk. Main only, because the push is `HEAD:main`. Never for the genesis
+    # placeholder (`--by studio-genesis`): tropo-genesis-companions.py births each companion
+    # mid-install, and a commit per companion would leave a half-installed Studio in the
+    # customer's history; genesis is an install step, not an agent boot, so nobody needs telling.
+    step = None
+    if (not getattr(args, "no_commit", False) and args.by != "studio-genesis"
+            and on_main(root)):
+        entry = resolve_entry(root, args.agent)
+        step = commit_and_push(
+            root,
+            [f"agents/{args.agent}/lineage.jsonl",
+             *([str(entry.relative_to(root))] if entry else []),
+             *wrote],
+            f"{args.agent} {gen} born {record['at']}",
+            carry_tool_log=False, timeout=30, refuse_ahead=True)
+        if step["status"] in COMMIT_TROUBLE:
+            notes.append(f"birth {step['status']}: {step['detail']}")
 
     print(json.dumps({"generation": gen, "agent": args.agent, "notes": notes}))
     for n in notes:
         print(f"note: {n}", file=sys.stderr)
+    if step and step["status"] not in COMMIT_TROUBLE:
+        print(f"  {step['step']}: {step['status']} {step['detail']}".rstrip(), file=sys.stderr)
     return 0
 
 
@@ -504,49 +586,91 @@ def _report(step, status, detail=""):
     return {"step": step, "status": status, "detail": detail}
 
 
+#: The commit step's outcomes that need SAYING (a birth turns them into a note, a retirement into a
+#: WARN line). `not-committed` is new with the integrate-first rule (argus-a207's gate on
+#: f01562c7263e): behind origin and unable to fast-forward, so NOTHING was committed.
+COMMIT_TROUBLE = ("failed", "committed-not-pushed", "not-committed")
+
+
 def drain_preflight(root, agent):
-    """Step 5. WARN, never refuse — and the count becomes debt on the row.
+    """Step 5. WARN, never refuse, and NEVER CONSUME (f0154b0493ed).
 
     Mike's rule (f015cb737702): a machine refuses only the structurally
     impossible. An open thread at retirement is a thing to say loudly, not a
     reason to trap an agent mid-close.
+
+    It runs `tropo-check-events.py --count-only`, which writes nothing: no cursor,
+    no receipt, no projection heal. It used `--json`, the real drain, which
+    advances the party's cursor and writes read receipts, so a predecessor's late
+    retry consumed events addressed to the party its successor was waiting on.
     """
     import subprocess  # deliberately local: unreachable until after the append
     tool = root / "vault" / "tools" / "tropo-check-events.py"
     if not tool.is_file():
         return _report("preflight", "absent", "tropo-check-events.py not found"), 0
     try:
-        done = subprocess.run([sys.executable, str(tool), "--as", agent, "--json"],
+        done = subprocess.run([sys.executable, str(tool), "--as", agent, "--count-only"],
                               cwd=str(root), capture_output=True, text=True, timeout=180)
-        raw = json.loads(done.stdout or "{}")
     except Exception as error:  # noqa: BLE001 — never block a close
         return _report("preflight", "unavailable", str(error)[:200]), 0
-    open_threads = raw.get("unanswered_reply_required") or []
+    said = (done.stdout or "").strip().splitlines()
+    line = said[-1] if said else ""
+    counted = re.search(r"bus: (\d+) new for \S+, (\d+) reply_required unanswered", line)
+    if line.startswith("bus: quiet"):
+        return _report("preflight", "clear", "bus: quiet (counted, not drained)"), 0
+    if not counted:
+        cause = _last_meaningful_line(done.stderr) or line or f"exit {done.returncode}"
+        return _report("preflight", "unavailable", f"could not count: {cause}"[:200]), 0
+    new, open_threads = int(counted.group(1)), int(counted.group(2))
     if not open_threads:
-        return _report("preflight", "clear", "no unanswered reply_required"), 0
-    listed = "; ".join(
-        f"{e.get('id','')} {str((e.get('data') or {}).get('headline') or '')[:60]}"
-        for e in open_threads[:5])
+        return _report("preflight", "clear", f"{new} new, no unanswered reply_required "
+                                             f"(counted, not drained)"), 0
     return _report("preflight", "warn",
-                   f"{len(open_threads)} unanswered reply_required: {listed}"), len(open_threads)
+                   f"{open_threads} unanswered reply_required, {new} new (counted, not drained: "
+                   f"the close never consumes events; drain them with tropo-check-events.py)"), open_threads
 
 
 def append_memo(root, agent, gen, text):
-    """Step 1. A raw append. No curation, ever — not a dispatch, not a score."""
-    path = root / "agents" / agent / ".tropo-capsule" / "memory" / "agent-memories.jsonl"
+    """Step 1. A raw append. No curation, ever — not a dispatch, not a score.
+
+    The line carries `close: close:<slug>:<GEN>`, the marker its reconciler reads
+    (f0154b0493ed); the agent's words stay verbatim in `note`. The file is resolved
+    through memory_surfaces (close_effects.memo_path)."""
+    path = close_effects.memo_path(root, agent)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
+        # A TORN LAST LINE (a neighbour's append killed mid-row) gets exactly one newline first,
+        # so this close's row is its own line and its reconciler can find it after a kill;
+        # glued onto the partial bytes it was unparseable and a retry wrote the memo twice
+        # (A209, task f0156151bb9a). The partial bytes are not edited or deleted.
+        torn = ""
+        if path.is_file() and path.stat().st_size:
+            with path.open("rb") as tail:
+                tail.seek(-1, os.SEEK_END)
+                if tail.read(1) != b"\n":
+                    torn = (f"{path.relative_to(root)}: its last line had no newline (a torn write by "
+                            f"another writer); one newline was added before this close's row; nothing "
+                            f"was edited or deleted")
         with path.open("a", encoding="utf-8") as handle:
+            handle.write("\n" if torn else "")   # the terminator
             handle.write(json.dumps(
-                {"ts": now(), "generation": gen, "kind": MEMO_KIND, "note": text},
+                {"ts": now(), "generation": gen, "kind": MEMO_KIND, "note": text,
+                 "close": close_effects.close_id(agent, gen)},
                 ensure_ascii=False) + "\n")
-        return _report("memo", "appended", str(path.relative_to(root)))
+            handle.flush()
+            os.fsync(handle.fileno())
+        report = _report("memo", "appended", str(path.relative_to(root)))
+        if torn:
+            report["torn"] = torn
+        return report
     except OSError as error:
         return _report("memo", "failed", str(error)[:200])
 
 
 def append_captains_log(root, text, agent, gen):
-    """Step 4. Verbatim append; creates the file's first line if absent."""
+    """Step 4. Verbatim append; creates the file's first line if absent. The marker
+    `<!-- close:<slug>:<GEN> -->` goes on its own line AFTER the text's last line,
+    never inside it (f0154b0493ed)."""
     path = root / CAPTAINS_LOG_REL
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -554,7 +678,10 @@ def append_captains_log(root, text, agent, gen):
         with path.open("a", encoding="utf-8") as handle:
             if new:
                 handle.write("# Captain's Log\n")
-            handle.write(f"\n## {agent} {gen} — {now()[:10]}\n\n{text}\n")
+            handle.write(f"\n## {agent} {gen} — {now()[:10]}\n\n{text}\n"
+                         f"{close_effects.marker(agent, gen)}\n")
+            handle.flush()
+            os.fsync(handle.fileno())
         return _report("captains-log", "created" if new else "appended",
                        str(path.relative_to(root)))
     except OSError as error:
@@ -578,23 +705,28 @@ def append_status_note(root, agent, text, gen, entry_gen, latest):
     authored text with no named home for it destroys substrate, and it is
     another agent's voice.
     """
-    if entry_gen and entry_gen != gen:
-        return _report("status-note", "successor-owns-entry",
-                       f"entry belongs to {entry_gen}; left byte-identical, "
-                       f"note carried on the lineage row instead")
+    if entry_gen != gen:
+        # An entry naming no generation is not this generation's either (sa.skeptic 290, 11).
+        # Reached only when the caller decided this entry is the note's home; the row is already
+        # written, so say only what is true: the entry is untouched and the note is not here.
+        return _report("status-note", "successor-owns-entry" if entry_gen else "absent",
+                       f"entry {'belongs to ' + entry_gen if entry_gen else 'names no generation'}; "
+                       f"left byte-identical, and the note was NOT written to it")
     entry = resolve_entry(root, agent)
     if entry is None:
         return _report("status-note", "absent",
                        "no unified entry; note carried on the lineage row instead")
     try:
         body = entry.read_text(encoding="utf-8")
-        marker = "## §Status-Notes"
-        if marker not in body:
+        heading = "## §Status-Notes"
+        if heading not in body:
             return _report("status-note", "no-section",
-                           "entry has no §Status-Notes; note carried on the lineage row")
-        head, _, tail = body.partition(marker)
-        # Newest first, immediately under the heading; nothing below is touched.
-        entry.write_text(f"{head}{marker}\n\n{text}\n{tail}", encoding="utf-8")
+                           "entry has no §Status-Notes; the note has no home here")
+        head, _, tail = body.partition(heading)
+        # Newest first, immediately under the heading; nothing below is touched. The
+        # close's marker is its own line after the paragraph, outside the authored text.
+        entry.write_text(f"{head}{heading}\n\n{text}\n{close_effects.marker(agent, gen)}\n{tail}",
+                         encoding="utf-8")
         return _report("status-note", "appended", str(entry.relative_to(root)))
     except OSError as error:
         return _report("status-note", "failed", str(error)[:200])
@@ -623,7 +755,7 @@ def _owned_locked_specs(root, agent):
         if not text.startswith("---"):
             continue
         scalars = {}
-        for line in text[3:text.find("\n---", 3)].splitlines():
+        for line in close_effects.text_lines(text[3:text.find("\n---", 3)]):  # "\n" only: a title can hold U+2028
             if line[:1] in (" ", "\t", "-", "#") or ":" not in line:
                 continue
             key, _, value = line.partition(":")
@@ -849,8 +981,28 @@ def cited_evidence_paths(record):
     return paths
 
 
-def commit_and_push(root, paths, message):
+def on_main(root):
+    """True only on a checked-out branch named `main`. Detached HEAD, another branch, no
+    repository and a git that cannot answer are all False.
+
+    A birth pushes `HEAD:main`, so from any other branch that would publish the branch.
+    The same harm as f0158609acd0, and a birth on a side branch keeps saying so instead.
+    """
+    import subprocess  # deliberately local: unreachable until after the append
+    try:
+        r = subprocess.run(["git", "symbolic-ref", "--short", "-q", "HEAD"], cwd=str(root),
+                           capture_output=True, text=True, timeout=10)
+    except Exception:  # noqa: BLE001 — a question about git never costs a birth
+        return False
+    return r.returncode == 0 and r.stdout.strip() == "main"
+
+
+def commit_and_push(root, paths, message, carry_tool_log=True, timeout=120, refuse_ahead=False):
     """Step 8. Q1: PATHSPEC ONLY, never -a, never force, push only fast-forward.
+
+    `carry_tool_log=False` and a short `timeout` are the birth's (f01562c7263e): a birth
+    commits its own three files, not this machine's tool-call logs, and a hung network
+    must not hold a boot for minutes.
 
     A live co-resident's work sits in this same tree — four agents shared it
     the night this was built — so `-a` would take a collaborator's uncommitted
@@ -870,7 +1022,7 @@ def commit_and_push(root, paths, message):
     import subprocess  # deliberately local: unreachable until after the append
     def git(*args, **kw):
         return subprocess.run(["git", *args], cwd=str(root), capture_output=True,
-                              text=True, timeout=120, **kw)
+                              text=True, timeout=timeout, **kw)
     try:
         if git("rev-parse", "--is-inside-work-tree").stdout.strip() != "true":
             return _report("commit", "absent", "not a git work tree — a plain Studio is a real shape")
@@ -879,30 +1031,125 @@ def commit_and_push(root, paths, message):
         # skipped by carry_paths, never refused. Every skip is named on this step,
         # and a missing log module or a git that cannot answer never decides the
         # close (Argus A195's rulings, evt 1413).
-        try:
-            from lib import tool_log
-        except ImportError as exc:
-            carried, skipped = [], [f"tool_log unavailable: {type(exc).__name__}: {exc}"]
+        if not carry_tool_log:
+            carried, skipped = [], []
         else:
-            carried, skipped = tool_log.carry_paths(root, root)
+            try:
+                from lib import tool_log
+            except ImportError as exc:
+                carried, skipped = [], [f"tool_log unavailable: {type(exc).__name__}: {exc}"]
+            else:
+                carried, skipped = tool_log.carry_paths(root, root)
         noted = "".join(f"; tool-log: skipped ({reason})" for reason in skipped)
         paths = list(paths) + carried
         existing = [p for p in paths if (root / p).exists()]
         if not existing:
             return _report("commit", "nothing", "no paths to commit" + noted)
         from lib import scoped_commit
+        # INTEGRATE BEFORE COMMITTING (argus-a207's gate on f01562c7263e, 2026-10-04). This step
+        # used to commit first and fetch afterwards, so an origin that had moved left a local
+        # commit that could not fast-forward, and in the shared primary that diverges main for every
+        # agent (his own boot that morning: behind 5, Metis's files overlapping). On main, fetch and
+        # fast-forward FIRST. Behind and not integrable (a dirty file in the way, or a diverged
+        # history): commit NOTHING and say why; the files are written, the line is on disk, and the
+        # cure is one `git pull --ff-only` away. Offline still commits locally, as before.
+        #
+        # AHEAD of origin is the mirror case (argus-a207's second gate, 2026-10-04): a neighbour's
+        # UNPUSHED commit on main, origin unmoved. A push of HEAD:main publishes it, so the birth
+        # would have published someone else's work with exit 0 and no note. Ahead before committing
+        # means no commit, naming those commits.
+        #
+        # OFF main (f015d5f007db, ruled with the lean): commit by pathspec as before, but NEVER push
+        # HEAD:main from another branch: that fast-forwards main to the branch's tip and publishes
+        # every commit on it. The step says it committed there and did not push.
+        #
+        # THE FETCH DECIDES NOTHING (G1, argus-a208's third gate, 2026-10-04). These checks used to sit
+        # inside `if fetch succeeded`, so when the fetch failed (offline, an auth hiccup, a concurrent
+        # fetch losing the ref lock) and the push still worked, a birth published a neighbour's
+        # unpushed commit with exit 0 and no note. They now run against the LAST-KNOWN origin/main
+        # whatever the fetch did; only a tree that has never seen origin/main skips them, and the wall
+        # before the push still stands for it.
+        main_tree = on_main(root)
+        if main_tree:
+            fetched = git("fetch", "origin", "--quiet").returncode == 0
+            last_known = "" if fetched else " (last-known; this step's fetch failed)"
+            if git("rev-parse", "--verify", "--quiet", "refs/remotes/origin/main").returncode == 0:
+                behind = git("rev-list", "--count", "HEAD..origin/main").stdout.strip()
+                if behind in ("", "0") and refuse_ahead:
+                    ahead = git("rev-list", "--count", "origin/main..HEAD").stdout.strip()
+                    if ahead not in ("", "0"):
+                        # A BIRTH has no unpushed commit of its own, so anything ahead is someone
+                        # else's, and a push would publish it. (A CLOSE commits its own files here and
+                        # meets the wall before its push instead: argus-a208's ruling, evt 2052.)
+                        shas = git("rev-list", "--max-count=5", "origin/main..HEAD").stdout.split()
+                        names = ", ".join(s[:9] for s in shas)
+                        return _report(
+                            "commit", "not-committed",
+                            f"this tree's main is {ahead} commit(s) ahead of origin/main{last_known} "
+                            f"({names}): unpushed work, possibly a neighbour's, and a push from here "
+                            f"would publish it. NOTHING was committed. The files are written. Push or "
+                            f"set those commits aside first, then commit these files by pathspec and push."
+                            + noted)
+                if behind not in ("", "0"):
+                    merged = git("merge", "--ff-only", "--quiet", "origin/main")
+                    if merged.returncode != 0:
+                        err = [ln.strip() for ln in (merged.stderr or "").splitlines() if ln.strip()]
+                        in_the_way = [ln for ln in (merged.stderr or "").splitlines() if ln.startswith("\t")]
+                        cause = (err[0] if err else f"exit {merged.returncode}")[:160]
+                        if in_the_way:
+                            cause += ": " + ", ".join(p.strip() for p in in_the_way[:3])
+                        return _report(
+                            "commit", "not-committed",
+                            f"origin/main is {behind} commit(s) ahead and this tree cannot fast-forward "
+                            f"to it ({cause}). NOTHING was committed: a commit here would leave main "
+                            f"unable to fast-forward for every agent sharing this tree. The files are "
+                            f"written. Integrate (git pull --ff-only, or tropo-sync), then commit them "
+                            f"by pathspec and push." + noted)
         done = scoped_commit.commit_paths(root, existing, message)
         if done.status == scoped_commit.NOTHING:
             return _report("commit", "nothing", "paths already committed" + noted)
         if done.status != scoped_commit.COMMITTED:
             return _report("commit", "failed", f"{done.status}: {done.detail}"[-200:] + noted)
         head = done.sha[:9]
+        if not main_tree:
+            named = git("symbolic-ref", "--short", "-q", "HEAD").stdout.strip()
+            where = f"branch {named}" if named else "a detached HEAD"
+            return _report("commit", "committed-not-pushed",
+                           f"{head} committed by pathspec on {where}, NOT pushed: this tree is not on main, "
+                           f"and `git push origin HEAD:main` from here would fast-forward main to that "
+                           f"branch's tip and publish every other commit on it. Return the tree to main, or "
+                           f"push these files from your own clone." + noted)
         git("fetch", "origin", "--quiet")
         behind = git("rev-list", "--count", "HEAD..origin/main").stdout.strip()
         if behind and behind != "0":
             return _report("commit", "committed-not-pushed",
                            f"{head} committed; origin/main is {behind} ahead — NOT a fast-forward. "
                            f"Nothing rebased, merged or forced. Integrate and push by hand." + noted)
+        # THE WALL (G1, argus-a208's cure part 1; his ruling evt 2052 part 3): push only when what a push
+        # of HEAD:main would publish is exactly the commit this step made. Anything else in
+        # origin/main..HEAD is a commit this step did not make, and publishing another agent's commit to
+        # origin is an outward act nobody can take back without force, so the step does NOT push. It
+        # says so with a WARN that names each such commit and gives the cure; running that push is the
+        # explicit confirm (f015cb737702: a loud warning plus an explicit confirm, never a denial and
+        # never silent). It cannot tell an agent's own clone from a shared tree, so it asks in both.
+        # For a CLOSE this replaces T104's push-and-name: naming after publishing is a warning without
+        # the confirm. For a BIRTH it is a note, the second stop behind the ahead check above.
+        listed = git("log", "--format=%H %s", "origin/main..HEAD")
+        unpushed = [ln.split(" ", 1) for ln in listed.stdout.splitlines() if ln.strip()]
+        if listed.returncode != 0:
+            return _report("commit", "committed-not-pushed",
+                           f"{head} committed by pathspec, NOT pushed: `git log origin/main..HEAD` could not "
+                           f"say what a push would publish ({(listed.stderr or '').strip()[:100]}). Check "
+                           f"`git log origin/main..HEAD`, then `git push origin HEAD:main`." + noted)
+        others = [(sha, (rest or [""])[0]) for sha, *rest in unpushed if sha != done.sha]
+        if others:
+            shown = "; ".join(f"{sha[:9]} {subject}".strip() for sha, subject in others[:10])
+            more = f"; and {len(others) - 10} more" if len(others) > 10 else ""
+            return _report("commit", "committed-not-pushed",
+                           f"WARN: {head} committed by pathspec, NOT pushed: origin/main..HEAD also holds "
+                           f"{len(others)} commit(s) this step did not make ({shown}{more}), and a push "
+                           f"would publish them. Inspect them (`git log origin/main..HEAD`), then run "
+                           f"`git push origin HEAD:main` to publish them with this commit." + noted)
         pushed = git("push", "origin", "HEAD:main")
         if pushed.returncode != 0:
             return _report("commit", "committed-not-pushed",
@@ -910,6 +1157,213 @@ def commit_and_push(root, paths, message):
         return _report("commit", "pushed", f"{head} committed by pathspec and pushed" + noted)
     except Exception as error:  # noqa: BLE001 — a close is never blocked by git
         return _report("commit", "failed", str(error)[:200])
+
+
+#: Delivery outcomes of a close (f0154b0493ed, Output).
+DELIVERY_STATES = ("delivered", "committed-not-pushed", "not-committed", "pending-decision", "absent")
+
+
+def close_commit_and_push(root, agent, gen, owned_at, message, carry_tool_log=True, timeout=120):
+    """The close's step 8 (f0154b0493ed): OWN CONTENT ONLY, through a private index.
+
+    `owned_at(head)` returns {path: close_effects.Owned}: for every path in the delivery
+    set, the bytes this close owns (HEAD's blob plus only what it wrote, or the whole
+    working file where it is the only writer). Those bytes are committed with
+    scoped_commit.commit_blobs, never the working tree, so a neighbour's paragraph in the
+    shared Captain's Log, a successor's uncommitted birth line in the shared lineage file
+    and anyone's staged entry stay exactly where they were.
+
+    DELIVERED is read from origin, never from a receipt: after a fetch, every path's own
+    content is on origin/main. A push made by hand counts. A commit that delivered an
+    earlier revision does not, once the close has written anything newer.
+
+    PUSH follows f01562c7263e as landed (integrate first; nothing pushed from off main)
+    with the close-ahead rule of evt 2052: push only when every commit in
+    origin/main..HEAD carries this generation's lifecycle trailer (Tropo-Close, or
+    Tropo-Fold for this generation). Anything else: committed and not pushed, with a
+    WARN naming each such commit and the cure. Never forced, rebased or merged.
+    """
+    import subprocess  # deliberately local: unreachable until after the append
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env["GIT_OPTIONAL_LOCKS"] = "0"
+
+    def git(*args):
+        return subprocess.run(["git", *args], cwd=str(root), capture_output=True, text=True,
+                              timeout=timeout, env=env)
+
+    kept = []   # paths whose shared index entry someone staged differently, left as they staged it
+
+    def result(status, detail, pending=(), committed=""):
+        if status not in DELIVERY_STATES:   # the spec's vocabulary; anything else is a defect here
+            raise ValueError(f"delivery status {status!r} is not one of {DELIVERY_STATES}")
+        return {"status": status, "detail": detail, "pending": list(pending), "committed": committed,
+                "kept": list(kept)}
+
+    try:
+        if git("rev-parse", "--is-inside-work-tree").stdout.strip() != "true":
+            return result("absent", "not a git work tree — a plain Studio is a real shape")
+        if git("rev-parse", "--verify", "-q", "HEAD").returncode != 0:
+            return result("not-committed", "the repository has no commits yet; nothing was committed")
+
+        def origin_known():
+            return git("rev-parse", "--verify", "--quiet", "refs/remotes/origin/main").returncode == 0
+
+        def count(spec):
+            return int(git("rev-list", "--count", spec).stdout.strip() or 0)
+
+        # Names differ from commit_and_push's on purpose: test_birth_pushes' one-line mutants
+        # anchor on that function's text and must match it exactly once.
+        main_branch = on_main(root)
+        last_known = ""
+        if main_branch:
+            fetched_ok = git("fetch", "origin", "--quiet").returncode == 0
+            last_known = "" if fetched_ok else " (last-known; this step's fetch failed)"
+            if origin_known():
+                behind = count("HEAD..origin/main")
+                if behind:
+                    merged = git("merge", "--ff-only", "--quiet", "origin/main")
+                    if merged.returncode != 0:
+                        err = [ln.strip() for ln in (merged.stderr or "").splitlines() if ln.strip()]
+                        in_the_way = [ln.strip() for ln in (merged.stderr or "").splitlines()
+                                      if ln.startswith("\t")]
+                        cause = (err[0] if err else f"exit {merged.returncode}")[:160]
+                        if in_the_way:
+                            cause += ": " + ", ".join(in_the_way[:3])
+                        mine = [c for c in (close_effects.unpushed(root) or [])
+                                if close_effects.is_own_lifecycle(c, agent, gen)]
+                        return result(
+                            "committed-not-pushed" if mine else "not-committed",
+                            f"origin/main is {behind} commit(s) ahead and this tree cannot fast-forward "
+                            f"to it ({cause}). NOTHING was committed this run: a commit here would leave "
+                            f"main unable to fast-forward for every agent sharing this tree. Integrate "
+                            f"(git pull --ff-only, or tropo-sync), then run retire again for {agent} {gen}: "
+                            f"every effect, and any --accept or --redo already recorded in the close "
+                            f"journal, is not repeated, and this close's own content is committed then.")
+        head = git("rev-parse", "HEAD").stdout.strip()
+        owned = owned_at(head)
+        pending = sorted(p for p, own in owned.items() if own.pending)
+        pending_named = "; ".join(f"{p}: {owned[p].pending}" for p in pending)
+        changed = {p: own.blob for p, own in owned.items()
+                   if not own.pending and own.blob is not None and own.blob != own.head}
+        committed, noted = "", ""
+        if changed:
+            if carry_tool_log:
+                try:
+                    from lib import tool_log
+                    carried, skipped = tool_log.carry_paths(root, root)
+                except Exception as exc:  # noqa: BLE001 — a log never decides the close
+                    carried, skipped = [], [f"tool_log unavailable: {type(exc).__name__}: {exc}"]
+                noted = "".join(f"; tool-log: skipped ({reason})" for reason in skipped)
+                for carried_path in carried:
+                    rel = Path(carried_path).resolve().relative_to(root).as_posix() \
+                        if Path(carried_path).is_absolute() else str(carried_path)
+                    if rel not in changed:
+                        try:
+                            changed[rel] = (root / rel).read_bytes()
+                        except OSError:
+                            pass
+            from lib import scoped_commit
+            done = scoped_commit.commit_blobs(root, changed, message, head, fault=close_effects.fault)
+            if done.status == scoped_commit.COMMITTED:
+                committed = done.sha
+                kept.extend(done.others_staged)
+                if done.notes:
+                    noted += "; " + "; ".join(done.notes)
+            elif done.status != scoped_commit.NOTHING:
+                return result("not-committed", f"{done.status}: {done.detail}" + noted, pending)
+        made = f"{committed[:9]} committed from this close's own content" if committed else \
+            "nothing new to commit"
+        if pending:
+            made += f"; PENDING a person's decision, not committed: {pending_named}"
+        if not main_branch:
+            branch = git("symbolic-ref", "--short", "-q", "HEAD").stdout.strip()
+            where = f"branch {branch}" if branch else "a detached HEAD"
+            if origin_known() and close_effects.delivered(root, owned)[0] and not pending:
+                return result("delivered", f"{made}; origin/main already holds this close's content",
+                              pending, committed)
+            return result("committed-not-pushed",
+                          f"{made} on {where}, NOT pushed: this tree is not on main, and `git push origin "
+                          f"HEAD:main` from here would fast-forward main to that branch's tip and publish "
+                          f"every other commit on it. Return the tree to main, or push these files from "
+                          f"your own clone." + noted, pending, committed)
+        if not origin_known():
+            return result("committed-not-pushed", f"{made}; there is no origin/main to deliver to" + noted,
+                          pending, committed)
+        git("fetch", "origin", "--quiet")
+        ok, missing = close_effects.delivered(root, owned)
+        if ok:
+            return result("pending-decision" if pending else "delivered",
+                          f"{made}; origin/main holds this close's own content" + noted, pending, committed)
+        behind = count("HEAD..origin/main")
+        if behind:
+            return result("committed-not-pushed",
+                          f"{made}; origin/main is {behind} ahead — NOT a fast-forward. Nothing rebased, "
+                          f"merged or forced. Integrate and re-run." + noted, pending, committed)
+        ahead = close_effects.unpushed(root)
+        if ahead is None:
+            return result("committed-not-pushed",
+                          f"{made}, NOT pushed: `git log origin/main..HEAD` could not say what a push would "
+                          f"publish. Check it, then `git push origin HEAD:main`." + noted, pending, committed)
+        foreign = [c for c in ahead if not close_effects.is_own_lifecycle(c, agent, gen)]
+        if foreign:
+            listed = "; ".join(f"{sha[:9]} {subject}".strip() for sha, subject, _c, _f in foreign[:10])
+            more = f"; and {len(foreign) - 10} more" if len(foreign) > 10 else ""
+            return result("committed-not-pushed",
+                          f"WARN: {made}, NOT pushed: origin/main..HEAD{last_known} also holds "
+                          f"{len(foreign)} commit(s) this close did not make ({listed}{more}), and a push "
+                          f"would publish them. Inspect them (`git log origin/main..HEAD`), then run "
+                          f"`git push origin HEAD:main` to publish them with this close." + noted,
+                          pending, committed)
+        if not ahead:
+            return result("pending-decision" if pending else "not-committed",
+                          f"{made}; origin/main lacks this close's content at {', '.join(missing)} and "
+                          f"there is nothing of it to push" + noted, pending, committed)
+        pushed = git("push", "origin", "HEAD:main")
+        if pushed.returncode != 0:
+            return result("committed-not-pushed",
+                          f"{made}; push failed: {(pushed.stderr or '').strip()[-160:]}" + noted,
+                          pending, committed)
+        git("fetch", "origin", "--quiet")
+        ok, missing = close_effects.delivered(root, owned)
+        if pending:
+            return result("pending-decision", f"{made}; pushed" + noted, pending, committed)
+        if ok:
+            return result("delivered", f"{made}; pushed {len(ahead)} commit(s) of this close" + noted,
+                          pending, committed)
+        return result("committed-not-pushed",
+                      f"{made}; pushed, yet origin/main lacks {', '.join(missing)}" + noted, pending, committed)
+    except Exception as error:  # noqa: BLE001 — a close is never blocked by git
+        return result("not-committed", f"the delivery step raised {type(error).__name__}: {error}"[:300])
+
+
+def _gestures(args):
+    """--accept / --redo, each with --reason: a person's decision, recorded in the journal.
+    A gesture without its reason, or naming no known effect, is refused by name; the
+    rest of the close proceeds (warn-safe default, f015cb737702)."""
+    reason = (getattr(args, "reason", None) or "").strip()
+    gestures, refused = {}, []
+    for kind in ("accept", "redo"):
+        for name in getattr(args, kind, None) or []:
+            if name not in close_effects.EFFECTS:
+                refused.append(f"--{kind} {name}: refused, no such effect. Cure: one of "
+                               f"{', '.join(close_effects.EFFECTS)}")
+            elif not reason:
+                refused.append(f"--{kind} {name}: refused, a person's decision needs its reason. "
+                               f"Cure: add --reason <text>. Nothing was {kind}ed.")
+            elif name in gestures:
+                refused.append(f"--{kind} {name}: refused, {name} is named by both --accept and --redo. "
+                               f"Cure: name it once.")
+                gestures.pop(name)
+            else:
+                gestures[name] = (kind, reason)
+    return gestures, refused
+
+
+def _file_bytes(path):
+    try:
+        return Path(path).read_bytes()
+    except OSError:
+        return None
 
 
 @serialized
@@ -1012,17 +1466,43 @@ def cmd_retire(args):
     # Found by AC2: the fallback was computed after append() and never landed.
     entry = resolve_entry(root, args.agent)
     entry_gen = None
+    entry_readable = False
     if entry:
-        match = re.search(r'^generation:\s*[\"\']?([A-Za-z]+[0-9]+)', entry.read_text(), re.M)
+        try:
+            match = re.search(r'^generation:\s*[\"\']?([A-Za-z]+[0-9]+)', entry.read_text(), re.M)
+            entry_readable = True
+        except OSError:
+            # An entry that cannot be read never stops the close (AC6 of f015aaec5748); its
+            # status-note reconciler reports it unknown instead (f0154b0493ed AC10).
+            match = None
         entry_gen = match.group(1) if match else None
+    # An entry that READS and names no generation ('' or no line) is not this close's: the
+    # spec's home for a note is this generation's entry, else the lineage row (sa.skeptic 290
+    # finding 11; writing it there left the entry pending a decision nobody could make).
+    entry_is_ours = entry_readable and entry_gen == gen
+
+    # THE CLOSE JOURNAL (f0154b0493ed). Read before anything is written; its intent line is
+    # appended immediately before the lineage row, as local preparation like the letter.
+    journal = close_effects.Journal(root, args.agent, gen, append).load()
+    gestures, refused_gestures = _gestures(args)
+    untracked = ""
+    if journal.status == "unreadable":
+        # WHO DECIDES AND WHAT STAYS UNTOUCHED, never a bare error (A209, evt 2167). The lineage
+        # clause is what is true: a retry does not touch the row; a fresh close still writes it,
+        # because the close always lands.
+        untracked = (f"the close journal {journal.rel} is unreadable ({journal.error}); a person must "
+                     f"repair it. Nothing was performed: the entry, the memo log, the Captain's Log, the "
+                     f"receipts table, the crew brief and the event streams were not touched; "
+                     + ("the lineage row was not touched" if original else
+                        "the lineage row is written, because the close always lands")
+                     + "; --accept and --redo are refused while it is unreadable")
 
     # DECIDED before the append, WRITTEN after it. The decision is a pure read
     # of the entry's own `generation:` — no outward call — and it has to happen
     # first because AC9 determines whether the note goes to the entry or onto
     # the row, and a row already on disk cannot be amended. The WRITE waits,
     # because nothing outward may run before the line lands.
-    note_goes_on_row = bool(getattr(args, "status_note", None)) and (
-        entry is None or (entry_gen and entry_gen != gen))
+    note_goes_on_row = bool(getattr(args, "status_note", None)) and (entry is None or (entry_readable and not entry_is_ours))
 
     record = original or {"t": "retired", "gen": gen, "at": now()}
     if not original:
@@ -1071,103 +1551,316 @@ def cmd_retire(args):
             record['scratch_receipt'] = capture_receipt(root, args.agent, gen, at=record['at'])
         except Exception as error:
             record['scratch_receipt'] = {'status': 'unavailable', 'reason': str(error)}
+        # The intent, then the row. A journal that cannot be written NEVER stops the close:
+        # the row lands, and every content effect is then reported unknown and none is
+        # performed, because none could be tracked (f0154b0493ed, review 283 F3).
+        if not untracked and not journal.write_intent(f"agents/{args.agent}/lineage.jsonl"):
+            untracked = (f"the close journal {journal.rel} could not be written "
+                         f"({journal.write_error}): the close landed, every effect is unknown and "
+                         f"none was performed")
+        close_effects.fault("after-intent")
         append(path, record)
     elif letter_ref and not original.get('letter'):
         practice = root / 'agents' / args.agent / 'transfers' / (gen + '.practice.jsonl')
         if not any(r.get('letter') == letter_ref for r in read_lines(practice)):
             append(practice, dict(t='letter_recovered', gen=gen, at=now(), letter=letter_ref,
                                   retired_at=original['at']))
+    if not original:
+        # Directly after the row (nothing runs in between on a fresh close); placed here so
+        # the append stays textually followed by `elif letter_ref`, the needle
+        # test_generation_targeted_lifecycle's crash mutants anchor on.
+        close_effects.fault("after-lineage-append")
+    agent = args.agent
+    lineage_rel = f"agents/{agent}/lineage.jsonl"
+    entry_rel = str(entry.relative_to(root)) if entry else None
+    # LEGACY, defined (f0154b0493ed): a retired row exists and no journal of this change
+    # does. The intent line is what only this change writes, so a journal without one
+    # (closes made before it, and closes whose intent could not be written) takes the
+    # conservative legacy reconcilers, which say unknown when in doubt.
+    legacy = bool(original) and not journal.has_intent()
+    run = close_effects.CloseRun(root, agent, gen, journal, legacy=legacy, untracked=untracked,
+                                 gestures=gestures,
+                                 by=getattr(args, "by", None) or os.environ.get("USER") or "unknown")
+    performed = {}   # effect -> the writer's own step report, when a writer ran
+
+    def via(step_name, writer):
+        """Adapt a writer's step report to the journal's (ok, paths, detail)."""
+        def perform():
+            step = writer()
+            performed[step_name] = step
+            ok = step["status"] not in ("failed", "unavailable", "absent", "no-section",
+                                        "successor-owns-entry")
+            first = step["detail"].split(" — ")[0].strip() if ok and step["detail"] else ""
+            where = first.split() if first and not first.startswith(("no ", "entry ")) else []
+            if step["status"] == "already-written":
+                # Found there, nothing written: never reported as performed (sa.skeptic 290, 6).
+                return None, where, f"{step['detail']} already exists and is create-only: it is never rewritten"
+            return ok, where, f"{step['status']} {step['detail']}".strip()
+        return perform
+
+    # The entry's lifecycle fields. Idempotent, recorded only when it changed bytes,
+    # and only while the entry's generation is this close's.
     projection = 'drift: entry missing, malformed or does not represent latest lineage; preserved'
     if live['latest_generation'] != gen and entry_gen == live['latest_generation']:
         projection = 'successor-preserved'
     if live['latest_generation'] == gen and entry_gen == gen:
-        synced = sync_entry(root, args.agent,
-                   {"status": "retired", "last_session": f"'{record['at'][:10]}'",
-                    "last_updated": f"'{record['at'][:10]}'", "retired_at": f"'{record['at']}'"})
-        projection = "synced" if synced else "drift: lifecycle projection failed; retry this target"
-    # The absorbed close. Order follows the playbook; every step reports and
-    # none of them can refuse. The status note runs after entry_gen is known,
-    # because AC9 turns on exactly that comparison.
+        def do_sync():
+            before = _file_bytes(entry)
+            synced = sync_entry(root, agent,
+                       {"status": "retired", "last_session": f"'{record['at'][:10]}'",
+                        "last_updated": f"'{record['at'][:10]}'", "retired_at": f"'{record['at']}'"})
+            if not synced:
+                return "failed", [entry_rel], "lifecycle projection failed"
+            return ("changed" if _file_bytes(entry) != before else "unchanged"), [entry_rel], \
+                "lifecycle fields synced"
+        synced = run.run_idempotent("entry_sync", do_sync)["outcome"]
+        projection = ("synced" if synced in ("performed", "unchanged", "already confirmed", "accepted",
+                                             "redone")
+                      else "unknown: " + run.effects["entry_sync"]["detail"] if synced == "unknown"
+                      else "drift: lifecycle projection failed; retry this target")
+
     steps = []
-    # Step 5 runs HERE, not first, and the spec's shape table says "first".
-    # THE TOOL'S INVARIANT WINS AND THE DELTA IS ON THE RECORD: this file is
-    # tested to reach nothing outward before the lineage line is on disk, so a
-    # close can never be lost to an external hang (talos-t46's guard). A drain
-    # that preceded the append would put a 180-second subprocess in front of
-    # the one write that actually matters. It still warns, still lists the
-    # threads, and still cannot refuse; only its position moved.
-    preflight, open_threads = drain_preflight(root, args.agent)
+    # Step 5 runs HERE, after the append (talos-t46's guard), and it only COUNTS.
+    preflight, open_threads = drain_preflight(root, agent)
     steps.append(preflight)
-    if getattr(args, "status_note", None):
-        steps.append(append_status_note(root, args.agent, args.status_note, gen,
-                                        entry_gen, live['latest_generation']))
-    if getattr(args, "memo", None):
-        steps.append(append_memo(root, args.agent, gen, args.memo))
-    if getattr(args, "log", None):
-        steps.append(append_captains_log(root, args.log, args.agent, gen))
-    receipts_step, receipts_path = receipts_at_close(root, args.agent, gen)
-    steps.append(receipts_step)
-    steps.append(rerender_crew_brief(root))
+
+    # The status note's home: this generation's entry with a §Status-Notes section; on the
+    # run that writes the row, the row itself; otherwise none, and the note is refused
+    # with reason no-home and its text kept in the journal line.
+    status_note = getattr(args, "status_note", None)
+    if status_note is not None or "status_note" in gestures:
+        if not original and note_goes_on_row:
+            why = ("no unified entry" if entry is None else
+                   f"the entry belongs to {entry_gen}" if entry_gen else "the entry names no generation")
+            run.record_done("status_note", status_note, [lineage_rel], "carried on the lineage row: " + why)
+            performed["status_note"] = _report(
+                "status-note", "successor-owns-entry" if entry_gen else "absent",
+                f"{why}; left byte-identical, note carried on the lineage row instead" if entry is not None
+                else "no unified entry; note carried on the lineage row")
+        else:
+            body = _file_bytes(entry) if entry is not None else None
+            no_home = None
+            if entry is None:
+                no_home = "no unified entry, and the lineage row is already written"
+            elif entry_readable and not entry_is_ours:
+                no_home = (f"the entry belongs to {entry_gen}" if entry_gen else
+                           "the entry names no generation, so it is not this close's to write") + \
+                    " and the lineage row is already written"
+            elif body is not None and b"## \xc2\xa7Status-Notes" not in body:
+                no_home = "the entry has no §Status-Notes section"
+            if status_note is None and gestures.get("status_note", ("",))[0] == "redo":
+                no_home = "--redo status_note needs --status-note <text>"
+            run.run("status_note", text=status_note, has_payload=status_note is not None,
+                    reconcile=lambda: close_effects.reconcile_status_note(
+                        root, agent, gen, entry=entry, row=record, text=status_note, journal=journal,
+                        lineage_rel=lineage_rel),
+                    legacy_reconcile=lambda: close_effects.legacy_status_note(
+                        root, agent, gen, entry=entry, row=record, lineage_rel=lineage_rel),
+                    perform=via("status_note", lambda: append_status_note(
+                        root, agent, status_note, gen, entry_gen, live['latest_generation'])),
+                    no_home=no_home)
+
+    for effect, text, writer, reconcile, legacy_reconcile in (
+            ("memo", getattr(args, "memo", None),
+             lambda text: append_memo(root, agent, gen, text),
+             close_effects.reconcile_memo, close_effects.legacy_memo),
+            ("log", getattr(args, "log", None),
+             lambda text: append_captains_log(root, text, agent, gen),
+             close_effects.reconcile_log, close_effects.legacy_log)):
+        if text is None and effect not in gestures:
+            continue
+        run.run(effect, text=text, has_payload=text is not None,
+                reconcile=lambda r=reconcile: r(root, agent, gen),
+                legacy_reconcile=lambda r=legacy_reconcile: r(root, agent, gen),
+                perform=via(effect, lambda w=writer, t=text: w(t)),
+                no_home=(f"--redo {effect} needs --{effect} <text>"
+                         if text is None and gestures[effect][0] == "redo" else None))
+
+    def write_receipts():
+        step, _dest = receipts_at_close(root, agent, gen)
+        return step
+    run.run("receipts", reconcile=lambda: close_effects.reconcile_receipts(root, agent, gen),
+            perform=via("receipts", write_receipts))
+
+    def render_brief():
+        step = rerender_crew_brief(root)
+        performed["crew_brief"] = step
+        return ({"rendered": "changed", "absent": "absent"}.get(step["status"], "failed"),
+                ["00-crew-brief.md"] if step["status"] == "rendered" else [],
+                f"{step['status']} {step['detail']}".strip())
+    run.run_idempotent("crew_brief", render_brief)
 
     notes = []
     if projection.startswith("drift:"):
         notes.append(projection)
-    told = None if original else announce(root, args.agent, record)
-    if told:
-        notes.append(told)
-        # AC4's second half: the swallow stays, and it is LOUD. tropo-archive
-        # passed the first half and failed this one for 2,233 archives, landing
-        # zero events while printing [DONE] every time.
-        steps.append(_report("broadcast", "failed", str(told)[:200]))
-    elif not original:
-        # THREE STATES, NOT TWO, and this cost me a false report before I read
-        # my own output: announce() returns None both when it emitted AND when
-        # the emitter FILE IS ABSENT (`if not tool.is_file(): return None`). So
-        # "no note" is not evidence of an event. Reporting `emitted` off that
-        # silence is exactly the archive defect this criterion exists to catch,
-        # reproduced inside the build meant to close it. The presence of the
-        # emitter is checked here rather than inferred.
-        if (root / "vault" / "tools" / "tropo-emit-event.py").is_file():
-            steps.append(_report("broadcast", "emitted",
-                                 "one tropo.broadcast.crew, category retirement"))
-        else:
-            steps.append(_report("broadcast", "absent",
-                                 "no tropo-emit-event.py in this Studio — NO EVENT WAS SENT; "
-                                 "the close is complete and the crew was not told"))
+
+    # The broadcast: sent once. Reconciled against the stream union before it is sent,
+    # and again before attempt 2 or 3 inside announce().
+    def broadcast_seen():
+        hits = close_effects.find_broadcast(root, agent, gen)
+        if isinstance(hits, close_effects.Evidence):
+            return None
+        return sorted({stream for stream, _line, _event in hits})
+
+    def send_broadcast():
+        if not (root / "vault" / "tools" / "tropo-emit-event.py").is_file():
+            # THREE STATES, NOT TWO: announce() returns None both when it emitted AND when
+            # the emitter file is absent, so silence is never evidence of an event.
+            return _report("broadcast", "absent", "no tropo-emit-event.py in this Studio — NO EVENT "
+                                                  "WAS SENT; the close is complete and the crew was not told")
+        wrote = []
+        told = announce(root, agent, record, wrote, close=close_effects.close_id(agent, gen),
+                        reconcile=broadcast_seen)
+        if told:
+            # AC4's second half (f015aaec5748): the swallow stays, and it is LOUD.
+            notes.append(told)
+            return _report("broadcast", "failed", str(told)[:200])
+        return _report("broadcast", "emitted", " ".join(sorted(set(wrote))) + " — one tropo.broadcast.crew, "
+                                               "category retirement, data.close " + close_effects.close_id(agent, gen))
+    run.run("broadcast", reconcile=lambda: close_effects.reconcile_broadcast(root, agent, gen),
+            legacy_reconcile=lambda: close_effects.legacy_broadcast(root, agent, gen),
+            perform=via("broadcast", send_broadcast))
+
     stranded = unmerged_note(root)
     if stranded:
         notes.append(stranded)
-    # Step 8, last: one commit by pathspec, push only on fast-forward. After
-    # every write, so the close is one commit and not three.
-    if not getattr(args, "no_commit", False):
-        steps.append(commit_and_push(
-            root,
-            [f"agents/{args.agent}/lineage.jsonl",
-             f"agents/{args.agent}/transfers/{gen}.md",
-             *([str(receipts_path.relative_to(root))] if receipts_path else []),
-             f"agents/{args.agent}/.tropo-capsule/memory/agent-memories.jsonl",
-             *cited_evidence_paths(record),
-             str(CAPTAINS_LOG_REL), "00-crew-brief.md", "vault/events",
-             str(resolve_entry(root, args.agent).relative_to(root))
-             if resolve_entry(root, args.agent) else "vault/agents"],
-            f"{args.agent} {gen} retired {record['at']} — one-call close"
-            + (f": {args.note}" if args.note else "")))
 
+    # A gesture this run never read is refused by name, never listed as applied (sa.skeptic
+    # 290 finding 6): an effect that does not run in this close cannot take a person's word.
+    not_run = {"entry_sync": "the entry is not this generation's, so this close does not sync it",
+               "status_note": "this run carries the note on the lineage row with the close itself, "
+                              "or no --status-note text was given"}
+    for effect in [e for e in gestures if e not in run.consulted]:
+        kind = gestures.pop(effect)[0]
+        if journal.status == "unreadable":
+            why = (f"the close journal {journal.rel} cannot be read ({journal.error}), so a person's "
+                   f"--{kind} cannot be tracked and a repeated --redo would replay it; a person must repair "
+                   f"the journal first")
+        else:
+            why = run.effects.get(effect, {}).get("detail") if untracked else \
+                not_run.get(effect, f"{effect} did not run in this close")
+        refused_gestures.append(f"--{kind} {effect}: not applied: {why}")
+
+    # The step list the close has always printed, now read from the journal's outcomes.
+    names = {"status_note": "status-note", "memo": "memo", "log": "captains-log", "receipts": "receipts",
+             "crew_brief": "crew-brief", "broadcast": "broadcast", "entry_sync": "entry-sync"}
+    for effect in close_effects.EFFECTS:
+        if effect not in run.effects or effect == "entry_sync":
+            continue
+        outcome = run.effects[effect]
+        if effect in performed and outcome["outcome"] in ("performed", "redone", "failed", "absent"):
+            steps.append(performed[effect])
+        elif effect == "receipts" and outcome["outcome"] in ("already confirmed", "reconciled"):
+            # The receipts step's own word for "the table is there" (f015671d8547's readers).
+            steps.append(_report("receipts", "already-written", outcome["detail"]))
+        else:
+            steps.append(_report(names[effect], outcome["outcome"].replace(" ", "-").replace(":", ""),
+                                 outcome["detail"]))
+
+    # Step 8, last: this close's own content, through a private index; delivered is read
+    # from origin. After every write, so the close is one commit and not several.
+    def owned_at(head):
+        owned = {}
+        # The lineage file is shared across generations: HEAD's blob plus this close's own row.
+        owned[lineage_rel] = close_effects.own_append(root, lineage_rel, head, close_effects.lineage_units(gen), require=True)  # noqa: E501
+        transfers = f"agents/{agent}/transfers/{gen}"
+        whole = [f"{transfers}.md", f"{transfers}.practice.jsonl", f"{transfers}.receipts.md",
+                 *cited_evidence_paths(record)]
+        if (root / journal.rel).is_file() and (root / journal.rel).stat().st_size:
+            whole.append(journal.rel)
+        if entry is not None and entry_gen == gen:
+            whole.append(entry_rel)
+        for rel in whole:
+            if (root / rel).is_file() and rel not in owned:
+                owned[rel] = close_effects.own_whole(root, rel, head)
+        decided = {e: journal.decision(e) or {} for e in close_effects.EFFECTS}
+
+        def required(effect):
+            row = decided[effect]
+            return row.get("state") == "confirmed" and not row.get("accepted")
+        if entry is not None and entry_gen != gen:
+            mark = close_effects.marker(agent, gen).encode("utf-8")
+            work, base = _file_bytes(entry), close_effects.blob_at(root, head, entry_rel)
+            if work is not None and mark in work and not (base and mark in base):
+                owned[entry_rel] = close_effects.Owned(
+                    entry_rel, "append", head=base,
+                    pending="this close's status note sits in an entry another generation now owns; "
+                            "a person decides how it is committed")
+        memo_rel = close_effects.memo_path(root, agent).relative_to(root).as_posix()
+        for effect, rel, units, header in (
+                ("memo", memo_rel, close_effects.memo_units(agent, gen, decided["memo"].get("legacy")), b""),
+                ("log", str(CAPTAINS_LOG_REL),
+                 close_effects.log_units(agent, gen, decided["log"].get("legacy")), b"# Captain's Log\n")):
+            own = close_effects.own_append(root, rel, head, units, require=required(effect), header=header)
+            if own.pending or own.units:
+                owned[rel] = own
+        hits = close_effects.find_broadcast(root, agent, gen, legacy=bool(decided["broadcast"].get("legacy")))
+        if isinstance(hits, close_effects.Evidence):
+            notes.append(f"delivery: the event streams could not be read ({hits.detail}); this close's "
+                         f"event line was not delivered")
+        elif hits:
+            stream, _line, event = hits[0]
+            owned[stream] = close_effects.own_append(root, stream, head,
+                                                     close_effects.event_units(event.get("id")), require=True)
+        return owned
+
+    delivery = {"status": "not-committed", "detail": "--no-commit: nothing was committed or pushed",
+                "pending": [], "committed": ""}
+    if not getattr(args, "no_commit", False):
+        delivery = close_commit_and_push(
+            root, agent, gen, owned_at,
+            f"{agent} {gen} retired {record['at']} — one-call close"
+            + (f": {args.note}" if args.note else "")
+            + f"\n\n{close_effects.CLOSE_TRAILER}: {close_effects.close_id(agent, gen)}\n")
+    commit_status = {"delivered": "pushed" if delivery.get("committed") or "pushed" in delivery["detail"]
+                     else "delivered"}.get(delivery["status"], delivery["status"])
+    steps.append(_report("commit", commit_status, delivery["detail"]))
+
+    if untracked:
+        print(f"WARN journal: {untracked}", file=sys.stderr)
+    if journal.torn_tail:
+        print(f"WARN journal: {journal.rel}: {journal.torn_tail}, a torn write: read past it; the next "
+              f"append terminates it and records an acknowledgement (line, bytes, sha256); it is never "
+              f"edited or deleted", file=sys.stderr)
+    if (performed.get("memo") or {}).get("torn"):
+        print(f"WARN memo: {performed['memo']['torn']}", file=sys.stderr)
+    for gesture in refused_gestures:
+        print(f"WARN gesture: {gesture}", file=sys.stderr)
+    for path in delivery.get("kept") or []:
+        # sa.skeptic 290 finding 3, run first-hand: the close never changes another agent's
+        # staged entry, so the staged blob lacks this close's content, and a plain `git commit`
+        # of it removes that content from HEAD (a retry of this close commits it back).
+        print(f"WARN commit: kept staged {path}: someone staged a version of it that lacks this "
+              f"close's content; this close committed its own content and left their staged entry "
+              f"as it was, so a plain `git commit` of that staged entry would remove this close's "
+              f"content from HEAD. Cure, for whoever staged it: re-stage from the working file "
+              f"(`git add {path}`), which holds both.", file=sys.stderr)
     for n in notes:
         print(f"note: {n}", file=sys.stderr)
     # Every step says what it did, on stderr, so a close is readable without
     # parsing JSON. A step that degraded says so rather than staying quiet.
+    loud = ("failed", "warn", "committed-not-pushed", "not-committed", "successor-owns-entry",
+            "refused", "refused-no-home", "unknown", "pending-decision", "unavailable")
     for s in steps:
-        if s["status"] in ("failed", "warn", "committed-not-pushed", "successor-owns-entry"):
+        if s["status"] in loud:
             print(f"WARN {s['step']}: {s['status']} — {s['detail']}", file=sys.stderr)
         else:
             print(f"  {s['step']}: {s['status']} {s['detail']}".rstrip(), file=sys.stderr)
 
-    print(json.dumps({"generation": gen, "agent": args.agent,
+    print(json.dumps({"generation": gen, "agent": agent,
                       "letter": letter_ref or record.get("letter"), "notes": notes,
                       "retired_at": record["at"], "already_retired": bool(original), "projection": projection,
                       "identity_basis": live["identity_basis"], "latest_generation": live["latest_generation"],
-                      "steps": steps, "close_debt": record.get("close_debt") or {}}))
+                      "steps": steps, "close_debt": record.get("close_debt") or {},
+                      # The spec's Output fields (f0154b0493ed): effects, delivery with the pending
+                      # paths named, journal. The delivery's sentence is the `commit` step's detail
+                      # above, and refused gestures are the `WARN gesture:` lines: not repeated here.
+                      "effects": run.effects,
+                      "delivery": delivery["status"],
+                      "pending_paths": delivery["pending"],
+                      "journal": {"path": journal.rel, "status": "untracked" if untracked else journal.status,
+                                  "appended": journal.appended, "legacy": legacy,
+                                  "detail": untracked or journal.write_error or journal.torn_tail}}))
     return 0
 
 
@@ -1200,6 +1893,9 @@ def main(argv=None):
     b.add_argument("--by", required=True, help="who authorised this")
     b.add_argument("--model", default=None)
     b.add_argument("--prefix", default="G", help="generation prefix for a first birth")
+    b.add_argument("--no-commit", action="store_true",
+                   help="on main a birth commits its own files and pushes (fast-forward only); "
+                        "this leaves them uncommitted, as before")
     b.set_defaults(fn=cmd_born)
 
     r = sub.add_parser("retire", help="place the letter and close the generation")
@@ -1228,6 +1924,14 @@ def main(argv=None):
     r.add_argument("--no-commit", action="store_true",
                    help="do everything except the git commit and push (for a shared "
                         "tree where the agent wants to stage the close itself)")
+    # f0154b0493ed: a person closes a stuck effect, explicitly and on the record.
+    r.add_argument("--accept", action="append", default=[], metavar="EFFECT",
+                   help="record EFFECT as confirmed by a person (accepted: true, by); needs --reason. "
+                        "Effects: " + ", ".join(close_effects.EFFECTS))
+    r.add_argument("--redo", action="append", default=[], metavar="EFFECT",
+                   help="perform EFFECT once more, on a person's word, recorded; needs --reason")
+    r.add_argument("--reason", default=None, help="why, for --accept or --redo (required by both)")
+    r.add_argument("--by", default=None, help="who decides --accept/--redo (default: $USER)")
     r.set_defaults(fn=cmd_retire)
 
     w = sub.add_parser("who", help="the live generation")

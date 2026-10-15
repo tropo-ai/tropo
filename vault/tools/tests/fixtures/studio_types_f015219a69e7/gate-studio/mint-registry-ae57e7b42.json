@@ -1,0 +1,87 @@
+{
+  "generated_by": "argus-a144",
+  "schema_version": 2,
+  "source": "vault/capsules/*.capsule.md frontmatter",
+  "types": [
+    {
+      "capsule_path": "vault/capsules/tropo-bare.capsule.md",
+      "capsule_sha256": "a14b65c8dcc1247b65b79a8c67613f42c9a5a55155d32c42ab249cf9db9a4704",
+      "capsule_version": "1.0",
+      "mint_mode": "human",
+      "mint_output_home": "vault/files",
+      "mint_template": "vault/capsules/templates/bare.template.md",
+      "mint_template_sha256": "81ece9ffc84a7c6a20654ee460a518383916ffdab160d349730f7530ec26d55a",
+      "mint_template_version": "1.0",
+      "type": "bare"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-compat.capsule.md",
+      "capsule_sha256": "9f0b1d9ddc761874ec3c7ba7de23b6ce1429139636a1ae6d766c388e8690d53a",
+      "capsule_version": "1.0",
+      "mint_mode": "human",
+      "mint_output_home": "vault/files",
+      "mint_template": "vault/capsules/templates/compat.template.md",
+      "mint_template_sha256": "1d13365ef6f7bd4a7ef725d992e0172e7d36facecd91133faf8c76d81ae06368",
+      "mint_template_version": "1.0",
+      "type": "compat"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-engine.capsule.md",
+      "capsule_sha256": "6a4f57540b61da971ffda7bffca3e458776bedadb26c14f8a4132f42b2177585",
+      "capsule_version": "1.0",
+      "mint_mode": "system-only",
+      "mint_output_home": "vault/files",
+      "mint_template": "vault/capsules/templates/engine.template.md",
+      "mint_template_sha256": "34c3a1a2df944421fed2487e4668ec3620978cbc90a091ff6b709e1d93face14",
+      "mint_template_version": "1.0",
+      "type": "engine"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-gizmo.capsule.md",
+      "capsule_sha256": "b16104a058d11a1d936120497a3591f332599c481137e922543dae0ae2c0bcbd",
+      "capsule_version": "1.0",
+      "mint_mode": "human",
+      "mint_output_home": "vault/files",
+      "mint_template": "vault/capsules/templates/gizmo.template.md",
+      "mint_template_sha256": "daddf3e3df24dc08f4e3b189b11fa3a580e0eb14d5ea43121a1ff3e03f556247",
+      "mint_template_version": "1.0",
+      "type": "gizmo"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-gone.capsule.md",
+      "capsule_sha256": "3d65eb03cd619963b117005fbeba5227bdd9c6506bed5a14de48d6545197801e",
+      "capsule_version": "1.0",
+      "mint_mode": "disabled",
+      "type": "gone"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-plain.capsule.md",
+      "capsule_sha256": "30f317a2ade12331565bfc67c3e9be8b88bf8ab0b1593b2464a40ca472d4ad25",
+      "capsule_version": "1.0",
+      "mint_mode": "disabled",
+      "type": "plain"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-relic.capsule.md",
+      "capsule_sha256": "7e7b1b928271dd83c4a0e3e1c268483bc5d1b10b27686daaf1bd29d80f1bc382",
+      "capsule_version": "1.0",
+      "mint_mode": "human",
+      "mint_output_home": "vault/files",
+      "mint_template": "vault/capsules/templates/relic.template.md",
+      "mint_template_sha256": "a38fa9e8b7f74a8b3b864a27641d3f3695b61faf14199652b07dec908a5dbef6",
+      "mint_template_version": "1.0",
+      "type": "relic"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-sound.capsule.md",
+      "capsule_sha256": "4edfa04a344b3d55c9829dee6d0cb7224e9d6763c278ab35c8d9ad0dd52c09dd",
+      "capsule_version": "1.0",
+      "mint_mode": "human",
+      "mint_output_home": "vault/files",
+      "mint_template": "vault/capsules/templates/sound.template.md",
+      "mint_template_sha256": "c9ed8e89546ce972a8525e84b8957d0bcdeba4afd3d4259d9726cceef5406e21",
+      "mint_template_version": "1.0",
+      "type": "sound"
+    }
+  ]
+}

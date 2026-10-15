@@ -36,6 +36,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
 
+from lib import accepted_failures as af  # absolute, like tool_log: the publisher loads this file by path
 from lib import tool_log  # absolute: the publisher loads this file standalone, by path
 
 TEST_HOME = "vault/tools/tests/"
@@ -582,54 +583,11 @@ def _json_matches_archive(summary, derived) -> bool:
             and summary.get("run") == derived.get("run"))
 
 
-def _baseline_map(doc: dict) -> dict:
-    """suite -> {"status", "tests", "identities": {method key: [subcase or None, ...]}}."""
-    out = {}
-    for name, suite in (doc.get("suites") or {}).items():
-        identities = {}
-        for ident in suite.get("identities") or []:
-            identities.setdefault(ident["key"], []).append(ident.get("subcase"))
-        out[name] = {"status": suite.get("status"), "tests": suite.get("tests") or 0,
-                     "identities": identities}
-    return out
-
-
-def _baseline_failed(baseline, suite, identity) -> bool:
-    """Per-identity lookup: did the baseline fail this method key, and, when this
-    failure has a subcase, that same subcase? `baseline` maps suite to
-    {"status", "identities"}."""
-    subcases = ((baseline.get(suite) or {}).get("identities") or {}).get(identity["key"])
-    if subcases is None:
-        return False
-    if identity.get("subcase") is None:
-        return True
-    return identity["subcase"] in subcases
-
-
-def _measured_with_named_results(entry) -> bool:
-    if not entry:
-        return False
-    if entry.get("status") == "green":
-        return (entry.get("tests") or 0) > 0
-    if entry.get("status") in ("EMPTY", "UNMEASURED", "TIMEOUT"):
-        return False
-    return any(not _is_synthetic(k) for k in entry.get("identities") or {})
-
-
-def _class_of(baseline, suite, identity) -> str:
-    """pre_existing, new or unknown. `unknown` is never pre-existing."""
-    if baseline is None:
-        return "unknown"
-    if _baseline_failed(baseline, suite, identity):
-        return "pre_existing"
-    entry = baseline.get(suite)
-    if not _measured_with_named_results(entry):
-        return "unknown"
-    subcases = entry["identities"].get(identity["key"])
-    if subcases is not None and identity.get("subcase") is not None \
-            and all(s is None for s in subcases):
-        return "unknown"
-    return "new"
+#: The four classes a red can carry (dev-spec f0153453e447). A red is `accepted` only when the archived
+#: accepted-failures list names it; whatever main or the last release did never makes one accepted.
+#: `unknown` is a red the list cannot judge (a legacy or unreadable or invalid baseline, an EMPTY or
+#: UNMEASURED suite); `cleared` lists identities the list names that this run measured as no longer failing.
+CLASSES = ("accepted", "new", "unknown", "cleared")
 
 
 @dataclass
@@ -638,7 +596,7 @@ class SuiteResult:
     detail: str = ""
     reasons: list = field(default_factory=list)
     counts: dict = field(default_factory=dict)
-    classes: dict = field(default_factory=lambda: {"pre_existing": [], "new": [], "unknown": []})
+    classes: dict = field(default_factory=lambda: {name: [] for name in CLASSES})
     failed_probes: list = field(default_factory=list)
     writes: dict = field(default_factory=lambda: {"generated": [], "unknown": []})
     skips: list = field(default_factory=list)
@@ -679,21 +637,39 @@ def _declared_gap(error: str) -> bool:
     return any(p.match(error) for p in _DECLARED_GAPS)
 
 
-def _load_baseline(recorded) -> tuple:
-    """(baseline map or None, info dict, tampered reason or None)."""
+ARCHIVED_LIST = "capture/accepted-failures.json"
+
+
+def _archived_baseline(recorded, data) -> tuple:
+    """(list document or None, info dict or None, tampered reason or None).
+
+    `recorded` is the summary's baseline record; `data` the archived list's bytes, or None when the
+    archive has no such member. ONLY the archived copy is ever read: a list changed on main after the
+    capture leaves the folder's verdict unchanged, and an edit to the archived copy reads TAMPERED
+    (its member hash, and its recorded sha256). A record that is not an accepted-failures record is a
+    LEGACY release baseline: it is described, never used, and every red reads unknown. A list that is
+    unreadable or invalid becomes info['problem'], and every red reads unknown too."""
     if not recorded:
         return None, None, None
     info = dict(recorded)
-    if recorded.get("problem"):
+    if recorded.get("kind") != af.RECORD_KIND:
+        info["legacy"] = True
         return None, info, None
-    try:
-        data = Path(recorded["source"]).read_bytes()
-    except OSError as exc:
-        info["problem"] = f"unavailable: {type(exc).__name__}"
-        return None, info, None
+    if data is None:
+        return None, info, "the archived accepted-failures list is missing from the archive"
     if digest(data) != recorded.get("sha256"):
-        return None, info, f"baseline {recorded['source']} no longer matches its recorded sha256"
-    return _baseline_map(json.loads(data)), info, None
+        return None, info, "the archived accepted-failures list does not match its recorded sha256"
+    try:
+        listed = af.parse(data)
+    except af.ListUnreadable as exc:
+        info["problem"] = str(exc)
+        return None, info, None
+    problems = af.validate(listed)
+    if problems:
+        info["problem"] = af.problems_text(problems)   # the same string `check` prints (AC5)
+        return None, info, None
+    info["entries"], info["undispositioned"] = af.counts(listed)
+    return listed, info, None
 
 
 def classify(folder, proof) -> SuiteResult:
@@ -746,9 +722,11 @@ def classify(folder, proof) -> SuiteResult:
             return SuiteResult(TAMPERED, "observer archive: " + "; ".join(damage[:3]))
         derived = derive(root / "observed")
         derived["run"] = json.loads((root / "capture" / "run.json").read_text(encoding="utf-8"))
+        member = root / ARCHIVED_LIST
+        archived_list = member.read_bytes() if member.is_file() else None
     if not _json_matches_archive(summary, derived):
         return SuiteResult(TAMPERED, "the summary json disagrees with the archive")
-    baseline, info, tampered = _load_baseline(summary.get("baseline"))
+    listed, info, tampered = _archived_baseline(summary.get("baseline"), archived_list)
     if tampered:
         return SuiteResult(TAMPERED, tampered)
     run = derived["run"]
@@ -757,12 +735,18 @@ def classify(folder, proof) -> SuiteResult:
                          writes={"generated": list((run.get("writes") or {}).get("generated") or []),
                                  "unknown": list((run.get("writes") or {}).get("unknown") or [])},
                          skips=derived["skips"], baseline=info)
-    for suite, entry in sorted(derived["suites"].items()):
-        if entry["status"] == "green":
-            continue
-        for ident in entry["identities"]:
-            label = ident["key"] + (f" {ident['subcase']}" if ident.get("subcase") else "")
-            result.classes[_class_of(baseline, suite, ident)].append(label)
+    if listed is not None:
+        got = af.reconcile(derived["suites"], listed)
+        for name in CLASSES:
+            result.classes[name] = [row["label"] for row in got[name]]
+    else:
+        # No usable list (none recorded, a legacy release baseline, or an unreadable or invalid list):
+        # the list cannot judge, so every red reads unknown and the publisher asks its typed reason.
+        for suite, entry in sorted(derived["suites"].items()):
+            if entry["status"] == "green":
+                continue
+            for ident in entry["identities"]:
+                result.classes["unknown"].append(af.label(ident["key"], ident.get("subcase")))
     result.reasons = _incomplete_reasons(derived, run)
     if result.reasons:
         result.state = INCOMPLETE
@@ -772,17 +756,12 @@ def classify(folder, proof) -> SuiteResult:
 def _baseline_phrase(info) -> str:
     if not info:
         return "baseline: not pinned"
-    text = f"vs v{info.get('release')}"
-    notes = []
-    if info.get("bootstrap"):
-        notes.append("bootstrap")
-    if info.get("integrity_valid") is False:
-        notes.append("integrity_valid false")
-    if info.get("state") and info.get("state") != COMPLETE:
-        notes.append(f"baseline {info['state']}")
+    if info.get("legacy"):
+        return "vs legacy release baseline" + (f" v{info['release']}" if info.get("release") else "")
+    text = f"vs accepted-failures {str(info.get('sha256') or '')[:12]}"
     if info.get("problem"):
-        notes.append(f"baseline {info['problem']}")
-    return text + (f" ({', '.join(notes)})" if notes else "")
+        return f"{text} (list problem: {info['problem']})"
+    return f"{text} ({info.get('entries', 0)} entries, {info.get('undispositioned', 0)} undispositioned)"
 
 
 def render_line(result: SuiteResult) -> str:
@@ -799,8 +778,8 @@ def render_line(result: SuiteResult) -> str:
     # A skip is counted on the line, never read as clean (Argus A195 evt 1437).
     skipped, skipping = sum(s["skipped"] for s in result.skips), len(result.skips)
     counts = (f"{c['files']} files, {c['green']} green, {c['red']} red "
-              f"({len(k['pre_existing'])} pre-existing, {new}, {len(k['unknown'])} unknown), "
-              f"{c['empty']} empty, {c['timeout']} timeout"
+              f"({len(k['accepted'])} accepted, {new}, {len(k['unknown'])} unknown), "
+              f"{len(k['cleared'])} cleared, {c['empty']} empty, {c['timeout']} timeout"
               + (f", {c['unmeasured']} unmeasured" if c.get("unmeasured") else "")
               + f", {skipped} skipped"
               + (f" in {skipping} suite{'' if skipping == 1 else 's'}" if skipping else ""))
@@ -813,75 +792,23 @@ def render_line(result: SuiteResult) -> str:
 
 
 # ---------------------------------------------------------------------------
-# The baseline, pinned explicitly, once, at capture (Metis event 681)
-# ---------------------------------------------------------------------------
-
-BOOTSTRAP_RELEASE = "1.100.1"
-BOOTSTRAP_COMMIT = "7bfb932e942cefbe37ef0fc7c5c1423c03cd5338"
-BOOTSTRAP_REL = Path("boards/argus/v1101/suite-evidence/bootstrap-v1.100.1.json")
-
-
-class UsageError(ValueError):
-    """A baseline pin that can only be a mistake: the operator must correct the command."""
-
-
-def resolve_baseline(release, *, candidate_version, candidate_folder, releases_dir,
-                     bootstrap_path) -> dict:
-    """The baseline record a capture stores, or None when nothing is pinned.
-
-    `.tropo/version.md` is stamped to the candidate before preparation and a record's
-    `status: done` can be wrong (v1.100.1 published while its close failed), so neither
-    is ever the source: the preparer names the verified prior publication.
-      * the pin must differ from the candidate, and a re-capture never reads the
-        candidate folder's own evidence (both are usage errors);
-      * the named release's folder suite-evidence.json is used when present;
-      * otherwise ONLY 1.100.1 may use the tracked bootstrap, whose recorded
-        release_commit must be BOOTSTRAP_COMMIT;
-      * any other pin with no retained evidence records the problem, and every red
-        then reads unknown.
-    """
-    if not release:
-        return None
-    release = str(release).lstrip("v")
-    if release == str(candidate_version).lstrip("v"):
-        raise UsageError(f"--baseline-release {release} is the candidate itself")
-    folder_evidence = Path(releases_dir) / f"v{release}" / SUMMARY_NAME
-    if Path(candidate_folder).resolve() == folder_evidence.parent.resolve():
-        raise UsageError("a capture never reads its own folder's evidence as baseline")
-    if folder_evidence.is_file():
-        data = folder_evidence.read_bytes()
-        doc = json.loads(data)
-        proof_path = folder_evidence.parent / "release-proof.json"
-        try:
-            state = classify(folder_evidence.parent, json.loads(proof_path.read_text())).state
-        except (OSError, ValueError):
-            state = "unverifiable (no readable release-proof.json)"
-        return {"release": release, "source": str(folder_evidence), "sha256": digest(data),
-                "release_commit": doc.get("release_commit"), "state": state,
-                "bootstrap": False, "integrity_valid": None}
-    if release == BOOTSTRAP_RELEASE:
-        data = Path(bootstrap_path).read_bytes()
-        doc = json.loads(data)
-        if doc.get("release_commit") != BOOTSTRAP_COMMIT:
-            raise UsageError(f"the bootstrap records {doc.get('release_commit')}, not {BOOTSTRAP_COMMIT}")
-        return {"release": release, "source": str(bootstrap_path), "sha256": digest(data),
-                "release_commit": BOOTSTRAP_COMMIT, "state": doc.get("state", "bootstrap"),
-                "bootstrap": True, "integrity_valid": doc.get("integrity_valid")}
-    return {"release": release, "source": str(folder_evidence), "sha256": None,
-            "release_commit": None, "state": None, "bootstrap": False, "integrity_valid": None,
-            "problem": "no retained evidence for this release"}
-
-
-# ---------------------------------------------------------------------------
 # The summary writer: the capture and the fixtures write evidence the same way
 # ---------------------------------------------------------------------------
 
-def write_evidence(folder, proof, observed_dir, run, baseline=None, *,
+def write_evidence(folder, proof, observed_dir, run, baseline=None, *, accepted_list: bytes = None,
                    started_at=None, finished_at=None) -> dict:
     """Pack `observed_dir` and the run facts into suite-evidence.tar and write
     suite-evidence.json beside it. Files are staged in a temp directory and moved into
-    `folder` last, so an interruption never leaves a foreign name."""
+    `folder` last, so an interruption never leaves a foreign name.
+
+    `accepted_list` is the accepted-failures list's bytes, archived as a normal manifest member
+    (capture/accepted-failures.json) with a baseline record of its kind, sha256 and the release commit:
+    classify reads only that copy (dev-spec f0153453e447 AC7). `baseline`, when no list is given, is a
+    raw record passed through untouched: how a fixture writes a LEGACY release baseline record."""
     folder = Path(folder)
+    if accepted_list is not None:
+        baseline = {"kind": af.RECORD_KIND, "path": af.LIST_REL, "sha256": digest(accepted_list),
+                    "commit": proof.get("release_commit")}
     derived = derive(observed_dir)
     derived["run"] = run
     reasons = _incomplete_reasons(derived, run)
@@ -900,6 +827,11 @@ def write_evidence(folder, proof, observed_dir, run, baseline=None, *,
             run_file.write_bytes(run_bytes)
             members["capture/run.json"] = digest(run_bytes)
             tar.add(run_file, arcname="capture/run.json")
+            if accepted_list is not None:
+                list_file = stage / "accepted-failures.json"
+                list_file.write_bytes(accepted_list)
+                members[ARCHIVED_LIST] = digest(accepted_list)
+                tar.add(list_file, arcname=ARCHIVED_LIST)
             manifest = "".join(f"{sha}  {name}\n" for name, sha in sorted(members.items())).encode("utf-8")
             manifest_file = stage / "manifest.sha256"
             manifest_file.write_bytes(manifest)
@@ -998,7 +930,10 @@ SCRUBBED_ENV = ("PYTHONPATH", "PYTEST_ADDOPTS", "PYTEST_PLUGINS", "GIT_PAGER")
 NESTED_ENV = "TROPO_SUITE_CAPTURE_ACTIVE"
 RUNNER_REL = "vault/tools/tropo-run-suites.py"
 INDEX_PREP = ("vault/tools/tropo-rebuild-index.py", "--apply", "--no-genesis", "--skip-rehydrate")
-DEFAULT_TIMEOUT, MAX_TIMEOUT = 600, 3600
+#: The release capture's timeout for the whole run when no --timeout is given (dev-spec f0153453e447
+#: AC11): twice the longest suite the v1.100.1 bootstrap measured (960.2 s), rounded up to a whole
+#: minute. A declared constant: it no longer depends on a pinned baseline document, which is gone.
+CAPTURE_TIMEOUT_SECONDS = 1980
 
 
 class CaptureIncomplete(RuntimeError):
@@ -1164,17 +1099,6 @@ def run_probes() -> dict:
     return probes
 
 
-def timeout_for(baseline_doc) -> int:
-    """max(600, twice the longest non-TIMEOUT suite in the baseline), rounded up to a
-    whole minute, capped at 3,600. The v1.100.1 bootstrap's 960.2 s gives 1,980."""
-    longest = 0.0
-    for suite in ((baseline_doc or {}).get("suites") or {}).values():
-        if suite.get("status") != "TIMEOUT" and isinstance(suite.get("seconds"), (int, float)):
-            longest = max(longest, float(suite["seconds"]))
-    wanted = max(DEFAULT_TIMEOUT, 2 * longest)
-    return int(min(MAX_TIMEOUT, -(-wanted // 60) * 60))
-
-
 def _snapshot(root) -> dict:
     """HEAD, tree, and every status line with a content hash, ignored paths included."""
     lines = _git(root, "status", "--porcelain=v1", "--ignored", "--untracked-files=all").splitlines()
@@ -1246,13 +1170,13 @@ def _now() -> str:
     return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
 
 
-def capture(folder, proof, *, repo=None, baseline=None, baseline_doc=None, root=None,
-            tests_dir=None, timeout=None) -> dict:
+def capture(folder, proof, *, repo=None, root=None, tests_dir=None, timeout=None) -> dict:
     """Capture suite evidence for `proof` into `folder`. Never raises and never touches
     the proof: every failure writes a summary with complete false and the reason.
 
-    `baseline` is the record resolve_baseline() returned (None: not pinned). `root`,
-    `tests_dir` and `timeout` are in-process seams for the fixtures, never flags."""
+    The accepted-failures list is copied from the release commit's own tree into the archive and the
+    capture classifies against that copy, so a year later the folder still verifies against the list it
+    was built with. `root`, `tests_dir` and `timeout` are in-process seams for the fixtures, never flags."""
     folder = Path(folder)
     outer = _nested_capture_active()
     if outer:
@@ -1280,9 +1204,10 @@ def capture(folder, proof, *, repo=None, baseline=None, baseline_doc=None, root=
                                         f"{index_prep['stderr'][-300:]}")
             index_before = _index_hashes(root)
             probes = run_probes()
-            if baseline_doc is None and baseline and baseline.get("sha256"):
-                baseline_doc = json.loads(Path(baseline["source"]).read_text(encoding="utf-8"))
-            used_timeout = timeout or timeout_for(baseline_doc)
+            # The list as the release commit's tree holds it, read BEFORE the run: a suite that touched
+            # it could not change what this capture judges against. An absent list archives as the empty form.
+            list_bytes, _list_present = af.archive_bytes(root / af.LIST_REL)
+            used_timeout = timeout or CAPTURE_TIMEOUT_SECONDS
             before = _snapshot(root)
             population = expected_population(root, commit)
             options = ["--include-environmental", "--include-slow",
@@ -1300,51 +1225,9 @@ def capture(folder, proof, *, repo=None, baseline=None, baseline_doc=None, root=
                    "tree_before": before["tree"], "tree_after": after["tree"],
                    "status_before": before["entries"], "status_after": after["entries"],
                    "writes": split_writes(before, after), "population": {"expected": population}}
-            return write_evidence(folder, proof, stage / "observed", run, baseline,
+            return write_evidence(folder, proof, stage / "observed", run, None, accepted_list=list_bytes,
                                   started_at=started, finished_at=_now())
     except Exception as exc:
         return write_marker(folder, proof, state=INCOMPLETE,
                             reason=f"capture failed: {type(exc).__name__}: {exc}")
 
-
-# ---------------------------------------------------------------------------
-# The bootstrap: Metis G146's v1.100.1 capture, converted once, reproducibly
-# ---------------------------------------------------------------------------
-
-BOOTSTRAP_SOURCE = "boards/metis/v1100-post-ship/full-candidate-02/capture"
-BOOTSTRAP_COMPARISON = "boards/metis/v1100-post-ship/full-candidate-02-comparison-final-2/comparison.json"
-
-
-def bootstrap_from_capture(studio_root) -> dict:
-    """The first baseline, from her retained full capture of the published v1.100.1
-    commit, through the same derive() every capture uses. Deterministic: re-running it
-    over the same retained files reproduces the tracked bootstrap byte for byte.
-
-    It carries that capture's own integrity state: her final comparison records
-    integrity_valid false (post-run tracked status dirty: two generated writes and the
-    event-stream leak, f01511bac2fe), and the line says so wherever it is the baseline."""
-    root = Path(studio_root)
-    capture_dir = root / BOOTSTRAP_SOURCE
-    manifest = json.loads((capture_dir / "manifest.json").read_text(encoding="utf-8"))
-    comparison_path = root / BOOTSTRAP_COMPARISON
-    comparison = json.loads(comparison_path.read_text(encoding="utf-8"))
-    derived = derive(capture_dir)
-    return {
-        "schema": SCHEMA, "kind": "bootstrap", "release": BOOTSTRAP_RELEASE,
-        "release_commit": manifest["source_commit"], "state": "bootstrap",
-        "source_capture": BOOTSTRAP_SOURCE,
-        "source_manifest_json_sha256": digest((capture_dir / "manifest.json").read_bytes()),
-        "source_manifest_sha256_file": (capture_dir / "manifest.sha256").read_text().strip(),
-        "source_archive_errors": verify_archive(capture_dir),
-        "integrity_valid": comparison.get("integrity_valid"),
-        "integrity_issues": comparison.get("issues"),
-        "integrity_source": BOOTSTRAP_COMPARISON,
-        "integrity_source_sha256": digest(comparison_path.read_bytes()),
-        "converter": "vault/tools/lib/suite_capture.py bootstrap_from_capture (derive)",
-        "counts": _counts_of(derived["suites"]),
-        "suites": derived["suites"],
-    }
-
-
-def bootstrap_bytes(doc: dict) -> bytes:
-    return (json.dumps(doc, indent=1, sort_keys=True) + "\n").encode("utf-8")

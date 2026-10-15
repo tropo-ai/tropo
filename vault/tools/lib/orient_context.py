@@ -17,7 +17,7 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from lib import distiller, distiller_query as dq, governed_path, index_surfaces, task_circle as tc
+from lib import distiller, distiller_query as dq, governed_path, index_board_columns, index_surfaces, task_circle as tc
 from lib import pruning_contract as pc, viewer_projection as vp
 from lib.distiller_ranker import FEATURE_NAMES, CURRENT_FEATURE_NAMES, CURRENT_PROFILE_ID, SqliteRankIndex, RankingContext, current_profile_definition
 from lib.distiller_edge import source_bound_chunks
@@ -100,8 +100,9 @@ def _records(connection, visible_uids):
         if not isinstance(fm, dict):
             raise ValueError("index metadata is not an object")
         record = dict(fm)
+        # The release board's columns (lib/index_board_columns) are the board's, not metadata: a record is the same before and after they exist.
         record.update({key: value for key, value in columns.items()
-                       if value is not None and key != "fm_json"})
+                       if value is not None and key != "fm_json" and not index_board_columns.is_board_column(key)})
         records[str(record["uid"])] = record
     return records
 

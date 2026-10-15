@@ -128,6 +128,12 @@ FILES = {
         "---\nuid: c0c0c0ca\ntype: session-agent\ntitle: fixture session agent\nsubsystem_hub:\n- a0a0a0a2\n---\n\n# sa\n"
     ),
     MAP_REL.as_posix(): "---\nuid: f0f0f0f1\ntitle: \"Fixture Map\"\n---\n\n# Fixture Map\n\nOne sentence.\n",
+    # f01513370a02 item 4: the Map renderer refuses when the Review is missing at its stable path.
+    # This one has no Appendix A rows, so it gives the Map no figures and no fingerprint label:
+    # every assertion below tests what it tested before the Review became required.
+    "docs/architecture-review/tropo-l1-architecture-review.md": (
+        "---\nuid: f0f0f0f2\ntitle: \"Fixture Review\"\n---\n\n# Fixture Review\n\nNo figures.\n"
+    ),
     RESOURCES_REL.as_posix(): "---\ntitle: resources\n---\n\n- [The Map](docs/tropo-studio-map.md) — the source.\n",
 }
 

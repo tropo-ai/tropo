@@ -1624,7 +1624,11 @@ class T12TwoClone(_Tmp):
         env = _without_log_module(_fixture_env())
         _assert_log_module_absent(self, B, env)
         (B / "work5.txt").write_text("five\n")
-        done = run(B / "vault" / "tools" / "tropo-commit.py", env, "-m", "no log module", "--",
+        # --push: B publishes its own earlier commit before the close (argus-a208's ruling on
+        # f01562c7263e, evt 2052 part 4). This test's subject is the named tool-log skip, not
+        # publication; a close that meets an unpushed commit it did not make now commits, does not
+        # push, and WARNs (test_birth_pushes_f01562c7263e covers that case).
+        done = run(B / "vault" / "tools" / "tropo-commit.py", env, "-m", "no log module", "--push", "--",
                    "work5.txt", cwd=B)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertTrue(done.stdout.startswith("COMMITTED"), done.stdout)

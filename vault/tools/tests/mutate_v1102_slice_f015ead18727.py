@@ -171,7 +171,7 @@ MUTATIONS = {
         "tropo-render-roadmap.py",
         '    "work-view": (WORK_VIEW_DEFINITION, Path("boards") / "local" / "work.html"),\n',
         '    "work-view": (WORK_VIEW_DEFINITION, Path("boards") / "roadmap.html"),\n',
-        S + "WorkView.test_the_page_is_never_committed_and_the_roadmap_is_not_rewritten",
+        S + "WorkView.test_the_page_commits_and_the_roadmap_is_not_rewritten",
         None),
     "viewer-bypassed": (
         "tropo-render-roadmap.py",
@@ -206,9 +206,9 @@ MUTATIONS = {
         S + "WorkView.test_each_active_agents_unfinished_rows_render_on_read_with_sources_and_time"),
     "local-gitignore-missing": (
         "tropo-render-roadmap.py",
-        "        _ensure_local_folder(out_dir)\n",
+        "        _ensure_local_folder(studio_root / 'boards/local')\n",
         "        pass\n",
-        S + "WorkView.test_the_page_is_never_committed_and_the_roadmap_is_not_rewritten",
+        S + "WorkView.test_the_page_commits_and_the_roadmap_is_not_rewritten",
         None),
     # --- route 1585: a re-send carries what the write knew ------------------------------
     "resend-drops-conflict": (      # re-aimed for f0151830c105: one emit site, so the RE-SEND's

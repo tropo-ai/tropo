@@ -51,6 +51,10 @@ class RoadmapStudio(_FlagFixture):
             "vault/capsules/tropo-roadmap.capsule.md",
             "vault/capsules/templates/roadmap.template.md",
             "vault/capsules/tropo-capsule-definition.capsule.md",
+            # The capsule-definition capsule binds a companion template since f015219a69e7 (it stamps the draft
+            # scaffold of a Studio's own type); a Studio that holds the capsule holds its template, or the
+            # registry refuses to build.
+            "vault/capsules/templates/capsule-definition.template.md",
         ):
             target = self.root / relative
             target.parent.mkdir(parents=True, exist_ok=True)

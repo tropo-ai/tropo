@@ -1,0 +1,16 @@
+---
+uid: 'a0a0a003'
+name: sound
+type: capsule-definition
+extends: core
+version: '1.0'
+status: locked
+template_enforced_from: '2026-01-01'
+mint_mode: human
+mint_template: vault/capsules/templates/sound.template.md
+mint_template_version: '1.0'
+mint_template_sha256: c9ed8e89546ce972a8525e84b8957d0bcdeba4afd3d4259d9726cceef5406e21
+mint_output_home: vault/files
+---
+
+# sound capsule (locked and human: it mints, before the gate and after it)

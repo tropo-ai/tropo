@@ -15,6 +15,7 @@ implementation_kind: python-script
 cli_command: "python3 vault/tools/tropo-smoke.py [--only OP] [--json] [--studio PATH]"
 script_path: vault/tools/tropo-smoke.py
 belt: true
+belt_moment: verify and land
 belt_invocation: "python3 vault/tools/tropo-smoke.py"
 belt_example: "python3 vault/tools/tropo-smoke.py --only index --json"
 trigger_description: "Run after any retirement, after any commit that touches vault/tools/, and any time the studio feels wrong but the validator says it is fine. Six liveness probes in under thirty seconds."

@@ -37,6 +37,17 @@ from . import tool_log
 #: Set for the duration of a run, so a child tool's begin line names this call (AC3/T3).
 PARENT_ENV = "TROPO_TOOL_PARENT"
 
+#: Why this call ended, as the tool itself names it (set_reason), or empty. f015c532bd56 item 4.
+_REASON: list = []
+
+
+def set_reason(code) -> None:
+    """Name why this call ended, for its end line: a code in tool_log's shape for it
+    ([a-z][a-z0-9-]{0,39}); the log writes nothing else. The first user is
+    tropo-rebuild-index.py, which names a refused full rebuild with the same code its
+    RESULT line prints (f015c532bd56 item 4, argus-a204's ruling)."""
+    _REASON[:] = [code]
+
 
 def _export_parent(call: str) -> None:
     """ONE statement, by contract: the log-parent-env control deletes it."""
@@ -54,6 +65,7 @@ def _outcome(code):
 
 
 def _begin(tool_file):
+    _REASON.clear()
     call = os.urandom(16).hex()
     shard = tool_log.begin(call, tool_file, os.environ.get(PARENT_ENV))
     _export_parent(call)
@@ -61,7 +73,8 @@ def _begin(tool_file):
 
 
 def _end(call, shard, out, code, started):
-    tool_log.end(shard, call, out, code, int((time.perf_counter() - started) * 1000))
+    tool_log.end(shard, call, out, code, int((time.perf_counter() - started) * 1000),
+                 reason=_REASON[0] if _REASON else None)
 
 
 def run(main, tool_file):

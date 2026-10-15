@@ -745,13 +745,21 @@ class ResolverIsCorrectOnRealSubstrate(unittest.TestCase):
                 res = bi.resolve_soul(ROOT, slug)
                 self.assertEqual(bi.STATUS_NOT_COMMISSIONED, res.status)
 
-    def test_a_redirect_stub_is_followed_not_reported_as_a_soul(self):
-        """Talos's `§Soul` is three lines saying the soul lives inline in
-        `§Boot-Extension`. Reporting the stub is a false pass."""
+    def test_talos_resolves_to_his_own_soul_section(self):
+        """Talos's `§Soul` was three lines saying the soul lived inline in
+        `§Boot-Extension`, and this test asserted the redirect was followed. At
+        T105 (2026-10-04, Mike's word: "we should fix your boot problems") the
+        soul moved verbatim into `§Soul`, because the redirect made the soul
+        tool print the whole 16 KB Boot-Extension. The live entry is now an
+        ordinary shape A soul; the redirect mechanism keeps its own fixture
+        test, test_soul_extract_f0150ae5e8ce
+        `test_a_redirect_stub_is_followed_and_is_not_short`."""
         res = bi.resolve_soul(ROOT, "talos")
-        self.assertTrue(res.loaded)
-        self.assertIn("redirect", res.section or "")
-        self.assertGreater(len(res.text), 400)
+        self.assertEqual(bi.STATUS_RESOLVED, res.status, res.tried)
+        self.assertEqual("A", res.shape)
+        self.assertEqual("## §Soul", (res.section or "").strip())
+        self.assertIn("You are Talos", res.text)
+        self.assertNotIn("Work-Order Mode", res.text, "the Boot-Extension leaked into the soul")
 
 
 if __name__ == "__main__":

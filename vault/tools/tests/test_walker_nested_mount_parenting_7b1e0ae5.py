@@ -59,7 +59,7 @@ class NestedMountParentingTests(unittest.TestCase):
             uid,
             folder.name,
             str(folder / ".tropo-studio" / ".tropo-folder.md"),
-            parent_member=parent_member,
+            parent_member=parent_member, owner="test-owner",
         )
 
     # -- the two positive assertions ------------------------------------- #

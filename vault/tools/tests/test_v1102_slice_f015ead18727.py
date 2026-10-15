@@ -882,7 +882,11 @@ class WorkView(BootFixture):
         self.assertIn("ghost", page)
         self.assertIn("no working list", page)
 
-    def test_the_page_is_never_committed_and_the_roadmap_is_not_rewritten(self):
+    def test_the_page_commits_and_the_roadmap_is_not_rewritten(self):
+        """AC8 said the page is never committed; Mike's ruling of 2026-10-01 (task f01523e2dd0a) reversed it: the
+        reading surface commits and syncs like every other board, and only this machine's working state stays out
+        of git. The roadmap is still never rewritten by a work-view render. The full ignore matrix is
+        test_boards_portable_f01523e2dd0a."""
         import hashlib
         before = hashlib.sha256(self.roadmap.read_bytes()).hexdigest()
         self.command("tropo-render-roadmap.py", "--studio-root", str(self.root), "--definition", "work-view",
@@ -891,14 +895,15 @@ class WorkView(BootFixture):
                          "rendering the work view rewrote boards/roadmap.html")
         ignore = self.root / "boards" / "local" / ".gitignore"
         self.assertTrue(ignore.is_file(), "boards/local/.gitignore was not written")
-        self.assertEqual(ignore.read_text(), "*\n!.gitignore\n")
+        self.assertNotEqual(ignore.read_text(), "*\n!.gitignore\n", "the page is still ignored whole")
         env = {k: v for k, v in self.env.items() if not k.startswith("GIT_")}
         git = lambda *a: subprocess.run(["git", "-C", str(self.root), *a], capture_output=True, text=True, env=env)
         for args in (("init", "-q"), ("config", "user.name", "fixture"), ("config", "user.email", "f@example.invalid"),
                      ("add", "-A"), ("commit", "-qm", "fixture")):
             self.assertEqual(git(*args).returncode, 0, args)
-        self.assertEqual(git("ls-files", "boards/local").stdout.split(), ["boards/local/.gitignore"])
-        self.assertEqual(git("check-ignore", "-q", "boards/local/work.html").returncode, 0)
+        self.assertEqual(set(git("ls-files", "boards/local").stdout.split()),
+                         {"boards/local/.gitignore", "boards/local/work.html"})
+        self.assertEqual(git("check-ignore", "-q", "boards/local/work.html").returncode, 1)
 
     def test_without_a_viewer_record_facts_are_withheld(self):
         page = self.page()

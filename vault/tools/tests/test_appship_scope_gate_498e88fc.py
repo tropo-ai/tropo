@@ -65,6 +65,18 @@ def _git(*args, cwd):
     return r.stdout.strip()
 
 
+def clean_site_scan(root, commit, prefix):
+    """The page scans (f0154be3ef86) come back clean: these cases judge the split, not the pages, and
+    a fixture repo has no app to build. test_publish_gate_page_scans_f0154be3ef86.py covers the scans."""
+    return gate.SitePayloads(
+        privacy={"scan": "privacy", "cases": [{"id": "PR1-a", "passed": True, "findings": [], "routes": ["/"]}]},
+        voice={"scan": "voice", "cases": [{"id": "PR2-a", "passed": True, "findings": [], "routes": ["/"]}],
+               "exempt_routes": []},
+        checked="page scans: stubbed clean (this fixture has no app to build)",
+        routes=["/"],
+    )
+
+
 class GateFixture:
     """A throwaway repo with a tropo-app/ prefix + the app-ship declaration."""
 
@@ -107,7 +119,7 @@ class GateFixture:
 
     def run(self, source_commit):
         """Run the gate's core logic; returns a GateResult."""
-        return gate.run_gate(self.dir, source_commit)
+        return gate.run_gate(self.dir, source_commit, clean_site_scan)
 
     def run_cli(self, source_commit=None):
         """Run the gate's CLI entrypoint; returns (exit_code, stdout)."""
@@ -116,7 +128,7 @@ class GateFixture:
             argv += ["--source-commit", source_commit]
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
-            code = gate.main(argv)
+            code = gate.main(argv, clean_site_scan)
         return code, buf.getvalue()
 
     def cleanup(self):

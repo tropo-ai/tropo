@@ -459,7 +459,7 @@ class PreflightContractCases:
         never counted, and so never blocked GREEN.
 
         THE HOLE IS LATENT, AND THAT IS WHY THIS IS SHAPED THIS WAY. Measured:
-        all 24 registered gates sit at lock-static (11) or candidate (13), so
+        all 25 registered gates sit at lock-static (11) or candidate (14), so
         `unreached_gates(['lock-static','candidate'])` is [] today and an
         end-to-end fixture run CANNOT distinguish the fix from its absence — I
         checked, by deleting the loop and watching this suite stay green. The

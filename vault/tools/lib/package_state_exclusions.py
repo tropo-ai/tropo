@@ -45,12 +45,25 @@ to live and drift.
 
 from __future__ import annotations
 
-from pathlib import PurePosixPath
+import importlib.util as _importlib_util
+from pathlib import Path, PurePosixPath
+
+# The retained-copy home's one name (importer v2 AC14). Loaded by path, from the sibling file, because THIS module is loaded by path by the release tools
+# (tropo-build-release.py, tropo-ship-list.py, tropo-generate-package-operations.py, the Fresh-Box matrix's production suites), in processes where `lib` is
+# another package or none: `from lib import legacy_home` is an ImportError there. legacy_home is a leaf that imports nothing.
+_legacy_home_spec = _importlib_util.spec_from_file_location("tropo_legacy_home_for_state", Path(__file__).resolve().with_name("legacy_home.py"))
+if _legacy_home_spec is None or _legacy_home_spec.loader is None:
+    raise ImportError("legacy_home helper could not be loaded")
+legacy_home = _importlib_util.module_from_spec(_legacy_home_spec)
+_legacy_home_spec.loader.exec_module(legacy_home)
 
 #: Per-studio state directories that carry their OWN reason, prefix -> why.
 #: why_excluded reads these first; STATE_DIR_PREFIXES includes them below.
 STATE_DIR_REASONS: dict[str, str] = {
     ".tropo-studio/tool-log/": "tool-call log (dev-spec f0159d2e3913): this studio's own record of which tools its agents called on which machines; tracked in git so its machines share it, and never shipped, because another studio's calls are not the customer's",
+    ".tropo-studio/import-runs/": "import run receipts (importer v2, dev-spec f0150d693472, AC7): one directory per batch run this studio applied (entries.jsonl, baseline.json, attempts.jsonl, amendments.jsonl), the evidence its own verify reads; generated run state, never shipped, because another studio's runs name files the customer does not have",
+    ".tropo-studio/conversion-runs/": "B4 conversion run folders (dev-spec f0151e47e6f6, AC10 and AC11): one directory per run this studio applied, holding its lock, its journal (the pre-image bytes of every file the run touched, so a rollback can put them back) and its receipt, the evidence its own verify and rollback read; generated per run in this studio, so shipping ours would hand a customer our pre-images and our receipts, and the tools that read them would read ours as their own",
+    ".tropo-studio/extraction-runs/": "B4 extraction run receipts (dev-spec f0151e47e6f6, AC4 and AC15): the run lock and one receipt per run this studio applied, each holding the approved snapshot of the drafted records (names and facts about people and companies), the key-to-uid map and each record's finished line, the evidence its own verify reads; generated per run in this studio, so ours are never the customer's",
 }
 
 #: Directory prefixes, relative to the studio root, that are wholly per-studio
@@ -84,6 +97,12 @@ STATE_DIR_PREFIXES: tuple[str, ...] = tuple(STATE_DIR_REASONS) + (
 #: were built from a tree that DID contain them, a customer would receive
 #: bytecode compiled for someone else's interpreter version.
 ARTIFACT_SEGMENTS: frozenset[str] = frozenset({"__pycache__", ".pytest_cache"})
+
+#: Path SEGMENTS that are per-studio state wherever they appear, segment -> why. The retained-copy home's name is read
+#: from its one declaration (lib/legacy_home, Argus A212's ruling on AC14's home), never spelled here.
+STATE_SEGMENT_REASONS: dict[str, str] = {
+    legacy_home.LEGACY_SIDECARS: "retained legacy sidecars (importer v2, dev-spec f0150d693472, AC14): the unchanged bytes of an identity a source carried before this studio's batch import replaced it, kept beside its folder as that studio's evidence and never deleted; never shipped, because another studio's history names files and uids the customer does not have",
+}
 
 #: Individual files that are per-studio state despite living beside OS content.
 #: F7 (5f75c7f3) — the customer-state boundary, path -> why.
@@ -143,6 +162,13 @@ F7_STATE_REASONS: dict[str, str] = {
     ".tropo-studio/gardener-wall-clock.json":
         "ships Argo's own private_ages keyed by Argo UIDs — F7's own finding, "
         "and decay signals about entries the customer does not have",
+    ".tropo-studio/import-vocabulary.yaml":
+        "the Studio's own folder vocabulary for the batch importer (importer "
+        "v2, dev-spec f0150d693472, AC10): the box ships it empty and "
+        "commented, and the Studio declares its own folder fields in it; "
+        "replacing it on an update would put the shipped empty one over the "
+        "fields a Studio requires, and every import would then pass folders "
+        "the Studio meant to refuse",
     ".tropo-studio/memory/MEMORY.md":
         "ships as a one-entry index saying 'add your own memories below'; "
         "replacing it deletes the crew memory index they built on it. "
@@ -260,6 +286,24 @@ A163_IDENTITY_REASONS: dict[str, str] = {
 }
 
 
+#: Root files the box SHIPS to a fresh Studio and an update never writes, for a
+#: reason of their own. A sibling of A163_IDENTITY_REASONS, not a member: why_excluded
+#: prefixes that dict with "customer identity (A163 fleet, run-proven on a real
+#: apply)", which is true of those four files and false of these. Same membership
+#: rule (the dict IS the list) and the same root-exactness: STATE_FILES matches whole
+#: normalised paths, so a nested `.gitignore` (boards/local/, tropo-app/) stays OS
+#: content and keeps updating.
+ROOT_FREEZE_REASONS: dict[str, str] = {
+    ".gitignore":
+        "the customer's own Git ignore rules: the box ships Tropo's machine-scope "
+        "defaults as the starting file, and from then on the customer edits it, so "
+        "a replace would delete their lines and a delete would expose every "
+        "per-machine index and flag to their next commit. New default lines reach "
+        "an existing Studio only through vault/tools/tropo-git-defaults.py, which "
+        "appends what is missing and never edits a line (task f01576beb22e)",
+}
+
+
 STATE_FILES: frozenset[str] = frozenset(
     {
         # Discovery manifest: a dev copy that names its own version current, so
@@ -283,7 +327,7 @@ STATE_FILES: frozenset[str] = frozenset(
         ".gemini/settings.json",
         ".cursorrules",
     }
-) | frozenset(F7_STATE_REASONS) | frozenset(A163_IDENTITY_REASONS)
+) | frozenset(F7_STATE_REASONS) | frozenset(A163_IDENTITY_REASONS) | frozenset(ROOT_FREEZE_REASONS)
 
 
 def _normalise(relative_path: str) -> str:
@@ -313,6 +357,8 @@ def is_studio_state(relative_path: str) -> bool:
         return True
     if any(normalised.startswith(prefix) for prefix in STATE_DIR_PREFIXES):
         return True
+    if set(STATE_SEGMENT_REASONS).intersection(normalised.split("/")):
+        return True
     if ARTIFACT_SEGMENTS.intersection(normalised.split("/")):
         return True
     return normalised.endswith(".pyc")
@@ -324,11 +370,17 @@ def why_excluded(relative_path: str) -> str:
     identity = A163_IDENTITY_REASONS.get(normalised)
     if identity:
         return "customer identity (A163 fleet, run-proven on a real apply): %s" % identity
+    frozen = ROOT_FREEZE_REASONS.get(normalised)
+    if frozen:
+        return "customer-owned root file (shipped once, never replaced or deleted): %s" % frozen
     f7 = F7_STATE_REASONS.get(normalised)
     if f7:
         return "customer state (F7, vela-v73 verified against shipped bytes): %s" % f7
     for prefix, reason in STATE_DIR_REASONS.items():
         if normalised.startswith(prefix):
+            return "per-studio state: %s" % reason
+    for segment, reason in STATE_SEGMENT_REASONS.items():
+        if segment in normalised.split("/"):
             return "per-studio state: %s" % reason
     if normalised.startswith("00-tropo-nav/"):
         return (

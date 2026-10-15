@@ -47,6 +47,27 @@ def _load_governed_path():
 is_governed_uid_shape = _load_governed_path().is_governed_uid_shape
 
 
+def _load_legacy_home():
+    """Load the co-located retained-home predicate (lib/legacy_home) the way ``_load_governed_path`` loads its sibling, for the same reason: this
+    module can be exec'd by file path after ``sys.modules['lib']`` names another package."""
+    module_name = "tropo_mounted_projection_trust_legacy_home"
+    existing = sys.modules.get(module_name)
+    if existing is not None:
+        return existing
+    spec = importlib.util.spec_from_file_location(
+        module_name, Path(__file__).resolve().with_name("legacy_home.py")
+    )
+    if spec is None or spec.loader is None:
+        raise ImportError("could not load the retained-home predicate (legacy_home)")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+legacy_home = _load_legacy_home()
+
+
 def safe_mount_relative(value: Any) -> Optional[Path]:
     if not isinstance(value, str) or not value.strip():
         return None
@@ -182,6 +203,10 @@ def load_sidecar_catalog(
     except OSError:
         candidates = []
     for sidecar in candidates:
+        # A retained copy of a replaced legacy sidecar is history, never a sidecar of the mount (AC14, as amended; A213 2731): its uid has no
+        # live record, and a copy of a current identity would be a second candidate for it.
+        if legacy_home.in_retained_home(sidecar, mount_root):
+            continue
         try:
             sidecar_relpath = sidecar.relative_to(mount_root).as_posix()
         except ValueError:

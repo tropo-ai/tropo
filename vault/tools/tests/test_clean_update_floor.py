@@ -83,6 +83,7 @@ import os
 import re
 import shutil
 import sys
+import unittest
 import tempfile
 import time
 from pathlib import Path
@@ -728,5 +729,12 @@ def main() -> int:
     return 0
 
 
+class TestCleanUpdateFloor(unittest.TestCase):
+    def test_existing_floor_and_receipt_checks(self):
+        self.assertEqual(main(), 0)
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    if "--gauntlet" in sys.argv:
+        sys.exit(main())
+    unittest.main()

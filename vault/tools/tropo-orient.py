@@ -1,5 +1,82 @@
 #!/usr/bin/env python3
-"""tropo-orient.py — ask the studio where a piece of work stands, and read the answer.
+"""---
+uid: f01554636b52
+name: tropo-orient
+type: tool
+title: tropo-orient — where a piece of work stands, and the boot context packet
+description: Asks the Studio where a piece of work stands and reads the answer in readable names (--task), and builds the boot context packet a booting agent consumes (--boot --packet). Read-shaped; its records are delivery receipts, never claims about the work.
+status: active
+owner: argus
+domain: Orient on a piece of work by uid, or build the boot context packet for an agent and generation.
+trigger_description: Reach for this before you scope, design or rule on a governed piece of work you did not author (--task <uid> --as <you>), and at Group 2 of every boot to build your boot view - identity, letter, next work, operations, memory, toolbelt (--boot --as <you> --generation <gen> --view).
+spawnable_by: [all-executives]
+transport: cli
+implementation_kind: python-script
+cli_command: python3 vault/tools/tropo-orient.py (--task <uid> | --boot) --as <slug> [--generation <gen>] [--packet] [--bounded] [--json]
+script_path: vault/tools/tropo-orient.py
+input:
+  type: object
+  properties:
+    task: {type: string}
+    boot: {type: boolean}
+    as: {type: string}
+    generation: {type: string}
+    packet: {type: boolean}
+    bounded: {type: boolean}
+    json: {type: boolean}
+output:
+  type: object
+  properties:
+    packet_version: {type: integer}
+    view: {type: object}
+    evidence: {type: object}
+    observations: {type: object}
+destructive: false
+governance_category: read
+created: '2026-08-01'
+created_by: metis-g98
+modified: '2026-10-04'
+modified_by: talos-t105
+schema_version: 2
+capsule_version: '1.8'
+extraction_scope: ship
+refs: [f01592f200c8]
+belt: true
+belt_moment: boot and recover
+---
+
+## 1. Intent
+Answer where a piece of work stands, and give a booting agent its current context in one packet.
+Use --task before scoping or ruling on work you did not author; use --boot at Group 3, after the
+fetch and drain. It does not decide anything about the work it describes.
+
+## 2. Invocation Protocol
+python3 vault/tools/tropo-orient.py --task <uid> --as <slug>, or, at boot,
+python3 vault/tools/tropo-orient.py --boot --as <slug> --generation <gen> --view (the boot view and its
+delivery record; --packet --bounded still prints the bounded packet).
+
+## 3. Input / Output
+Readable text by default; --json and --packet give the versioned packet (view, evidence,
+observations). Every cap in the bounded view says what it left out.
+
+## 4. Governance
+Read-shaped. A boot run writes its delivery record (agents/<slug>/.tropo-capsule/boot-delivery/)
+and the librarian log, which are receipts of what was delivered, not edits to work records.
+
+## 5. Verification
+The packet's delivery status reads delivered; tropo-boot-read-report.py prints the Orient delivery
+line for the same generation.
+
+## 6. Failure Modes
+| Symptom | Meaning | What to do |
+|---|---|---|
+| delivery unavailable or stale | a source moved or could not be read | rerun the command it names |
+| inventory unavailable | an owned source is not indexed | rebuild that uid with tropo-rebuild-index.py --only |
+| timed out | the packet crossed its time cap | use --bounded; see f015664dc168 |
+
+---
+
+tropo-orient.py — ask the studio where a piece of work stands, and read the answer.
 
 WHY THIS EXISTS
 ---------------
@@ -2787,6 +2864,8 @@ def _current_packet_output(args, principal, extra_terms):
             request_id=request_id, task_uid=locals().get('admitted_task'), details={'error_type':type(error).__name__})
         answer = {"ok": False, "error": str(error)}
         print(json.dumps(answer) if args.json or args.packet else render_text(answer))
+        if args.boot and args.view:
+            _view_unavailable(args, str(error))
         return 1
     try:
         paid = current_packet_paid_read(packet, args) if args.read else {}
@@ -2827,7 +2906,9 @@ def _current_packet_output(args, principal, extra_terms):
                 page = page.replace('</body>', '<section><h2>Current boot</h2><pre>' + html.escape(json.dumps(packet.evidence['current_boot'], indent=2)) + '</pre></section></body>')
             path.write_text(page, encoding="utf-8")
             answer["packet"]["observations"]["board_written"] = str(path)
-        if args.packet:
+        if args.view:
+            pass  # the view's receipt prints after the delivery record exists (f01592f200c8)
+        elif args.packet:
             output = answer["packet"]
             if args.bounded:
                 from lib.orient_boot_current import bounded_boot_view
@@ -2845,13 +2926,141 @@ def _current_packet_output(args, principal, extra_terms):
         orient_usage.record_observation(ROOT, principal=principal, caller='boot' if args.boot else args.caller,
             event='packet-delivered', request_id=request_id, task_uid=locals().get('admitted_task'))
         if args.boot:
-            record_boot_delivery(ROOT, packet)
+            record = record_boot_delivery(ROOT, packet)
+            if args.view:
+                return _write_boot_view(args, answer["packet"], record)
         return 0
     except (OSError, ValueError) as error:
         orient_usage.record_observation(ROOT, principal=principal, caller=args.caller, event='error',
             request_id=request_id, task_uid=locals().get('admitted_task'), details={'error_type':type(error).__name__})
         print(json.dumps({'ok':False,'error':str(error)}), file=sys.stderr)
+        if args.boot and args.view:
+            _view_unavailable(args, str(error))
         return 1
+
+
+def _activation_run(agent: str, generation: str, explicit=None):
+    """The Studio-relative run folder Operations reads: the one the caller names (a continuation is
+    bound to its run, A209's pre-gate review 8), else this agent's generation's newest by name, or None.
+    A named run that is not a folder under playbook-runs/ is refused rather than silently replaced."""
+    if explicit:
+        named = (ROOT / explicit).resolve()
+        runs_dir = (ROOT / "playbook-runs").resolve()
+        if runs_dir not in named.parents or not named.is_dir():
+            raise ValueError(f"--activation-run {explicit!r} is not a run folder under playbook-runs/")
+        return str(named.relative_to(ROOT.resolve()))
+    runs = sorted(p for p in (ROOT / "playbook-runs").glob(f"agent-activation-{agent}-{generation}-*") if p.is_dir())
+    return str(runs[-1].relative_to(ROOT)) if runs else None
+
+
+def _presence_witnesses(rows: dict) -> dict:
+    """{Studio-relative path: witness} for sources the view could not take bytes from. `absent` for a
+    file that was not there; for one that exists but the builder could not read (not UTF-8, say), the
+    sha256 of its bytes, so a later repair or edit moves it; `unreadable` when even the bytes cannot be read."""
+    import hashlib
+    from lib.orient_boot_current import ABSENT_WITNESS, UNREADABLE_WITNESS
+    out = {}
+    for rel, row in rows.items():
+        if row.get("status") == "absent":
+            out[rel] = ABSENT_WITNESS
+            continue
+        try:
+            out[rel] = hashlib.sha256((ROOT / rel).read_bytes()).hexdigest()
+        except OSError:
+            out[rel] = UNREADABLE_WITNESS
+    return out
+
+
+def _view_unavailable(args, reason: str) -> None:
+    """The packet could not be built, so no view can be: write the stub the builder would have
+    written on its own failure (status unavailable, the reason, the full pre-slice read list), so
+    the predecessor's boot-view.md, one file per agent and not per generation, is never left in
+    place for this boot to read as current (A209's pre-gate review 5). Prints the same loud line."""
+    from lib import boot_view, lifecycle_target
+    agent, generation = args.as_agent, args.generation or "<generation>"
+    try:
+        run = _activation_run(agent, generation, getattr(args, "activation_run", None))
+    except ValueError:
+        run = None
+    text = boot_view.stub(agent=agent, generation=generation, operation=args.view_operation,
+                          activation_run=run, reason="the boot packet could not be built: " + reason)
+    path = boot_view.view_path(ROOT, agent)
+    try:
+        lifecycle_target.atomic_write(path, text)
+    except OSError as error:
+        print(f"BOOT VIEW UNAVAILABLE for {agent} {generation}: the packet failed ({reason}) and the stub could not "
+              f"be written ({error}); delete {path.relative_to(ROOT)} before trusting it.", file=sys.stderr)
+        return
+    print(f"BOOT VIEW UNAVAILABLE for {agent} {generation}: the packet failed ({reason}). A stub is at "
+          f"{path.relative_to(ROOT)}; read the pre-slice list it names.", file=sys.stderr)
+
+
+def _write_boot_view(args, packet_dict, record) -> int:
+    """--view (f01592f200c8 step 3): write the boot view atomically and bind it into the
+    delivery record this boot just wrote: its path, whole-file sha256, schema, status and
+    degraded sections, the build time and packet request id, and every source the view read
+    in source_revisions, so a source edited later turns the Orient delivery line stale.
+
+    The run journal is read for Operations and deliberately NOT bound: every later milestone
+    appends to it, which would mark every boot's delivery stale at its own Group 5 line.
+
+    A builder failure writes a stub view (status unavailable, the reason, the full pre-slice
+    read list), records it as such, prints one loud line and exits 1: never a silent stale view."""
+    import hashlib
+    from datetime import datetime, timezone
+    from lib import boot_view, lifecycle_target
+    from lib.orient_boot_current import _delivery_path, _json
+    agent, generation = record["agent"], record["generation"]
+    run = None
+    path = boot_view.view_path(ROOT, agent)
+    failure = None
+    try:
+        run = _activation_run(agent, generation, getattr(args, "activation_run", None))
+        view = boot_view.build(ROOT, packet_dict, agent=agent, generation=generation,
+                               operation=args.view_operation, activation_run=run)
+        text, status, degraded, parts = view.text, view.status, view.degraded_sections, view.parts
+        sources = {rel: s for rel, s in view.sources.items() if s.get("sha256")}
+        # A209's review 9 (corrected, evt 2134): a source with no bytes (absent) or none the builder could
+        # read is bound by a PRESENCE WITNESS, so its later appearance or repair goes stale; and the run
+        # journal is bound by the PREFIX the view read (length and sha256), so a later append stays fresh
+        # (every milestone appends) and a rewrite of what the view read goes stale.
+        journal_rel = (run.rstrip("/") + "/run.jsonl") if run else None
+        journal = sources.pop(journal_rel, None) if journal_rel else None
+        witnesses = _presence_witnesses({rel: s for rel, s in view.sources.items() if not s.get("sha256")})
+    except Exception as error:  # noqa: BLE001  the stub says why; the boot reads the old list
+        failure = f"{type(error).__name__}: {error}"
+        text = boot_view.stub(agent=agent, generation=generation, operation=args.view_operation,
+                              activation_run=run, reason=failure)
+        status, degraded, parts, sources = "unavailable", list(boot_view.REQUIRED), [[1, text.count("\n")]], {}
+        journal_rel, journal, witnesses = None, None, {}
+    lifecycle_target.atomic_write(path, text)
+    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    rel = str(path.relative_to(ROOT))
+    record["built_at"] = datetime.now(timezone.utc).isoformat()
+    record["packet_request_id"] = record.get("request_id")
+    record["source_revisions"][str(path)] = digest
+    for source, row in sorted(sources.items()):
+        record["source_revisions"][str(ROOT / source)] = row["sha256"]
+    for source, witness in sorted(witnesses.items()):
+        record["source_revisions"][str(ROOT / source)] = witness
+    record.pop("run_journal", None)
+    if journal:
+        record["run_journal"] = dict(path=str(ROOT / journal_rel), length=journal["bytes"], sha256=journal["sha256"])
+    # `sources` names the keys this view bound, so a packet rerun can carry exactly them forward
+    # (orient_boot_current._carry_bound_view) without taking the packet's own revisions for the view's.
+    record["view"] = dict(path=rel, sha256=digest, schema=boot_view.SCHEMA, status=status, degraded_sections=degraded,
+                          operation=args.view_operation,
+                          sources=[str(path)] + [str(ROOT / source) for source in sorted({**sources, **witnesses})])
+    lifecycle_target.atomic_write(_delivery_path(ROOT, agent, generation), _json(record))
+    if failure:
+        print(f"BOOT VIEW UNAVAILABLE for {agent} {generation}: {failure}. A stub is at {rel}; read the "
+              f"pre-slice list it names.")
+        return 1
+    ranges = ", ".join(f"lines {a}-{b}" for a, b in parts)
+    print(f"boot view: {rel} ({status}{'; degraded: ' + ', '.join(degraded) if degraded else ''}; "
+          f"{text.count(chr(10))} lines, {len(text.encode('utf-8'))} bytes; sha256 {digest[:12]})")
+    print(f"read every part: {ranges}")
+    return 0
 
 
 def main() -> int:
@@ -2898,6 +3107,15 @@ def main() -> int:
     parser.add_argument("--bounded", action="store_true",
                         help="with --boot --packet: print the boot view (current_boot plus a capped window of "
                              "activity addressed to the agent) instead of the full packet; delivery is recorded identically")
+    parser.add_argument("--view", action="store_true",
+                        help="with --boot: write the boot view to agents/<slug>/.tropo-capsule/boot-view.md, "
+                             "bind it into the delivery record and print a receipt (f01592f200c8)")
+    parser.add_argument("--view-operation", choices=("activate", "continue"), default="activate",
+                        help="with --view: the operation the view is for (continue rebuilds it after compaction)")
+    parser.add_argument("--activation-run", default=None, metavar="PATH",
+                        help="with --view: the Studio-relative activation run folder whose journal Operations reads "
+                             "(a continuation passes the run it is bound to; the default is the newest run folder "
+                             "of this generation, by name)")
     parser.add_argument(
         "--read", action="store_true",
         help="PREVIEWS a provider read and asks before any call. Off by default.")
@@ -2959,6 +3177,12 @@ def main() -> int:
         parser.error("--bounded is the boot view; it requires --boot --packet")
     if args.bounded and args.inventory_limit is not None:
         parser.error("--bounded omits the inventory; page the full packet with --inventory-limit instead")
+    if args.view and not args.boot:
+        parser.error("--view is the boot view; it requires --boot")
+    if args.view and (args.packet or args.json or args.board or args.for_librarian):
+        parser.error("--view prints a receipt and writes the view; drop --packet, --json, --board and --for-librarian")
+    if args.activation_run and not args.view:
+        parser.error("--activation-run is read only by --view")
     if current_packet:
         if args.read and (args.boot or args.session_action or args.feedback_json is not None or args.feedback_file is not None):
             parser.error("paid reads require a current task/question packet; boot/session/feedback never invoke a paid read")

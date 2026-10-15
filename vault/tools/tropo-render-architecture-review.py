@@ -10,18 +10,41 @@ WHY THIS EXISTS AS A TOOL AND NOT A HAND-WRITTEN FILE
 
 WHAT IT DOES
     Markdown -> one HTML file: a sticky table of contents built from the
-    headings, the SVG diagrams inlined at the sections that reference them (no
-    external files, so the page travels as a single artifact), and the
-    document's own measurement stamp carried onto the page.
+    headings, the SVG diagrams inlined where the body links them (no external
+    files, so the page travels as a single artifact), and the document's own
+    measurement stamp carried onto the page.
 
     The markdown remains canonical. This is a rendering, and it says so.
+
+ONE SOURCE FOR EACH FIGURE'S CAPTION AND PLACE (v6, dev-spec f01513370a02)
+    The Review lives at docs/architecture-review/, a path with no edition number
+    that every edition keeps. The tool keeps no table of captions and none of
+    placements. A figure's caption is its row in the document's Appendix A, read
+    whole even when it holds a `|`. A figure sits directly after the block that
+    first links it (a markdown link to svg/<file>.svg). Until v6 the tool held
+    both as tables keyed to v5: a second reader of each, Family A of the Review's
+    own failure record. A document the tool cannot render whole (a linked figure
+    with no caption or no file, a caption with no link) is refused by name, and
+    a Review missing at the stable path is an error naming it, never an empty page
+    and never a fall-back to an older edition's folder.
 
 USAGE
     python3 vault/tools/tropo-render-architecture-review.py
     python3 vault/tools/tropo-render-architecture-review.py --check-stale
 
+THE PAGE ON A PHONE, AND WHAT --check-stale COMPARES (2026-10-07, task f015e6b3378f)
+    Measured in a browser at 390 px: the page was 558 px wider than the screen
+    (inline code could not wrap), four screens of contents came before the
+    title, and the document's own `# title` line showed as text under the <h1>.
+    Inline code now wraps, the contents are capped and top-level only on a
+    narrow screen, and the title line is printed once. --check-stale used to
+    compare the inputs' fingerprint alone, so a change to this tool with no
+    re-render read FRESH. It now also compares the page with what the tool
+    writes from the same inputs.
+
 Written by orpheus-o39, 2026-09-08. Sibling of tropo-render-systems-explorer.py
-and tropo-render-studio-map.py, whose fingerprint contract it follows.
+and tropo-render-studio-map.py, whose fingerprint contract it follows. Captions
+and placement moved into the document by the argus-a210 builder, 2026-10-06.
 """
 
 from __future__ import annotations
@@ -35,52 +58,54 @@ import subprocess
 import sys
 from pathlib import Path
 
-SRC = "docs/architecture-review-v5/tropo-l1-architecture-review.md"
-SVG_DIR = "docs/architecture-review-v5/svg"
-V4_SVG_DIR = "docs/architecture-review-v4/svg"  # retained for the "v4" key; no diagram uses it now
-OUT = "docs/architecture-review-v5/tropo-l1-architecture-review.html"
+#: The stable path (f01513370a02): no edition number, kept across editions. The next
+#: edition replaces these files in place; nothing here moves.
+SRC = "docs/architecture-review/tropo-l1-architecture-review.md"
+SVG_DIR = "docs/architecture-review/svg"
+OUT = "docs/architecture-review/tropo-l1-architecture-review.html"
 MARKER = "<!-- fingerprints:"
 
-# Which diagram belongs under which section heading number. Every diagram now
-# resolves inside v5's own svg/ folder -- including the five carried unchanged
-# from v4, which were COPIED there rather than referenced across version folders
-# (2026-09-09, for the ship artifacts f015b2fd6b4b / f015e4074694). Referencing
-# them across folders would have made v5's links depend on v4 continuing to
-# ship; v5 is one self-contained set.
-PLACEMENT = {
-    2: [("v5", "01-system-map.svg")],
-    3: [("v5", "02-capsule-type-system.svg"), ("v5", "03-vault-graph.svg")],
-    4: [("v5", "20-identity-width.svg")],
-    5: [("v5", "04-agent-lifecycle.svg")],
-    6: [("v5", "16-crew-topology.svg")],
-    7: [("v5", "05-memory-architecture.svg")],
-    8: [("v5", "14-event-ledger-v2.svg")],
-    11: [("v5", "12-two-pipeline-dag.svg")],
-    14: [("v5", "17-genesis-arrival.svg")],
-    15: [("v5", "09-federation-sovereignty.svg")],
-    16: [("v5", "18-release-path.svg")],
-    17: [("v5", "08-enforcement-verification.svg")],
-    19: [("v5", "15-gardener-loop.svg")],
-    21: [("v5", "19-defect-families.svg")],
-}
+#: A figure link as the page renders it: an anchor whose href is svg/<file>.svg
+#: beside the Review. Read from the rendered block, so a link inside a code span
+#: or a code fence (which renders no anchor) places nothing.
+FIGURE_HREF = re.compile(r'<a href="svg/([0-9]{2}-[a-z0-9-]+\.svg)">')
+#: The figure an Appendix A row is about: its first cell names svg/<file>.svg.
+APPENDIX_FIGURE = re.compile(r"svg/([0-9]{2}-[a-z0-9-]+\.svg)")
 
-CAPTIONS = {
-    "01-system-map.svg": "The nine ruled subsystems in three layers, with the CI lane outside the studio boundary.",
-    "20-identity-width.svg": "The uid width migration, and the surfaces still carrying an 8-hex assumption.",
-    "04-agent-lifecycle.svg": "Born, session, retire — and compact-continue looping back into the same generation.",
-    "16-crew-topology.svg": "One agent, one clone; origin/main is the only place the copies meet.",
-    "05-memory-architecture.svg": "Three scopes, and the bounded surface with no overflow destination.",
-    "12-two-pipeline-dag.svg": "The dev and release pipelines; the promotion lane is dashed because it does not exist.",
-    "17-genesis-arrival.svg": "Identity minted in the box (v1.94, held) against minted on the customer's machine (v1.95).",
-    "18-release-path.svg": "The authorization stack end to end, with the live defects marked where they sit.",
-    "08-enforcement-verification.svg": "One guard registry, two run points, and what a gate may assert.",
-    "19-defect-families.svg": "The seven defect families, their measured counts, and their dispositions.",
-    "02-capsule-type-system.svg": "The capsule type system (carried unchanged from v4).",
-    "03-vault-graph.svg": "The vault as a graph (carried from v4).",
-    "14-event-ledger-v2.svg": "The event ledger (carried from v4).",
-    "09-federation-sovereignty.svg": "Federation and the sovereignty covenant (carried from v4).",
-    "15-gardener-loop.svg": "The Gardener's proposal-only loop (carried from v4).",
-}
+
+class ReviewInputError(Exception):
+    """The document cannot be rendered whole. Refused by name, never rendered
+    around: a page that drops a figure, or prints one with no caption, is the
+    defect this tool exists to prevent."""
+
+
+def appendix_captions(body: str) -> dict[str, str]:
+    """{figure file: caption} from Appendix A's table, the rows whose first cell
+    names svg/<file>.svg. The caption is the rest of the row, read whole: a `|`
+    inside it is caption text, never a column break (f01513370a02, item 3)."""
+    caps: dict[str, str] = {}
+    inside = False
+    for line in body.splitlines():
+        if line.startswith("## "):
+            inside = line[3:].strip().startswith("Appendix A")
+            continue
+        stripped = line.strip()
+        if not inside or not stripped.startswith("|"):
+            continue
+        first, sep, rest = stripped[1:].partition("|")
+        m = APPENDIX_FIGURE.search(first)
+        if not sep or not m:
+            continue  # the header row, the separator row, or a row about no figure
+        caption = rest.strip()
+        if caption.endswith("|"):
+            caption = caption[:-1].rstrip()  # the row's closing pipe, not the caption's
+        name = m.group(1)
+        if name in caps:
+            raise ReviewInputError(f"Appendix A has two rows for svg/{name}")
+        if not caption:
+            raise ReviewInputError(f"Appendix A gives svg/{name} an empty caption")
+        caps[name] = caption
+    return caps
 
 
 def sha(text: str) -> str:
@@ -140,13 +165,17 @@ def inline(text: str) -> str:
     return text
 
 
-def render_markdown(body: str) -> tuple[str, list[tuple[int, str, str]]]:
-    """Returns (html, toc) where toc is [(level, anchor, title)]."""
+def render_blocks(body: str) -> tuple[list[str], list[tuple[int, str, str]]]:
+    """Returns (blocks, toc): blocks is one html string per top-level element (a
+    table is one block, header to closing tag), joined with newlines they are the
+    page body; toc is [(level, anchor, title)]."""
     out: list[str] = []
+    table: list[str] = []
     toc: list[tuple[int, str, str]] = []
     lines = body.splitlines()
     i = 0
     in_table = False
+    title_seen = False
     seen: dict[str, int] = {}
 
     def anchor(title: str) -> str:
@@ -157,8 +186,20 @@ def render_markdown(body: str) -> tuple[str, list[tuple[int, str, str]]]:
     def close_table():
         nonlocal in_table
         if in_table:
-            out.append("</tbody></table></div>")
+            table.append("</tbody></table></div>")
+            out.append("\n".join(table))
+            table.clear()
             in_table = False
+
+    def opens_block(k: int) -> bool:
+        """Whether lines[k] begins a block of its own, ending the paragraph or list
+        item above it. A line beginning with `|` does only when a table's separator
+        row follows it; otherwise it is text the line above wraps onto (v6 wraps a
+        code span that way: "`ls ...` / `| wc -l`")."""
+        s = lines[k].strip()
+        if s.startswith("|"):
+            return k + 1 < len(lines) and re.match(r"^\|[\s:|-]+\|$", lines[k + 1].strip()) is not None
+        return re.match(r"^(#{2,4}\s|[-*]\s|\d+\.\s|>|```|---$)", s) is not None
 
     while i < len(lines):
         line = lines[i]
@@ -168,6 +209,17 @@ def render_markdown(body: str) -> tuple[str, list[tuple[int, str, str]]]:
             close_table()
             i += 1
             continue
+
+        if not title_seen:
+            title_seen = True
+            if re.match(r"^#\s+\S", stripped):
+                # The document's own title line, first in the body. The page prints
+                # the frontmatter title as its <h1> (build). Until 2026-10-07 this
+                # line matched no branch below but the paragraph, so every page
+                # showed a literal "# Tropo L1 Architecture Review ..." under its
+                # title, v5's included.
+                i += 1
+                continue
 
         if stripped.startswith("```"):
             close_table()
@@ -200,16 +252,16 @@ def render_markdown(body: str) -> tuple[str, list[tuple[int, str, str]]]:
         if stripped.startswith("|") and i + 1 < len(lines) and re.match(r"^\|[\s:|-]+\|$", lines[i + 1].strip()):
             close_table()
             headers = [c.strip() for c in stripped.strip("|").split("|")]
-            out.append('<div class="tablewrap"><table><thead><tr>'
-                       + "".join(f"<th>{inline(h)}</th>" for h in headers)
-                       + "</tr></thead><tbody>")
+            table.append('<div class="tablewrap"><table><thead><tr>'
+                         + "".join(f"<th>{inline(h)}</th>" for h in headers)
+                         + "</tr></thead><tbody>")
             in_table = True
             i += 2
             continue
 
         if in_table and stripped.startswith("|"):
             cells = [c.strip() for c in stripped.strip("|").split("|")]
-            out.append("<tr>" + "".join(f"<td>{inline(c)}</td>" for c in cells) + "</tr>")
+            table.append("<tr>" + "".join(f"<td>{inline(c)}</td>" for c in cells) + "</tr>")
             i += 1
             continue
         close_table()
@@ -229,7 +281,7 @@ def render_markdown(body: str) -> tuple[str, list[tuple[int, str, str]]]:
                     i += 1
                     while i < len(lines):
                         nxt = lines[i].strip()
-                        if not nxt or re.match(r"^(#{2,4}\s|[-*]\s|\d+\.\s|>|\||```|---$)", nxt):
+                        if not nxt or opens_block(i):
                             break
                         items[-1] += " " + nxt
                         i += 1
@@ -255,39 +307,61 @@ def render_markdown(body: str) -> tuple[str, list[tuple[int, str, str]]]:
             out.append("<blockquote>" + inline(" ".join(buf)) + "</blockquote>")
             continue
 
-        buf = []
-        while i < len(lines) and lines[i].strip() and not re.match(
-                r"^(#{2,4}\s|[-*]\s|\d+\.\s|>|\||```|---$)", lines[i].strip()):
+        # A paragraph. The line that reached here opens no block (every pass above
+        # had its turn), so it is consumed whatever it begins with. Before v6 a line
+        # beginning with `|` that opened no table stopped this pass with nothing
+        # consumed, and the render never ended.
+        buf = [stripped]
+        i += 1
+        while i < len(lines) and lines[i].strip() and not opens_block(i):
             buf.append(lines[i].strip())
             i += 1
         out.append("<p>" + inline(" ".join(buf)) + "</p>")
 
     close_table()
-    return "\n".join(out), toc
+    return out, toc
 
 
-def inline_svgs(html_body: str, root: Path) -> tuple[str, list[str]]:
-    """Insert each placed diagram directly after its section heading."""
-    used: list[str] = []
-    for num, entries in sorted(PLACEMENT.items()):
-        pat = re.compile(rf'(<h2 id="[^"]*">{num}\.\s.*?</h2>)', re.S)
-        m = pat.search(html_body)
-        if not m:
-            continue
-        figs = []
-        for where, name in entries:
-            path = root / (SVG_DIR if where == "v5" else V4_SVG_DIR) / name
-            if not path.is_file():
+def linked_figures(blocks: list[str]) -> list[str]:
+    """Every figure the body links, in the order it is first linked."""
+    order: list[str] = []
+    for block in blocks:
+        for name in FIGURE_HREF.findall(block):
+            if name not in order:
+                order.append(name)
+    return order
+
+
+def place_figures(blocks: list[str], captions: dict[str, str], svg_dir: Path) -> tuple[str, list[str]]:
+    """The page body with each figure inlined directly after the block that first
+    links it, captioned with its Appendix A row. Every problem is named at once;
+    nothing is rendered around."""
+    order = linked_figures(blocks)
+    problems = []
+    for name in order:
+        if name not in captions:
+            problems.append(f"the body links svg/{name} but Appendix A has no row for it")
+        if not (svg_dir / name).is_file():
+            problems.append(f"the body links svg/{name} but {SVG_DIR}/{name} does not exist")
+    for name in captions:
+        if name not in order:
+            problems.append(f"Appendix A captions svg/{name} but the body never links it, so it has no place")
+    if problems:
+        raise ReviewInputError("; ".join(problems))
+
+    out: list[str] = []
+    placed: list[str] = []
+    for block in blocks:
+        out.append(block)
+        for name in FIGURE_HREF.findall(block):
+            if name in placed:
                 continue
-            svg = path.read_text(encoding="utf-8")
+            svg = (svg_dir / name).read_text(encoding="utf-8")
             svg = re.sub(r"<\?xml[^>]*\?>", "", svg).strip()
             svg = re.sub(r"<svg ", '<svg class="diagram" ', svg, count=1)
-            cap = CAPTIONS.get(name, "")
-            figs.append(f'<figure>{svg}<figcaption>{html.escape(cap)}</figcaption></figure>')
-            used.append(f"{where}/{name}")
-        if figs:
-            html_body = html_body[:m.end()] + "\n" + "\n".join(figs) + html_body[m.end():]
-    return html_body, used
+            out.append(f'<figure>{svg}<figcaption>{html.escape(captions[name])}</figcaption></figure>')
+            placed.append(name)
+    return "\n".join(out), placed
 
 
 CSS = """
@@ -315,10 +389,10 @@ ul,ol{max-width:76ch;margin:0 0 14px;padding-left:22px}
 li{margin:0 0 6px}
 a{color:var(--steel)}
 code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.875em;
-background:var(--soft);padding:1px 5px;border-radius:3px;color:var(--ink)}
+background:var(--soft);padding:1px 5px;border-radius:3px;color:var(--ink);overflow-wrap:anywhere}
 pre{background:var(--soft);border:1px solid var(--line);border-radius:6px;
 padding:14px 16px;overflow-x:auto;max-width:76ch}
-pre code{background:none;padding:0;font-size:13px;line-height:1.5}
+pre code{background:none;padding:0;font-size:13px;line-height:1.5;overflow-wrap:normal}
 blockquote{margin:0 0 16px;padding:12px 18px;border-left:4px solid var(--navy);
 background:var(--soft);max-width:76ch}
 blockquote p{margin:0}
@@ -340,25 +414,47 @@ border-radius:6px;padding:16px 20px;margin:0 0 30px;font-size:14px}
 font-weight:700;margin:0 0 10px}
 footer{margin-top:60px;padding-top:20px;border-top:1px solid var(--line);
 color:var(--muted);font-size:13px}
-@media(max-width:1080px){.layout{display:block}nav{position:static;max-height:none;
+@media(max-width:1080px){.layout{display:block}nav{position:static;max-height:44vh;
 border-right:none;border-bottom:1px solid var(--line);flex:none;padding:24px 30px}
-main{padding:30px 30px 90px}}
+nav a.l3{display:none}main{padding:30px 30px 90px}}
 @media print{nav{display:none}main{max-width:none;padding:0}h2{page-break-after:avoid}
 figure{page-break-inside:avoid}}
 """
+
+
+def measured_html(fm: dict) -> str:
+    """The page's measurement and lineage line, read from the document's own
+    frontmatter. Until v6 part of it was written here for v5 ("Supersedes the v4
+    review"), and a v6 page would have printed that and a commit of "unknown"."""
+    esc = html.escape
+    on = fm.get("measured_on", "")
+    tag, box = fm.get("measured_at_box_tag", ""), fm.get("measured_at_box_commit", "")
+    crew = fm.get("measured_at_crew_commit", "")
+    commit, ver = fm.get("measured_at_commit", ""), fm.get("system_version", "")
+    out = ""
+    if tag or box:
+        out = "<b>Measured</b> in the public box"
+        out += f" at <code>{esc(tag)}</code>" if tag else ""
+        out += f" (commit <code>{esc(box[:9])}</code>)" if box else ""
+        out += f" on {esc(on)}" if on else ""
+        out += f"; crew Studio facts at commit <code>{esc(crew[:9])}</code>" if crew else ""
+        out += ". "
+    elif commit:
+        out = (f"<b>Measured</b> against the tree at commit <code>{esc(commit)}</code>"
+               f"{' on ' + esc(on) if on else ''}{', studio v' + esc(ver) if ver else ''}. ")
+    if fm.get("supersedes"):
+        out += f"<b>Supersedes</b> record <code>{esc(fm['supersedes'])}</code>, the previous edition. "
+    return out
 
 
 def build(root: Path) -> tuple[str, dict, dict]:
     src = root / SRC
     raw = src.read_text(encoding="utf-8")
     fm, body = split_frontmatter(raw)
-    body_html, toc = render_markdown(body)
-    body_html, used = inline_svgs(body_html, root)
+    blocks, toc = render_blocks(body)
+    body_html, used = place_figures(blocks, appendix_captions(body), root / SVG_DIR)
 
-    title = fm.get("title", "Tropo L1 Architecture Review v5")
-    commit = fm.get("measured_at_commit", "unknown")
-    on = fm.get("measured_on", "")
-    ver = fm.get("system_version", "")
+    title = fm.get("title", "Tropo L1 Architecture Review")
 
     nav = ['<nav><p class="navhead">Contents</p>']
     for level, a, t in toc:
@@ -372,10 +468,7 @@ def build(root: Path) -> tuple[str, dict, dict]:
         f'<p class="kicker">Tropo · Architecture Review</p>'
         f"<h1>{html.escape(title)}</h1>"
         f'<div class="docmeta">'
-        f"<b>Measured</b> against the tree at commit <code>{html.escape(commit)}</code>"
-        f"{' on ' + html.escape(on) if on else ''}"
-        f"{', studio v' + html.escape(ver) if ver else ''}. "
-        f"<b>Supersedes</b> the v4 review and its four appended delta layers. "
+        f"{measured_html(fm)}"
         f"This page is a rendering; the canonical document is the markdown at "
         f"<code>{SRC}</code>, and this file is regenerated from it "
         f"(<code>tropo-render-architecture-review.py</code>, <code>--check-stale</code> gated)."
@@ -392,12 +485,18 @@ def build(root: Path) -> tuple[str, dict, dict]:
         f"Diagrams inlined: {len(used)}.</footer>\n</main>\n</div>\n</body>\n</html>\n"
     )
 
+    # The source hash covers every caption and every placement (both live in the
+    # document); each figure the page inlines adds its own file.
     fp = {"source": sha(raw)}
-    for where, name in [e for v in PLACEMENT.values() for e in v]:
-        p = root / (SVG_DIR if where == "v5" else V4_SVG_DIR) / name
-        fp[f"svg:{where}/{name}"] = sha(p.read_text(encoding="utf-8")) if p.is_file() else "ABSENT"
+    for name in used:
+        fp[f"svg:{name}"] = sha((root / SVG_DIR / name).read_text(encoding="utf-8"))
     fp["composite"] = sha(json.dumps(fp, sort_keys=True))
     return page, fp, {"sections": len([t for t in toc if t[0] == 2]), "diagrams": len(used)}
+
+
+def stamped(page: str, fp: dict) -> str:
+    """The page as written to disk: the build with its fingerprint block in place."""
+    return page.replace("{STAMP}", f"{MARKER} {json.dumps(fp, sort_keys=True)} -->")
 
 
 def main(argv: list[str]) -> int:
@@ -408,11 +507,17 @@ def main(argv: list[str]) -> int:
 
     root = repo_root(Path.cwd())
     if not (root / SRC).is_file():
-        print(f"REFUSING: {SRC} not found — nothing to render.", file=sys.stderr)
+        # Never a fall-back to an older edition's folder (f01513370a02, item 9).
+        print(f"REFUSING: the Review is not at {SRC} (looked under {root}) — nothing to render.",
+              file=sys.stderr)
         return 2
 
     out = Path(args.output) if args.output else root / OUT
-    page, fp, stats = build(root)
+    try:
+        page, fp, stats = build(root)
+    except ReviewInputError as exc:
+        print(f"REFUSING: {SRC} cannot be rendered whole: {exc}.", file=sys.stderr)
+        return 2
 
     if args.check_stale:
         if not out.is_file():
@@ -432,10 +537,18 @@ def main(argv: list[str]) -> int:
             moved = [k for k, v in fp.items() if k != "composite" and was.get(k) != v]
             print(f"STALE: inputs moved: {', '.join(moved) or 'unknown'}. Re-render.")
             return 1
+        # The fingerprint covers the inputs, not this tool. A change to the tool
+        # with no re-render left the page reading FRESH while differing from what
+        # the tool writes (measured 2026-10-07, task f015e6b3378f). The render is
+        # deterministic, so compare the bytes.
+        if text != stamped(page, fp):
+            print(f"STALE: {out} is not what this tool renders from the same inputs "
+                  "(the tool changed, or the page was edited by hand). Re-render.")
+            return 1
         print(f"FRESH: {out} matches its inputs (composite {fp['composite'][:12]}).")
         return 0
 
-    doc = page.replace("{STAMP}", f"{MARKER} {json.dumps(fp, sort_keys=True)} -->")
+    doc = stamped(page, fp)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(doc, encoding="utf-8")
     print(f"rendered {out} — {stats['sections']} sections, {stats['diagrams']} diagrams inlined, "

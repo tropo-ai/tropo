@@ -422,6 +422,290 @@ def box_self_test_on_initialized_copy(build_dir) -> "tuple[List[str], str]":
         shutil.rmtree(tmp_parent, ignore_errors=True)
 
 
+#: dev-spec f0152d36c336 AC8: the one command the update walk's Step 9 names, the fixture
+#: actor the Implementation Contract fixes (build gate and AC9 only, never a customer copy),
+#: and how the diagnostic's (verdict, exit) reads at the gate. Any other pair is could-not-run.
+POST_UPGRADE_DIAGNOSTIC_REL = os.path.join("vault", "tools", "tropo-post-upgrade-diagnostic.py")
+POST_UPGRADE_FIXTURE_ACTOR = "upgrade-probe-actor"
+POST_UPGRADE_FIXTURE_ACTOR_REL = os.path.join("vault", "agents", "0f0f0f0f0f0f.md")
+POST_UPGRADE_FIXTURE_ACTOR_TEXT = "---\nagent: upgrade-probe-actor\nparty_uid: 0f0f0f0f0f0f\n---\n"
+DIAGNOSTIC_PASS, DIAGNOSTIC_REFUSED, DIAGNOSTIC_COULD_NOT_RUN = "pass", "refused", "could-not-run"
+#: The gate's fourth outcome, only for a box whose OWN update walk does not name the diagnostic (a release that predates it): there is
+#: nothing to prove, so it reports not-applicable and says why, and the release preflight reads it as a pass that names the reason.
+DIAGNOSTIC_NOT_APPLICABLE = "not-applicable"
+#: The update walk a box ships (canonical): what a Studio upgraded to that release runs after the upgrade applied. The gate reads it to learn whether
+#: THIS box promises the diagnostic (Step 9 names it) instead of assuming every release does; v1.98.0's walk predates the diagnostic (A213, the AC10
+#: diagnosis of a4be25094; Metis 677).
+UPDATE_WALK_REL = os.path.join("vault", "playbooks", "166c07db.md")
+_DIAGNOSTIC_OUTCOMES = {
+    ("PASS", 0): DIAGNOSTIC_PASS,
+    ("FAIL", 1): DIAGNOSTIC_REFUSED,
+    ("UNAVAILABLE", 3): DIAGNOSTIC_COULD_NOT_RUN,
+}
+#: The diagnostic bounds each primitive itself (600 s, SUBSTRATE 1200 s); this bounds the whole.
+POST_UPGRADE_DIAGNOSTIC_TIMEOUT = 3600
+#: A stopped diagnostic's grace between SIGTERM to its group and SIGKILL: long enough to kill the
+#: primitive it is running, remove its scratch copy (an Argo-sized one too) and write its
+#: interrupted receipt. It costs nothing unless a timeout fires (Talos T110's ruling: 180 s).
+POST_UPGRADE_DIAGNOSTIC_GRACE = 180
+
+
+def _signal_group(pid, signum) -> None:
+    try:
+        os.killpg(pid, signum)
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
+def _run_own_session(cmd, cwd, timeout, env=None, grace=None):
+    """This gate's runner for the box's diagnostic; every other guard keeps _run.
+
+    _run kills only the pid it started. The diagnostic runs each primitive in a session of its
+    own, so on a timeout the primitive it was running outlived the gate, and with the diagnostic
+    dead nothing was left to stop it. Here the diagnostic starts in a session of its own. On
+    timeout its whole group gets SIGTERM, on which the diagnostic kills the primitive it is
+    running, removes its scratch copy and writes an interrupted receipt; after `grace` seconds,
+    SIGKILL. Then subprocess.TimeoutExpired is raised, as _run would raise it."""
+    import signal
+    import subprocess
+
+    grace = POST_UPGRADE_DIAGNOSTIC_GRACE if grace is None else grace
+    proc = subprocess.Popen(cmd, cwd=str(cwd), env=env, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, text=True,
+                            encoding="utf-8", errors="replace", start_new_session=True)
+    try:
+        out, err = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        _signal_group(proc.pid, signal.SIGTERM)
+        try:
+            out, err = proc.communicate(timeout=grace)
+        except subprocess.TimeoutExpired:
+            _signal_group(proc.pid, signal.SIGKILL)
+            try:
+                out, err = proc.communicate(timeout=grace)
+            except subprocess.TimeoutExpired:
+                out, err = "", ""
+        raise subprocess.TimeoutExpired(cmd, timeout, output=out, stderr=err)
+    except BaseException:
+        # The gate itself was interrupted: the diagnostic must not outlive it either.
+        _signal_group(proc.pid, signal.SIGTERM)
+        try:
+            proc.communicate(timeout=grace)
+        except subprocess.TimeoutExpired:
+            _signal_group(proc.pid, signal.SIGKILL)
+        raise
+    return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
+
+
+def _tree_sha256(root) -> str:
+    """One digest over every path under root: a regular file by its bytes, a symlink by its
+    link text (never followed). The gate's proof that the extracted box is byte-identical."""
+    import hashlib
+
+    digest = hashlib.sha256()
+    base = str(root)
+    for dirpath, dirnames, filenames in os.walk(base):
+        dirnames.sort()
+        for name in sorted(dirnames + filenames):
+            path = os.path.join(dirpath, name)
+            rel = os.path.relpath(path, base).replace(os.sep, "/")
+            if os.path.islink(path):
+                digest.update(("L %s\0%s\n" % (rel, os.readlink(path))).encode("utf-8"))
+            elif os.path.isfile(path):
+                with open(path, "rb") as handle:
+                    body = hashlib.sha256(handle.read()).hexdigest()
+                digest.update(("F %s\0%s\n" % (rel, body)).encode("utf-8"))
+    return digest.hexdigest()
+
+
+def update_walk_names_diagnostic(box) -> "tuple[Optional[bool], str]":
+    """Whether the box's OWN update walk names the post-upgrade diagnostic: (True, why) or (False, why) when the walk was read,
+    (None, why) when it could not be read (missing, a folder, unreadable, empty). The caller must never turn None into either
+    answer: a gate that has not read its premise neither asserts it nor waives it."""
+    walk = Path(box) / UPDATE_WALK_REL
+    name = os.path.basename(POST_UPGRADE_DIAGNOSTIC_REL)
+    try:
+        text = walk.read_text(encoding="utf-8", errors="replace")
+    except OSError as exc:
+        return (None, "the box's update walk %s cannot be read (%s: %s): the gate cannot tell whether this release "
+                      "promises the diagnostic" % (UPDATE_WALK_REL, type(exc).__name__, exc))
+    if not text.strip():
+        return (None, "the box's update walk %s is empty: the gate cannot tell whether this release promises the "
+                      "diagnostic" % UPDATE_WALK_REL)
+    if name in text:
+        return (True, "the box's update walk %s names %s" % (UPDATE_WALK_REL, name))
+    return (False, "the box's update walk %s does not name %s: this release predates the diagnostic, so its upgraded "
+                   "Studios are not told to run it" % (UPDATE_WALK_REL, name))
+
+
+def post_upgrade_diagnostic_on_initialized_copy(build_dir) -> "tuple[str, List[str], dict]":
+    """dev-spec f0152d36c336 AC8: the box's own post-upgrade diagnostic, run on an INITIALIZED
+    DISPOSABLE COPY of the box with the fixture actor. Returns (outcome, problems, evidence):
+    outcome is "pass", "refused", "could-not-run" or "not-applicable"; the artifact is never touched.
+
+    THE PREMISE IS READ, NOT ASSUMED. When the box lacks the diagnostic the gate reads the box's
+    own update walk (update_walk_names_diagnostic): a walk that names the command makes the missing
+    tool a refusal (every Studio upgraded to the release would run the manual battery); a valid walk
+    that does not name it (a release that predates the diagnostic, v1.98.0) is "not-applicable",
+    with the reason in the evidence; a walk that is missing or unreadable is "could-not-run",
+    never "not-applicable" (the gate has not read what it would waive).
+
+    It copies the extracted box into a fresh mkdtemp and runs the copy's own
+    tropo-rebuild-index.py --apply WITH genesis (unlike box_self_test_on_initialized_copy's
+    --no-genesis: the diagnostic's exercise A mints a list, and minting needs a studio
+    identity). It plants exactly the Implementation Contract's fixture actor into the copy,
+    then runs the copy's own diagnostic with --as upgrade-probe-actor and --receipt outside
+    the copy. The diagnostic copies that copy again: a copy of a copy, which the evidence
+    names (the receipt's `studio` is this gate's copy, its `scratch_root` the diagnostic's).
+
+    Exit 0 with a PASS receipt passes. Exit 1 with a FAIL receipt refuses, naming each
+    failing primitive. Exit 3 with an UNAVAILABLE receipt could not run (the release
+    preflight reads it as an operational error, which blocks; RELEASING.md makes a
+    could-not-run unshippable). Anything else, no receipt included, could not run. The
+    evidence always carries the diagnostic's verdict line, because a gate that never ran
+    the diagnostic would also pass. The box is hashed before and after: a difference
+    refuses, whatever the diagnostic said.
+    """
+    import shutil
+    import tempfile
+
+    box = Path(build_dir)
+    tool = box / POST_UPGRADE_DIAGNOSTIC_REL
+    rebuilder = box / "vault" / "tools" / "tropo-rebuild-index.py"
+    evidence = {"verdict_line": None, "exit": None}
+    if not tool.is_file():
+        names, why = update_walk_names_diagnostic(box)
+        evidence["walk_names_diagnostic"] = names
+        if names is None:
+            return (DIAGNOSTIC_COULD_NOT_RUN, [why], evidence)
+        if not names:
+            evidence["applicable"] = False
+            evidence["not_applicable_reason"] = why
+            return (DIAGNOSTIC_NOT_APPLICABLE, [], evidence)
+        return (DIAGNOSTIC_REFUSED,
+                ["%s not found in the built box — the update walk's Step 9 names it, so "
+                 "every Studio upgraded to this release would run the manual battery "
+                 "instead" % POST_UPGRADE_DIAGNOSTIC_REL], evidence)
+    if not rebuilder.is_file():
+        return (DIAGNOSTIC_REFUSED,
+                ["tropo-rebuild-index.py not found in the built box at %s — the box cannot "
+                 "derive its own index or identity" % rebuilder], evidence)
+    if (box / POST_UPGRADE_FIXTURE_ACTOR_REL).exists():
+        return (DIAGNOSTIC_REFUSED,
+                ["the box already carries %s — the fixture actor is planted in this gate's "
+                 "copy only and must never ship" % POST_UPGRADE_FIXTURE_ACTOR_REL], evidence)
+
+    box_before = _tree_sha256(box)
+    # A fresh mkdtemp whose only children are the copy and the receipt (the precedent's
+    # isolation, f01586b60487); the receipt is outside the copy, as the tool requires.
+    tmp_parent = tempfile.mkdtemp(prefix="tropo-box-post-upgrade-diagnostic-")
+    try:
+        outcome, problems = _post_upgrade_diagnostic_run(box, Path(tmp_parent), evidence)
+    except Exception as exc:  # noqa: BLE001 — TimeoutExpired and friends
+        outcome, problems = DIAGNOSTIC_COULD_NOT_RUN, [
+            "the post-upgrade diagnostic gate could not run: %s: %s" % (type(exc).__name__, exc)]
+    finally:
+        shutil.rmtree(tmp_parent, ignore_errors=True)
+    if evidence.get("failed_before_stop"):
+        # An interrupted run reads could-not-run even after a FAIL; the detail still names it.
+        problems = list(problems) + ["before the gate stopped it, the diagnostic had read: "
+                                     + "; ".join(evidence["failed_before_stop"])]
+    box_after = _tree_sha256(box)
+    evidence["box_sha256_before"], evidence["box_sha256_after"] = box_before, box_after
+    if box_after != box_before:
+        outcome = DIAGNOSTIC_REFUSED
+        problems = list(problems) + [
+            "the extracted box changed while this gate ran (sha256 %s -> %s): the gate works on "
+            "a copy and must never touch the artifact" % (box_before[:12], box_after[:12])]
+    return (outcome, problems, evidence)
+
+
+def _post_upgrade_diagnostic_run(box, tmp_parent, evidence) -> "tuple[str, List[str]]":
+    """post_upgrade_diagnostic_on_initialized_copy's work in its own mkdtemp: copy, genesis,
+    fixture actor, the copy's own diagnostic, and the reading of its receipt and exit."""
+    import json
+    import shutil
+    import subprocess
+
+    copy = tmp_parent / "box"
+    receipt_path = tmp_parent / "diagnostic-receipt.json"
+    shutil.copytree(box, copy, symlinks=True)
+    init = _run(["python3", str(copy / "vault" / "tools" / "tropo-rebuild-index.py"),
+                 "--apply", "--vault-path", str(copy)], cwd=str(copy), timeout=600)
+    evidence["genesis_exit"] = init.returncode
+    identity = (copy / ".tropo" / "studio-identity.md").is_file()
+    if init.returncode != 0 or not identity:
+        evidence["output"] = ((init.stdout or "") + (init.stderr or ""))[-2000:]
+        return (DIAGNOSTIC_REFUSED,
+                ["the box could not be initialized with genesis (exit %d, studio identity %s) "
+                 "— a customer's first use fails the same way"
+                 % (init.returncode, "present" if identity else "absent")])
+    actor = copy / POST_UPGRADE_FIXTURE_ACTOR_REL
+    actor.parent.mkdir(parents=True, exist_ok=True)
+    actor.write_text(POST_UPGRADE_FIXTURE_ACTOR_TEXT, encoding="utf-8")
+    try:
+        run = _run_own_session(["python3", str(copy / POST_UPGRADE_DIAGNOSTIC_REL),
+                                "--as", POST_UPGRADE_FIXTURE_ACTOR, "--receipt", str(receipt_path)],
+                               cwd=str(copy), timeout=POST_UPGRADE_DIAGNOSTIC_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        # Stopped by this gate: keep the diagnostic's own account of it, and any FAIL it had read
+        # before the stop, then let the caller read the timeout as could-not-run.
+        evidence["timed_out"] = True
+        try:
+            stopped = json.loads(receipt_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            stopped = None
+        stopped = stopped if isinstance(stopped, dict) else {}
+        evidence["interrupted"] = stopped.get("interrupted")
+        evidence["failed_before_stop"] = [
+            "%s FAIL: %s" % (p.get("id"), (p.get("detail") or "")[:200])
+            for p in stopped.get("primitives") or [] if p.get("verdict") == "FAIL"]
+        raise
+    stdout = run.stdout or ""
+    evidence["exit"] = run.returncode
+    evidence["verdict_line"] = next((line for line in stdout.splitlines()
+                                     if line.startswith("POST-UPGRADE DIAGNOSTIC: ")), None)
+    evidence["output"] = (stdout + (run.stderr or ""))[-2000:]
+    try:
+        receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        return (DIAGNOSTIC_COULD_NOT_RUN,
+                ["the diagnostic wrote no readable receipt (exit %d, %s): it did not run to a "
+                 "verdict" % (run.returncode, type(exc).__name__)])
+    primitives = receipt.get("primitives") or []
+    live = receipt.get("inventory") or {}
+    evidence.update({
+        "receipt_verdict": receipt.get("verdict"),
+        "vector": [[p.get("id"), p.get("verdict"), p.get("reason")] for p in primitives],
+        "live_inventory": live.get("verdict"),
+        "actor": {k: ((receipt.get("setup") or {}).get("actor") or {}).get(k)
+                  for k in ("name", "source", "resolved")},
+        "copy_of_a_copy": {"studio": receipt.get("studio"),
+                           "scratch_root": receipt.get("scratch_root"),
+                           "note": "the diagnostic ran in this gate's initialized copy of the "
+                                   "box and copied that copy again"},
+    })
+    outcome = _DIAGNOSTIC_OUTCOMES.get((receipt.get("verdict"), run.returncode),
+                                       DIAGNOSTIC_COULD_NOT_RUN)
+    if outcome == DIAGNOSTIC_PASS and evidence["verdict_line"] is None:
+        return (DIAGNOSTIC_COULD_NOT_RUN,
+                ["the diagnostic exited 0 but printed no verdict line"])
+    named = ["%s %s%s: %s" % (p.get("id"), p.get("verdict"),
+                              " [%s]" % p["reason"] if p.get("reason") else "",
+                              (p.get("detail") or "")[:200])
+             for p in primitives if p.get("verdict") != "PASS"]
+    if live.get("verdict") not in (None, "PASS"):
+        named.append("LIVE STUDIO %s: %s" % (live.get("verdict"), (live.get("detail") or "")[:200]))
+    if outcome == DIAGNOSTIC_REFUSED:
+        return (outcome, ["the box's post-upgrade diagnostic reads FAIL on an initialized "
+                          "copy: " + "; ".join(named)])
+    if outcome == DIAGNOSTIC_COULD_NOT_RUN:
+        return (outcome, ["the box's post-upgrade diagnostic could not run to a verdict "
+                          "(receipt %s, exit %d): %s" % (receipt.get("verdict"), run.returncode,
+                                                         "; ".join(named) or "no primitive named")])
+    return (outcome, [])
+
+
 def box_registry_rows_problems(build_dir) -> "tuple[List[str], str]":
     """Step 10.5a's second half: registry-row regeneration landed in the box
     (read the box, not the call). An absent registry file stays non-blocking,

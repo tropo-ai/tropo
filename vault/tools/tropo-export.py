@@ -349,12 +349,20 @@ def _try_parse_nested_styles_block(text):
 
 
 def _parse_scalar(value):
-    """Parse a YAML scalar value — string, int, bool, null."""
+    """Parse a YAML scalar value — string, int, bool, null.
+
+    The fallback for when PyYAML is absent or refuses the block. A double-quoted value
+    is decoded through `lib.quoted_scalar`, the decode the walker, the validator and the
+    indexer share, so this reader agrees with the PyYAML path above it on what the
+    import walker wrote (f015e63ea47d). A single-quoted value is returned as before.
+    """
     value = value.strip()
     if value == '':
         return ''
-    if (value.startswith('"') and value.endswith('"')) or \
-       (value.startswith("'") and value.endswith("'")):
+    if value.startswith('"') and value.endswith('"'):
+        from lib.quoted_scalar import decode_double_quoted
+        return decode_double_quoted(value[1:-1])
+    if value.startswith("'") and value.endswith("'"):
         return value[1:-1]
     if value == 'true':
         return True

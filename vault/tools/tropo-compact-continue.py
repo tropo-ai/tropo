@@ -12,10 +12,12 @@ spawnable_by:
   - all-executives
 transport: cli
 implementation_kind: python-script
-cli_command: "python3 vault/tools/tropo-compact-continue.py --agent <slug> [--generation GEN] [--activation-run PATH] [--json] [--studio PATH] [--attest|--bind-session|--print-drained {history,overflow}]"
+cli_command: "python3 vault/tools/tropo-compact-continue.py --agent <slug> [--generation GEN] [--activation-run PATH] [--json] [--studio PATH] [--attest|--bind-session|--print-drained {history,overflow}|--probe-recovery-readers]"
 script_path: vault/tools/tropo-compact-continue.py
 belt: true
+belt_moment: boot and recover
 belt_invocation: "python3 vault/tools/tropo-compact-continue.py --agent <slug>"
+belt_hint: "Same generation: never `born`."
 belt_example: "python3 vault/tools/tropo-compact-continue.py --agent talos"
 input:
   type: object
@@ -26,6 +28,9 @@ input:
     json:
       type: boolean
       description: "Emit the re-anchor packet as JSON instead of the human report."
+    probe_recovery_readers:
+      type: boolean
+      description: "Read only, with agent: print working_todo's dict for that owner unchanged and the print rule's counts on the post-upgrade battery's synthetic fixture, as one JSON object, and exit. Never continues, fetches, drains, binds, attests or snapshots; refused beside any other flag (dev-spec f0152d36c336, exercise C)."
 destructive: false
 audit_required: false
 writes_scope:
@@ -42,8 +47,8 @@ domain_tags:
 trigger_description: "Reach for this the moment a session was compacted or an agent cannot remember completing boot. Run it BEFORE any other work and never run born: born mints a phantom successor for a session that is still alive. Also correct when an imminent auto-compact warning appears — context pressure routes here, not to retirement."
 created: 2026-08-12
 created_by: talos-t41
-modified: 2026-09-07
-modified_by: vela-v79
+modified: 2026-10-07
+modified_by: talos-t110
 governed_by: d5e1b4a3
 member_of:
   - 8dd772a0
@@ -1435,14 +1440,129 @@ def _predecessor_generation(root: Path, slug: str, current: str) -> Optional[str
     return predecessor
 
 
-def derive_read_list(root: Path, slug: str, identity: dict, card: dict) -> tuple:
+# --------------------------------------------------------------------------- #
+# The boot view at continuation (f01592f200c8 step 6, AC12). ONE declaration   #
+# drives the observer and recovery: the view is offered only when the fast     #
+# path's tropo-boot-read markers declare it, read by boot_reads' own parser.   #
+# Until the cutover declares it, continuation offers today's list unchanged.   #
+# --------------------------------------------------------------------------- #
+
+VIEW_REL = "agents/{slug}/.tropo-capsule/boot-view.md"
+
+
+def view_declared(root: Path, slug: str, card: dict) -> tuple:
+    """(declared, why). True only when the fast path's markers name this agent's view."""
+    entry = (card or {}).get("unified_entry")
+    agent_uid = Path(entry).stem if entry else None
+    try:
+        from lib import boot_reads
+        _section, items = boot_reads.default_declarations(Path(root), dict(slug=slug, agent_uid=agent_uid))
+    except Exception as exc:  # noqa: BLE001 - an unreadable declaration offers today's list, said
+        return False, f"the fast path's declarations could not be read ({type(exc).__name__}: {exc})"
+    want = VIEW_REL.format(slug=slug)
+    if any(item.get("path") == want for item in items):
+        return True, ""
+    return False, "the fast path does not declare the boot view"
+
+
+def view_status(path: Path) -> str:
+    """The view file's own header status, or absent / unreadable / unknown."""
+    if not path.is_file():
+        return "absent"
+    try:
+        head = path.read_text(encoding="utf-8").split("\n---\n", 1)[0]
+    except (OSError, UnicodeDecodeError):
+        return "unreadable"
+    m = re.search(r"^status: (\S+)\s*$", head, re.M)
+    return m.group(1) if m else "unknown"
+
+
+def rebuild_view(root: Path, slug: str, generation: str, activation_run=None) -> dict:
+    """Rebuild this generation's view with operation continue: no birth, no new run.
+
+    The continuation is bound to ONE activation run; orient's default (the newest run folder of the
+    generation, by name) can name another when a generation has two (A209's pre-gate review 8), so
+    the bound run is passed."""
+    argv = [sys.executable, str(Path(__file__).resolve().parent / "tropo-orient.py"), "--root", str(root),
+            "--boot", "--as", slug, "--generation", generation, "--view", "--view-operation", "continue"]
+    if activation_run:
+        argv += ["--activation-run", str(activation_run)]
+    try:
+        done = subprocess.run(argv, cwd=str(root), capture_output=True, text=True, timeout=300)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return dict(exit=None, line=f"the view could not be rebuilt: {type(exc).__name__}: {exc}")
+    lines = [ln for ln in (done.stdout + done.stderr).splitlines() if ln.strip()]
+    return dict(exit=done.returncode, line=(lines[0] if lines else "")[:300])
+
+
+def offering(root: Path, read_list: list) -> dict:
+    """What a continuation OFFERED, as attest compares it: the mode, the ordered paths with
+    their attest and optional flags, and the view's digest in view mode."""
+    mode = "view" if read_list and read_list[0].get("role") == "boot-view" else "fallback"
+    out = dict(mode=mode, paths=[dict(path=item["path"], attest=carries_attestation(item),
+                                      optional=bool(item.get("optional"))) for item in read_list])
+    if mode == "view":
+        out["view_sha256"] = _file_sha(root / read_list[0]["path"])
+    return out
+
+
+def offering_changes(offered: dict, now: dict) -> list:
+    """Each difference between what continue offered and what attest re-derives, named."""
+    changes = []
+    if offered.get("mode") != now.get("mode"):
+        changes.append(f"mode {offered.get('mode')} -> {now.get('mode')}")
+    if [p.get("path") for p in offered.get("paths") or []] != [p["path"] for p in now["paths"]]:
+        changes.append("paths {} -> {}".format([p.get("path") for p in offered.get("paths") or []],
+                                               [p["path"] for p in now["paths"]]))
+    else:
+        for was, is_ in zip(offered.get("paths") or [], now["paths"]):
+            for flag in ("attest", "optional"):
+                if bool(was.get(flag)) != bool(is_[flag]):
+                    changes.append(f"{is_['path']}: {flag} {was.get(flag)} -> {is_[flag]}")
+    if offered.get("view_sha256") != now.get("view_sha256"):
+        changes.append("the view's digest changed since it was offered")
+    return changes
+
+
+def derive_read_list(root: Path, slug: str, identity: dict, card: dict, view_rebuild: Optional[dict] = None) -> tuple:
     """(read_list, not_to_read). What the unified entry names as CURRENT.
 
     Ordered: soul-bearing entry first, then memory, then the predecessor
     letter, then doctrine. Each entry is a specific file, present or named
     as absent-with-reason — never a folder pointer a reader must interpret.
+
+    With the boot view declared by the fast path (f01592f200c8 AC12) and built, the list is
+    the view first, then the digest, then the session trail; the view stands in for the
+    unified entry, agent memory, studio index and letter. Declared but not usable (absent,
+    unreadable, unavailable, or not rebuilt for this continuation: `view_rebuild`, the
+    journaled result, whose exit was not 0), it is today's list with a not_to_read note
+    naming why. Continue and attest pass the same journaled result, so they derive alike.
     """
     gen = identity.get("gen")
+    declared, why_not = view_declared(root, slug, card)
+    view_rel = VIEW_REL.format(slug=slug)
+    view_note = None
+    if declared:
+        state = view_status(root / view_rel)
+        if isinstance(view_rebuild, dict) and view_rebuild.get("exit") != 0:
+            state = "not rebuilt for this continuation ({})".format(view_rebuild.get("line") or "no output")
+        if state in ("complete", "degraded"):
+            read_list = [
+                {"path": view_rel, "role": "boot-view",
+                 "why": f"your boot view, rebuilt for this continuation (status {state}): identity, "
+                        "letter, next work, operations, memory and the toolbelt; read every part its "
+                        "header lists"},
+                {"path": ".tropo/boot-digest.md", "why": "the binding doctrine digest (fingerprint-gated)"},
+                session_trail(root, slug, identity),
+            ]
+            for item in read_list:
+                st, reason = source_state(root / item["path"])
+                item["state"], item["present"] = st, st == "present"
+                if not item["present"]:
+                    item["unavailable_reason"] = reason
+            return read_list, []
+        view_note = {"path": view_rel, "why": f"the boot view is declared but {state}; today's read list is "
+                                              "offered instead"}
     # Phase 2 (f0153a6df07f): resolve memory.md, fall back to agent-memory.md.
     # A continuation hands its agent a read LIST — naming a file that is not
     # there is the one thing this function must never do, and after step 2 a
@@ -1528,6 +1648,8 @@ def derive_read_list(root: Path, slug: str, identity: dict, card: dict) -> tuple
             item['unavailable_reason'] = reason
             label = "UNREADABLE" if state == "unreadable" else "unavailable"
             item['why'] = f"{label} — {reason}; expected role: {item['why']}"
+    if view_note:
+        not_to_read.append(view_note)
     return read_list, not_to_read
 
 
@@ -2070,8 +2192,21 @@ def attest_reads(root: Path, slug: str, generation=None, activation_run=None) ->
         packet.git = prepared_git
         packet.identity = identity_card(root, slug, identity)
         packet.read_list, packet.not_to_read = derive_read_list(
-            root, slug, identity, packet.identity
+            root, slug, identity, packet.identity, view_rebuild=journal.get("view_rebuild")
         )
+        # f01592f200c8 AC12: attest exactly what continue offered. A pending journal from before
+        # offerings were recorded has none, and one is never inferred; any difference in mode,
+        # ordered paths, flags or the view's digest refuses BEFORE anything is written.
+        offered = journal.get("offering")
+        if not isinstance(offered, dict):
+            raise ContinueRefusal(
+                "this pending continuation records no offering (it was written before offerings were "
+                "journaled); re-run the continuation, which records what it offers, then attest")
+        changes = offering_changes(offered, offering(root, packet.read_list))
+        if changes:
+            raise ContinueRefusal(
+                "the read list changed since the continuation offered it ({}); re-run the continuation, "
+                "then attest".format("; ".join(changes)))
         packet.refresh = refresh_state(root, slug, identity, packet.continuation_uid)
 
         write_attestation(root, slug, identity, packet.read_list, packet.continuation_uid)
@@ -2876,9 +3011,26 @@ def _continue_after_drain(root: Path, slug: str, generation: str, identity: dict
         # deliberately NOT from the events cursor (AC2, case one).
         packet.working_position = working_position(
             root, slug, packet.identity, generation)
+        # f01592f200c8 AC12: when the fast path declares the boot view, rebuild it for this
+        # generation and run (operation continue: no birth, no new run) before deriving the list.
+        if view_declared(root, slug, packet.identity)[0]:
+            rebuilt_view = rebuild_view(root, slug, generation, activation.get("path"))
+            journal["view_rebuild"] = rebuilt_view
+            packet.wrote.append({
+                "path": VIEW_REL.format(slug=slug),
+                "what": "the boot view, rebuilt with operation continue, and its delivery record",
+                "why": "the fast path declares the view; continuation offers what boot offers",
+                "lineage": "untouched",
+                "result": rebuilt_view,
+            })
+        else:
+            journal.pop("view_rebuild", None)
         packet.read_list, packet.not_to_read = derive_read_list(
-            root, slug, identity, packet.identity
+            root, slug, identity, packet.identity, view_rebuild=journal.get("view_rebuild")
         )
+        # AC12: the offering is journaled, and attest compares what it re-derives against it.
+        journal["offering"] = offering(root, packet.read_list)
+        save_journal(root, slug, generation, journal, activation)
         packet.reads_outstanding = reads_outstanding(root, slug, packet.read_list, identity, packet.continuation_uid)
         packet.refresh = refresh_state(root, slug, identity, packet.continuation_uid)
         packet.pointers = recovery_pointers(slug, generation, activation)
@@ -3341,6 +3493,84 @@ def render_human(packet: Packet) -> str:
     return "\n".join(lines)
 
 
+def probe_recovery_readers(args, parser) -> int:
+    """`--probe-recovery-readers --agent <owner> [--json]`: exercise C of the post-upgrade
+    machinery acceptance battery (f015528c8005) as one read-only command, the adapter of dev-spec
+    f0152d36c336 (Implementation Contract, "Exercise C's adapter"; absorbs task f015300b1d4e).
+
+    It calls the two recovery readers exactly as the battery's exercise C does and prints ONE
+    JSON object on stdout, with or without --json (it has no other form):
+      * working_position: working_todo(root, owner)'s dict, unchanged;
+      * bound_drained: the print rule run on the battery's synthetic fixture (one history event
+        one second before a fixed birth time, then DRAINED_PRINT_CAP + 1 current events), as
+        `printed` (a count), `cap` and the `withheld` counts by class.
+
+    IT RETURNS BEFORE EVERY OTHER PATH IN main: no continuation, fetch, drain, session bind,
+    attest or snapshot, and no lineage, spool, journal or packet read or write. Its only writes
+    are the tool_run begin and end lines every wrapped call makes (events capsule Rule 16,
+    lib/tool_log.OBSERVATIONAL_PATHS), which go wherever TROPO_TELEMETRY_ROOT sends them.
+
+    Exit 0 when both readers returned, status `read`. Exit 1 when either raised: both are still
+    called, the one that raised is named under `raised` with its key null, status
+    `reader-raised`, never a quiet success. Exit 2, status `refused`, when --agent is missing or
+    blank, when any other flag of main's is given beside this one (a probe that also ran another
+    path is the defect this adapter exists to avoid), or when the root is not a Studio.
+    """
+    from datetime import datetime, timedelta, timezone
+
+    def refuse(reason: str) -> int:
+        print(json.dumps({"probe": "recovery-readers", "status": "refused", "reason": reason},
+                         indent=2, sort_keys=True))
+        return 2
+
+    owner = args.agent or ""
+    if not owner.strip():
+        return refuse("--agent is required: the probe owner whose working list is read (the "
+                      "tool never infers an agent slug)")
+    # Every other flag main's parser defines, from the parser itself, so a flag added later is
+    # refused here without an edit: --generation and --activation-run select a continuation
+    # this probe never runs, and silently ignoring them would read as honouring them.
+    own = {"probe_recovery_readers", "agent", "json", "studio"}
+    beside = sorted("--" + dest.replace("_", "-") for dest, value in vars(args).items()
+                    if dest not in own and value != parser.get_default(dest))
+    if beside:
+        return refuse(f"--probe-recovery-readers runs alone and reads only; also given: "
+                      f"{', '.join(beside)}. Run that as its own command.")
+    try:
+        root = resolve_studio_root(args.studio)
+    except ContinueRefusal as exc:
+        return refuse(str(exc))
+
+    # The battery's synthetic fixture for the print rule, exactly as exercise C builds it.
+    when = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    form = "%Y-%m-%dT%H:%M:%SZ"
+    events = [{"id": "history", "time": (when - timedelta(seconds=1)).strftime(form)}]
+    events += [{"id": "current-" + str(i), "time": (when + timedelta(seconds=i)).strftime(form)}
+               for i in range(DRAINED_PRINT_CAP + 1)]
+    fixture_born = {"known": True, "born_at": when, "born_at_text": when.strftime(form)}
+
+    document = {"probe": "recovery-readers", "agent": owner, "working_position": None,
+                "bound_drained": None,
+                "scope": "reader mechanics only; no actual continuation, identity rebind or drain"}
+    raised = {}
+    try:
+        document["working_position"] = working_todo(root, owner)
+    except Exception as exc:  # noqa: BLE001 -- named in `raised`, and the exit is 1
+        raised["working_todo"] = f"{type(exc).__name__}: {exc}"
+    try:
+        bounded = bound_drained(events, fixture_born, "synthetic-no-spool-written",
+                                "synthetic-no-command-run")
+        document["bound_drained"] = {
+            "printed": len(bounded["printed"]), "cap": DRAINED_PRINT_CAP,
+            "withheld": {part["class"]: part["count"] for part in bounded["withheld"]}}
+    except Exception as exc:  # noqa: BLE001 -- named in `raised`, and the exit is 1
+        raised["bound_drained"] = f"{type(exc).__name__}: {exc}"
+    document["raised"] = raised
+    document["status"] = "reader-raised" if raised else "read"
+    print(json.dumps(document, indent=2, sort_keys=True))
+    return 1 if raised else 0
+
+
 def main(argv: Optional[list] = None) -> int:
     parser = argparse.ArgumentParser(
         description=(
@@ -3378,7 +3608,19 @@ def main(argv: Optional[list] = None) -> int:
               "of the withheld file an attested attest moves named lines into; with --json, "
               "one JSON document."),
     )
+    parser.add_argument(
+        "--probe-recovery-readers",
+        action="store_true",
+        help=("read only, with --agent: print working_todo's dict for that owner unchanged and "
+              "the print rule's counts on the post-upgrade battery's synthetic fixture, as one "
+              "JSON object, and exit. Never continues, fetches, drains, binds, attests or "
+              "snapshots; refused beside any other flag (dev-spec f0152d36c336, exercise C)."),
+    )
     args = parser.parse_args(argv)
+
+    # Exercise C's adapter returns before every other path below (dev-spec f0152d36c336).
+    if args.probe_recovery_readers:
+        return probe_recovery_readers(args, parser)
 
     if args.print_trigger:
         print(TRIGGER_LINE)

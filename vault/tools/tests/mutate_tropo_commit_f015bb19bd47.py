@@ -86,6 +86,36 @@ MUTATIONS = [
      "    done = scoped_commit.commit_paths(\n        studio, paths,",
      "    done = _old_shape(\n        studio, paths,",
      'TheCallersThatUsedToSweep.test_the_night_landing_commits_only_the_ops_log', OLD_SHAPE),
+    # f0158609acd0: the branch is checked BEFORE the commit. Deleting the early check is exactly the
+    # old behavior (commit first, refuse at push time), so this one is the task's own control.
+    ('branch check back to push time only (the old behavior)', 'tropo-commit.py',
+     "        if args.push and not args.dry_run:\n", "        if False:\n",
+     'TheBranchCheck.test_push_from_another_branch_refuses_before_it_commits_anything', ''),
+    ('a detached HEAD counts as main', 'tropo-commit.py',
+     "if state in ('branch', 'detached') and branch != 'main':", "if state == 'branch' and branch != 'main':",
+     'TheBranchCheck.test_push_from_a_detached_head_refuses_before_it_commits_anything', ''),
+    ('the branch banner dropped', 'tropo-commit.py',
+     "            print(f'ON {where.upper() if state == \"detached\" else where} (not main): this commit lands there, '\n"
+     "                  'not on main.')", "            pass",
+     'TheBranchCheck.test_without_push_a_side_branch_commit_still_lands_and_the_first_line_names_the_branch', ''),
+    # f015e1ba1832: the warning on a commit that changes a file the box ships. Warn, never refuse.
+    ('the Tropo-governed warning never printed', 'tropo-commit.py',
+     "        warn_tropo_governed(root, result.changes, dry_run=result.status == sc.PLANNED)\n",
+     "        pass\n",
+     'TheOwnershipWarning.test_a_commit_to_shipped_paths_warns_on_stderr_naming_each_one', ''),
+    ('a shipped file apply never replaces counted as Tropo-governed', 'tropo-commit.py',
+     "if path in listed and not is_studio_state(path)]", "if path in listed]",
+     'TheOwnershipWarning.test_a_shipped_file_an_upgrade_never_replaces_gets_no_warning', ''),
+    ('a path that only starts like a manifest entry counted as governed (prefix match for exact)', 'tropo-commit.py',
+     "if path in listed and not is_studio_state(path)]",
+     "if any(path.startswith(entry) for entry in listed) and not is_studio_state(path)]",
+     'TheOwnershipWarning.test_a_near_name_of_a_shipped_path_is_the_studios_own_and_is_not_warned', ''),
+    ('no guard for a Studio without a manifest', 'tropo-commit.py',
+     "        if not manifest.is_file():\n            return [], None\n", "",
+     'TheOwnershipWarning.test_without_a_manifest_the_commit_is_exactly_as_before', ''),
+    ('a manifest error escapes into the commit', 'tropo-commit.py',
+     "    except Exception as error:  # noqa: BLE001\n", "    except ImportError as error:  # noqa: BLE001\n",
+     'TheOwnershipWarning.test_an_unreadable_manifest_never_breaks_a_commit', ''),
 ]
 
 

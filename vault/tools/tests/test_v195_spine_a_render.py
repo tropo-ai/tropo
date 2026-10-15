@@ -38,6 +38,16 @@ the projection instead of an index, the census helpers read the fixture's
 governed records, an edit is made to a source FILE rather than to an index row,
 and the tests that used to prove the index was read now prove it is ignored.
 The new contract's own tests live in test_studio_map_projection_f015bd6183c8.py.
+
+v6 (dev-spec f01513370a02, 2026-10-06) — the Review moved to its stable path,
+docs/architecture-review/, which carries no edition number. Both renderers read
+it there. The Review renderer kept a CAPTIONS and a PLACEMENT table of its own,
+keyed to v5: a second reader of each caption and of each figure's place. The
+classes from TheReviewRendersFromItsOwnDocument down pin the one source: a
+caption is Appendix A's cell (read whole when it holds a `|`), a figure sits
+where the body links it, and a Review the renderer cannot render whole is
+refused by name. They use figures the Studio Map itself embeds (Metis, review
+334).
 """
 from __future__ import annotations
 
@@ -95,9 +105,10 @@ DIGEST_REL = Path(".tropo") / "boot-digest.md"
 VERSION_REL = Path(".tropo") / "version.md"
 REGISTRY_REL = Path(".tropo-studio") / "registries" / "subsystem-registry.jsonl"
 CREW_BRIEF_REL = Path("00-crew-brief.md")
-REVIEW_REL = Path("docs") / "architecture-review-v5" / "tropo-l1-architecture-review.md"
-REVIEW_SVG_REL = Path("docs") / "architecture-review-v5" / "svg"
-DERIVED_FILES = (CONTROL_REL, DIGEST_REL, VERSION_REL, REGISTRY_REL, CREW_BRIEF_REL, REVIEW_REL)
+#: The Review's stable path (f01513370a02): no edition number, kept across editions.
+REVIEW_REL = Path("docs") / "architecture-review" / "tropo-l1-architecture-review.md"
+REVIEW_SVG_REL = Path("docs") / "architecture-review" / "svg"
+DERIVED_FILES = (CONTROL_REL, DIGEST_REL, VERSION_REL, REGISTRY_REL, CREW_BRIEF_REL)
 
 #: The five derived sections, by the `map-<name>` class each carries.
 DERIVED_SECTIONS = ("subsystems", "types", "rules", "work", "figures")
@@ -175,6 +186,10 @@ def make_studio(
     if with_resources:
         (studio / RESOURCES_REL).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / RESOURCES_REL, studio / RESOURCES_REL)
+    # f01513370a02 item 4: the Review is a required input, as the resources file is.
+    (studio / REVIEW_REL).parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(ROOT / REVIEW_REL, studio / REVIEW_REL)
+    shutil.copytree(ROOT / REVIEW_SVG_REL, studio / REVIEW_SVG_REL)
     if with_agents:
         for slug in ("po", "metis"):
             home = studio / "agents" / slug
@@ -187,7 +202,6 @@ def make_studio(
         for rel in DERIVED_FILES:
             (studio / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / rel, studio / rel)
-        shutil.copytree(ROOT / REVIEW_SVG_REL, studio / REVIEW_SVG_REL)
     return studio
 
 
@@ -406,6 +420,38 @@ def review_caption(studio: Path, svg_name: str) -> str:
     if not m:
         raise AssertionError(f"Appendix A has no row for svg/{svg_name}")
     return m.group(1).strip()
+
+
+def _text(fragment: str) -> str:
+    """The plain text of an html fragment, entities decoded, whitespace collapsed."""
+    return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", fragment))).strip()
+
+
+def map_figure_captions(section: str) -> "dict[str, str]":
+    """{svg file name: its figcaption's text} for every <figure> on the Map that
+    holds an <img> naming a figure file. Read from the page, never the tool."""
+    out: "dict[str, str]" = {}
+    for block in re.findall(r"<figure\b[^>]*>(.*?)</figure>", section, re.DOTALL):
+        img = re.search(r'<img\b[^>]*\bsrc="([^"]+)"', block)
+        cap = re.search(r"<figcaption\b[^>]*>(.*?)</figcaption>", block, re.DOTALL)
+        if img:
+            out[img.group(1).rsplit("/", 1)[-1]] = _text(cap.group(1)) if cap else ""
+    return out
+
+
+def set_appendix_caption(studio: Path, svg_name: str, caption: str) -> None:
+    """Rewrite the View cell of svg/<svg_name>'s Appendix A row in the fixture's
+    Review. The whole cell goes, even one already holding a `|`; exactly one row."""
+    path = studio / REVIEW_REL
+    text, count = re.subn(
+        rf"^(\| `svg/{re.escape(svg_name)}` \| ).+( \|[ \t]*)$",
+        lambda m: m.group(1) + caption + m.group(2),
+        path.read_text(encoding="utf-8"),
+        flags=re.MULTILINE,
+    )
+    if count != 1:
+        raise AssertionError(f"expected one Appendix A row for svg/{svg_name}, found {count}")
+    path.write_text(text, encoding="utf-8")
 
 
 def derived_inputs(studio: Path) -> "list[tuple[str, str]]":
@@ -797,6 +843,16 @@ class DerivedSectionsArePresent(unittest.TestCase):
             self.assertIn(f"../../{REVIEW_SVG_REL.as_posix()}/{name}.svg", section)
         self.assertIn("<figcaption", section)
         self.assertIn(review_caption(self.studio, "01-system-map.svg"), html.unescape(section))
+        # v6: each of the four is its own <figure>, its <img> naming the file and its own
+        # <figcaption> opening with that figure's Appendix A cell (not a caption elsewhere).
+        captions = map_figure_captions(section)
+        for name in ("01-system-map", "02-capsule-type-system", "12-two-pipeline-dag", "17-genesis-arrival"):
+            with self.subTest(figure=name):
+                self.assertIn(f"{name}.svg", captions, f"no <figure> holds an <img> of {name}.svg")
+                self.assertTrue(
+                    captions[f"{name}.svg"].startswith(review_caption(self.studio, f"{name}.svg") + " · "),
+                    f"{name}.svg's figcaption is not its Appendix A cell: {captions[f'{name}.svg']!r}",
+                )
 
 
 class DerivedSectionsAreAbsentWithoutTheirSource(unittest.TestCase):
@@ -859,13 +915,23 @@ class DerivedSectionsAreAbsentWithoutTheirSource(unittest.TestCase):
             self.assertTrue((studio / CREW_BRIEF_REL).is_file())
             self._assert_absent(studio, "work", "--box")
 
-    def test_no_architecture_review_means_no_map_figures(self) -> None:
+    def test_no_architecture_review_is_refused_and_named(self) -> None:
+        """f01513370a02 item 4: the one source that is not optional. Before v6 the
+        Map rendered without its figures when the Review was gone, so a Review
+        moved without its readers left a Map that said nothing."""
         with tempfile.TemporaryDirectory() as tmp_str:
             studio = make_studio(Path(tmp_str), with_derived=True)
+            render_of(studio)
             (studio / REVIEW_REL).unlink()
             self.assertTrue((studio / REVIEW_SVG_REL).is_dir(), "the SVGs alone are not a source")
-            html_text = self._assert_absent(studio, "figures")
-            self.assertTrue(has_section_class(html_text, "work"), "only map-figures should go")
+            stale = run_tool("--vault-path", str(studio), "--check-stale")
+            self.assertNotEqual(stale.returncode, 0)
+            self.assertIn(REVIEW_REL.as_posix(), stale.stderr)
+            (studio / OUTPUT_REL).unlink()
+            result = run_tool("--vault-path", str(studio))
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(REVIEW_REL.as_posix(), result.stderr)
+            self.assertFalse((studio / OUTPUT_REL).exists(), "a refused render must write no page")
 
 
 class BoxHonestyWithDerivedSources(unittest.TestCase):
@@ -948,7 +1014,6 @@ class DerivedFingerprintLabels(unittest.TestCase):
             (CONTROL_REL.as_posix(), unlink(CONTROL_REL), {LABEL_CONTROL}),
             (DIGEST_REL.as_posix(), unlink(DIGEST_REL), {LABEL_DIGEST}),
             (VERSION_REL.as_posix(), unlink(VERSION_REL), {LABEL_VERSION}),
-            (REVIEW_REL.as_posix(), unlink(REVIEW_REL), {LABEL_FIGURES}),
         )
         for name, remove, gone in removals:
             with self.subTest(removed=name), tempfile.TemporaryDirectory() as tmp_str:
@@ -961,6 +1026,14 @@ class DerivedFingerprintLabels(unittest.TestCase):
                         self.assertFalse(present, f"{prefix} listed although {name} is gone: {labels}")
                     else:
                         self.assertTrue(present, f"{prefix} dropped although only {name} changed: {labels}")
+        # f01513370a02 item 4: the Review is the one derived source that is not optional. Its
+        # label is never silently dropped from the composite; the inputs are refused by name.
+        with self.subTest(removed=REVIEW_REL.as_posix()), tempfile.TemporaryDirectory() as tmp_str:
+            studio = make_studio(Path(tmp_str), with_derived=True)
+            (studio / REVIEW_REL).unlink()
+            with self.assertRaises(render_map.RenderInputError) as caught:
+                derived_inputs(studio)
+            self.assertIn(REVIEW_REL.as_posix(), str(caught.exception))
 
     def test_the_crew_brief_is_live_state_and_never_makes_the_render_stale(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_str:
@@ -1175,6 +1248,406 @@ class TheHomeComesFromTheHubFile(unittest.TestCase):
                 render_map.subsystems_fingerprint(list(subs.values())),
                 render_map.subsystems_fingerprint(moved),
                 "a hub changing band must move the subsystems fingerprint",
+            )
+
+
+# ---------------------------------------------------------------------------
+# v6 (dev-spec f01513370a02): the Review at its stable path, with one source for
+# each figure's caption (Appendix A) and one for its place (the body's own link).
+# ---------------------------------------------------------------------------
+
+REVIEW_TOOL = ROOT / "vault" / "tools" / "tropo-render-architecture-review.py"
+REVIEW_PAGE = "rendered-review.html"  # written inside the fixture with --output, never the tree's page
+FIGURE_LINK_RE = re.compile(r"\]\(svg/([0-9]{2}-[a-z0-9-]+)\.svg\)")
+
+
+def run_review(studio: Path, *args: str) -> subprocess.CompletedProcess:
+    """The Review renderer, run from inside `studio`: it finds its Studio root from
+    the working directory, as it does in a real Studio."""
+    return subprocess.run(
+        [sys.executable, str(REVIEW_TOOL), *args],
+        capture_output=True,
+        text=True,
+        timeout=180,
+        cwd=str(studio),
+    )
+
+
+def review_studio(tmp: Path, with_review: bool = True) -> Path:
+    """A temp Studio root (.tropo/ and vault/ mark it) carrying a copy of this
+    Studio's Review at the stable path and its svg/ folder, so a test can edit a
+    caption, move a link or delete a figure without touching the original."""
+    studio = tmp / "review-studio"
+    (studio / ".tropo").mkdir(parents=True)
+    (studio / "vault").mkdir(parents=True)
+    if with_review:
+        (studio / REVIEW_REL).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ROOT / REVIEW_REL, studio / REVIEW_REL)
+        shutil.copytree(ROOT / REVIEW_SVG_REL, studio / REVIEW_SVG_REL)
+    return studio
+
+
+def render_review(studio: Path) -> str:
+    """Render the fixture's Review to REVIEW_PAGE (exit 0 or raise) and return the page."""
+    result = run_review(studio, "--output", str(studio / REVIEW_PAGE))
+    if result.returncode != 0:
+        raise AssertionError(f"Review render failed ({result.returncode}): {result.stdout}{result.stderr}")
+    return (studio / REVIEW_PAGE).read_text(encoding="utf-8")
+
+
+def body_figure_links(md_text: str) -> "list[tuple[str, int | None]]":
+    """(figure, number of the `## N.` section it sits in) for each figure, in the
+    order the body FIRST links it. Read from the markdown here, independently of
+    the renderer."""
+    out: "list[tuple[str, int | None]]" = []
+    seen: "set[str]" = set()
+    section = None
+    for line in md_text.splitlines():
+        if line.startswith("## "):
+            m = re.match(r"##\s+(\d+)\.", line)
+            section = int(m.group(1)) if m else None
+        for name in FIGURE_LINK_RE.findall(line):
+            if name not in seen:
+                seen.add(name)
+                out.append((name, section))
+    return out
+
+
+def _svg_inner(svg_text: str) -> "str | None":
+    m = re.search(r"<svg\b[^>]*>(.*)</svg>", svg_text, re.DOTALL)
+    return re.sub(r"\s+", " ", m.group(1)).strip() if m else None
+
+
+def review_figure_nodes(page: str, svg_dir: Path) -> "list[tuple[str | None, str, int | None]]":
+    """Every <figure> element on a Review page, in page order: (the figure file
+    whose markup its inline <svg> carries, or None; its figcaption's text; the
+    number of the nearest <h2> above it, or None). A file name or a caption in
+    running text is not a figure."""
+    by_inner = {_svg_inner(p.read_text(encoding="utf-8")): p.stem for p in svg_dir.glob("*.svg")}
+    heads = [(m.start(), _text(m.group(1))) for m in re.finditer(r"<h2\b[^>]*>(.*?)</h2>", page, re.DOTALL)]
+    nodes: "list[tuple[str | None, str, int | None]]" = []
+    for m in re.finditer(r"<figure\b[^>]*>(.*?)</figure>", page, re.DOTALL):
+        block = m.group(1)
+        cap = re.search(r"<figcaption\b[^>]*>(.*?)</figcaption>", block, re.DOTALL)
+        above = [text for pos, text in heads if pos < m.start()]
+        num = re.match(r"(\d+)\.", above[-1]) if above else None
+        nodes.append(
+            (by_inner.get(_svg_inner(block)), _text(cap.group(1)) if cap else "", int(num.group(1)) if num else None)
+        )
+    return nodes
+
+
+def _review_lines(studio: Path) -> "list[str]":
+    return (studio / REVIEW_REL).read_text(encoding="utf-8").split("\n")
+
+
+def _the_one_line(lines: "list[str]", predicate, what: str) -> int:
+    hits = [i for i, line in enumerate(lines) if predicate(line)]
+    if len(hits) != 1:
+        raise AssertionError(f"expected exactly one {what}, found {len(hits)}")
+    return hits[0]
+
+
+def _diagram_line(svg_name: str):
+    return lambda line: line.startswith("**Diagram:**") and f"](svg/{svg_name})" in line
+
+
+def move_body_link(studio: Path, svg_name: str, after: str) -> None:
+    """Move the body's one `**Diagram:**` line for svg_name to just after the one
+    for `after`, as a paragraph of its own. Nothing else in the file changes."""
+    lines = _review_lines(studio)
+    moving = lines.pop(_the_one_line(lines, _diagram_line(svg_name), f"body link to {svg_name}"))
+    at = _the_one_line(lines, _diagram_line(after), f"body link to {after}") + 1
+    lines[at:at] = ["", moving]
+    (studio / REVIEW_REL).write_text("\n".join(lines), encoding="utf-8")
+
+
+def drop_review_line(studio: Path, predicate, what: str) -> None:
+    lines = _review_lines(studio)
+    del lines[_the_one_line(lines, predicate, what)]
+    (studio / REVIEW_REL).write_text("\n".join(lines), encoding="utf-8")
+
+
+class TheReviewRendersFromItsOwnDocument(unittest.TestCase):
+    """v6 (f01513370a02, AC4 and Implementation Contract item 3), on a copy of this
+    Studio's Review: every figure the body links is a real <figure> on the page, in
+    the body's order, under the section that links it, captioned with its Appendix A
+    cell. The defect: a caption or a place the tool keeps for itself, which a later
+    edition's document cannot move."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls._tmp = tempfile.TemporaryDirectory()
+        cls.studio = review_studio(Path(cls._tmp.name))
+        cls.md = (cls.studio / REVIEW_REL).read_text(encoding="utf-8")
+        cls.page = render_review(cls.studio)
+        cls.nodes = review_figure_nodes(cls.page, cls.studio / REVIEW_SVG_REL)
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls._tmp.cleanup()
+
+    def test_every_body_linked_figure_is_a_real_figure_in_the_body_s_order_and_section(self) -> None:
+        links = body_figure_links(self.md)
+        self.assertEqual(len(links), 15, "the v6 body links fifteen figures")
+        self.assertEqual(len(self.nodes), 15, f"expected fifteen <figure> elements, found {len(self.nodes)}")
+        self.assertNotIn(None, [n for n, _c, _s in self.nodes], "a <figure> whose svg is none of the figure files")
+        self.assertEqual([(n, s) for n, _c, s in self.nodes], links)
+
+    def test_every_figcaption_is_the_figure_s_appendix_a_cell(self) -> None:
+        for name, caption, _section in self.nodes:
+            with self.subTest(figure=name):
+                self.assertEqual(caption, review_caption(self.studio, f"{name}.svg"))
+
+    def test_the_page_header_carries_this_edition_s_own_stamp(self) -> None:
+        """The header is read from the document's frontmatter. Before v6 it was
+        written in the tool for v5 ('Supersedes the v4 review', a measured_at_commit
+        that v6 does not carry)."""
+        meta = re.search(r'<div class="docmeta">(.*?)</div>', self.page, re.DOTALL)
+        self.assertIsNotNone(meta, "the page has no docmeta block")
+        meta_text = _text(meta.group(1))
+        frontmatter = self.md.split("\n---\n", 1)[0]
+        supersedes = re.search(r"^supersedes:\s*'?([0-9a-f]+)'?\s*$", frontmatter, re.MULTILINE)
+        tag = re.search(r"^measured_at_box_tag:\s*'?([^'\s]+)'?\s*$", frontmatter, re.MULTILINE)
+        self.assertIsNotNone(supersedes, "the fixture's Review declares no supersedes")
+        self.assertIsNotNone(tag, "the fixture's Review declares no measured_at_box_tag")
+        self.assertIn(supersedes.group(1), meta_text)
+        self.assertIn(tag.group(1), meta_text)
+        self.assertIn(REVIEW_REL.as_posix(), meta_text)
+        self.assertNotIn("v4 review", meta_text)
+        self.assertNotIn("unknown", meta_text)
+
+    def test_the_tool_names_no_figure_file_of_its_own(self) -> None:
+        """A table of captions or placements has to name the figures; the tool names
+        none. (The behaviour tests below are the proof; this is the cheap guard.)"""
+        source = REVIEW_TOOL.read_text(encoding="utf-8")
+        named = sorted(p.stem for p in (ROOT / REVIEW_SVG_REL).glob("*.svg") if p.stem in source)
+        self.assertEqual(named, [], "the renderer names figure files itself: a second reader of caption or place")
+
+
+class TheReviewFollowsItsDocument(unittest.TestCase):
+    """Edit the document, render, and the page moves with it: a caption edited in
+    Appendix A, a link moved to another section, a caption holding a `|`. Each
+    uses a figure the Studio Map embeds."""
+
+    def test_a_caption_edited_in_appendix_a_is_the_figure_s_caption(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_str:
+            studio = review_studio(Path(tmp_str))
+            old = review_caption(studio, "01-system-map.svg")
+            new = "Edited in Appendix A alone: the nine subsystems, three layers and the lane outside."
+            set_appendix_caption(studio, "01-system-map.svg", new)
+            nodes = review_figure_nodes(render_review(studio), studio / REVIEW_SVG_REL)
+            captions = {n: c for n, c, _s in nodes}
+            self.assertEqual(captions.get("01-system-map"), new)
+            self.assertNotIn(old, [c for _n, c, _s in nodes], "the old caption is still on a figure")
+
+    def test_moving_the_body_s_link_moves_the_figure(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_str:
+            studio = review_studio(Path(tmp_str))
+            before = dict(body_figure_links((studio / REVIEW_REL).read_text(encoding="utf-8")))
+            self.assertEqual(before["12-two-pipeline-dag"], 11, "the fixture's starting point moved")
+            move_body_link(studio, "12-two-pipeline-dag.svg", after="01-system-map.svg")
+            links = body_figure_links((studio / REVIEW_REL).read_text(encoding="utf-8"))
+            self.assertEqual(dict(links)["12-two-pipeline-dag"], 2, "the edit did not move the link")
+            nodes = review_figure_nodes(render_review(studio), studio / REVIEW_SVG_REL)
+            self.assertEqual({n: s for n, _c, s in nodes}.get("12-two-pipeline-dag"), 2)
+            self.assertEqual([(n, s) for n, _c, s in nodes], links, "the page does not follow the body's order")
+
+    def test_a_caption_containing_a_pipe_is_read_whole(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_str:
+            studio = review_studio(Path(tmp_str))
+            new = "Nine subsystems | three layers | one CI lane outside them"
+            set_appendix_caption(studio, "01-system-map.svg", new)
+            self.assertEqual(review_caption(studio, "01-system-map.svg"), new, "the fixture edit did not take")
+            nodes = review_figure_nodes(render_review(studio), studio / REVIEW_SVG_REL)
+            self.assertEqual({n: c for n, c, _s in nodes}.get("01-system-map"), new)
+
+    def test_check_stale_sees_a_caption_edit_and_a_moved_link(self) -> None:
+        """AC5's (a), (b) and (c) in a fixture: FRESH, an edit goes STALE, a re-render is FRESH."""
+        with tempfile.TemporaryDirectory() as tmp_str:
+            studio = review_studio(Path(tmp_str))
+            page = str(studio / REVIEW_PAGE)
+
+            def check() -> subprocess.CompletedProcess:
+                return run_review(studio, "--output", page, "--check-stale")
+
+            render_review(studio)
+            first = check()
+            self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
+            self.assertIn("FRESH", first.stdout)
+            set_appendix_caption(studio, "01-system-map.svg", "A caption the page has not seen.")
+            second = check()
+            self.assertNotEqual(second.returncode, 0, "a caption edit must make the page stale")
+            self.assertIn("STALE", second.stdout)
+            render_review(studio)
+            third = check()
+            self.assertEqual(third.returncode, 0, third.stdout + third.stderr)
+            move_body_link(studio, "17-genesis-arrival.svg", after="01-system-map.svg")
+            fourth = check()
+            self.assertNotEqual(fourth.returncode, 0, "a moved link must make the page stale")
+            self.assertIn("STALE", fourth.stdout)
+
+    def test_check_stale_sees_a_page_this_tool_would_not_write(self) -> None:
+        """The fingerprint covers the inputs, not the tool. A tool change with no
+        re-render, or a hand edit, left the page FRESH: measured 2026-10-07 (task
+        f015e6b3378f), when a changed stylesheet read FRESH against the old page.
+        One byte outside the fingerprint block stands in for both."""
+        with tempfile.TemporaryDirectory() as tmp_str:
+            studio = review_studio(Path(tmp_str))
+            page_path = studio / REVIEW_PAGE
+
+            def check() -> subprocess.CompletedProcess:
+                return run_review(studio, "--output", str(page_path), "--check-stale")
+
+            rendered = render_review(studio)
+            first = check()
+            self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
+            self.assertEqual(rendered.count("</footer>"), 1, "the fixture's page has no single footer to edit")
+            page_path.write_text(rendered.replace("</footer>", " </footer>"), encoding="utf-8")
+            second = check()
+            self.assertNotEqual(second.returncode, 0, "a page the tool would not write must read stale")
+            self.assertIn("STALE", second.stdout)
+            self.assertNotIn("inputs moved", second.stdout, "no input moved; the message must not say one did")
+            render_review(studio)
+            third = check()
+            self.assertEqual(third.returncode, 0, third.stdout + third.stderr)
+
+
+class TheReviewRefusesWhatItCannotRenderWhole(unittest.TestCase):
+    """Implementation Contract item 9 and the one-source rule's failure side: a
+    Review that is not at the stable path, a linked figure with no caption, a
+    caption whose figure has no place, a linked figure with no file. Each is
+    refused by name, and no page is written. The defect: a page that quietly
+    drops a figure or prints it with an empty caption."""
+
+    def _assert_refused(self, studio: Path, *names: str) -> None:
+        for args in ((), ("--check-stale",)):
+            with self.subTest(mode=args or "render"):
+                result = run_review(studio, "--output", str(studio / REVIEW_PAGE), *args)
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                for name in names:
+                    self.assertIn(name, result.stderr, f"the refusal does not name {name}")
+                self.assertFalse((studio / REVIEW_PAGE).exists(), "a refused render must write no page")
+
+    def test_a_missing_review_is_an_error_that_names_the_stable_path(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_str:
+            self._assert_refused(review_studio(Path(tmp_str), with_review=False), REVIEW_REL.as_posix())
+
+    def test_a_linked_figure_with_no_appendix_a_row_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_str:
+            studio = review_studio(Path(tmp_str))
+            drop_review_line(
+                studio, lambda line: line.startswith("| `svg/17-genesis-arrival.svg` |"), "Appendix A row for 17"
+            )
+            self._assert_refused(studio, "17-genesis-arrival")
+
+    def test_an_appendix_a_row_the_body_never_links_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_str:
+            studio = review_studio(Path(tmp_str))
+            drop_review_line(studio, _diagram_line("17-genesis-arrival.svg"), "body link to 17")
+            self._assert_refused(studio, "17-genesis-arrival")
+
+    def test_a_linked_figure_whose_file_is_missing_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_str:
+            studio = review_studio(Path(tmp_str))
+            (studio / REVIEW_SVG_REL / "17-genesis-arrival.svg").unlink()
+            self._assert_refused(studio, "17-genesis-arrival")
+
+
+class TheReviewParsesALineThatOpensNoBlock(unittest.TestCase):
+    """v6's own text wraps a code span onto a line that begins with `|` (section 10,
+    "`ls ... | wc -l`"). The renderer's paragraph pass stopped at any line beginning
+    with `|`, and its table pass opened no table there, so that line was never
+    consumed and the render of v6 never ended. A `|` line opens a block only when a
+    table's separator row follows it; otherwise it is the text it continues."""
+
+    def test_a_wrapped_line_beginning_with_a_pipe_stays_in_its_paragraph_and_its_list_item(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_str:
+            studio = review_studio(Path(tmp_str))
+            lines = _review_lines(studio)
+            at = _the_one_line(lines, _diagram_line("01-system-map.svg"), "body link to 01")
+            lines[at:at] = [
+                "Count them (`ls svg/*.svg",
+                "| wc -l`) before you trust a total.",
+                "",
+                "- Or count the rows (`grep -c svg/ index.md",
+                "  | sort -u`) by hand.",
+                "",
+            ]
+            (studio / REVIEW_REL).write_text("\n".join(lines), encoding="utf-8")
+            page = render_review(studio)  # run_review's timeout turns a hang into an error
+            self.assertIn("<p>Count them (<code>ls svg/*.svg | wc -l</code>) before you trust a total.</p>", page)
+            self.assertIn("<li>Or count the rows (<code>grep -c svg/ index.md | sort -u</code>) by hand.</li>", page)
+
+
+class TheReviewPagePrintsItsTitleOnceAndFitsAPhone(unittest.TestCase):
+    """Task f015e6b3378f, measured in a browser at 390 px on 2026-10-07. The
+    document's own `# title` line, first in the body, showed as a literal paragraph
+    under the page's <h1>, in v5's page too. The page was 558 px wider than the
+    screen, because 37 inline code spans could not wrap. Four screens of contents
+    came before the title. A unit test cannot lay a page out: the two layout cases
+    read the stylesheet the page carries, and the measurement is on the task."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls._tmp = tempfile.TemporaryDirectory()
+        cls.studio = review_studio(Path(cls._tmp.name))
+        cls.page = render_review(cls.studio)
+        style = re.search(r"<style>(.*?)</style>", cls.page, re.DOTALL)
+        cls.css = style.group(1) if style else ""
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls._tmp.cleanup()
+
+    def test_the_document_s_own_title_line_is_not_printed_as_text(self) -> None:
+        body = (self.studio / REVIEW_REL).read_text(encoding="utf-8").split("\n---\n", 1)[1]
+        first = next(line for line in body.splitlines() if line.strip())
+        self.assertTrue(first.startswith("# "), "the fixture's Review no longer opens with a level-1 title line")
+        self.assertNotIn(f"<p>{html.escape(first)}</p>", self.page)
+        self.assertNotIn("<p># ", self.page)
+        self.assertEqual(len(re.findall(r"<h1\b", self.page)), 1, "the page must carry exactly one <h1>")
+
+    def test_a_level_one_line_later_in_the_body_is_still_shown(self) -> None:
+        """Only the title line, first in the body, repeats the page's <h1>. Any
+        other text is the document's and is never dropped silently."""
+        with tempfile.TemporaryDirectory() as tmp_str:
+            studio = review_studio(Path(tmp_str))
+            lines = _review_lines(studio)
+            at = _the_one_line(lines, _diagram_line("01-system-map.svg"), "body link to 01")
+            lines[at:at] = ["# A later line that is not the title", ""]
+            (studio / REVIEW_REL).write_text("\n".join(lines), encoding="utf-8")
+            self.assertIn("<p># A later line that is not the title</p>", render_review(studio))
+
+    def test_inline_code_may_wrap_and_a_code_block_may_not(self) -> None:
+        self.assertRegex(self.css, r"(?m)^code\{[^}]*overflow-wrap:anywhere[^}]*\}")
+        self.assertRegex(self.css, r"(?m)^pre code\{[^}]*overflow-wrap:normal[^}]*\}")
+
+    def test_on_a_narrow_screen_the_contents_are_capped_and_top_level_only(self) -> None:
+        narrow = re.search(r"@media\(max-width:1080px\)\{(.*?\})\}", self.css, re.DOTALL)
+        self.assertIsNotNone(narrow, "the page carries no narrow-screen rules")
+        self.assertRegex(narrow.group(1), r"nav\{[^}]*max-height:44vh[^}]*\}")
+        self.assertIn("nav a.l3{display:none}", narrow.group(1))
+        self.assertRegex(self.css, r"(?m)^nav\{[^}]*overflow-y:auto", "a capped list must scroll inside its box")
+
+
+class TheMapReadsACaptionWhole(unittest.TestCase):
+    """f01513370a02 Implementation Contract item 4: the Map renderer split an
+    Appendix A row at every `|`, so a caption holding one reached the Map cut."""
+
+    def test_a_caption_containing_a_pipe_reaches_the_map_whole(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_str:
+            studio = make_studio(Path(tmp_str), with_derived=True)
+            new = "Nine subsystems | three layers | one CI lane outside them"
+            set_appendix_caption(studio, "01-system-map.svg", new)
+            self.assertEqual(review_caption(studio, "01-system-map.svg"), new, "the fixture edit did not take")
+            section = section_of(render_of(studio), "figures")
+            self.assertIsNotNone(section, "no map-figures section")
+            captions = map_figure_captions(section)
+            self.assertIn("01-system-map.svg", captions)
+            self.assertTrue(
+                captions["01-system-map.svg"].startswith(new + " · "),
+                f"the Map's caption is not the whole cell: {captions['01-system-map.svg']!r}",
             )
 
 

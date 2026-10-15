@@ -1,5 +1,71 @@
 #!/usr/bin/env python3
-"""tropo-studio-status — the deterministic orientation package (studio-ops v2.0).
+"""---
+uid: f0150e626f4d
+name: tropo-studio-status
+type: tool
+title: tropo-studio-status — the Studio's health, schedule, crew and your work, in one call
+description: One argument-free call at every agent boot. Reports the studio-ops schedule (overdue, held, new), crew on deck from lineage, git state, the agent's own open-work counts, studio metadata, the nightly lane and the recent bus, and broadcasts only when a new item enters the attention set.
+status: active
+owner: vela
+domain: Deterministic Studio health and orientation report; the one producer of boot-time warnings.
+trigger_description: Reach for this at every boot (Group 3) and whenever you need the Studio's health, overdue loops, crew on deck or your own open-work count. Report each warning it prints with a recommended response; it dispatches nothing itself.
+spawnable_by: [all-executives]
+transport: cli
+implementation_kind: python-script
+cli_command: python3 vault/tools/tropo-studio-status.py --as <slug> [--no-emit] [--board full]
+script_path: vault/tools/tropo-studio-status.py
+input:
+  type: object
+  properties:
+    as: {type: string}
+    no-emit: {type: boolean}
+    board: {type: string}
+output:
+  type: object
+  properties:
+    report: {type: string}
+destructive: false
+governance_category: read
+created: '2026-08-30'
+created_by: vela-v76
+modified: '2026-10-04'
+modified_by: talos-t105
+schema_version: 2
+capsule_version: '1.8'
+extraction_scope: ship
+refs: [756a70a9, 0be90697, f01592f200c8]
+belt: true
+belt_moment: boot and recover
+---
+
+## 1. Intent
+Tell a booting agent, deterministically from files, what in the Studio needs attention. Run it at
+every boot and when health is in question. It reports and recommends; it never runs a loop.
+
+## 2. Invocation Protocol
+python3 vault/tools/tropo-studio-status.py --as <slug>. --no-emit skips the attention broadcast;
+--board full prints the work items behind the counts.
+
+## 3. Input / Output
+A sectioned text report: schedule state, crew on deck, git state, your work board, studio
+metadata, the nightly lane, studio identity, auto-emit, the recent bus and suggestions.
+
+## 4. Governance
+Reads files and git. Writes one crew broadcast only when a NEW identity enters the attention set
+(not with --no-emit). Makes no other write.
+
+## 5. Verification
+The report's header carries a state signature; the same files give the same answer on any machine.
+
+## 6. Failure Modes
+| Line | Meaning | What to do |
+|---|---|---|
+| a section reads UNKNOWN | its source could not be read | treat it as a warning, never as green |
+| STALE / HELD / NEW | a loop is overdue, held or never run | report it with a response; dispatch only on Mike's word |
+
+---
+
+tropo-studio-status — the deterministic orientation package (studio-ops v2.0).
 
 Design brief: vault/files/756a70a9.md (Mike-ruled 2026-08-29/30; Metis review folded).
 v0.2 — Argus A163 peer-review cures F1-F10 (evt_b51c083be28ac6fe_00000300), all ten.
@@ -198,8 +264,11 @@ def memory_surface_staleness():
     age, so a single-target fold of ONE surface reset it to green while the other surfaces
     rotted — measured: 'ok, 5d ago' while argus/talos/metis sat 12-16 generations behind.
     Now the row derives from tropo-check-memory-freshness.py's per-surface verdicts; surface
-    staleness OVERRIDES the cadence bucket. Returns None when the instrument is unavailable
-    (then the old age-based bucket stands, and the row says so — never silent)."""
+    staleness OVERRIDES the cadence bucket. Returns 'unavailable' when the instrument is unavailable
+    (then the old age-based bucket stands, and the row says so — never silent), None when nothing
+    needs attention, else {'stale': [(agent, generations)], 'debt': [(agent, fold, state)]}: a fold
+    begun, publishing or unknown and not published is fold debt (f0154b0493ed AC18, A209's review
+    289 finding 4: the freshness tool reported it and this row never read it)."""
     import subprocess as _sp
     try:
         r = _sp.run([_sys.executable, _os.path.join(ROOT, 'vault', 'tools',
@@ -209,7 +278,9 @@ def memory_surface_staleness():
         rows = out.get('rows') if isinstance(out, dict) else out
         stale = [(row.get('agent'), row.get('generations_since_fold'))
                  for row in rows if str(row.get('verdict', row.get('status', ''))).upper() == 'STALE']
-        return stale or None
+        debt = [(row.get('agent'), d.get('fold') or d.get('detail'), d.get('state'))
+                for row in rows for d in (row.get('fold_debt') or [])]
+        return {'stale': stale, 'debt': debt} if (stale or debt) else None
     except Exception:
         return 'unavailable'
 
@@ -227,9 +298,18 @@ def section_ops(roster, rows, bad_lines):
                 detail += ' | surface check UNAVAILABLE — bucket is runner-age only, NOT an all-clear'
             elif mem_stale:
                 bucket = 'overdue'
-                detail = ('%d memory surface(s) fold-overdue: %s — row derives from SURFACE '
-                          'freshness, not runner age (defect cure 2026-09-19)'
-                          % (len(mem_stale), ', '.join('%s %sg' % (a, g) for a, g in mem_stale[:5])))
+                parts = []
+                if mem_stale['stale']:
+                    parts.append('%d memory surface(s) fold-overdue: %s'
+                                 % (len(mem_stale['stale']),
+                                    ', '.join('%s %sg' % (a, g) for a, g in mem_stale['stale'][:5])))
+                if mem_stale['debt']:
+                    parts.append('%d fold(s) begun and not published (fold debt): %s; finish with '
+                                 'tropo-memory-fold.py status/reconcile --agent <slug>'
+                                 % (len(mem_stale['debt']),
+                                    ', '.join('%s %s (%s)' % (a, f, s) for a, f, s in mem_stale['debt'][:5])))
+                detail = ' | '.join(parts) + (' — row derives from SURFACE freshness, not runner age '
+                                              '(defect cure 2026-09-19)')
         lines.append('  [%s] %-24s %-14s %s' % (marks[bucket], item['runner'], item.get('cadence', ''), detail))
         if bucket in ('overdue', 'failing', 'held', 'never-run'):
             attention.append((item['runner'], bucket))
@@ -1137,6 +1217,33 @@ def roadmap_advisory_lines(root=None):
                 'this is NOT an all-clear' % (type(exc).__name__, exc)]
 
 
+def release_page_lines(root=None):
+    """AC7 of dev-spec f015075f4be2: ONE line while any release page is stale, unavailable
+    or unconfigured, naming how many and the command; nothing when every page is current.
+
+    Display-only, like roadmap_advisory_lines: it reads the pages' sidecars (the adapter's
+    read-only release_states), writes nothing, and is added AFTER the signature, attention
+    and emit decisions, so a page's state never moves them or the exit code. A status that
+    cannot be read says so; silence is reserved for "every page is current"."""
+    try:
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+        from lib import release_board_refresh as _pages
+        root = pathlib.Path(root) if root else pathlib.Path(__file__).resolve().parents[2]
+        states = _pages.release_states(root)
+    except Exception as exc:  # noqa: BLE001 - never take the status report down
+        return ['  [release pages] WARN status unavailable (%s: %s); this is NOT an all-clear'
+                % (type(exc).__name__, exc)]
+    waiting = [entry for entry in states if entry.get('state') != 'current']
+    if not waiting:
+        return []
+    counts = {}
+    for entry in waiting:
+        counts[entry.get('state') or 'unknown'] = counts.get(entry.get('state') or 'unknown', 0) + 1
+    return ['  [release pages] %d not current (%s); see: python3 vault/tools/tropo-render-roadmap.py '
+            '--releases-status; repair: python3 vault/tools/tropo-render-roadmap.py --refresh-releases'
+            % (len(waiting), ', '.join('%d %s' % (n, state) for state, n in sorted(counts.items())))]
+
+
 def signature_sections(sections):
     """Drop nightly display ages without hiding verdicts, commits or errors."""
     result = {}
@@ -1151,6 +1258,58 @@ def signature_sections(sections):
             ]
         result[title] = lines
     return result
+
+
+def _guarded(name, section, *args):
+    """One section that can never take the report down: a section that cannot run says
+    so in its own lines. Only the uninitialised report uses this, because a fresh box is
+    exactly where a section's inputs (an index, a git history, a network) may be absent."""
+    try:
+        result = section(*args)
+        return result[0], result[1]
+    except Exception as exc:  # noqa: BLE001 -- the report must complete and say what failed
+        return name, ['  [WARN] %s unavailable (%s: %s)' % (name, type(exc).__name__, str(exc)[:140])]
+
+
+def report_uninitialised(args):
+    """The status of a Studio whose studio-ops roster does not exist (f01586c9cc99).
+
+    Everything that does not depend on the ops schedule still reports: identity first
+    (as it always has, so Po's Step 0d completes on a fresh box), then crew, git, disk,
+    work, metadata, the nightly lane, pinned evidence, auto-emit and the bus. Nothing
+    is written: no ops row, no broadcast, no status-check, because a report must not
+    initialise the substrate by side effect, and exit is 0 (not initialised is a state,
+    not a failure). The FATAL floor stays for a roster that exists and was emptied or
+    corrupted: silence is never all-clear THERE."""
+    why = '%s absent' % (OPS if not os.path.isdir(OPS) else ROSTER)
+    id_title, id_lines = _guarded('studio identity', section_identity)
+    sections = [
+        (id_title, id_lines),
+        ('studio-ops schedule state', [
+            '  [WARN] studio-ops substrate not initialised (%s) -- expected on a fresh '
+            'Studio; the ops loops create it' % why]),
+        _guarded('crew', section_crew),
+        _guarded('git state', section_git),
+        _guarded('disk state', section_disk),
+        _guarded('work management', section_work, args.as_agent, args.board),
+        _guarded('studio metadata', section_meta),
+        _guarded('nightly candidate lane', section_nightly),
+        _guarded('pinned evidence', section_pinned_evidence),
+        _guarded('auto-emit', section_auto_emit),
+        _guarded('recent bus digest', section_bus),
+    ]
+    _release_lines = release_page_lines(ROOT)       # f015075f4be2 AC7: present only when a page is not current
+    if _release_lines:
+        sections.append(('release pages', _release_lines))
+    if args.json:
+        print(json.dumps({'uninitialised': True, 'sections': {t: ls for t, ls in sections}}, indent=1))
+        return 0
+    print('=== tropo-studio-status (studio-ops NOT INITIALISED) === %s' % NOW.strftime('%Y-%m-%dT%H:%M:%SZ'))
+    for title, lines in sections:
+        if lines:
+            print('\n%s' % title)
+            print('\n'.join(lines))
+    return 0
 
 
 def main():
@@ -1170,25 +1329,22 @@ def main():
     # floor fired first and the identity WARN never printed, so the arrival
     # walk's AC2b row failed on every honest box. The identity section runs
     # before the floor; the floor still returns 1.
-    if not os.path.exists(ROSTER) or not _ops_log_present():
+    if not os.path.exists(ROSTER):
+        # No roster means studio-ops was never initialised. That used to depend on
+        # whether the FOLDER existed: absent was a WARN and a clean exit, present was
+        # FATAL. But any runner that writes an ops row creates the folder (the boot's
+        # own update-check does), so a Studio that had never been seeded flipped to
+        # FATAL on every boot and printed nothing else (f01586c9cc99, MindBridge
+        # v1.102.0). The roster is what makes a substrate initialised; its absence is
+        # not corruption. A roster that EXISTS and is emptied, unreadable or without a
+        # log still hits the floor below.
+        return report_uninitialised(args)
+    if not _ops_log_present():
         title, lines = section_identity()
         if lines:
             print(title)
             for line in lines:
                 print(line)
-        if not os.path.isdir(OPS):
-            # The substrate folder does not exist at all: this Studio has never
-            # initialised studio-ops. Every shipped box arrives this way and stays
-            # this way through genesis (nothing at Step 0b creates it), and Po's
-            # Step 0d runs this script on exactly that box. Vela's AC5 cold walk
-            # of the sealed v1.95 candidate #2 (2026-09-06) measured the floor
-            # returning 1 "regardless of identity state", so Step 0d never
-            # completed. Not initialised is a WARN and a clean exit; the FATAL
-            # floor below is for a substrate that EXISTS and was emptied or
-            # truncated -- silence is never all-clear there.
-            print('  [WARN] studio-ops substrate not initialised (%s absent) -- expected on a fresh '
-                  'Studio; the ops loops create it' % OPS)
-            return 0
         print('FATAL: studio-ops substrate missing (%s)' % OPS)
         return 1
     def identity_before_ops_error(message):
@@ -1255,6 +1411,11 @@ def main():
                     else (title, lines)
                     for title, lines in sections
                 ]
+        # f015075f4be2 AC7: the release pages' one line, in every mode (an agent booting
+        # with --as sees it too), after the decisions above so it moves none of them.
+        _release_lines = release_page_lines(ROOT)
+        if _release_lines:
+            sections = sections + [('release pages', _release_lines)]
     except Exception as exc:  # read-only report preparation; never turn corrupt ops into silent identity
         return identity_before_ops_error('FATAL: studio-ops report failed (%s: %s)' %
                                          (type(exc).__name__, exc))

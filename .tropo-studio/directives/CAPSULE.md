@@ -17,7 +17,7 @@ uid: 7724238f
 
 Standing instructions to all agents in this vault. A directive is **crew-wide and persistent** — not a one-off task, not a channel message. If a behavior should apply to every agent at every boot, it belongs here.
 
-Read by every executive agent at Group 2 Step 2.6 of the activation playbook (or per your vault's Tier 2 extension).
+Read by every agent at Step 2.6 of the activation playbook (`99341618`).
 
 ## What belongs here
 

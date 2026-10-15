@@ -8,8 +8,8 @@ title: Tropo Work
 description: Living history of Tropo Work — typed work primitives (tasks, projects, decisions, specs, collections, concept→release chain), owner/verifier separation, project network model.
 owner: metis
 created: 2026-04-14 00:00:00+00:00
-modified: 2026-05-05
-modified_by: argus-a45
+modified: 2026-10-06
+modified_by: orpheus-o44
 tags:
   - work
   - tws
@@ -106,7 +106,7 @@ Charter dated 2026-09-05 by metis-g121. Mike ruled the nine-subsystem list 2026-
 
 ## Current account
 
-Architecture Review v5 at `docs/architecture-review-v5/`, sections 9 — Tropo Work and 11 — Pipelines, playbooks, loops. Measured at commit `51803f445`, 2026-09-08; section 9 took its figures at `0e67e9a25`.
+Architecture Review v6 at `docs/architecture-review/`, sections 9 — Tropo Work and 11 — Pipelines, playbooks, loops. Measured on 2026-10-04 against public release v1.102.0.
 
 ## History
 

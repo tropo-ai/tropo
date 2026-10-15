@@ -23,11 +23,14 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 TOOLS = Path(__file__).resolve().parents[1]
+ROOT = TOOLS.parents[1]
 VALIDATOR = TOOLS / "tropo-validate.py"
 
 _spec = importlib.util.spec_from_file_location("tv_index_integrity", VALIDATOR)
@@ -156,6 +159,157 @@ class CompletenessTests(unittest.TestCase):
                 "the pre-fix scope sees nothing here — which is exactly why 125 "
                 "accumulated; if this list were non-empty the test proves nothing",
             )
+
+
+UID12 = "1a2b3c4d5e6f"
+UID8 = "1a2b3c4d"
+
+
+def _named_entry(root: Path, filename: str, uid: str, title: str = "T") -> Path:
+    """An entry whose FILENAME and declared uid are set independently, which
+    `_entry` cannot express: it always names the file after its uid."""
+    path = root / "vault" / "files" / filename
+    path.write_text(
+        f"---\nuid: {uid}\ntype: note\ntitle: {title}\n---\nbody\n", encoding="utf-8"
+    )
+    return path
+
+
+def check_readable_named_files_are_checked_not_flagged(tv_mod):
+    with tempfile.TemporaryDirectory() as t:
+        root = _vault(Path(t))
+        _named_entry(root, f"the-nightly-lane-{UID12}.md", UID12)
+        _named_entry(root, f"legacy-note-{UID8}.md", UID8)
+        _index(root, [_row(UID12, "T"), _row(UID8, "T")])
+        findings, checked, defects = tv_mod.check_index_union_completeness(root)
+        assert (checked, defects) == (2, 0), (checked, defects, findings)
+        assert findings == [], findings
+
+
+def check_a_filename_that_disagrees_with_its_uid_is_still_flagged(tv_mod):
+    """Readable shape, anchored uid 1a2b3c4d5e6f, declared uid 999999999999."""
+    with tempfile.TemporaryDirectory() as t:
+        root = _vault(Path(t))
+        _named_entry(root, f"the-nightly-lane-{UID12}.md", "999999999999")
+        _index(root, [_row("999999999999", "T")])
+        findings, checked, defects = tv_mod.check_index_union_completeness(root)
+        assert (checked, defects) == (0, 0), (checked, defects, findings)
+        assert len(findings) == 1, findings
+        assert f"anchors '{UID12}'" in findings[0], findings[0]
+        assert "declares uid='999999999999'" in findings[0], findings[0]
+
+
+class ReadableNamedFilesTests(unittest.TestCase):
+    """f01582ed7220 — the check compared a file's raw STEM to its declared uid,
+    so every `<slug>-<uid>.md` file was flagged an identity defect before the
+    index was consulted: 680 of 680 in one tree, none of them mismatched. The
+    680 lines also filled the report's 10-line cap, so a real omission could not
+    be seen. The filename is now split by `lib.governed_path.parse_anchored_uid`,
+    as `check_uid_consistency` splits it, and the declared uid must equal the
+    anchored one.
+
+    MUTATIONS (verdict flips), applied below by the control tests:
+    * `governed_path.parse_anchored_uid` replaced by a stem-is-the-uid stub (the
+      old rule): `check_readable_named_files_are_checked_not_flagged` fails;
+      the mismatch checks stay green either way, because the old rule flagged
+      those too and the control must not indict the wrong thing.
+    """
+
+    def test_readable_named_files_are_checked_not_flagged(self):
+        check_readable_named_files_are_checked_not_flagged(tv)
+
+    def test_a_readable_named_file_with_no_row_is_a_real_omission_naming_its_uid(self):
+        with tempfile.TemporaryDirectory() as t:
+            root = _vault(Path(t))
+            _named_entry(root, f"the-nightly-lane-{UID12}.md", UID12)
+            _index(root, [])
+            findings, checked, defects = tv.check_index_union_completeness(root)
+            self.assertEqual((checked, defects), (1, 1), findings)
+            self.assertIn(f"--only {UID12}", findings[0], "the cure must name the declared uid, not the stem")
+            self.assertNotIn("anchors", findings[0])
+
+    def test_a_filename_that_disagrees_with_its_uid_is_still_flagged(self):
+        check_a_filename_that_disagrees_with_its_uid_is_still_flagged(tv)
+
+    def test_a_bare_filename_mismatch_is_still_flagged(self):
+        with tempfile.TemporaryDirectory() as t:
+            root = _vault(Path(t))
+            _named_entry(root, "aaaaaaaa.md", "bbbbbbbb")
+            _index(root, [_row("bbbbbbbb", "T")])
+            findings, checked, defects = tv.check_index_union_completeness(root)
+            self.assertEqual((checked, defects, len(findings)), (0, 0, 1), findings)
+            self.assertIn("anchors 'aaaaaaaa'", findings[0])
+
+    def test_a_filename_with_no_governed_tail_is_flagged(self):
+        with tempfile.TemporaryDirectory() as t:
+            root = _vault(Path(t))
+            _named_entry(root, "my-slug-notauid.md", UID12)
+            _index(root, [_row(UID12, "T")])
+            findings, checked, defects = tv.check_index_union_completeness(root)
+            self.assertEqual((checked, defects, len(findings)), (0, 0, 1), findings)
+            self.assertIn("anchors no governed UID", findings[0])
+
+    def test_a_malformed_frontmatter_uid_is_flagged_by_shape(self):
+        with tempfile.TemporaryDirectory() as t:
+            root = _vault(Path(t))
+            _named_entry(root, "1361518.md", "1361518")
+            _index(root, [])
+            findings, _checked, defects = tv.check_index_union_completeness(root)
+            self.assertEqual((defects, len(findings)), (0, 1), findings)
+            self.assertIn("not a governed UID shape", findings[0])
+
+    def test_the_finding_states_what_the_union_says_instead_of_claiming_unindexable(self):
+        """The old wording said 'it cannot be indexed until its identity is
+        repaired', false for a file whose declared uid already has a row."""
+        with tempfile.TemporaryDirectory() as t:
+            root = _vault(Path(t))
+            _named_entry(root, f"the-nightly-lane-{UID12}.md", "999999999999")
+            _index(root, [_row("999999999999", "T")])
+            finding = tv.check_index_union_completeness(root)[0][0]
+            self.assertIn("declared uid present", finding)
+            self.assertIn("filename uid absent", finding)
+            self.assertNotIn("cannot be indexed", finding)
+
+    # -- controls: remove the mechanism, the verdict must flip ---------------
+
+    def test_control_the_old_stem_rule_reds_the_readable_check(self):
+        stem_rule = lambda name: (None, name[:-3]) if name.endswith(".md") else None  # noqa: E731
+        with mock.patch.object(tv.governed_path, "parse_anchored_uid", stem_rule):
+            with self.assertRaises(AssertionError):
+                check_readable_named_files_are_checked_not_flagged(tv)
+
+    def test_control_the_mismatch_check_is_green_with_the_mechanism_either_way(self):
+        stem_rule = lambda name: (None, name[:-3]) if name.endswith(".md") else None  # noqa: E731
+        with mock.patch.object(tv.governed_path, "parse_anchored_uid", stem_rule):
+            # under the old rule the readable file is "anchored" to its whole stem,
+            # so the disagreement is reported with the stem as the anchor
+            with tempfile.TemporaryDirectory() as t:
+                root = _vault(Path(t))
+                _named_entry(root, f"the-nightly-lane-{UID12}.md", "999999999999")
+                _index(root, [_row("999999999999", "T")])
+                findings, checked, defects = tv.check_index_union_completeness(root)
+                self.assertEqual((checked, defects, len(findings)), (0, 0, 1), findings)
+        check_a_filename_that_disagrees_with_its_uid_is_still_flagged(tv)
+
+    def test_every_identity_warning_on_the_real_tree_is_a_genuine_disagreement(self):
+        """The product's own path over every real record, judged by a reading
+        that shares none of its code: a regex tail for the filename and a regex
+        for the declared uid. A flagged file whose two agree is a false alarm."""
+        files = ROOT / "vault" / "files"
+        if not files.is_dir():
+            self.skipTest("no vault/files in this checkout")
+        findings, _checked, _defects = tv.check_index_union_completeness(ROOT)
+        identity = [f for f in findings if "absent from the current+archive index union" not in f]
+        tail = re.compile(r"(?:^|-)([0-9a-f]{12}|[0-9a-f]{8})$")
+        false_alarms = []
+        for line in identity:
+            rel = line.split(" — ")[0].replace("[WARN] ", "")
+            path = ROOT / rel
+            m = tail.search(path.stem)
+            declared = re.search(r"(?m)^uid:\s*['\"]?([0-9a-fA-F]+)", path.read_text(errors="replace")[:2000])
+            if m and declared and m.group(1) == declared.group(1):
+                false_alarms.append(rel)
+        self.assertEqual([], false_alarms[:5], "%d false alarms" % len(false_alarms))
 
 
 class RowFreshnessTests(unittest.TestCase):

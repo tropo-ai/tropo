@@ -114,6 +114,13 @@ _K_SELECTOR_RE = re.compile(
 #: PHANTOM-TARGETs on real specs.
 _FILE_TOKEN_RE = re.compile(r"^[\w.\-/]+\.[A-Za-z0-9]{1,5}$")
 
+#: Options whose value is a file the command WRITES. A written file cannot be
+#: expected to exist before the command runs, so it is never an input target,
+#: and nor is its directory: a writer may create it, and this check cannot know
+#: whether it does (Metis G151's witness, f01580e85346). A writer that needs a
+#: directory it does not make fails when it runs, and the run reports that.
+OUTPUT_OPTIONS = ("--out", "--output")
+
 #: A dev-spec criterion naming any of these is describing a release artifact —
 #: something that exists only after the release which contains the spec. Kept
 #: small and literal on purpose: a clever matcher here would produce false
@@ -251,6 +258,13 @@ def _command_targets(command: str) -> List[str]:
             continue
         prior = tokens[i - 1] if i else ""
         if prior in (">", ">>", "1>", "2>", "&>", "1>>", "2>>", "&>>"):
+            continue
+        # The redirect's sibling, missed when the redirect was cured: an output
+        # option's value. `run_census_f0154b0493ed.py … --out
+        # vault/tools/tests/fixtures/census_f0154b0493ed.json` read as a phantom
+        # and tropo-verify refused AC22 (metis-g151, argus-a212, 2026-10-07,
+        # f01580e85346).
+        if prior in OUTPUT_OPTIONS:
             continue
         # An absolute path resolves against whichever MACHINE runs this check,
         # so its verdict differs by machine (a stray /tmp/after.txt from

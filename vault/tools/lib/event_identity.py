@@ -922,20 +922,56 @@ def _max_local_seq(lines: list[str]) -> int:
     return maximum
 
 
+_ORIGIN_IDS = None
+
+
+def _origin_ids():
+    """lib/origin_ids.py, the one home of "never mint an id origin already holds" (f015be998a98).
+
+    Imported as `lib.origin_ids` whenever this module is, so a caller that catches `RewoundFile` catches the class
+    this module raises. Loaded by file only when this module was itself exec-loaded with no package (as the tests
+    and some scripts do), for the same reason as `_clone_instance`.
+    """
+    global _ORIGIN_IDS
+    if _ORIGIN_IDS is None:
+        if __package__:
+            from . import origin_ids as module
+        else:
+            import importlib.util
+
+            path = Path(__file__).resolve().parent / "origin_ids.py"
+            spec = importlib.util.spec_from_file_location("tropo_event_identity_origin_ids", path)
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+        _ORIGIN_IDS = module
+    return _ORIGIN_IDS
+
+
 def append_stream_event(
     vault_root: Path,
     writer_instance_uid: str,
     event: dict,
 ) -> dict:
-    """Assign local sequence + immutable UID and append under stream flock."""
+    """Assign local sequence + immutable UID and append under stream flock.
+
+    The sequence is one above every id in this file AND in origin/main's copy of it. A file origin has moved past
+    (rewound or diverged) or one that repeats an id is refused with `origin_ids.RewoundFile` and left as it was
+    (f015be998a98); git unable to answer only warns.
+    """
     path = stream_path(vault_root, writer_instance_uid)
     path.parent.mkdir(parents=True, exist_ok=True)
+    existed = path.exists()
     with path.open("a+", encoding="utf-8") as handle:
         fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
         try:
             handle.seek(0)
             lines = handle.readlines()
-            local_seq = _max_local_seq(lines) + 1
+            try:
+                local_seq = _origin_ids().stream_next_seq(vault_root, path, lines)
+            except _origin_ids().RewoundFile:
+                if not existed and not lines:
+                    path.unlink(missing_ok=True)       # a refusal must not leave a file it created
+                raise
             event_uid = f"evt_{writer_instance_uid}_{local_seq:08d}"
             event["id"] = event_uid
             event["event_uid"] = event_uid

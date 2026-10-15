@@ -1,0 +1,197 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 1106" font-family="Helvetica, Arial, sans-serif" role="img">
+  <title>The event ledger at public release v1.102.0: emit-event routes each event on a cutover flag, to one global log by default or to per-writer streams after a one-time cutover that the Studio's owner runs, and readers join both stores. A band marked crew Studio gives measured counts for a Studio that has cut over.</title>
+  <defs>
+    <style>
+      .title { font-size: 26px; font-weight: bold; fill: #1a2332; }
+      .subtitle { font-size: 14px; fill: #5a6a7a; }
+      .stamp { font-size: 11.5px; fill: #5a6a7a; }
+      .panel-title { font-size: 15px; font-weight: bold; fill: #1a2332; }
+      .node { font-size: 13px; font-weight: bold; fill: #1a2332; }
+      .node-sub { font-size: 11px; fill: #5a6a7a; }
+      .node-sub-explicit { font-size: 11px; }
+      .node-sub-light { font-size: 11px; fill: #cfe0ee; }
+      .label { font-size: 12px; fill: #44525f; }
+      .label-red { font-size: 11.5px; fill: #9c2b2b; }
+      .small { font-size: 11px; fill: #5a6a7a; }
+      .mono { font-family: Menlo, Consolas, monospace; font-size: 11px; fill: #2c4a6e; }
+      .mono-lt { font-family: Menlo, Consolas, monospace; font-size: 11px; fill: #cfe0ee; }
+      .guard { font-size: 11.5px; font-weight: bold; fill: #9c2b2b; }
+      .held { font-size: 11.5px; font-weight: bold; fill: #b08a4a; }
+      .state { font-size: 14px; font-weight: bold; fill: #ffffff; }
+      .state-sub { font-size: 11px; fill: #ffffff; }
+      .tag { font-size: 11px; font-weight: bold; fill: #ffffff; }
+      .edge { stroke: #8aa0b5; stroke-width: 1.8; fill: none; }
+      .edge-amber { stroke: #b08a4a; stroke-width: 1.8; fill: none; }
+      .caption { font-size: 12px; fill: #5a6a7a; font-style: italic; }
+    </style>
+    <marker id="arr14" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#8aa0b5"/>
+    </marker>
+    <marker id="arr14a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#b08a4a"/>
+    </marker>
+  </defs>
+
+  <rect width="1280" height="1106" fill="#fafbfc"/>
+  <text x="40" y="48" class="title">The Event Ledger — One Log by Default, Per-Writer Streams After a Cutover</text>
+  <text x="40" y="72" class="subtitle">At public release v1.102.0 the box ships no event log. A fresh Studio appends to one global log until a one-time cutover freezes it and moves writes to per-writer streams.</text>
+
+  <!-- Writers -->
+  <rect x="40" y="100" width="320" height="114" rx="10" fill="#ffffff" stroke="#c5d0da"/>
+  <text x="60" y="128" class="panel-title">Writers</text>
+  <text x="60" y="152" class="node-sub">agents and humans: messages, replies, acks, broadcasts</text>
+  <text x="60" y="170" class="node-sub">tools that change governed files auto-emit the change</text>
+  <text x="60" y="188" class="node-sub">tropo-validate.py emits one event per run by default</text>
+
+  <path class="edge" d="M 360 157 L 398 157" marker-end="url(#arr14)"/>
+
+  <!-- Emit router -->
+  <rect x="400" y="100" width="480" height="114" rx="10" fill="#ffffff" stroke="#3a6b8a" stroke-width="1.5"/>
+  <text x="420" y="128" class="panel-title">emit-event — routes on the cutover flag</text>
+  <text x="420" y="150" class="mono">.tropo/event-streams-v2.enabled</text>
+  <text x="640" y="150" class="node-sub">never ships: each Studio mints its own</text>
+  <text x="420" y="170" class="node-sub">one CloudEvents v1.0 envelope per event, of a registered type;</text>
+  <text x="420" y="186" class="node-sub">an agent's message must come from, and address, a registered party UID</text>
+  <text x="420" y="202" class="node-sub">(both identity guards pass undecided when no UID is registered)</text>
+
+  <!-- What the box ships -->
+  <rect x="920" y="100" width="320" height="114" rx="10" fill="#ffffff" stroke="#c5d0da"/>
+  <text x="940" y="128" class="panel-title">In the box: no event log</text>
+  <text x="940" y="152" class="node-sub">no vault/events/ folder and no cutover flag</text>
+  <text x="940" y="170" class="node-sub">0 events · 0 stream files at v1.102.0</text>
+  <text x="940" y="188" class="node-sub">emit creates the folder at a Studio's first event</text>
+
+  <!-- route: flag absent -> single log (the default) -->
+  <path class="edge" d="M 410 214 L 410 260" marker-end="url(#arr14)"/>
+  <text x="400" y="243" class="label" text-anchor="end">flag absent — the default</text>
+
+  <!-- route: flag present -> streams -->
+  <path class="edge" d="M 870 214 L 870 260" marker-end="url(#arr14)"/>
+  <text x="880" y="243" class="label">flag present</text>
+
+  <!-- cutover writes the flag the router reads -->
+  <path class="edge-amber" d="M 640 262 L 640 216" marker-end="url(#arr14a)"/>
+  <text x="650" y="243" class="label">writes the flag</text>
+
+  <!-- The single log -->
+  <rect x="40" y="262" width="380" height="164" rx="10" fill="#2c4a6e"/>
+  <rect x="264" y="274" width="140" height="20" rx="10" fill="#5a6a7a"/>
+  <text x="334" y="288" class="tag" text-anchor="middle">THE DEFAULT ROUTE</text>
+  <text x="64" y="292" class="panel-title" fill="#ffffff" style="fill:#ffffff">The single log</text>
+  <text x="64" y="316" class="mono-lt">vault/events/00-events.jsonl</text>
+  <text x="64" y="338" class="node-sub-light">legacy mode: every emit appends here until a cutover —</text>
+  <text x="64" y="354" class="node-sub-light">one file, written under flock, ids numbered max(id)+1;</text>
+  <text x="64" y="370" class="node-sub-light">its events carry no event_uid</text>
+  <text x="64" y="396" class="node-sub-light">after a cutover this file is the frozen epoch: its sha256</text>
+  <text x="64" y="412" class="node-sub-light">and row count are re-checked at every emit</text>
+
+  <!-- cutover freezes the single log -->
+  <path class="edge-amber" d="M 480 344 L 422 344" marker-end="url(#arr14a)"/>
+  <text x="451" y="336" class="small" text-anchor="middle">freezes</text>
+
+  <!-- The one-time cutover -->
+  <rect x="480" y="262" width="320" height="164" rx="10" fill="#fdf8ef" stroke="#b08a4a" stroke-width="1.5"/>
+  <rect x="716" y="274" width="68" height="20" rx="10" fill="#b08a4a"/>
+  <text x="750" y="288" class="tag" text-anchor="middle">OPT-IN</text>
+  <text x="500" y="292" class="panel-title">The one-time cutover</text>
+  <text x="500" y="316" class="mono">tropo-mint-id.py --kind studio</text>
+  <text x="508" y="332" class="mono">--cutover-evidence &lt;dev&gt;,&lt;test&gt;,&lt;audit&gt;</text>
+  <text x="500" y="354" class="node-sub">binds three of the Studio's own records, freezes</text>
+  <text x="500" y="370" class="node-sub">the log's bytes under its append lock, and writes</text>
+  <text x="500" y="386" class="node-sub">the flag; a second run refuses and changes nothing</text>
+  <text x="500" y="412" class="held">BUILT and unit-tested · no shipped flow runs it</text>
+
+  <!-- Streams -->
+  <rect x="860" y="262" width="380" height="164" rx="10" fill="#3a6b8a"/>
+  <rect x="1094" y="274" width="130" height="20" rx="10" fill="#2c4a6e"/>
+  <text x="1159" y="288" class="tag" text-anchor="middle">AFTER A CUTOVER</text>
+  <text x="884" y="292" class="panel-title" style="fill:#ffffff">Per-writer streams</text>
+  <text x="884" y="316" class="mono-lt">vault/events/streams/&lt;writer&gt;.jsonl</text>
+  <text x="884" y="338" class="node-sub-explicit" fill="#d6e6ef">one append-only file per writer instance: a 16-hex id</text>
+  <text x="884" y="354" class="node-sub-explicit" fill="#d6e6ef">derived from the clone, the source UID and the activation;</text>
+  <text x="884" y="370" class="node-sub-explicit" fill="#d6e6ef">every event carries an immutable event_uid</text>
+  <text x="884" y="396" class="node-sub-explicit" fill="#d6e6ef">forward-only: if streams hold events and the flag is</text>
+  <text x="884" y="412" class="node-sub-explicit" fill="#d6e6ef">missing, emit refuses rather than fall back</text>
+
+  <!-- into the union -->
+  <path class="edge" d="M 230 426 L 230 470" marker-end="url(#arr14)"/>
+  <path class="edge" d="M 1050 426 L 1050 470" marker-end="url(#arr14)"/>
+
+  <!-- Union -->
+  <rect x="40" y="472" width="1200" height="84" rx="10" fill="#eef2f6" stroke="#c5d0da"/>
+  <text x="60" y="500" class="panel-title">Readers load the union — one logical ledger</text>
+  <text x="60" y="522" class="label">tropo-check-events.py (the per-agent drain) and tropo-query-events.py read the single log and every stream file as one set, one record per event identity,</text>
+  <text x="60" y="540" class="label">ordered by time; reply chains resolve across both stores through correlationid and causationid. Before a cutover the union is the single log alone.</text>
+
+  <path class="edge" d="M 335 556 L 335 582" marker-end="url(#arr14)"/>
+  <path class="edge" d="M 955 556 L 955 582" marker-end="url(#arr14)"/>
+
+  <!-- Receipts -->
+  <rect x="40" y="584" width="590" height="206" rx="10" fill="#ffffff" stroke="#c5d0da"/>
+  <text x="60" y="612" class="panel-title">Per-reader receipt ledgers — the delivery contract</text>
+  <text x="60" y="634" class="mono">vault/events/receipts/&lt;party&gt;.jsonl</text>
+
+  <rect x="60" y="648" width="165" height="70" rx="6" fill="#2c4a6e"/>
+  <text x="74" y="670" class="state">1 · DELIVERED</text>
+  <text x="74" y="688" class="state-sub">the event is in the</text>
+  <text x="74" y="702" class="state-sub">single log or a stream</text>
+
+  <path class="edge" d="M 225 683 L 243 683" marker-end="url(#arr14)"/>
+
+  <rect x="245" y="648" width="180" height="70" rx="6" fill="#3a6b8a"/>
+  <text x="259" y="670" class="state">2 · READ</text>
+  <text x="259" y="688" class="state-sub">the drain appends a receipt,</text>
+  <text x="259" y="702" class="state-sub">keyed on the event identity</text>
+
+  <path class="edge" d="M 425 683 L 443 683" marker-end="url(#arr14)"/>
+
+  <rect x="445" y="648" width="165" height="70" rx="6" fill="#2c4a6e"/>
+  <text x="459" y="670" class="state">3 · ANSWERED</text>
+  <text x="459" y="688" class="state-sub">a correlated reply exists:</text>
+  <text x="459" y="702" class="state-sub">computed, never claimed</text>
+
+  <text x="60" y="742" class="label-red"><tspan font-weight="bold">Known limitation 15</tspan> — on the single log any correlated reply closes a request, and</text>
+  <text x="60" y="758" class="label-red">--not-final has no effect. On streams only a reply marked final closes it.</text>
+  <text x="60" y="778" class="small">In the crew Studio receipts are machine-local state, out of git since 2026-09-05.</text>
+
+  <!-- SQLite projection -->
+  <rect x="670" y="584" width="570" height="206" rx="10" fill="#ffffff" stroke="#c5d0da"/>
+  <text x="690" y="612" class="panel-title">Derived SQLite event index — a projection, not a source</text>
+  <text x="690" y="634" class="mono">vault/events/00-events-index.sqlite</text>
+  <text x="690" y="660" class="label">• built and rebuilt from the JSONL union by tropo-rebuild-events-sqlite.py;</text>
+  <text x="700" y="678" class="label">a fast path for queries, never the delivery truth</text>
+  <text x="690" y="702" class="label">• emit dual-writes it as a cache, and only while it is complete</text>
+  <text x="690" y="726" class="label">• a divergence seen by emit, drain or query triggers one full rebuild;</text>
+  <text x="700" y="744" class="label">a failed rebuild is not retried for 300 seconds</text>
+  <text x="690" y="774" class="label" font-weight="bold">The JSONL files are the record; the index is a view.</text>
+
+  <!-- Crew Studio: both stores, measured -->
+  <rect x="40" y="808" width="1200" height="118" rx="10" fill="#ffffff" stroke="#c5d0da"/>
+  <rect x="40" y="808" width="6" height="118" fill="#4a8a6b"/>
+  <text x="64" y="834" font-size="13" font-weight="bold" fill="#1a2332">PROVEN in the crew Studio (commit 7567d1b81) — both stores joined since its cutover on 2026-07-18</text>
+  <text x="64" y="856" class="label">Frozen epoch: 6,678 rows (5 header lines + 6,673 events), sha256 equal to the hash pinned in the flag; its last event is stamped 2026-07-18T03:27:30Z, before the flag's 04:07:18Z.</text>
+  <text x="64" y="874" class="label">Streams: 457 files carry 12,186 events, every one with its own event_uid, the first stamped 2026-07-18T04:08:52Z. The union holds 18,859 events.</text>
+  <text x="64" y="892" class="label">Why streams exist: on 2026-07-15 two crew clones each minted event ids from 6385 on the single log — a file lock cannot order writers in separate clones (crew record 4ba01017).</text>
+  <text x="64" y="910" class="label">The crew's flag (2026-07-18) predates the cutover command above, which was built on 2026-09-13 and first shipped in public release v1.97.0 on 2026-09-14.</text>
+
+  <!-- Same on both routes -->
+  <rect x="40" y="942" width="1200" height="84" rx="10" fill="#ffffff" stroke="#c5d0da"/>
+  <rect x="40" y="942" width="6" height="84" fill="#3a6b8a"/>
+  <text x="64" y="966" font-size="13" font-weight="bold" fill="#1a2332">The same on both routes</text>
+  <text x="64" y="988" class="node-sub-explicit" fill="#44525f">CloudEvents v1.0 envelopes · appends only through tropo-emit-event.py · correlation ids for reply chains · the three-state delivery contract · two-axis identity guards · tools' file-change events in the same log</text>
+  <text x="64" y="1008" class="node-sub-explicit" fill="#44525f">Not on this bus: tool telemetry. emit refuses the type tropo.tool.telemetry.recorded; the telemetry drain seals those records in local shards under .tropo-studio/telemetry/.</text>
+
+  <text x="40" y="1052" class="caption">One logical ledger. A shipped Studio keeps it in one file until its owner runs the cutover; after that it is a hash-frozen epoch beside per-writer streams, joined at read time.</text>
+
+  <!-- Legend + stamp -->
+  <rect x="40" y="1074" width="14" height="12" fill="#2c4a6e"/>
+  <text x="60" y="1084" class="node-sub">BUILT, in routine use</text>
+  <rect x="184" y="1074" width="14" height="12" fill="#4a8a6b"/>
+  <text x="204" y="1084" class="node-sub">PROVEN — in the crew Studio</text>
+  <rect x="374" y="1074" width="14" height="12" fill="#b08a4a"/>
+  <text x="394" y="1084" class="node-sub">RULED, UNPROVEN or HELD — the opt-in cutover</text>
+  <rect x="662" y="1074" width="14" height="12" fill="#9c2b2b"/>
+  <text x="682" y="1084" class="node-sub">KNOWN BROKEN, or a cure not landed — limitation 15</text>
+
+  <text x="1240" y="1084" class="stamp" text-anchor="end">measured 2026-10-04 · v1.102.0</text>
+</svg>

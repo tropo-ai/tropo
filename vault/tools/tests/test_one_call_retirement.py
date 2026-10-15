@@ -136,7 +136,8 @@ class VerbatimTexts(ScratchStudio):
         self.assertEqual(row["note"], APOSTROPHE_DASH_NEWLINE)
         # The envelope is the tool's, named by the spec so it cannot drift into
         # the four different hand-written shapes one agent's file already holds.
-        self.assertEqual(sorted(row), ["generation", "kind", "note", "ts"])
+        # `close` is the close's marker on the line (f0154b0493ed, its memo reconciler).
+        self.assertEqual(sorted(row), ["close", "generation", "kind", "note", "ts"])
         self.assertEqual(row["generation"], self.GEN)
 
     def test_the_captains_log_is_byte_identical(self) -> None:

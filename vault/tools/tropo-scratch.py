@@ -36,6 +36,8 @@ member_of:
   - 8dd772a0
 extraction_scope: ship
 schema_version: 2
+belt: true
+belt_moment: close and release
 ---
 """
 """tropo-scratch: what scratch is this agent holding on disk, right now?

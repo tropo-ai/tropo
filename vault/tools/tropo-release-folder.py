@@ -1254,17 +1254,18 @@ def verify(folder: Path, repo: str) -> int:
     return 0
 
 
-def suite_evidence(folder: Path, proof: dict, repo: str, baseline, skip_reason=None) -> None:
+def suite_evidence(folder: Path, proof: dict, repo: str, skip_reason=None) -> None:
     """Step 6b (f015188cef9c): suite evidence beside a written proof. It is reached only
     after the proof exists and outside the build's Stop handling, and nothing here can
     unlink the proof or change the build's exit code: a capture that raises is recorded
-    as complete false with the reason, which reads INCOMPLETE."""
+    as complete false with the reason, which reads INCOMPLETE. The capture archives the
+    release commit's accepted-failures list itself (f0153453e447): it needs no flag."""
     try:
         if skip_reason is not None:
             suite_capture.write_marker(folder, proof, state=suite_capture.SKIPPED, reason=skip_reason)
         else:
             try:
-                suite_capture.capture(folder, proof, repo=repo, baseline=baseline)
+                suite_capture.capture(folder, proof, repo=repo)
             except Exception as exc:
                 suite_capture.write_marker(folder, proof, state=suite_capture.INCOMPLETE,
                                            reason=f"capture raised: {type(exc).__name__}: {exc}")
@@ -1272,15 +1273,6 @@ def suite_evidence(folder: Path, proof: dict, repo: str, baseline, skip_reason=N
     except Exception as exc:   # evidence must never cost the build its result
         print(f"WARN: suite evidence could not be recorded: {type(exc).__name__}: {exc}",
               file=sys.stderr)
-
-
-def _baseline_for(parser, args, version: str, folder: Path, releases: Path):
-    try:
-        return suite_capture.resolve_baseline(
-            args.baseline_release, candidate_version=version, candidate_folder=folder,
-            releases_dir=releases, bootstrap_path=_TOOLS.parent.parent / suite_capture.BOOTSTRAP_REL)
-    except (suite_capture.UsageError, OSError, ValueError) as exc:
-        parser.error(f"--baseline-release: {exc}")
 
 
 def recapture(parser, args, folder: Path, repo: str) -> int:
@@ -1297,9 +1289,7 @@ def recapture(parser, args, folder: Path, repo: str) -> int:
         parser.error(f"--suite-evidence {folder}: no valid release-proof.json ({type(exc).__name__})")
     if not valid:
         parser.error(f"--suite-evidence {folder}: the zip or packing list no longer matches the proof")
-    releases = folder.resolve().parent
-    baseline = _baseline_for(parser, args, proof["version"], folder, releases)
-    suite_evidence(folder, proof, repo, baseline)
+    suite_evidence(folder, proof, repo)
     return 0
 
 
@@ -1332,11 +1322,15 @@ def main(argv=None) -> int:
                         help="re-capture suite evidence into an existing release folder whose "
                              "proof still matches its bytes, without a rebuild")
     parser.add_argument("--baseline-release", metavar="X.Y.Z",
-                        help="the verified prior publication the suites are compared with; "
-                             "without it every red reads unknown ('baseline: not pinned')")
+                        help="no longer does anything (f0153453e447): suite evidence compares against "
+                             "the accepted-failures list, which the capture archives. Accepted for one "
+                             "release so an existing command keeps working; it warns once and is ignored")
     args = parser.parse_args(argv)
     if args.no_suite_evidence and not args.reason:
         parser.error("--no-suite-evidence requires --reason <text>")
+    if args.baseline_release:
+        print("--baseline-release no longer does anything: suite evidence compares against "
+              "vault/tools/tests/accepted-failures.json", file=sys.stderr)
 
     repo = args.repo or str(_TOOLS.parent.parent / ".git")
 
@@ -1365,9 +1359,6 @@ def main(argv=None) -> int:
     tropo_roots = _load("_rf_roots", _LIB / "tropo_roots.py")
     releases = Path(args.releases) if args.releases else Path(tropo_roots.RELEASES_DIR)
     folder = release_folder(releases, version)   # before any work: never clobber a release
-    # Before any work too: a baseline pin that can only be a mistake is a usage error now,
-    # not after a build and a two-hour capture.
-    baseline = None if args.no_suite_evidence else _baseline_for(parser, args, version, folder, releases)
 
     # RESOLVED, and the resolve is load-bearing on macOS. `mkdtemp` returns
     # /var/folders/..., while /var is a symlink to /private/var, so anything that
@@ -1439,7 +1430,7 @@ def main(argv=None) -> int:
         shutil.rmtree(work, ignore_errors=True)
 
     # Step 6b: suite evidence, after the proof and outside the Stop handling above.
-    suite_evidence(folder, proof, repo, baseline,
+    suite_evidence(folder, proof, repo,
                    skip_reason=args.reason if args.no_suite_evidence else None)
 
     # Step 7.

@@ -240,6 +240,9 @@ UID_HEX_PATTERN = _governed_path.UID_HEX_PATTERN
 # docstring): Step 10.0 reads .py records through it, never a second parser (argus-a203's
 # round-2 re-gate, lens A: a parser that needed the quotes alone on line 1 read 105 of 114).
 _tool_frontmatter = _load_vault_lib("tropo_python_tool_frontmatter", "python_tool_frontmatter.py")
+# f015064996f3: the private scope's two spellings (`private`, `argo-private`), defined once.
+# Standard library only, so Step 10.0 reads the set without lib/segment's third-party imports.
+_private_scope = _load_vault_lib("tropo_private_scope", "private_scope.py")
 
 
 def _step_refusal_text(step_uid, message, harm=None):
@@ -596,6 +599,12 @@ SHIP_CENSUS = None
 #: path and filled at the copy_file chokepoint (f0156dcd2699 What to Do 5). Read by
 #: refuse_private_records_packed at Step 10. None means the gate is not armed, as above.
 PACKED_SCOPES = None
+#: The packed files Step 10.0 did NOT judge by their own scope, because each is a visible mint
+#: companion (f015e126ac0f): box path -> source path. Set where PACKED_SCOPES is.
+PACKED_COMPANIONS = None
+#: Per source root, for this build: (classifier, companion index, why the registry could not be
+#: loaded). Emptied whenever the gate is armed, so no build or test reads another's registry.
+_COMPANION_INDEXES = {}
 
 
 def init_ship_verdicts(vault_root, index_path=None, resolver=None):
@@ -606,11 +615,12 @@ def init_ship_verdicts(vault_root, index_path=None, resolver=None):
     to exist for the gate to be armed. Absent it, the resolver is built from the index
     exactly as before. An unarmed gate ships everything, which is why this seam is explicit.
     """
-    global SHIP_RESOLVER, SHIP_CENSUS, PACKED_SCOPES
+    global SHIP_RESOLVER, SHIP_CENSUS, PACKED_SCOPES, PACKED_COMPANIONS, _COMPANION_INDEXES
     SHIP_RESOLVER = resolver if resolver is not None else _build_verdict_resolver(
         vault_root, index_path)
     SHIP_CENSUS = _ShipCensus()
     PACKED_SCOPES = {}
+    PACKED_COMPANIONS, _COMPANION_INDEXES = {}, {}
     print(f'  Ship verdicts armed: {SHIP_RESOLVER.file_rule_count} file rules, '
           f'{SHIP_RESOLVER.folder_rule_count} folder rules')
     return SHIP_RESOLVER, SHIP_CENSUS
@@ -710,7 +720,7 @@ def copy_file(src, dst, dry_run=False, verdict_exempt=None, source_tree=None):
     if verdict_exempt:
         SHIP_CENSUS.record(SHIP_RESOLVER.generated(rel, verdict_exempt))
         SHIP_CENSUS.copied(dst, source_rel, _V_GENERATED, verdict_exempt)
-        _note_packed_scope(src, dst, source_rel)
+        _note_packed_scope(src, dst, source_rel, root)
         return _engine_copy_file(src, dst, dry_run)
 
     decision = SHIP_CENSUS.record(SHIP_RESOLVER.resolve(rel))
@@ -725,7 +735,7 @@ def copy_file(src, dst, dry_run=False, verdict_exempt=None, source_tree=None):
     if not decision.ships:
         return None
     SHIP_CENSUS.copied(dst, source_rel, decision.verdict)
-    _note_packed_scope(src, dst, source_rel)
+    _note_packed_scope(src, dst, source_rel, root)
     return _engine_copy_file(src, dst, dry_run)
 
 
@@ -745,7 +755,10 @@ def copy_file(src, dst, dry_run=False, verdict_exempt=None, source_tree=None):
 # line scan still reads each scope line.
 
 _SCOPE_LINE = re.compile(r"""^(['"]?)extraction_scope\1[ \t]*:(.*)$""", re.M)
-_PRIVATE_SCOPE_WORD = re.compile(r'(?<![\w-])argo-private(?![\w-])')
+#: Either private spelling as a whole word (f015064996f3: `private`, and `argo-private`, its
+#: synonym forever). Only `argo-private` was matched before, so a packed record the importer
+#: wrote `private` passed this step silently.
+_PRIVATE_SCOPE_WORD = _private_scope.PRIVATE_SCOPE_WORD
 #: The files a governed record lives in: markdown, and a tool's module docstring, which is
 #: where every vault/tools/*.py keeps its frontmatter (argus-a203's round 2, R2-2: 107 shipped
 #: tools carry one, and tropo-build-candidate-box.py's said argo-private).
@@ -857,14 +870,45 @@ def source_extraction_scopes(path):
     return [match.group(2).strip() for match in _SCOPE_LINE.finditer(block)], None
 
 
-def _note_packed_scope(src, dst, source_rel):
+def _companion_index(source_root):
+    """(classifier, companion index, why the registry could not be loaded) for the source tree
+    at `source_root`, read once per build (f015e126ac0f).
+
+    The registry is read through its one reader, template_leg.load_mint_registry, which proves
+    it byte-current against the tree's capsules; nothing here parses the JSON. A registry that
+    is missing, stale or unreadable binds nothing, so every file is judged by its own scope as
+    before, and Step 10.0 names why."""
+    key = str(source_root)
+    if key not in _COMPANION_INDEXES:
+        try:
+            classifier = _load_vault_lib('tropo_mint_companion', 'mint_companion.py')
+            leg = _load_vault_lib('tropo_companion_template_leg', 'template_leg.py')
+            _COMPANION_INDEXES[key] = (
+                classifier, classifier.companion_index(leg.load_mint_registry(Path(key))), None)
+        except Exception as exc:   # any failure binds nothing: judged as before, and said
+            _COMPANION_INDEXES[key] = (None, {}, f'{type(exc).__name__}: {exc}')
+    return _COMPANION_INDEXES[key]
+
+
+def _note_packed_scope(src, dst, source_rel, source_root=None):
     """Record what a packed governed record states about itself, read at its source.
 
     Judged by the file the source RESOLVES to as well as its own name: a symlink named
     anything, pointing at a private record, packs that record's bytes (argus-a203's round 2,
-    R2-5)."""
+    R2-5).
+
+    A visible mint companion is not judged by its own scope (f015e126ac0f, Argus A209's ruling):
+    a template the mint registry binds, at the sha256 the registry records, states the DEFAULT
+    of what it mints, and whether it ships is the ship list's decision. It is judged against
+    `source_root`, the tree whose bytes are packed (copy_file's root), never the running
+    Studio's registry. Without a source root nothing is a companion."""
     if PACKED_SCOPES is None:
         return
+    if source_root is not None and PACKED_COMPANIONS is not None:
+        classifier, index, _why = _companion_index(source_root)
+        if index and classifier.is_visible_mint_companion(source_root, src, index):
+            PACKED_COMPANIONS[str(dst)] = source_rel
+            return
     real = os.path.realpath(src)
     if real.lower().endswith(_RECORD_SUFFIXES):
         judged = real
@@ -878,14 +922,20 @@ def _note_packed_scope(src, dst, source_rel):
 
 
 def refuse_private_records_packed(build_dir):
-    """Refuse the build when any packed governed record is argo-private at source.
+    """Refuse the build when any packed governed record is private at source.
 
-    `argo-private` anywhere in the box refuses by name: the irreversible harm is private
+    A private scope anywhere in the box refuses by name, either spelling (`private`, and
+    `argo-private`, its synonym forever: f015064996f3; the step's clean and allowance lines
+    keep their old wording, which tests pin): the irreversible harm is private
     content published to a public repository (deb77758). A governed record whose scope cannot
     be read refuses too, because it may be private. `argo-reference` outside vault/files warns
     with each name and ships: that label marks reference use, not private content (argus-a203's
     ruling on f0156dcd2699). A record a later step removed from the box does not ship and is
-    not counted, except in a dry run, which removes nothing and reports what it would pack."""
+    not counted, except in a dry run, which removes nothing and reports what it would pack.
+
+    A visible mint companion was not judged by its own scope (f015e126ac0f; _note_packed_scope
+    says why), and this step names every one it packed in one line. When the source tree's mint
+    registry could not be loaded, nothing is a companion, and this step names why."""
     print('Step 10.0 — No private record packed anywhere (each scope read at source):')
     if PACKED_SCOPES is None:
         print('  ⚠ NOT RUN: the ship-verdict gate is not armed, so no copy was recorded and '
@@ -914,14 +964,32 @@ def refuse_private_records_packed(build_dir):
             unreadable.append(f'{rel} (source {source_rel}: {why})')
         elif 'argo-reference' in scopes and not re.fullmatch(r'vault/files/[^/]+', rel):
             reference.append(rel)
+    # f015e126ac0f: the visible mint companions copy_file did not judge by their own scope. A
+    # copy recorded outside this box is refused as above; one a later step removed is not named.
+    companions = []
+    for dst, source_rel in sorted((PACKED_COMPANIONS or {}).items()):
+        at = os.path.relpath(os.path.realpath(dst), box).replace(os.sep, '/')
+        if at == '..' or at.startswith('../'):
+            unreadable.append(f'{dst} (source {source_rel}): recorded outside {build_dir}, '
+                              f'so this step cannot judge it')
+        elif DRY_RUN or os.path.exists(dst):
+            companions.append(at)
+    unloaded = sorted({why for _classifier, _index, why in _COMPANION_INDEXES.values() if why})
     for rel in reference:
         print(f'  ⚠ argo-reference outside vault/files, shipping as reference use: {rel}')
     for rel in allowed:
         print(f'  ⚠ ALLOWED BY NAME, argo-private and packed: {rel} — {PACKED_PRIVATE_ALLOWANCE}')
     for rel in sorted(PACKED_PRIVATE_ALLOWED - set(allowed)):
         print(f'  ⚠ the named allowance lists {rel}, and this build did not pack it as argo-private')
+    for why in unloaded:
+        print(f'  ⚠ NO MINT COMPANION RECOGNISED: the source tree\'s mint registry could not be '
+              f'loaded ({why}), so every packed template was judged by its own scope')
+    if companions:
+        print(f'  ⚠ NOT JUDGED BY ITS OWN SCOPE, {len(companions)} visible mint companion(s), each '
+              f'bound by the source tree\'s mint registry at its recorded sha256 (its scope line '
+              f'is the default of what it mints): {", ".join(companions)}')
     if private or unreadable:
-        print(f'  ✗ Build REFUSED — {len(private)} argo-private and {len(unreadable)} '
+        print(f'  ✗ Build REFUSED — {len(private)} private and {len(unreadable)} '
               f'unreadable governed record(s) would be packed:')
         for line in private + unreadable:
             print(f'    - {line}')
@@ -1880,6 +1948,14 @@ def step_3a_regenerate_catalogs():
 # never the target of any .tropo/scripts/ shim. Excluded from the recursive walk.
 VAULT_TOOLS_EXCLUDE_DIRS = {'__pycache__', '.pytest_cache'}
 
+# Files under vault/tools/ that never ship, as posix paths relative to it. THIS Studio's accepted-failures
+# list (dev-spec f0153453e447 AC10) names the reds this Studio has decided to live with, so a shipped Studio
+# must start with none: the box carries no list at all, and `tropo-accepted-failures.py check` treats an
+# absent list as the empty one (as does the capture, which archives the empty form). The path is read from
+# the list's one home, never retyped here.
+from lib.accepted_failures import LIST_REL as _ACCEPTED_FAILURES_REL  # noqa: E402
+VAULT_TOOLS_EXCLUDE_FILES = {_ACCEPTED_FAILURES_REL[len('vault/tools/'):]}
+
 
 def step_3b_copy_vault_tools(build_dir, source_tree=None):
     """Step 4c.2: Copy vault/tools/ wholesale alongside the kernel — RECURSIVELY.
@@ -1923,6 +1999,8 @@ def step_3b_copy_vault_tools(build_dir, source_tree=None):
         for fname in sorted(files):
             src_file = os.path.join(root, fname)
             rel = os.path.relpath(src_file, src_tools)
+            if rel.replace(os.sep, '/') in VAULT_TOOLS_EXCLUDE_FILES:
+                continue   # this Studio's accepted-failures list: a shipped Studio starts with none
             dst_file = os.path.join(dst_tools, rel)
             copy_file(src_file, dst_file, DRY_RUN, source_tree=source_tree)
             copied += 1
@@ -2573,6 +2651,7 @@ _VENDOR_MANIFEST_UID_RE = re.compile(r'^(?:%s)$' % UID_HEX_PATTERN)
 # validator's until they drifted (close_change_id was in neither) and the candidate's packaged self-test
 # went red; a mirror of a set is a second set.
 from lib.identifier_fields import IDENTIFIER_FIELDS  # noqa: E402
+from lib.python_docstring_metadata import split_py_docstring_frontmatter  # noqa: E402
 _VENDOR_MANIFEST_EXCLUDE_TOP = {'node_modules', '.git', 'archive', 'recycle', 'releases'}
 
 
@@ -2601,10 +2680,7 @@ def _vendor_manifest_file_frontmatter(path):
     except OSError:
         return None
     if path.suffix == '.py':
-        marker = text.find('---\n')
-        if marker < 0:
-            return None
-        text = text[marker:]
+        return split_py_docstring_frontmatter(text)
     return _vendor_manifest_split_frontmatter(text)
 
 

@@ -8,8 +8,8 @@ title: Tropo Governance
 description: Living history of Tropo Governance — architectural invariants, ADRs, operating principles, verification instruments (sa.cold-boot / sa.research / sa.arch-specs / sa.skeptic), three-instrument discipline, kernel validator. One subsystem spanning governance + verification per sa.research 029.
 owner: argus
 created: 2026-04-14 00:00:00+00:00
-modified: 2026-08-26
-modified_by: vela-v74
+modified: 2026-10-06
+modified_by: orpheus-o44
 tags:
   - governance
   - tvs
@@ -176,7 +176,7 @@ Charter dated 2026-09-05 by metis-g121; the nine-subsystem list was ruled by Mik
 
 ## Current account
 
-Architecture Review v5, sections 17 (Governance and enforcement), 2 (The system map) and 22 (How Tropo builds software — the process canon), measured at commit `51803f445` on 2026-09-08 against studio version 1.95.0; shipped at `docs/architecture-review-v5/`.
+Architecture Review v6, sections 17 (Governance and enforcement), 2 (The system map) and 22 (How Tropo builds software — the process canon), measured on 2026-10-04 against public release v1.102.0; shipped at `docs/architecture-review/`.
 
 ## History
 

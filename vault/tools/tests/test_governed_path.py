@@ -61,6 +61,43 @@ class SharedVectorFileTests(unittest.TestCase):
 
 
 class SlugVectorTests(unittest.TestCase):
+    def test_the_latin_ranges_are_the_ones_the_vector_file_declares(self) -> None:
+        """f015224bcb77: one fact in three places (this module, the TypeScript adapter, the vector file).
+        Each suite compares its own copy with the file's, so they cannot drift apart unnoticed."""
+        self.assertEqual([list(r) for r in gp.LATIN_RANGES], _vectors()["latin_letter_ranges"])
+
+    def test_the_latin_ranges_are_a_script_table_from_one_unicode_version(self) -> None:
+        """f015224bcb77, Metis G151 correction 3: the table is every code point whose Script is Latin in
+        Scripts.txt of one named Unicode version, less a-z and A-Z (never dropped, so never a loss). So its rows
+        are sorted and disjoint, and it leaves out the two Common signs inside Latin-1 (multiplication and
+        division), which the earlier block-range table took in and needed a letter-category test to throw back
+        out. The version and the code point count are declared once in the vector file and compared here; the
+        TypeScript suite (GP1-m) checks the same table against its runtime's own Script property, which Python's
+        unicodedata cannot give."""
+        rows = [tuple(r) for r in gp.LATIN_RANGES]
+        self.assertEqual(rows, sorted(rows))
+        for (_, hi), (next_lo, _) in zip(rows, rows[1:]):
+            self.assertLess(hi, next_lo, f"row ending {hi:#x} overlaps the next")
+        for lo, hi in rows:
+            self.assertLessEqual(lo, hi)
+            for cp in (*range(0x41, 0x5B), *range(0x61, 0x7B), 0xD7, 0xF7):
+                self.assertFalse(lo <= cp <= hi, f"U+{cp:04X} is not a Latin letter outside a-z, row {lo:#x}-{hi:#x}")
+        source = _vectors()["latin_letter_ranges_source"]
+        self.assertEqual(gp.LATIN_RANGES_UNICODE, source["unicode_version"])
+        self.assertEqual(sum(hi - lo + 1 for lo, hi in rows), source["code_points"])
+
+    def test_a_person_with_an_accent_is_minted_under_the_folded_name(self) -> None:
+        """The writer entry point, not only slug_from_title: with readable minting on, José Zambrano is
+        jose-zambrano-<uid>.md, and a title that loses a Latin letter is named for its uid alone."""
+        with tempfile.TemporaryDirectory() as tmp:
+            flag = Path(tmp) / ".tropo-studio" / "readable-filenames.json"
+            flag.parent.mkdir(parents=True)
+            flag.write_text('{"enabled": true, "schema_version": 1}', encoding="utf-8")
+            self.assertEqual(gp.mint_basename("b7c2d491", "José Zambrano", tmp), "jose-zambrano-b7c2d491.md")
+            self.assertEqual(gp.mint_basename("b7c2d491", "Łukasz Żółć", tmp), "b7c2d491.md")
+            # Metis G151 correction 3: a Latin modifier letter is a Latin letter with no plain form.
+            self.assertEqual(gp.mint_basename("b7c2d491", "MᶜDonald", tmp), "b7c2d491.md")
+
     def test_slug_matches_every_shared_vector(self) -> None:
         for case in _vectors()["slug_from_title"]:
             with self.subTest(case=case["name"]):
@@ -524,6 +561,36 @@ _MUTATIONS = [
     ("a block still open at the ceiling reads as absent (f0151743324e)", LIB,
      "    if len(raw) > FRONTMATTER_CEILING:\n        raise FrontmatterTooLong(",
      "    if False:\n        raise FrontmatterTooLong("),
+    # f015224bcb77: folding Latin diacritics, and the bare-uid fallback for a dropped Latin letter.
+    ("diacritic fold removed: accents are dropped again", LIB,
+     "    folded = _fold_diacritics(title.lower())\n", "    folded = title.lower()\n"),
+    ("Latin fallback removed: a half-slug again", LIB,
+     "    if _loses_a_latin_letter(folded):\n        return None\n", ""),
+    # Re-aimed for Metis G151's correction 3: the classifier is membership in the Script=Latin table alone, so
+    # the three plants that anchored on the letter-category test now anchor on the table and the bare membership.
+    ("fallback widened to every dropped letter: CJK titles lose their Latin slug", LIB,
+     "        if any(low <= code <= high for low, high in LATIN_RANGES):",
+     '        if code > 0x7F and unicodedata.category(ch).startswith("L"):'),
+    ("a Latin block missing from the range table", LIB,
+     "(0x1E00, 0x1EFF),", ""),
+    ("composed form kept: NFC instead of NFD", LIB,
+     'unicodedata.normalize("NFD", text)', 'unicodedata.normalize("NFC", text)'),
+    ("x and division sign counted as letters: the Latin-1 rows tidied into the whole block", LIB,
+     "(0x00C0, 0x00D6), (0x00D8, 0x00F6), (0x00F8, 0x00FF),", "(0x00C0, 0x00FF),"),
+    # f015224bcb77, Metis G151 correction 3: the table is Scripts.txt's Script=Latin, not a set of blocks.
+    ("Phonetic Extensions Supplement row dropped: MᶜDonald is a half-name again", LIB,
+     "(0x1D80, 0x1DBE),", ""),
+    ("the Latin spacing modifier row dropped", LIB,
+     "(0x02B0, 0x02B8), ", ""),
+    ("a Latin row runs on through Greek and Coptic: Greek counted Latin", LIB,
+     "(0x0250, 0x02AF),", "(0x0250, 0x03FF),"),
+    ("the Supplement row runs to its block end and takes Greek U+1DBF", LIB,
+     "(0x1D80, 0x1DBE),", "(0x1D80, 0x1DBF),"),
+    ("compatibility forms folded (NFKD): MᶜDonald becomes mcdonald, a Roman numeral xii", LIB,
+     'unicodedata.normalize("NFD", text)', 'unicodedata.normalize("NFKD", text)'),
+    ("the letter-category test restored: Roman numerals and letters past Unicode 13 dropped again", LIB,
+     "        if any(low <= code <= high for low, high in LATIN_RANGES):",
+     '        if any(low <= code <= high for low, high in LATIN_RANGES) and unicodedata.category(ch).startswith("L"):'),
 ]
 
 #: The TypeScript adapter is mutated too. A mutation set that only exercises
@@ -555,6 +622,35 @@ _TS_MUTATIONS = [
      "const want = Math.min(fs.fstatSync(fd).size, 65536);"),
     ("ts: a block still open at the ceiling reads as null (f0151743324e)", TS_LIB,
      "  if (raw.length > FRONTMATTER_CEILING) {", "  if (false) {"),
+    # f015224bcb77, the same rule in the other language.
+    ("ts: diacritic fold removed: accents are dropped again", TS_LIB,
+     "  const folded = foldDiacritics(title.toLowerCase());\n", "  const folded = title.toLowerCase();\n"),
+    ("ts: Latin fallback removed: a half-slug again", TS_LIB,
+     "  if (losesALatinLetter(folded)) return null;\n", ""),
+    # Re-aimed for Metis G151's correction 3, as the Python three above.
+    ("ts: fallback widened to every dropped letter: CJK titles lose their Latin slug", TS_LIB,
+     "LATIN_RANGES.some(([low, high]) => code >= low && code <= high)) return true;",
+     "code > 0x7f && /^\\p{L}$/u.test(ch)) return true;"),
+    ("ts: a Latin block missing from the range table", TS_LIB,
+     "[0x1e00, 0x1eff],", ""),
+    ("ts: composed form kept: NFC instead of NFD", TS_LIB,
+     'text.normalize("NFD")', 'text.normalize("NFC")'),
+    ("ts: x and division sign counted as letters: the Latin-1 rows tidied into the whole block", TS_LIB,
+     "[0x00c0, 0x00d6], [0x00d8, 0x00f6], [0x00f8, 0x00ff],", "[0x00c0, 0x00ff],"),
+    # f015224bcb77, Metis G151 correction 3, the same plants in the other language.
+    ("ts: Phonetic Extensions Supplement row dropped: MᶜDonald is a half-name again", TS_LIB,
+     "[0x1d80, 0x1dbe],", ""),
+    ("ts: the Latin spacing modifier row dropped", TS_LIB,
+     "[0x02b0, 0x02b8], ", ""),
+    ("ts: a Latin row runs on through Greek and Coptic: Greek counted Latin", TS_LIB,
+     "[0x0250, 0x02af],", "[0x0250, 0x03ff],"),
+    ("ts: the Supplement row runs to its block end and takes Greek U+1DBF", TS_LIB,
+     "[0x1d80, 0x1dbe],", "[0x1d80, 0x1dbf],"),
+    ("ts: compatibility forms folded (NFKD): MᶜDonald becomes mcdonald, a Roman numeral xii", TS_LIB,
+     'text.normalize("NFD")', 'text.normalize("NFKD")'),
+    ("ts: the letter-category test restored: Roman numerals dropped again", TS_LIB,
+     "LATIN_RANGES.some(([low, high]) => code >= low && code <= high)) return true;",
+     "LATIN_RANGES.some(([low, high]) => code >= low && code <= high) && /^\\p{L}$/u.test(ch)) return true;"),
 ]
 
 

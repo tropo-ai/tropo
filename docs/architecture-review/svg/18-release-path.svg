@@ -1,0 +1,290 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 1030" font-family="Helvetica, Arial, sans-serif" role="img">
+<title>The release path as it ships in v1.102.0: a release plan names one commit, five stages (BUILD, VERIFY, STAGE, PROMOTE, FIRE) carry it to publication, the guard registry above feeds its three run points into them, and the one typed confirmation sits below FIRE, beside the pipeline activation key that ships but is held off this path (amber). Two lower panels give the four defects that shipped in v1.95.0 with what is left of each, and the promotion lane with the eight-stage path it retired.</title>
+<defs>
+  <style>
+    .title    { font-size: 20px; font-weight: bold; fill: #1a2332; }
+    .subtitle { font-size: 11.5px; fill: #5a6a7a; }
+    .stamp    { font-size: 11px; fill: #5a6a7a; }
+    .panel-title { font-size: 12px; font-weight: bold; fill: #2c4a6e; }
+    .panel-body  { font-size: 11px; fill: #2c3742; }
+    .box-title { font-size: 13px; font-weight: bold; fill: #ffffff; }
+    .box-title-dark { font-size: 13px; font-weight: bold; fill: #2c4a6e; }
+    .box-sub   { font-size: 11px; fill: #5a6a7a; }
+    .box-mod   { font-size: 11px; fill: #3a6b8a; }
+    .box-fn    { font-size: 11px; fill: #3a6b8a; }
+    .chip-title { font-size: 11.5px; font-weight: bold; fill: #2c4a6e; }
+    .chip-line  { font-size: 11px; fill: #2c3742; }
+    .chip-good  { font-size: 11px; fill: #4a8a6b; }
+    .auth-title { font-size: 11.5px; font-weight: bold; fill: #2c4a6e; }
+    .auth-line  { font-size: 11px; fill: #2c3742; }
+    .col-title  { font-size: 11.5px; font-weight: bold; fill: #2c4a6e; }
+    .col-line   { font-size: 11px; fill: #2c3742; }
+    .col-bad    { font-size: 11px; fill: #9c2b2b; }
+    .note-good  { font-size: 11px; fill: #4a8a6b; }
+    .note-warn  { font-size: 11px; fill: #b08a4a; }
+    .arrow-lbl  { font-size: 11px; fill: #5a6a7a; }
+    .badge-num  { font-size: 11px; font-weight: bold; fill: #2c4a6e; }
+    .legend-txt { font-size: 11px; fill: #2c3742; }
+    .conn  { stroke: #5a6a7a; stroke-width: 1.4; fill: none; }
+    .stage { fill: #2c4a6e; stroke: #1a2332; stroke-width: 1; }
+    .stage-inner { fill: #ffffff; stroke: #c5d0da; stroke-width: 1; }
+    .badge { fill: #ffffff; stroke: #2c4a6e; stroke-width: 1.4; }
+  </style>
+  <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M 0 0 L 10 5 L 0 10 z" fill="#5a6a7a"/>
+  </marker>
+</defs>
+
+<rect x="0" y="0" width="1280" height="1030" fill="#ffffff"/>
+
+<!-- ── HEADER ───────────────────────────────────────────────────────────── -->
+<text class="title" x="47" y="32">The release path at v1.102.0 — one commit in, one folder out, one typed yes</text>
+<text class="subtitle" x="47" y="54">A release is a commit. The plan names it as release_commit, a full 40-hex sha, and tropo-release-folder.py builds from the git object store, never from a working tree. The procedure is RELEASING.md.</text>
+<text class="subtitle" x="47" y="70">The order is build → verify → stage → promote, and promote performs the fire. The publisher's whole input is a version, the release folder it names and the release-proof.json inside.</text>
+<text class="subtitle" x="47" y="86">Unlabelled facts are measured in the v1.102.0 box, or at the public release tag the label names. Facts marked (crew Studio) are read in the crew's own Studio at commit 7567d1b81 and do not ship.</text>
+
+<!-- ── BAND 1: candidate lane + guard registry ──────────────────────────── -->
+
+<!-- candidate lane: crew Studio only -->
+<rect x="47" y="104" width="280" height="150" rx="4" fill="#ffffff" stroke="#2c4a6e" stroke-width="1.4"/>
+<text class="panel-title" x="61" y="124">The candidate lane (crew Studio)</text>
+<text class="panel-body" x="61" y="142">.github/workflows/candidate.yml landed</text>
+<text class="panel-body" x="61" y="156">2026-09-07 (3cfe12f01). Nightly at 07:00 UTC,</text>
+<text class="panel-body" x="61" y="170">18 named steps: it builds a candidate box</text>
+<text class="panel-body" x="61" y="184">from HEAD and runs run points one and two.</text>
+<text class="panel-body" x="61" y="198">Its box gates and rebuild step are report-only.</text>
+<text class="panel-body" x="61" y="212">The v1.102.0 box carries no .github/workflows/.</text>
+<text class="panel-body" x="61" y="226">Red on four nights to 2026-10-03, on one</text>
+<text class="panel-body" x="61" y="240">lock-static refusal (task f015e0174d0a).</text>
+
+<!-- the lane runs both phases of the same registry -->
+<line class="conn" x1="327" y1="179" x2="394" y2="179" marker-end="url(#ah)"/>
+<text class="arrow-lbl" x="361" y="172" text-anchor="middle">lock-static</text>
+<text class="arrow-lbl" x="361" y="194" text-anchor="middle">candidate</text>
+
+<!-- guard registry panel -->
+<rect x="400" y="104" width="833" height="150" rx="4" fill="#eef2f6" stroke="#2c4a6e" stroke-width="1.4"/>
+<text class="panel-title" x="414" y="124">release_gates.GateRegistry — each gate's decision lives once</text>
+<text class="panel-body" x="414" y="141">Build guards are defined once in vault/tools/lib/build_guards.py (752 lines). A gate's phase is computed from its inputs, never declared.</text>
+
+<rect x="414" y="152" width="255" height="90" rx="4" fill="#ffffff" stroke="#4a8a6b" stroke-width="1.2"/>
+<text class="chip-title" x="426" y="169">run point one · lock-static</text>
+<text class="chip-line" x="426" y="185">11 gates over the plan and the source tree,</text>
+<text class="chip-line" x="426" y="199">run at plan lock; a refused gate refuses it</text>
+<text class="chip-good" x="426" y="215">PROVEN: refused 5 of 143 rows on the</text>
+<text class="chip-good" x="426" y="229">v1.95.0 run (crew Studio)</text>
+
+<rect x="689" y="152" width="255" height="90" rx="4" fill="#ffffff" stroke="#4a8a6b" stroke-width="1.2"/>
+<text class="chip-title" x="701" y="169">run point two · candidate</text>
+<text class="chip-line" x="701" y="185">13 gates over the unzipped sealed zip;</text>
+<text class="chip-line" x="701" y="199">a skipped gate is a refusal here</text>
+<text class="chip-good" x="701" y="215">PROVEN: refused candidate #1 on 2 gates,</text>
+<text class="chip-good" x="701" y="229">2026-09-06 (crew Studio)</text>
+
+<rect x="964" y="152" width="255" height="90" rx="4" fill="#ffffff" stroke="#2c4a6e" stroke-width="1.2"/>
+<text class="chip-title" x="976" y="169">run point three · pre-outward-fire</text>
+<text class="chip-line" x="976" y="185">9 gates, PRE_OUTWARD_FIRE_ROSTER</text>
+<text class="chip-line" x="976" y="199">(tropo-release-preflight.py:166). A skipped</text>
+<text class="chip-line" x="976" y="213">gate prints PREFLIGHT INCOMPLETE</text>
+<text class="chip-line" x="976" y="227">and nothing is asked</text>
+<circle class="badge" cx="1205" cy="226" r="8"/>
+<text class="badge-num" x="1205" y="230" text-anchor="middle">4</text>
+
+<!-- registry → spine -->
+<path class="conn" d="M 541 254 L 541 268 L 132 268 L 132 296" marker-end="url(#ah)"/>
+<path class="conn" d="M 816 254 L 816 280 L 326 280 L 326 296" marker-end="url(#ah)"/>
+<line class="conn" x1="529" y1="280" x2="529" y2="296" marker-end="url(#ah)"/>
+<path class="conn" d="M 1091 254 L 1091 268 L 935 268 L 935 296" marker-end="url(#ah)"/>
+<path class="conn" d="M 1091 268 L 1138 268 L 1138 296" marker-end="url(#ah)"/>
+
+<!-- ── THE SPINE: one plan in, five stages ──────────────────────────────── -->
+
+<!-- RELEASE PLAN (the input) -->
+<rect x="47" y="298" width="171" height="112" rx="4" fill="#ffffff" stroke="#2c4a6e" stroke-width="1.4"/>
+<text class="box-title-dark" x="132.5" y="316" text-anchor="middle">RELEASE PLAN</text>
+<text class="box-mod" x="132.5" y="340" text-anchor="middle">names release_commit,</text>
+<text class="box-fn" x="132.5" y="354" text-anchor="middle">a full 40-hex sha</text>
+<text class="box-sub" x="132.5" y="371" text-anchor="middle">locked by</text>
+<text class="box-sub" x="132.5" y="385" text-anchor="middle">tropo-lock-release-plan.py,</text>
+<text class="box-sub" x="132.5" y="399" text-anchor="middle">which runs lock-static</text>
+
+<!-- BUILD -->
+<rect x="231" y="298" width="190" height="112" rx="4" class="stage"/>
+<rect x="234" y="324" width="184" height="83" rx="2" class="stage-inner"/>
+<text class="box-title" x="326" y="316" text-anchor="middle">BUILD</text>
+<text class="box-mod" x="326" y="340" text-anchor="middle">tropo-release-folder.py</text>
+<text class="box-fn" x="326" y="354" text-anchor="middle">--plan &lt;uid&gt;</text>
+<text class="box-sub" x="326" y="371" text-anchor="middle">leaves one folder: the zip,</text>
+<text class="box-sub" x="326" y="385" text-anchor="middle">packing-list.jsonl and</text>
+<text class="box-sub" x="326" y="399" text-anchor="middle">release-proof.json</text>
+
+<!-- VERIFY -->
+<rect x="434" y="298" width="190" height="112" rx="4" class="stage"/>
+<rect x="437" y="324" width="184" height="83" rx="2" class="stage-inner"/>
+<text class="box-title" x="529" y="316" text-anchor="middle">VERIFY</text>
+<text class="box-mod" x="529" y="340" text-anchor="middle">tropo-release-folder.py</text>
+<text class="box-fn" x="529" y="354" text-anchor="middle">--verify &lt;folder&gt;</text>
+<text class="box-sub" x="529" y="371" text-anchor="middle">re-exports the proof's commit,</text>
+<text class="box-sub" x="529" y="385" text-anchor="middle">re-runs every check on the zip,</text>
+<text class="box-sub" x="529" y="399" text-anchor="middle">refuses a differing verdict</text>
+
+<!-- STAGE -->
+<rect x="637" y="298" width="190" height="112" rx="4" class="stage"/>
+<rect x="640" y="324" width="184" height="83" rx="2" class="stage-inner"/>
+<text class="box-title" x="732" y="316" text-anchor="middle">STAGE</text>
+<text class="box-mod" x="732" y="340" text-anchor="middle">tropo-publish-release.py</text>
+<text class="box-fn" x="732" y="354" text-anchor="middle">stage --version X.Y.Z</text>
+<text class="box-sub" x="732" y="371" text-anchor="middle">a local commit and tag in the</text>
+<text class="box-sub" x="732" y="385" text-anchor="middle">publish clone, push URL</text>
+<text class="box-sub" x="732" y="399" text-anchor="middle">disabled; nothing is public</text>
+
+<!-- PROMOTE -->
+<rect x="840" y="298" width="190" height="112" rx="4" class="stage"/>
+<rect x="843" y="324" width="184" height="83" rx="2" class="stage-inner"/>
+<text class="box-title" x="935" y="316" text-anchor="middle">PROMOTE</text>
+<text class="box-mod" x="935" y="340" text-anchor="middle">tropo-publish-release.py</text>
+<text class="box-fn" x="935" y="354" text-anchor="middle">promote --version X.Y.Z</text>
+<text class="box-sub" x="935" y="371" text-anchor="middle">resolves the named record,</text>
+<text class="box-sub" x="935" y="385" text-anchor="middle">runs the fire preflight once,</text>
+<text class="box-sub" x="935" y="399" text-anchor="middle">then enters the fire</text>
+
+<!-- FIRE -->
+<rect x="1043" y="298" width="190" height="112" rx="4" class="stage"/>
+<rect x="1046" y="324" width="184" height="83" rx="2" class="stage-inner"/>
+<text class="box-title" x="1138" y="316" text-anchor="middle">FIRE</text>
+<text class="box-mod" x="1138" y="340" text-anchor="middle">tropo-publish-release.py</text>
+<text class="box-fn" x="1138" y="354" text-anchor="middle">fire --version X.Y.Z</text>
+<text class="box-sub" x="1138" y="371" text-anchor="middle">one typed yes, then the push,</text>
+<text class="box-sub" x="1138" y="385" text-anchor="middle">GitHub Release and bucket</text>
+<text class="box-sub" x="1138" y="399" text-anchor="middle">upload; live after remote proof</text>
+<circle class="badge" cx="1199" cy="311" r="8"/>
+<text class="badge-num" x="1199" y="315" text-anchor="middle">3</text>
+<circle class="badge" cx="1219" cy="311" r="8"/>
+<text class="badge-num" x="1219" y="315" text-anchor="middle">2</text>
+
+<!-- spine connectors -->
+<line class="conn" x1="219" y1="354" x2="229" y2="354" marker-end="url(#ah)"/>
+<line class="conn" x1="422" y1="354" x2="432" y2="354" marker-end="url(#ah)"/>
+<line class="conn" x1="625" y1="354" x2="635" y2="354" marker-end="url(#ah)"/>
+<line class="conn" x1="828" y1="354" x2="838" y2="354" marker-end="url(#ah)"/>
+<line class="conn" x1="1031" y1="354" x2="1041" y2="354" marker-end="url(#ah)"/>
+
+<!-- what the path has actually done -->
+<text class="note-good" x="47" y="432">PROVEN: five release records, v1.99.0 to v1.102.0, each carry a 21-check release_proof (crew Studio).</text>
+<text class="note-good" x="47" y="446">v1.102.0 went public 2026-09-30T15:53:27Z, ten seconds after its one confirmation (crew Studio).</text>
+<text class="note-warn" x="47" y="464">The folder program's own header reads status: draft (tropo-release-folder.py:7). Suite evidence is shown above the</text>
+<text class="note-warn" x="47" y="478">prompt and is not a gate: the v1.101.0 and v1.102.0 records carry suite_state: SKIPPED (crew Studio).</text>
+
+<!-- ── AUTHORIZATION ────────────────────────────────────────────────────── -->
+<rect x="47" y="496" width="1186" height="142" rx="4" fill="#eef2f6" stroke="#3a6b8a" stroke-width="1.4"/>
+
+<text class="panel-title" x="63" y="517">Authorization is one typed yes, asked by fire</text>
+<text class="panel-body" x="63" y="535">fire refuses when stdin is not a terminal, defaults to No, and journals the yes</text>
+<text class="panel-body" x="63" y="549">as operator_confirmed with the version, the zip digest and the time</text>
+<text class="panel-body" x="63" y="563">(_confirm_tty, tropo-publish-release.py:907; _record_operator_confirmed, :1976).</text>
+<text class="panel-body" x="63" y="577">RELEASING.md:95: “There is no separate upstream signoff.” Nothing is signed:</text>
+<text class="panel-body" x="63" y="591">the publisher's docstring says the receipt has no signing key or signature</text>
+<text class="panel-body" x="63" y="605">(:76-78), and fired_by is the USER environment variable (:1370). The record</text>
+<text class="panel-body" x="63" y="619">shows that a terminal answered y. It does not show who.</text>
+
+<!-- the activation key: ships, and nothing on this path calls it (amber: held) -->
+<rect x="520" y="506" width="505" height="118" rx="4" fill="#ffffff" stroke="#b08a4a" stroke-width="1.2"/>
+<text class="auth-title" x="534" y="523">Off this path: the pipeline activation key — held</text>
+<text class="auth-line" x="534" y="540">require_release_authorization() ships in the box, in a 989-line module</text>
+<text class="auth-line" x="534" y="554">(.tropo/scripts/lib/release_authorization.py:698), with _has_human_signoff (:430).</text>
+<text class="auth-line" x="534" y="568">Through v1.98.0 the publisher called it with require_human_signoff=True.</text>
+<text class="auth-line" x="534" y="582">From v1.99.0 the publisher makes no call, and no tool in vault/tools passes the flag.</text>
+<text class="auth-line" x="534" y="596">Two other modules call it, both for the produce-release-folder key:</text>
+<text class="auth-line" x="534" y="610">vault/tools/lib/build_guards.py:590 and release_gate_inputs.py:386.</text>
+<circle class="badge" cx="1011" cy="520" r="8"/>
+<text class="badge-num" x="1011" y="524" text-anchor="middle">1</text>
+
+<!-- the typed yes -->
+<rect x="1052" y="506" width="172" height="118" rx="4" fill="#ffffff" stroke="#4a8a6b" stroke-width="1.4"/>
+<text class="auth-title" x="1138" y="523" text-anchor="middle">the typed yes</text>
+<text class="auth-line" x="1138" y="540" text-anchor="middle">terminal only, default No</text>
+<text class="auth-line" x="1138" y="554" text-anchor="middle">journals operator_confirmed</text>
+<text class="chip-good" x="1138" y="574" text-anchor="middle">PROVEN: one confirmation</text>
+<text class="chip-good" x="1138" y="588" text-anchor="middle">per release, v1.100.1 to</text>
+<text class="chip-good" x="1138" y="602" text-anchor="middle">v1.102.0 (crew Studio)</text>
+
+<!-- the yes → FIRE -->
+<line class="conn" x1="1138" y1="506" x2="1138" y2="413" marker-end="url(#ah)"/>
+<text class="arrow-lbl" x="1128" y="458" text-anchor="end">the one human moment</text>
+
+<!-- ── FOUR DEFECTS, AND WHAT IS LEFT OF THEM ───────────────────────────── -->
+<rect x="47" y="658" width="1186" height="176" rx="4" fill="#ffffff" stroke="#2c4a6e" stroke-width="1.4"/>
+<text class="panel-title" x="63" y="680">Four defects that shipped in the v1.95.0 box — each is cured where it bit; two leave a residue in the v1.102.0 box (red)</text>
+
+<circle class="badge" cx="71" cy="698" r="8"/>
+<text class="badge-num" x="71" y="702" text-anchor="middle">1</text>
+<text class="col-title" x="85" y="702">The step-uid gate was 8-hex only</text>
+<text class="col-line" x="63" y="720">Through v1.96.0 the activation-key gate refused</text>
+<text class="col-line" x="63" y="734">any step reference that was not 8 hex. Since</text>
+<text class="col-line" x="63" y="748">v1.97.0 it asks is_governed_uid_shape, 8-hex or</text>
+<text class="col-line" x="63" y="762">12-hex (release_authorization.py:687).</text>
+<text class="col-bad" x="63" y="776">Residue: release_bindings.py:154 refuses a</text>
+<text class="col-bad" x="63" y="790">StepRefusal unless len(step_uid) == 8.</text>
+<text class="col-line" x="63" y="804">The release profile's twelve step uids are</text>
+<text class="col-line" x="63" y="818">all 8-hex (6bf18510).</text>
+
+<circle class="badge" cx="364" cy="698" r="8"/>
+<text class="badge-num" x="364" y="702" text-anchor="middle">2</text>
+<text class="col-title" x="378" y="702">Fire-auth refused a published run</text>
+<text class="col-line" x="356" y="720">In v1.95.0 the gate read only the “event” key,</text>
+<text class="col-line" x="356" y="734">and the publisher keyed its publication row</text>
+<text class="col-line" x="356" y="748">“type”. Cured in v1.96.0: run_journal_event_type</text>
+<text class="col-line" x="356" y="762">(vault/tools/lib/journal_event.py:8) falls back</text>
+<text class="col-line" x="356" y="776">to “type” where “event” is absent.</text>
+<text class="col-line" x="356" y="790">Since v1.99.0 the publisher makes no call to</text>
+<text class="col-line" x="356" y="804">the gate: fire-proof is on the fire roster in</text>
+<text class="col-line" x="356" y="818">place of fire-authorization.</text>
+
+<circle class="badge" cx="657" cy="698" r="8"/>
+<text class="badge-num" x="657" y="702" text-anchor="middle">3</text>
+<text class="col-title" x="671" y="702">The fire chose its artifact by mtime</text>
+<text class="col-line" x="649" y="720">In v1.95.0 _latest_staged_version() returned</text>
+<text class="col-line" x="649" y="734">the newest staged record by st_mtime.</text>
+<text class="col-line" x="649" y="748">Deleted in v1.96.0, not repaired: neither name</text>
+<text class="col-line" x="649" y="762">occurs in the publisher. --version is required</text>
+<text class="col-line" x="649" y="776">on all nine subcommands, and</text>
+<text class="col-line" x="649" y="790">_require_named_record (:2328) refuses a staged</text>
+<text class="col-line" x="649" y="804">record whose zip digest differs from the</text>
+<text class="col-line" x="649" y="818">folder's proof.</text>
+
+<circle class="badge" cx="950" cy="698" r="8"/>
+<text class="badge-num" x="950" y="702" text-anchor="middle">4</text>
+<text class="col-title" x="964" y="702">Skipped gates printed green</text>
+<text class="col-line" x="942" y="720">In v1.95.0 the publisher's run_fire_preflight</text>
+<text class="col-line" x="942" y="734">tallied only refused and errored outcomes.</text>
+<text class="col-line" x="942" y="748">Since v1.96.0 it tallies skipped ones (:2800):</text>
+<text class="col-line" x="942" y="762">an unexecuted gate prints PREFLIGHT</text>
+<text class="col-line" x="942" y="776">INCOMPLETE, returns 3, and nothing is asked.</text>
+<text class="col-bad" x="942" y="790">Residue: release_gates.py:284 counts</text>
+<text class="col-bad" x="942" y="804">VERDICT_SKIPPED as ok.</text>
+<text class="col-line" x="942" y="818">No release tool reads that property.</text>
+
+<!-- ── THE PROMOTION LANE (built) ───────────────────────────────────────── -->
+<rect x="47" y="854" width="1186" height="108" rx="4" fill="#ffffff" stroke="#4a8a6b" stroke-width="1.6"/>
+<text class="panel-title" x="63" y="876">The promotion lane — built in v1.96.0, one subcommand of nine on the publisher</text>
+<text class="panel-body" x="63" y="894">Mike locked its spec on 2026-09-07; it closed status: done on 2026-09-09 (f015ee0c7ea5, crew Studio). cmd_promote is 13 lines (tropo-publish-release.py:2827): it resolves the named</text>
+<text class="panel-body" x="63" y="908">record, warns on a version already published, runs the fire preflight once and enters the ordinary fire. PROVEN: v1.100.1, v1.101.0 and v1.102.0 each record terminal_confirmations: 1 (crew Studio).</text>
+<text class="panel-body" x="63" y="922">The path above replaced an eight-stage sequence declared as data, MACRO_SEQUENCE (LOCK, BOOTSTRAP, STEPS, BUILD, STAGE, PREFLIGHT, ORCHESTRATOR, FIRE), and the runner tropo-release-run.py.</text>
+<text class="panel-body" x="63" y="936">Both were deleted on 2026-09-20 under dev-spec f015578a82ba (crew Studio, commits 763428f59 and 9cc7669f8). Six tools, 5,528 lines at v1.99.0, are in no box from v1.100.0 on,</text>
+<text class="panel-body" x="63" y="950">and no tool in the v1.102.0 box names MACRO_SEQUENCE.</text>
+
+<!-- ── LEGEND ───────────────────────────────────────────────────────────── -->
+<rect x="47" y="982" width="14" height="10" rx="2" fill="#4a8a6b"/>
+<text class="legend-txt" x="67" y="991">PROVEN — has run and could have failed</text>
+<rect x="292" y="982" width="14" height="10" rx="2" fill="#2c4a6e"/>
+<text class="legend-txt" x="312" y="991">BUILT and in routine use</text>
+<rect x="457" y="982" width="14" height="10" rx="2" fill="#b08a4a"/>
+<text class="legend-txt" x="477" y="991">RULED BUT UNBUILT, unproven, or held</text>
+<rect x="700" y="982" width="14" height="10" rx="2" fill="#9c2b2b"/>
+<text class="legend-txt" x="720" y="991">KNOWN BROKEN, or an unlanded cure</text>
+<circle class="badge" cx="941" cy="987" r="8"/>
+<text class="badge-num" x="941" y="991" text-anchor="middle">n</text>
+<text class="legend-txt" x="955" y="991">where cured defect n bit</text>
+
+<text class="stamp" x="1233" y="1018" text-anchor="end">measured 2026-10-04 · v1.102.0</text>
+</svg>

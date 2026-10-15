@@ -182,6 +182,9 @@ class MintFixture:
             "type: capsule-definition\n"
             "extends: core\n"
             "version: '1.0'\n"
+            # A capsule's declared mint mode holds only at a status that mints (f015219a69e7 AC3): a status-less
+            # capsule is "otherwise" and its row is disabled. Every real capsule carries a status; this one does too.
+            "status: locked\n"
             "mint_mode: system-only\n"
             "mint_template: vault/capsules/templates/system-record.template.md\n"
             "mint_template_version: '1.0'\n"

@@ -1,0 +1,16 @@
+---
+uid: 'a0a0a005'
+name: engine
+type: capsule-definition
+extends: core
+version: '1.0'
+status: draft
+template_enforced_from: '2026-01-01'
+mint_mode: system-only
+mint_template: vault/capsules/templates/engine.template.md
+mint_template_version: '1.0'
+mint_template_sha256: 34c3a1a2df944421fed2487e4668ec3620978cbc90a091ff6b709e1d93face14
+mint_output_home: vault/files
+---
+
+# engine capsule (a draft that declares a system-only binding)

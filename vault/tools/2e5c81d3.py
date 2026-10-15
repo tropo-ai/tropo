@@ -21,7 +21,6 @@ member_of:
   - 8dd772a0
 realizes_dev_spec: 9da979b2
 schema_version: 2
-belt: true
 title: "loop-activate — the human launch-gate for governed loops"
 ---
 """

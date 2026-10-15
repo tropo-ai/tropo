@@ -20,6 +20,9 @@ governed_by: 8dd772a0
 member_of:
   - 8dd772a0
 schema_version: 2
+trigger_description: Reach for this when you verify someone else's locked dev-spec - it runs one acceptance criterion's command as the non-author in a throwaway worktree, reads the verdict from the bytes, runs the declared control and appends a verification receipt to the record.
+belt: true
+belt_moment: verify and land
 ---
 
 Run a locked dev-spec's acceptance criterion as the non-author, in a throwaway worktree.
@@ -1573,8 +1576,23 @@ def write_receipt(studio: Path, uid: str, parts: Dict[str, Any], verifier: str) 
                               parent_span_id=(events[-1].get("span_id") if events else None),
                               data=data)
     engine.append_event(found["run_folder"], event)
+    _refresh_release_pages(studio, uid)
     return (f"written: verdict {parts['verdict']} to "
             f"{found['run_folder'].relative_to(studio)} at step {VERIFY_DEV_SPEC_STEP}")
+
+
+def _refresh_release_pages(studio: Path, uid: str) -> None:
+    """The release pages after a verification receipt is appended (dev-spec f015075f4be2, B5).
+
+    Touched is the verified spec, whose page shows the receipt as evidence. Advisory: it
+    never raises into the verifier and prints nothing on stdout (the adapter's one line
+    goes to stderr), so the report and its --json form are unchanged."""
+    try:
+        from lib import release_board_refresh
+        release_board_refresh.refresh_after_write(studio, [uid], gesture="verify")
+    except Exception as exc:  # noqa: BLE001 - a release page is never the gate
+        print(f"release pages: not refreshed ({type(exc).__name__}); repair: "
+              "python3 vault/tools/tropo-render-roadmap.py --refresh-releases", file=sys.stderr)
 
 
 def verify_spec(repo: Path, uid: str, as_slug: str, criterion: Optional[str] = None,

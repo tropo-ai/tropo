@@ -1,0 +1,11 @@
+---
+uid: 'a0a0a007'
+name: plain
+type: capsule-definition
+extends: core
+version: '1.0'
+status: draft
+template_enforced_from: '2026-01-01'
+---
+
+# plain capsule (a draft that declares no mint mode: its row must come through byte for byte)

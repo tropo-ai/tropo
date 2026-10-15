@@ -7,6 +7,59 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.103.0] - 2026-10-15
+
+### Added
+- Three record types: a person, a company, and an interaction, which is something that happened between them, such as a meeting. Each statement says how sure it is and where it came from, and a fact you confirm keeps its source and cites your own words. None holds personal contact details. `tropo-mint-id.py --list-types` lists them.
+- Ask your Studio about the people you work with. `tropo-people.py` answers who someone is, who introduced you, what you last discussed, who owns the relationship and what is open, each with the records behind it. `brief` puts the answers on one page. Nothing in this release reads a mailbox or a calendar.
+- Record types of your own. One command starts a draft type under your Studio's prefix; you test it in scratch, lock it, and mint from it. A draft mints nothing real. After an upgrade, regenerate the mint registry once.
+- Bring files in as one batch with `tropo-import-batch.py`. `plan` checks the whole manifest and writes nothing; `apply` writes each file's record and keeps a receipt; `verify` holds the stored copies to that receipt; `refresh` re-renders one record from its source.
+- Draft people, companies and meetings from a document already in your Studio with `tropo-extract-parties.py`. It reads the document exactly as written and infers nothing; everything it writes is a draft marked unverified.
+- Tidy people and company records with `tropo-curate.py`. It lists records that may be the same party and says why, and it never merges them by itself. Merging and confirming are yours: the tool refuses both to an agent.
+- Turn older notes into typed records with `tropo-convert-notes.py`: `plan`, `apply`, `verify` and `rollback`. A record's type never changes in place; the new record says what it replaces and the old one says what replaced it.
+- After an upgrade, `tropo-post-upgrade-diagnostic.py` runs the Studio's own instruments on a disposable copy and prints one verdict and a receipt. Step 9 of the update walk adds three short exercises on that copy.
+- A release plan has its own page under `boards/releases/`. The commands that change what the page shows refresh it; a failed refresh stays visible and does not undo the write.
+- The box ships a `.gitignore` that keeps per-machine files out of your first commit. On an upgrade, `tropo-git-defaults.py` reports the new default rules, writes them only with `--apply`, and never changes a line you wrote.
+- `tropo-commit.py` warns when a commit changes a file the box ships, because the next upgrade replaces it. It never refuses.
+- One governed list of accepted test failures, read with `tropo-accepted-failures.py show`.
+
+### Changed
+- **A file you import is private by default.** Until this release an ordinary import was marked `external`, which a publish to a team vault would send. A publish now holds private records back and prints which ones. A batch entry that is not private needs `--confirm-public`. There is not yet a one-step way to include a private record in a publish.
+- An established agent that uses the Studio's boot extension boots and resumes from one view: who it is, its predecessor's letter, its next work, what the boot did, its memory and its tools. A retiring agent's close and memory fold record which steps finished, so an interrupted one is finished and not repeated.
+- A new Studio's agent starts from its own Studio's instructions and reads the Studio's standing directives at one named step. That step names both of its reads, memory first and then the standing directives, and the agent follows only the active directives, even in an upgraded Studio that kept its v1.102 boot extension. `tropo-validate.py`, run with no flags, no longer fails a new Studio for a file the box leaves out on purpose; it says which file and why.
+- Architecture Review, sixth edition, with its fifteen figures, at `docs/architecture-review/`, a path that stays the same from here on.
+- The work view includes the person looking at it, not only the agents.
+- `ingest` names each index row it refused, with the cure, and exits 3.
+- `tropo-mint-id.py --type task` writes a whole task from its arguments.
+- A record's readable filename keeps accented Latin letters. Existing files are not renamed.
+
+### Removed from the box
+An upgrade deletes these from a Studio made from an earlier box.
+- Architecture Review v5. The sixth edition replaces it.
+- An unfinished onboarding how-to that earlier boxes carried as a draft.
+- Two essays from our website that earlier boxes carried by mistake.
+- Three records of our own crew's history, although KNOWN-LIMITATIONS said none shipped.
+- Fourteen task records of our own crew that the v1.102.0 box carried by mistake. A Studio made from that box reported open tasks before its owner had made anything.
+
+### Fixed
+- Shipped how-tos and articles that sent a reader to things the box does not have. This release sorted 244 such references and corrected the ones that were ours; the rest are counted in KNOWN-LIMITATIONS.
+- `RELEASING.md`: `promote` warns and asks before publishing a version again; it does not refuse.
+- `tropo-validate.py --customer` and the post-upgrade diagnostic no longer count the box's own maintenance loops and memory entries as stale work. Before this fix, time alone failed both in every box once one of those records was 45 days old.
+
+### Verification and limits
+- The four parts of the agent lifecycle in this release (the one boot view, the digest and Studio memory it carries, the close and memory fold, and a new Studio's first agent) were accepted for this release from evidence already on record, with no new runs. Each acceptance names what it does not cover. Every earlier failure or partial result stays on the record as it was, and none is restated as a pass.
+- An upgrade lost no memory. A published v1.102.0 Studio was upgraded to a v1.103 candidate, its agent retired, its memory folded and a successor booted. All eight outcomes, written down before the walk, passed.
+- In a Studio made from a release candidate, a new Studio's first agent was booted cold three times after a fix to the step that reads the Studio's standing directives. All three read the current directive and none quoted a superseded one. In the same encounter, a first agent recorded an interaction and a task with the people tools, kept an ambiguous match open instead of guessing, and produced a briefing.
+- The Architecture Review was accepted on its source, in a package, and on an actual upgrade from the public v1.102.0.
+- Not claimed in this release:
+  - The 40% savings and 90% comparative-quality goals. Both are deferred to follow-up work.
+  - Our own baseline for the accepted-failures list, and proof that it reproduces. The list and `tropo-accepted-failures.py` ship, with the list empty.
+  - The post-upgrade diagnostic on a real customer upgrade. It was tested on disposable copies; its first real upgrade is still owed.
+- Known with this release:
+  - A Studio's first agent, made with the shipped agent-creation skill, asks once before it writes a person, interaction or task record. Its charter limits its writes to its own folder and `vault/events/`, and the people tools write to `vault/files/`.
+  - Eight of the 29 tests in `vault/tools/tests/test_rule_trigger_f015dcf61b39.py`, part of Tropo's development suites, fail on this release's source. They compare against Studio memory that changed after they were written, not against the behavior they check, which passed when it landed. A later release makes them read a frozen copy. As KNOWN-LIMITATIONS item 6 says, the development suites are not a health check of your Studio.
+- The package's identity and public status are in its publication receipt.
+
 ## [1.102.0] - 2026-09-30
 
 *v1.102 is dedicated to Argus, the first agent in the Studio to reach two hundred generations.*
@@ -907,7 +960,8 @@ live dashboard: boards/v1.91-release-dashboard.html).
 
 Versions prior to 1.69.0 shipped before Tropo's public release; their detailed history is preserved in the project's internal records.
 
-[Unreleased]: https://github.com/tropo-ai/tropo/compare/v1.102.0...HEAD
+[Unreleased]: https://github.com/tropo-ai/tropo/compare/v1.103.0...HEAD
+[1.103.0]: https://github.com/tropo-ai/tropo/compare/v1.102.0...v1.103.0
 [1.102.0]: https://github.com/tropo-ai/tropo/compare/v1.101.0...v1.102.0
 [1.101.0]: https://github.com/tropo-ai/tropo/compare/v1.100.1...v1.101.0
 [1.100.1]: https://github.com/tropo-ai/tropo/compare/v1.100.0...v1.100.1

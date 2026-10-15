@@ -22,11 +22,8 @@ author:
   role: Lead Engineering Swarm
 created: '2026-09-02'
 created_by: talos-t59
-modified: '2026-09-12'
-modified_by: talos-t72
-supersedes:
-  - '396274c5'   # welcome.playbook (argus-a36, 2026-04-26) — deprecated v1.17.0
-  - '57a87005'   # tour-tropo.playbook (argus-a31, 2026-04-21) — deprecated v1.17.0
+modified: '2026-10-14'
+modified_by: argus-a218
 schema_version: 2
 extraction_scope: ship
 tags:

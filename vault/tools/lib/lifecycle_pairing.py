@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
 from . import lifecycle_machine as lm
+from . import template_leg as _template_leg  # the shared capsule resolver (f015219a69e7)
 
 ARCHIVED_WILDCARD = "any"
 ARCHIVED_STATE = "archived"
@@ -306,7 +307,14 @@ def load_lifecycle_pairings(vault_root: Path) -> Dict[str, LifecyclePairing]:
     if not capsules_dir.is_dir():
         return {}
     pairings: Dict[str, LifecyclePairing] = {}
-    for capsule_path in sorted(capsules_dir.glob("*.capsule.md")):
+    # f015219a69e7 AC6: only Tropo's own spelling, and only the capsule the shared
+    # resolver says governs its type. A Studio-prefixed lifecycle declaration is
+    # unsupported in this release (skipped here, WARNed by tropo-validate), and an
+    # inactive tropo- twin registers nothing, so its statuses never reach the
+    # Studio's records.
+    for capsule_path in sorted(capsules_dir.glob(_template_leg.TROPO_CAPSULE_GLOB)):
+        if not _template_leg.is_effective_capsule(vault_root, capsule_path):
+            continue
         pairing = parse_capsule_lifecycle_pairing(capsule_path)
         if pairing is None:
             continue

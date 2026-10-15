@@ -145,6 +145,36 @@
    "name": "title that is already the slug",
    "title": "already-slugged-title",
    "uid": "aa11bb22"
+  },
+  {
+   "filename": "jose-zambrano-b7c2d491.md",
+   "name": "an accented title keeps its readable name",
+   "title": "Jos\u00e9 Zambrano",
+   "uid": "b7c2d491"
+  },
+  {
+   "filename": "b7c2d491.md",
+   "name": "a title with an unfoldable Latin letter falls back to the bare uid",
+   "title": "\u0141ukasz \u017b\u00f3\u0142\u0107",
+   "uid": "b7c2d491"
+  },
+  {
+   "filename": "b7c2d491.md",
+   "name": "a title with a Latin modifier letter falls back to the bare uid, not a half-name",
+   "title": "M\u1d9cDonald",
+   "uid": "b7c2d491"
+  },
+  {
+   "filename": "b7c2d491.md",
+   "name": "a title with a Roman numeral falls back to the bare uid",
+   "title": "Chapter \u216b",
+   "uid": "b7c2d491"
+  },
+  {
+   "filename": "q3-review-b7c2d491.md",
+   "name": "Han beside Latin keeps the readable Latin name",
+   "title": "Q3 \u8a08\u753b Review",
+   "uid": "b7c2d491"
   }
  ],
  "guards": [
@@ -197,7 +227,56 @@
    "uid": "mbaz-aa000001"
   }
  ],
- "note": "The single behavioural source for governed filename slugging, shared by vault/tools/lib/governed_path.py and tropo-app/lib/governed-path.ts. Neither implementation is the other's oracle; both execute THIS. Dev-spec 74f85939. Rules: lowercase; spaces/underscores to '-'; drop anything outside [a-z0-9-]; collapse and trim hyphens; truncate to 60 chars at a word boundary, hard-truncating if no boundary exists at or before 60 and trimming any trailing hyphen; empty output is null.",
+ "latin_letter_ranges": [
+  [170, 170],
+  [186, 186],
+  [192, 214],
+  [216, 246],
+  [248, 255],
+  [256, 383],
+  [384, 591],
+  [592, 687],
+  [688, 696],
+  [736, 740],
+  [7424, 7461],
+  [7468, 7516],
+  [7522, 7525],
+  [7531, 7543],
+  [7545, 7551],
+  [7552, 7614],
+  [7680, 7935],
+  [8305, 8305],
+  [8319, 8319],
+  [8336, 8348],
+  [8490, 8491],
+  [8498, 8498],
+  [8526, 8526],
+  [8544, 8584],
+  [11360, 11391],
+  [42786, 42887],
+  [42891, 42972],
+  [42993, 43007],
+  [43824, 43866],
+  [43868, 43876],
+  [43878, 43881],
+  [64256, 64262],
+  [65313, 65338],
+  [65345, 65370],
+  [67456, 67461],
+  [67463, 67504],
+  [67506, 67514],
+  [122624, 122654],
+  [122661, 122666]
+ ],
+ "latin_letter_ranges_source": {
+  "code_points": 1440,
+  "derivation": "Every code point whose Script property is Latin in Scripts.txt of unicode_version, less ASCII A-Z and a-z (a-z are never dropped, so never a loss). Each row is a maximal run of consecutive such code points that lies inside one Unicode block (Blocks-17.0.0.txt), so no row spans a code point of another script: not Greek U+1D26-1D2A, U+1D5D-1D61, U+1D66-1D6A, U+1DBF or U+AB65, not Cyrillic U+1D2B or U+1D78, not the Common signs U+00D7 and U+00F7 or the Common modifier letters U+02B9-02DF and U+A788. Script, not Script_Extensions: Common letters (mathematical, circled, script l) are not Latin. Decimal pairs, inclusive; 39 rows. f015224bcb77, completed for Metis G151's correction 3 (U+1D9C, the modifier letter c in a McDonald title).",
+  "file": "https://www.unicode.org/Public/17.0.0/ucd/Scripts.txt (header 'Scripts-17.0.0.txt', 'Date: 2025-07-24, 13:28:55 GMT'), fetched 2026-10-06",
+  "sha256": "9f5e50d3abaee7d6ce09480f325c706f485ae3240912527e651954d2d6b035bf",
+  "unicode_version": "17.0.0",
+  "verified_against": "Node v26.7.0 with ICU 78.3 (Unicode 17.0), /\\p{Script=Latin}/u over every code point: the same 1440 code points. tropo-app/tests/governed-path-vectors.ts GP1-m repeats this check on every run."
+ },
+ "note": "The single behavioural source for governed filename slugging, shared by vault/tools/lib/governed_path.py and tropo-app/lib/governed-path.ts. Neither implementation is the other's oracle; both execute THIS. Dev-spec 74f85939. Rules: lowercase; fold Latin diacritics (NFD, then drop combining marks); a title that still holds a Latin-script letter outside a-z (any code point in latin_letter_ranges, which is Script=Latin of Scripts.txt per latin_letter_ranges_source; l-stroke, o-stroke, sharp s, modifier letters, Roman numerals, fullwidth Latin) has no slug and its file is named for its UID, while letters of other scripts are dropped as before; spaces/underscores to '-'; drop anything outside [a-z0-9-]; collapse and trim hyphens; truncate to 60 chars at a word boundary, hard-truncating if no boundary exists at or before 60 and trimming any trailing hyphen; empty output is null.",
  "resolve": [
   {
    "expect": "vault/files/aa000001.md",
@@ -705,8 +784,8 @@
    "title": "\u65e5\u672c\u8a9e Report 2026"
   },
   {
-   "name": "accents are not transliterated, they are dropped",
-   "slug": "caf-mnchn",
+   "name": "accents fold to their base letter",
+   "slug": "cafe-munchen",
    "title": "Caf\u00e9 M\u00fcnch\u00e9n"
   },
   {
@@ -768,6 +847,176 @@
    "name": "leading/trailing exotic whitespace trims like ASCII",
    "slug": "padded",
    "title": "\ufeff\u0085 padded \u00a0\u2028"
+  },
+  {
+   "name": "a Latin diacritic folds to its base letter",
+   "slug": "jose-zambrano",
+   "title": "Jos\u00e9 Zambrano"
+  },
+  {
+   "name": "a diaeresis folds",
+   "slug": "zoe-muller",
+   "title": "Zo\u00eb M\u00fcller"
+  },
+  {
+   "name": "decomposed input folds the same as composed",
+   "slug": "jose-zambrano",
+   "title": "Jose\u0301 Zambrano"
+  },
+  {
+   "name": "a cedilla and a tilde fold",
+   "slug": "nino-facade",
+   "title": "Ni\u00f1o Fa\u00e7ade"
+  },
+  {
+   "name": "a dotted capital I folds",
+   "slug": "istanbul",
+   "title": "\u0130stanbul"
+  },
+  {
+   "name": "Spanish punctuation is dropped and the accent folds",
+   "slug": "que-pasa",
+   "title": "\u00bfQu\u00e9 pasa?"
+  },
+  {
+   "name": "multiplication and division signs are not letters",
+   "slug": "q3-2-4",
+   "title": "Q3 \u00d72 \u00f7 4"
+  },
+  {
+   "name": "l with stroke has no decomposition, so the title has no slug",
+   "slug": null,
+   "title": "\u0141ukasz \u017b\u00f3\u0142\u0107"
+  },
+  {
+   "name": "o with stroke has no decomposition, so the title has no slug",
+   "slug": null,
+   "title": "\u00d8rsted"
+  },
+  {
+   "name": "sharp s has no decomposition, so the title has no slug",
+   "slug": null,
+   "title": "Stra\u00dfe"
+  },
+  {
+   "name": "a ligature letter has no canonical decomposition",
+   "slug": null,
+   "title": "\ufb01ne print"
+  },
+  {
+   "name": "fullwidth Latin is not folded, so the title has no slug",
+   "slug": null,
+   "title": "\uff21\uff22\uff23 report"
+  },
+  {
+   "name": "an unfoldable Latin letter anywhere voids the slug, not only the first",
+   "slug": null,
+   "title": "Report for Zo\u00eb and \u0141ukasz"
+  },
+  {
+   "name": "Latin Extended Additional is a Latin block",
+   "slug": null,
+   "title": "\u1e9f test"
+  },
+  {
+   "name": "Latin Extended-C is a Latin block",
+   "slug": null,
+   "title": "\u2c61 test"
+  },
+  {
+   "name": "Latin Extended-D is a Latin block",
+   "slug": null,
+   "title": "\ua723 test"
+  },
+  {
+   "name": "Latin Extended-E is a Latin block",
+   "slug": null,
+   "title": "\uab30 test"
+  },
+  {
+   "name": "IPA Extensions are in the Latin range",
+   "slug": null,
+   "title": "\u02a3 test"
+  },
+  {
+   "name": "a Latin spacing modifier letter (U+02B0, Script Latin in Scripts.txt) has no plain form, so the title has no slug",
+   "slug": null,
+   "title": "foo\u02b0"
+  },
+  {
+   "name": "Greek is dropped as before, neither folded nor a fallback",
+   "slug": "report",
+   "title": "\u0391\u03b8\u03ae\u03bd\u03b1 Report"
+  },
+  {
+   "name": "the Latin part folds and the CJK part drops",
+   "slug": "jurgen",
+   "title": "J\u00fcrgen \u65e5\u672c"
+  },
+  {
+   "name": "Cyrillic is dropped as before",
+   "slug": "report",
+   "title": "\u041c\u043e\u0441\u043a\u0432\u0430 Report"
+  },
+  {
+   "name": "a Latin modifier letter (U+1D9C, Phonetic Extensions Supplement) has no plain form, so M\u1d9cDonald has no slug",
+   "slug": null,
+   "title": "M\u1d9cDonald"
+  },
+  {
+   "name": "a title whose only unplain letters are spacing modifier letters (U+02B7, Script Latin) has no slug",
+   "slug": null,
+   "title": "K\u02b7ak\u0313\u02b7ala Language Notes"
+  },
+  {
+   "name": "a fullwidth Latin title (compatibility forms, no canonical fold) has no slug",
+   "slug": null,
+   "title": "\uff51\uff13 \uff50\uff4c\uff41\uff4e"
+  },
+  {
+   "name": "a Roman numeral (U+216B, Number Forms, Script Latin) has no plain form, so the title has no slug",
+   "slug": null,
+   "title": "Chapter \u216b"
+  },
+  {
+   "name": "a Latin ordinal indicator (U+00AA) has no canonical decomposition, so the title has no slug",
+   "slug": null,
+   "title": "1\u00aa Reuni\u00f3n"
+  },
+  {
+   "name": "a Latin letter newer than Python 3.9's Unicode 13 (U+1DF1E, Unicode 15) has no slug in both twins",
+   "slug": null,
+   "title": "\ud837\udf1e test"
+  },
+  {
+   "name": "Greek beside Latin is dropped as before, its accents folded first (Script Greek is not Latin)",
+   "slug": "release-notes",
+   "title": "Release Notes \u03b3\u03b9\u03b1 \u03cc\u03bb\u03bf\u03c5\u03c2"
+  },
+  {
+   "name": "a Cyrillic title keeps only its digits, as before",
+   "slug": "2026",
+   "title": "\u041e\u0442\u0447\u0451\u0442 \u0437\u0430 2026 \u0433\u043e\u0434"
+  },
+  {
+   "name": "Han beside Latin is dropped as before",
+   "slug": "q3-review",
+   "title": "Q3 \u8a08\u753b Review"
+  },
+  {
+   "name": "a Greek modifier letter at the end of Phonetic Extensions Supplement (U+1DBF, Script Greek) is dropped, not counted Latin",
+   "slug": "angle-notes",
+   "title": "Angle \u1dbf Notes"
+  },
+  {
+   "name": "U+AB65 sits in the Latin Extended-E block but its script is Greek, so it is dropped",
+   "slug": "test",
+   "title": "\uab65 test"
+  },
+  {
+   "name": "a Common-script modifier letter (U+02B9) is dropped as before",
+   "slug": "foo",
+   "title": "foo\u02b9"
   }
  ]
 }

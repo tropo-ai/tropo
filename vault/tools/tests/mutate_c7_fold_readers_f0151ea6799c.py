@@ -42,11 +42,33 @@ SUITES = ("tests.test_c7_fold_readers_f0151ea6799c", "tests.test_memory_freshnes
 # name -> (file relative to the Studio root, anchor, replacement, the test it must turn red, its pair)
 MUTATIONS = {
     "fastpath-edited-unstamped": (         # one word of the fast-path body changed, no re-stamp
+        # Re-anchored by f01592f200c8's cutover: the old step 4 sentence is gone; the cut fast path's one memory
+        # line carries the word, and it is one the pair test (FastPath.test_fold_after_close_stated) does not assert.
         ".tropo/boot-fast-path.md",
-        "Curation happens at close: each agent folds its own surface",
-        "Curation happens at close: every agent folds its own surface",
+        "No step may shrink an existing memory file.",
+        "No step may shrink any existing memory file.",
         T + "FastPath.test_derivations_fresh",
         T + "FastPath.test_fold_after_close_stated"),
+    # The re-pointed FastPath tests (f01592f200c8's cutover): one mutation for each of the two that read the cut fast
+    # path's memory line and the canonical playbook's curation paragraph, and one for the backstop half.
+    "fastpath-fold-sentence-dropped": (    # the memory line stops saying each agent folds its own surface after close
+        ".tropo/boot-fast-path.md",
+        "each agent folds its own surface after its close",
+        "each agent's surface is curated by the weekly sweep",
+        T + "FastPath.test_fold_after_close_stated",
+        T + "FastPath.test_old_mechanism_sentence_absent"),
+    "canon-old-mechanism-back": (          # the canon's curation paragraph gains the old mechanism sentence
+        "vault/playbooks/99341618.md",
+        "Read the surface as it stands and proceed.",
+        "Read the surface as it stands and proceed. Curation is the weekly fleet-ops sweep.",
+        T + "FastPath.test_old_mechanism_sentence_absent",
+        T + "FastPath.test_fold_after_close_stated"),
+    "canon-backstop-dropped": (            # the canon stops calling the sweep the backstop
+        "vault/playbooks/99341618.md",
+        "is the backstop for a surface its agent did not fold",
+        "is for a surface its agent did not fold",
+        T + "FastPath.test_fold_after_close_stated",
+        T + "FastPath.test_old_mechanism_sentence_absent"),
     "loop-old-exit-criterion": (           # the old exit criterion back in the live list
         "vault/files/4a895e0f.md",
         "    - The sweep folds only surfaces their own agents did not fold after close; it never "

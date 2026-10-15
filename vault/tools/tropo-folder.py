@@ -283,6 +283,30 @@ def _load_index_writer():
 
 index_writer = _load_index_writer()
 
+
+def _load_legacy_home():
+    """lib/legacy_home: the retained-copy home's one name and the ONE predicate that asks whether a path lies under it (importer v2 AC14,
+    as amended; A213 2712). Loaded by path like the modules above; a leaf that imports nothing, so this tool carries no second copy of either."""
+    path = SCRIPT_DIR / "lib" / "legacy_home.py"
+    spec = importlib.util.spec_from_file_location("_tropo_legacy_home_for_folder", str(path))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+legacy_home = _load_legacy_home()
+
+
+def _live_rglob(folder: Path, pattern: str) -> list:
+    """`folder.rglob(pattern)` without anything under a retained home.
+
+    What the batch importer retains under <folder>/<the home>/ is HISTORY: the unchanged bytes of a sidecar or folder marker it replaced. A mounted
+    folder (SharePoint, OneDrive) is where it lands, and every `rglob` for sidecars or markers matches it; read as live it would be projected, claim
+    uids, refuse a mount with UID_COLLISION or be surfaced to a human as an orphan. Every enumeration of sidecars and folder markers in this tool goes
+    through here, and the question is asked by lib/legacy_home.in_retained_home, never answered per site."""
+    return [path for path in folder.rglob(pattern) if not legacy_home.in_retained_home(path, folder)]
+
+
 # Standing L0 for governed mount projects (Mount Identity 7b1e0ae5 / §3.1).
 # Shipped skeleton entry vault/files/48f8c52c.md + canonical-l0 registry row.
 EXTERNAL_CONTEXT_L0_UID = "48f8c52c"
@@ -1040,7 +1064,7 @@ def _render_mount_identity_bytes(
         f"created_by: '{safe_actor}'\n"
         f"modified_by: '{safe_actor}'\n"
         f"schema_version: 2\n"
-        f"extraction_scope: argo-private\n"
+        f"extraction_scope: private\n"
         f"lifecycle: standing\n"
         f"member_of:\n"
         f"  - {EXTERNAL_CONTEXT_L0_UID}\n"
@@ -1196,6 +1220,11 @@ def _mount_locked(root, path, *, name, mounted_by=None) -> FolderMount:
     folder = Path(path).resolve()
     if not folder.is_dir():
         raise FolderMountError(f"{folder} does not exist or is not a directory")
+    # A mounted folder becomes the root `adopt` ingests, so a path inside the Studio's own retained home must not become one (AC14, as amended;
+    # Metis G152 1517, A213 2731). Outside the Studio tree there is no home of this Studio to be inside.
+    in_home = legacy_home.refusal(folder, root)
+    if in_home:
+        raise FolderMountError(in_home)
     if not str(name or "").strip():
         raise FolderMountError("a mount needs a name — it is what a human calls this folder")
 
@@ -1303,7 +1332,7 @@ def _ingest_progress(
 def _sidecar_relative_paths(folder: Path) -> list:
     """Sidecars present in the mounted folder, relative and stable."""
     found = []
-    for sidecar in folder.rglob(".tropo-studio/*.tropo.md"):
+    for sidecar in _live_rglob(folder, ".tropo-studio/*.tropo.md"):
         try:
             found.append(sidecar.relative_to(folder).as_posix())
         except ValueError:
@@ -1416,8 +1445,8 @@ def _mount_authority_snapshot(folder: Path) -> dict[str, dict]:
     """Derive the offline UID/identity set only from sidecars and markers."""
     snapshot: dict[str, dict] = {}
     authoritative = [
-        *sorted(folder.rglob(".tropo-studio/*.tropo.md")),
-        *sorted(folder.rglob(".tropo-studio/.tropo-folder.md")),
+        *sorted(_live_rglob(folder, ".tropo-studio/*.tropo.md")),
+        *sorted(_live_rglob(folder, ".tropo-studio/.tropo-folder.md")),
     ]
     for path in authoritative:
         metadata = walker.parse_frontmatter(path)
@@ -2010,6 +2039,40 @@ def _projection_tamper_reasons(current: str, canonical_current: str) -> list[str
     return reasons
 
 
+def _tamper_verdict(current: str, canonical: str, older_reading=None) -> tuple:
+    """The tamper verdict on one derived projection: (reasons reported, reasons excused).
+
+    `canonical` is the render the projection should have today. `older_reading`, when
+    given, is a callable that returns the SAME render made under the walker's
+    pre-f015e63ea47d scalar reading (`walker.legacy_scalar_reading()`: quotes stripped,
+    escapes kept). An older walker rendered its projections from that reading, so its
+    own untouched output differs from today's render exactly where a stored value is
+    escaped, and reading that difference as a hand edit is a false "tampered".
+
+    The older render is consulted only where it can matter, and only then computed:
+      * no reason to explain, or no older render offered: today's verdict, unchanged;
+      * the two readings render this projection alike (nothing on it is escaped):
+        today's verdict, unchanged, and no second compare is made. This is what keeps
+        it from being a general second chance: it can act only where readings differ;
+      * otherwise a reason is reported only if the current bytes show it against BOTH
+        renders. A part the older reading renders as it stands is excused (the caller
+        still repairs it, and records what was excused); a real edit differs from both.
+    If the older render cannot be made, today's verdict stands.
+    """
+    reasons = _projection_tamper_reasons(current, canonical)
+    if not reasons or older_reading is None:
+        return reasons, []
+    try:
+        older = older_reading()
+    except Exception:  # noqa: BLE001 -- a second chance that fails changes nothing
+        return reasons, []
+    if older == canonical:
+        return reasons, []
+    under_older = _projection_tamper_reasons(current, older)
+    return ([reason for reason in reasons if reason in under_older],
+            [reason for reason in reasons if reason not in under_older])
+
+
 def _rebuild_after_refused_batch(
     root: Path,
     staged: dict[Path, bytes],
@@ -2194,7 +2257,7 @@ def _preflight_mount_uid_collisions(
 ) -> None:
     """Check every existing authoritative UID claim before any mount write."""
     claims: list[tuple[str, str]] = []
-    for sidecar in sorted(folder.rglob("*.tropo.md")):
+    for sidecar in sorted(_live_rglob(folder, "*.tropo.md")):
         if sidecar.name == ".tropo-folder.md":
             continue
         front = walker.parse_frontmatter(sidecar)
@@ -2207,7 +2270,7 @@ def _preflight_mount_uid_collisions(
                 claims.append((uid, source.relative_to(folder).as_posix()))
             except ValueError:
                 continue
-    for marker in sorted(folder.rglob(".tropo-studio/.tropo-folder.md")):
+    for marker in sorted(_live_rglob(folder, ".tropo-studio/.tropo-folder.md")):
         front = walker.parse_frontmatter(marker)
         uid = str(front.get("uid") or "")
         if re.fullmatch(r"[0-9a-f]{8}(?:[0-9a-f]{4})?", uid):
@@ -2247,6 +2310,106 @@ def _preflight_mount_uid_collisions(
             )
 
 
+def _member_title(front: dict, uid: str) -> str:
+    """The title a sidecar contributes to its folder mirror's Members table."""
+    return str(front.get("title") or front.get("source_filename") or uid)
+
+
+def _current_canonical_render(
+    sidecar: Path,
+    projection: Path,
+    source: Path,
+    front: dict,
+    folder: Path,
+    mount_uid: str,
+    expected: str,
+) -> str:
+    """The render an existing projection should have, judged by its own handles.
+
+    Reads the sidecar (inside the render) and the projection through the walker, so
+    called under `walker.legacy_scalar_reading()` it gives the same render as an older
+    walker made it. `front` is the sidecar's frontmatter as the caller read it.
+    """
+    if not projection.is_file():
+        return expected
+    current_front = walker.parse_frontmatter(projection)
+    current_availability = str(
+        current_front.get("availability") or AVAILABILITY_AVAILABLE
+    )
+    if current_availability == AVAILABILITY_AVAILABLE:
+        current_source = Path(
+            str(current_front.get("source_path") or source)
+        )
+        return walker.render_projection_from_sidecar(
+            sidecar,
+            current_source,
+            mount_uid=mount_uid,
+            mount_root=folder,
+            availability=AVAILABILITY_AVAILABLE,
+            sidecar_reference=str(
+                current_front.get("source_sidecar") or sidecar
+            ),
+        )
+    return walker.render_unavailable_projection(
+        front,
+        mount_uid,
+        current_availability,
+    )
+
+
+def _render_marker_mirror(
+    root: Path,
+    folder: Path,
+    mount_uid: str,
+    marker: Path,
+    front: dict,
+    rows: list,
+) -> str:
+    """The folder mirror a marker's frontmatter and its members' rows render to.
+
+    The one mirror renderer `_repair_projections` uses, under today's reading and under
+    the older one (same code, different inputs), so the two cannot drift.
+    """
+    mirrored = marker.parent.parent
+    uid = str(front.get("uid") or "")
+    members = front.get("member_of") or []
+    member = members[0] if isinstance(members, list) and members else walker.TROPO_WORK_L0_UID
+    if rows:
+        lines = [
+            "\n## Members\n",
+            "| UID | Title | Type |",
+            "|---|---|---|",
+        ]
+        for row in rows:
+            escaped_title = row["title"].replace("|", "\\|")
+            lines.append(
+                f"| [{row['uid']}]({row['uid']}.md) | "
+                f"{escaped_title} | {row['type']} |"
+            )
+        members_section = "\n".join(lines) + "\n"
+    else:
+        members_section = "\n## Members\n\n(No governed members yet.)\n"
+    return walker.render_folder_mirror(
+        root, uid, str(front.get("title") or mirrored.name), str(marker),
+        str(marker), str(member),
+        str(front.get("governance") or "tier-1-sidecar"),
+        mount_uid, walker.mount_relative_path(folder, mirrored),
+        AVAILABILITY_AVAILABLE, front.get("created"),
+        front.get("created_by"), front.get("modified"),
+        front.get("modified_by"), front.get("schema_version") or 2,
+        members_section,
+        # The marker is the authority on its own owner (L4): re-rendering writes what it says and invents none; the tool is never the owner.
+        owner=str(front.get("owner") or "unknown"),
+    )
+
+
+#: Why a projection was repaired but not reported tampered (f015e63ea47d).
+LEGACY_READING_REASON = (
+    "matches the render under the walker's older scalar reading (escapes kept): an "
+    "older walker wrote these parts, nobody edited them; repaired, not reported tampered"
+)
+
+
 def _repair_projections(
     root: Path,
     folder: Path,
@@ -2261,6 +2424,10 @@ def _repair_projections(
         "checked": 0, "repaired": 0, "missing": 0, "created": 0,
         "markers_repaired": 0, "repaired_uids": [], "tampered": [],
         "unresolved": [], "orphan_sidecars": [], "index_updated": 0,
+        # Projections whose difference from today's render the older scalar
+        # reading explains, each with what it excused (f015e63ea47d). Visible,
+        # never silent: reconcile carries it on the mount's report entry.
+        "legacy_reading_repaired": [],
     }
     if not files.is_dir():
         return stats
@@ -2273,6 +2440,7 @@ def _repair_projections(
         projection: Path,
         expected: str,
         canonical_current: Optional[str] = None,
+        older_reading=None,
     ) -> None:
         stats["checked"] += 1
         existed = projection.is_file()
@@ -2286,12 +2454,13 @@ def _repair_projections(
             stats["missing"] += 1
         if current == expected:
             return
-        reasons = (
-            _projection_tamper_reasons(
+        reasons, excused = (
+            _tamper_verdict(
                 current,
                 canonical_current if canonical_current is not None else expected,
+                older_reading,
             )
-            if existed else []
+            if existed else ([], [])
         )
         _assert_projection_destination(
             projection,
@@ -2312,9 +2481,19 @@ def _repair_projections(
                     "edits": reasons,
                 }
             )
+        if excused:
+            stats["legacy_reading_repaired"].append(
+                {
+                    "uid": uid,
+                    "path": str(projection),
+                    "excused": excused,
+                    "still_reported": reasons,
+                    "reason": LEGACY_READING_REASON,
+                }
+            )
         staged[projection] = expected.encode("utf-8")
 
-    for sidecar in sorted(folder.rglob(".tropo-studio/*.tropo.md")):
+    for sidecar in sorted(_live_rglob(folder, ".tropo-studio/*.tropo.md")):
         front = walker.parse_frontmatter(sidecar)
         uid = str(front.get("uid") or "")
         if not uid:
@@ -2334,39 +2513,26 @@ def _repair_projections(
             availability=availability,
         )
         projection = files / f"{uid}.md"
-        canonical_current = expected
-        if projection.is_file():
-            current_front = walker.parse_frontmatter(projection)
-            current_availability = str(
-                current_front.get("availability") or AVAILABILITY_AVAILABLE
-            )
-            if current_availability == AVAILABILITY_AVAILABLE:
-                current_source = Path(
-                    str(current_front.get("source_path") or source)
+        canonical_current = _current_canonical_render(
+            sidecar, projection, source, front, folder, mount_uid, expected,
+        )
+
+        def older_reading(sidecar=sidecar, projection=projection, source=source,
+                          expected=expected):
+            with walker.legacy_scalar_reading():
+                return _current_canonical_render(
+                    sidecar, projection, source, walker.parse_frontmatter(sidecar),
+                    folder, mount_uid, expected,
                 )
-                canonical_current = walker.render_projection_from_sidecar(
-                    sidecar,
-                    current_source,
-                    mount_uid=mount_uid,
-                    mount_root=folder,
-                    availability=AVAILABILITY_AVAILABLE,
-                    sidecar_reference=str(
-                        current_front.get("source_sidecar") or sidecar
-                    ),
-                )
-            else:
-                canonical_current = walker.render_unavailable_projection(
-                    front,
-                    mount_uid,
-                    current_availability,
-                )
-        record_render(uid, projection, expected, canonical_current)
+
+        record_render(uid, projection, expected, canonical_current, older_reading)
         if member:
             member_rows.setdefault(str(member), []).append({
                 "uid": uid,
-                "title": str(front.get("title") or front.get("source_filename") or uid),
+                "title": _member_title(front, uid),
                 "type": str(front.get("type") or "external-artifact"),
                 "created": str(front.get("created") or ""),
+                "sidecar": sidecar,
             })
         if not source.is_file():
             stats["orphan_sidecars"].append({
@@ -2375,48 +2541,34 @@ def _repair_projections(
                 "missing_source": str(source),
             })
 
-    for marker in sorted(folder.rglob(".tropo-studio/.tropo-folder.md")):
-        mirrored = marker.parent.parent
+    for marker in sorted(_live_rglob(folder, ".tropo-studio/.tropo-folder.md")):
         _capture_file_snapshot(file_snapshots, marker)
-        _rewrite_frontmatter(marker, {"original_path": str(mirrored)})
+        _rewrite_frontmatter(marker, {"original_path": str(marker.parent.parent)})
         front = walker.parse_frontmatter(marker)
         uid = str(front.get("uid") or "")
         if not uid:
             continue
-        members = front.get("member_of") or []
-        member = members[0] if isinstance(members, list) and members else walker.TROPO_WORK_L0_UID
         rows = sorted(
             member_rows.get(uid, []),
             key=lambda row: (row["created"], row["uid"]),
         )
-        if rows:
-            lines = [
-                "\n## Members\n",
-                "| UID | Title | Type |",
-                "|---|---|---|",
-            ]
-            for row in rows:
-                escaped_title = row["title"].replace("|", "\\|")
-                lines.append(
-                    f"| [{row['uid']}]({row['uid']}.md) | "
-                    f"{escaped_title} | {row['type']} |"
+        expected = _render_marker_mirror(root, folder, mount_uid, marker, front, rows)
+
+        def older_mirror(marker=marker, rows=rows):
+            with walker.legacy_scalar_reading():
+                older_rows = [
+                    dict(row, title=_member_title(
+                        walker.parse_frontmatter(row["sidecar"]), row["uid"]))
+                    for row in rows
+                ]
+                return _render_marker_mirror(
+                    root, folder, mount_uid, marker,
+                    walker.parse_frontmatter(marker), older_rows,
                 )
-            members_section = "\n".join(lines) + "\n"
-        else:
-            members_section = "\n## Members\n\n(No governed members yet.)\n"
-        expected = walker.render_folder_mirror(
-            root, uid, str(front.get("title") or mirrored.name), str(marker),
-            str(marker), str(member),
-            str(front.get("governance") or "tier-1-sidecar"),
-            mount_uid, walker.mount_relative_path(folder, mirrored),
-            AVAILABILITY_AVAILABLE, front.get("owner"), front.get("created"),
-            front.get("created_by"), front.get("modified"),
-            front.get("modified_by"), front.get("schema_version") or 2,
-            members_section,
-        )
+
         before_repaired = stats["repaired"]
         try:
-            record_render(uid, files / f"{uid}.md", expected)
+            record_render(uid, files / f"{uid}.md", expected, None, older_mirror)
         except Exception:
             _restore_file_snapshots(file_snapshots)
             raise
@@ -2446,8 +2598,8 @@ def _repair_projections(
         if projection.stem not in {
             str(walker.parse_frontmatter(path).get("uid") or "")
             for path in (
-                *folder.rglob(".tropo-studio/*.tropo.md"),
-                *folder.rglob(".tropo-studio/.tropo-folder.md"),
+                *_live_rglob(folder, ".tropo-studio/*.tropo.md"),
+                *_live_rglob(folder, ".tropo-studio/.tropo-folder.md"),
             )
         }:
             continue
@@ -2604,7 +2756,7 @@ def _reconcile_sidecars(root: Path, folder: Path, mount_uid: str, actor: str) ->
         root, patterns, events, scan_root=folder,
         mount_uid=mount_uid, mount_root=folder,
     )
-    for governed in sorted(folder.rglob(".tropo-studio/.tropo-folder.md")):
+    for governed in sorted(_live_rglob(folder, ".tropo-studio/.tropo-folder.md")):
         walker._detect_deltas_in_folder(
             governed.parent.parent, root, patterns, events,
             mount_uid=mount_uid, mount_root=folder,
@@ -2749,6 +2901,9 @@ def _reconcile_locked(root, mount_uid=None, *, search_roots=None, resolve_path=N
             named = Path(resolve_path).resolve()
             if not named.is_dir():
                 raise FolderMountError(f"--resolve {named} is not a directory")
+            in_home = legacy_home.refusal(named, root)   # the same entry as `mount`: the named folder becomes the mount's root
+            if in_home:
+                raise FolderMountError(in_home)
             outcome = LocateOutcome(
                 status=LOCATED_UNCHANGED if named == Path(record.path).resolve() else LOCATED_MOVED,
                 path=named, score=fingerprint_score(record.fingerprint, named), by="human",
@@ -2856,6 +3011,13 @@ def _reconcile_locked(root, mount_uid=None, *, search_roots=None, resolve_path=N
                 entry["projections_missing"] = projection_stats["missing"]
                 entry["projections_created"] = projection_stats["created"]
                 entry["projections_tampered"] = projection_stats["tampered"]
+                # Repaired but not reported tampered, because the walker's older
+                # scalar reading explains the difference (f015e63ea47d). On the
+                # entry, like folder_markers_repaired, so the frozen report
+                # fields do not change and --json still carries it.
+                entry["projections_legacy_reading_repaired"] = (
+                    projection_stats["legacy_reading_repaired"]
+                )
                 entry["orphan_sidecars"] = projection_stats["orphan_sidecars"]
                 entry["folder_markers_repaired"] = projection_stats["markers_repaired"]
                 report["projections_checked"] += projection_stats["checked"]
@@ -3287,6 +3449,10 @@ def main(argv=None) -> int:
                     for tampered in entry.get("projections_tampered") or []:
                         print(f"      repaired/tampered: {tampered['uid']} "
                               f"({tampered['path']})")
+                    for older in entry.get("projections_legacy_reading_repaired") or []:
+                        print(f"      repaired, written by an older walker (not tampered): "
+                              f"{older['uid']} ({older['path']}); excused "
+                              f"{', '.join(older['excused'])}")
                     for orphan in entry.get("orphan_sidecars") or []:
                         print(f"      orphan sidecar: {orphan['sidecar_path']} "
                               f"(uid {orphan['uid']}; missing "

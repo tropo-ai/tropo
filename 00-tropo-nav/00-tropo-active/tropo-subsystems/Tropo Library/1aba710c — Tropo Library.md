@@ -8,8 +8,8 @@ title: Tropo Library
 description: 'Tropo Library (NARROWED v1.8) — content-storage substrate: packs (library/packs/*), crew-narrative files (captains-log, crew-status-reports), library content storage. Canonical OS documentation re-homed to NEW tropo-documentation hub (f87e33f0) per Mike-A46 v1.8 mid-cycle resolution of brief D4. Subject-specific docs re-homed to their describing subsystem via per-doc judgment.'
 owner: argus
 created: 2026-04-21
-modified: 2026-05-25
-modified_by: orpheus-o11
+modified: 2026-10-06
+modified_by: orpheus-o44
 created_by: argus-a31
 v1_8_naming_resolved: true
 tags:
@@ -93,7 +93,7 @@ Charter dated 2026-09-05 by metis-g121; the subsystem list was ruled by Mike on 
 
 ## Current account
 
-Architecture Review v5, section 2 — The system map — three layers, nine subsystems, and a CI lane outside them — at `docs/architecture-review-v5/`, measured at commit `51803f445` on 2026-09-08. It carries the ruling, bands this subsystem `primitives` off its home folder, and counts 7 index records declaring it (`vault/00-index.jsonl`, built 2026-09-08 20:32 here; the review calls that column a floor). Retiring the hub prose is open task `vault/files/f01578e255b6.md`, `status: new`.
+Architecture Review v6, section 2 — The system map — three layers, nine subsystems, and a CI lane outside them — at `docs/architecture-review/`, measured on 2026-10-04 against public release v1.102.0. It carries the ruling, places this subsystem in the `primitives` layer, and counts 5 files in the box whose frontmatter declares it. The hub prose was retired under task `f01578e255b6`, now done.
 
 ## History
 

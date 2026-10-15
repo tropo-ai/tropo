@@ -19,7 +19,9 @@ def rows(path):
     if not path.is_file():
         return []
     try:
-        return [json.loads(s) for s in path.read_text().splitlines() if s.strip()]
+        # Split at "\n" only (task f015f9f14609): str.splitlines() also breaks at U+2028, U+2029 and U+0085,
+        # which a writer with ensure_ascii=False leaves raw inside a JSON string, and the row was cut in two.
+        return [json.loads(s) for s in path.read_text().split('\n') if s.strip()]
     except (ValueError, OSError) as exc:
         raise TargetError(f'invalid journal {path}: {exc}') from exc
 

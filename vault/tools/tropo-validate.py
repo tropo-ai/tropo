@@ -62,6 +62,7 @@ tags:
 subsystem_hub:
 - 8dd772a0
 belt: true
+belt_moment: verify and land
 belt_invocation: "python3 vault/tools/tropo-validate.py"
 belt_example: "python3 vault/tools/tropo-validate.py --vault-path ."
 ---
@@ -173,6 +174,17 @@ if _fast_yaml_spec is None or _fast_yaml_spec.loader is None:
 fast_yaml = _importlib_util.module_from_spec(_fast_yaml_spec)
 _fast_yaml_spec.loader.exec_module(fast_yaml)
 
+# The one decode of a double-quoted scalar, shared with the walker's _parse_scalar and
+# the indexer's get_scalar (f015e63ea47d). Loaded by path for the same reason.
+_quoted_scalar_spec = _importlib_util.spec_from_file_location(
+    "tropo_quoted_scalar",
+    Path(__file__).resolve().parent / "lib" / "quoted_scalar.py",
+)
+if _quoted_scalar_spec is None or _quoted_scalar_spec.loader is None:
+    raise ImportError("quoted_scalar helper could not be loaded")
+quoted_scalar = _importlib_util.module_from_spec(_quoted_scalar_spec)
+_quoted_scalar_spec.loader.exec_module(quoted_scalar)
+
 # Phase 2 (f0153a6df07f): the four memory-surface names, resolved in one place.
 # Loaded by path for the same reason as fast_yaml above — several harnesses
 # pre-import the separate .tropo/scripts/lib namespace package before this module.
@@ -184,6 +196,38 @@ if _memory_surfaces_spec is None or _memory_surfaces_spec.loader is None:
     raise ImportError("memory_surfaces helper could not be loaded")
 memory_surfaces = _importlib_util.module_from_spec(_memory_surfaces_spec)
 _memory_surfaces_spec.loader.exec_module(memory_surfaces)
+
+# f015064996f3: the private scope's two spellings, defined once. Loaded by path for the
+# same reason; standard library only, so the extraction-scope enum below reads the set
+# without importing lib/segment and the third-party package that module pulls in.
+_private_scope_spec = _importlib_util.spec_from_file_location(
+    "tropo_private_scope",
+    Path(__file__).resolve().parent / "lib" / "private_scope.py",
+)
+if _private_scope_spec is None or _private_scope_spec.loader is None:
+    raise ImportError("private_scope helper could not be loaded")
+private_scope = _importlib_util.module_from_spec(_private_scope_spec)
+_private_scope_spec.loader.exec_module(private_scope)
+
+# importer v2 f0150d693472, AC14 as amended: the retained-copy home's one name. What the batch importer retains under
+# <folder>/<home>/ is HISTORY, so no sweep below reads it as a live sidecar and a uid found there is never reference
+# authority. Loaded by path for the same reason; a leaf that imports nothing, and the name is spelled nowhere else.
+_legacy_home_spec = _importlib_util.spec_from_file_location(
+    "tropo_legacy_home",
+    Path(__file__).resolve().parent / "lib" / "legacy_home.py",
+)
+if _legacy_home_spec is None or _legacy_home_spec.loader is None:
+    raise ImportError("legacy_home helper could not be loaded")
+legacy_home = _importlib_util.module_from_spec(_legacy_home_spec)
+_legacy_home_spec.loader.exec_module(legacy_home)
+
+
+def _in_retained_home(path: Path, root: Path) -> bool:
+    """True when `path` lies under a retained home, read relative to the Studio root (a directory above the Studio that
+    happens to carry the name is not one). The question is lib/legacy_home.in_retained_home's, the one predicate the folder
+    tool asks too (A213 2712); this wrapper only names the root."""
+    return legacy_home.in_retained_home(path, root)
+
 
 _mounted_projection_trust_spec = _importlib_util.spec_from_file_location(
     "tropo_mounted_projection_trust",
@@ -448,6 +492,10 @@ def get_scalar(fm: str, field: str) -> Optional[str]:
     `#` inside a YAML-quoted string is content, not a comment. Without the
     quoted-string awareness, titles like `"Pre-event tease post #1 ..."` were
     truncated at the `#` and the closing `"` lost, breaking downstream renders.
+
+    A double-quoted value's JSON escapes are decoded through `lib.quoted_scalar`, the
+    decode the walker's and the indexer's readers share (f015e63ea47d): read raw, the
+    `\\uXXXX` the import walker writes named a source file that does not exist.
     """
     pattern = rf'^{re.escape(field)}:\s*(.*)$'
     m = re.search(pattern, fm, re.MULTILINE)
@@ -455,9 +503,9 @@ def get_scalar(fm: str, field: str) -> Optional[str]:
         return None
     value = m.group(1).rstrip()
     if value.startswith('"'):
-        end = value.find('"', 1)
+        end = quoted_scalar.closing_double_quote(value)
         if end > 0:
-            return value[1:end]
+            return quoted_scalar.decode_double_quoted(value[1:end])
         return value
     if value.startswith("'"):
         end = value.find("'", 1)
@@ -1439,6 +1487,108 @@ def check_live_template_body_shape(vault: Path) -> tuple[list[str], int, int]:
         if finding.startswith('[FAIL]') or finding.startswith('[ERROR]')
     )
     return findings, checked, defects
+
+
+_LOCK_DATE_RE = re.compile(
+    r'^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$'
+)
+
+
+def _lock_date_shape_ok(value: Any) -> bool:
+    """A lock date is a date or an ISO date-time (YAML may hand back either type)."""
+    import datetime as _dt
+    if isinstance(value, (_dt.date, _dt.datetime)):
+        return True
+    if not isinstance(value, str) or not _LOCK_DATE_RE.match(value.strip()):
+        return False
+    try:
+        _dt.datetime.fromisoformat(value.strip().replace('Z', '+00:00').replace(' ', 'T', 1))
+    except ValueError:
+        try:
+            _dt.date.fromisoformat(value.strip())
+        except ValueError:
+            return False
+    return True
+
+
+def check_studio_authored_capsules(vault: Path) -> tuple[list[str], int, int]:
+    """f015219a69e7: the generic capsule section, read through the shared resolver.
+
+    ERROR: a malformed Studio capsule (by file and reason: it governs nothing);
+    a Studio capsule the mint registry leaves out for a row-level problem of its
+    own (by file and reason: its type does not mint, every other type does);
+    two capsules of one origin declaring one name (both files: the registry
+    refuses); a Studio capsule's lock fields of the wrong shape (status locked
+    needs `locked_by` and `locked_at`). WARN, never a refusal: a Studio and a
+    Tropo capsule sharing a name (both files, the effective one and the inactive
+    one); a `locked_by` that is not a human principal of this Studio (whether the
+    locker is the principal is judgment); a Studio capsule declaring a lifecycle
+    (skipped by both lifecycle loaders: unsupported in this release); a tropo-
+    capsule outside the image manifest in a Studio that has one.
+
+    Returns (findings, capsule_files_checked, defects).
+    """
+    resolver = _load_template_leg_module()
+    discovery = resolver.discover_capsules(vault)
+    findings: list[str] = []
+    for entry in discovery.entries:
+        if entry.error is None:
+            continue
+        if entry.fatal:   # a broken tropo- capsule: the registry generator refuses on it
+            findings.append(f'[ERROR] {entry.error}: the mint registry cannot be generated')
+        else:
+            findings.append(f'[ERROR] {entry.error}: it governs nothing; every other type still mints')
+    # f015219a69e7: a row-level problem stays local to a Studio capsule (the registry
+    # leaves it out), so the validator is where it is said as a defect.
+    for rel, name, reason in resolver.studio_registry_skips(vault):
+        findings.append(f'[ERROR] {rel}: {reason}: left out of the mint registry, so type {name!r} '
+                        'does not mint until the capsule is fixed and the registry regenerated; every '
+                        'other type still mints')
+    for name, refusal in sorted(discovery.refusals.items()):
+        findings.append(f'[ERROR] type {name!r}: {refusal}')
+    for collision in discovery.collisions:
+        findings.append(f'[WARN] {collision.describe()}')
+    for decl in discovery.declarations:
+        if decl.origin != resolver.ORIGIN_STUDIO:
+            continue
+        fm = decl.frontmatter
+        locked_by, locked_at = fm.get('locked_by'), fm.get('locked_at')
+        if decl.status == 'locked' or locked_by is not None:
+            if not isinstance(locked_by, str) or not locked_by.strip():
+                findings.append(
+                    f'[ERROR] {decl.rel}: status {decl.status or "none"} with locked_by '
+                    f'{locked_by!r}: a Studio capsule is locked by its principal, so '
+                    'locked_by names the principal who locked it')
+            else:
+                principal = _resolve_principal_uid(locked_by.strip(), vault)
+                if not principal or _get_principal_class(principal, vault) != 'human':
+                    findings.append(
+                        f'[WARN] {decl.rel}: locked_by {locked_by!r} is not a human principal '
+                        "of this Studio; a Studio type is locked by the Studio's principal "
+                        '(judgment, not refused)')
+        if decl.status == 'locked' or locked_at is not None:
+            if not _lock_date_shape_ok(locked_at):
+                findings.append(
+                    f'[ERROR] {decl.rel}: status {decl.status or "none"} with locked_at '
+                    f'{locked_at!r}: locked_at is the date the principal locked it '
+                    '(YYYY-MM-DD or an ISO date-time)')
+        declared = [key for key in ('lifecycle_machine', 'lifecycle_pairing') if key in fm]
+        if declared:
+            findings.append(
+                f'[WARN] {decl.rel} declares {", ".join(declared)}: skipped by both lifecycle '
+                "loaders; a Studio capsule's lifecycle declaration is unsupported in this "
+                'release and is never registered under its prefixed filename')
+    shipped = load_image_manifest_paths(vault)
+    if shipped is not None:
+        for entry in discovery.entries:
+            if entry.path.name.startswith(resolver.TROPO_CAPSULE_PREFIX) and entry.rel not in shipped:
+                findings.append(
+                    f"[WARN] {entry.rel}: a tropo- capsule outside this Studio's image manifest "
+                    f"({IMAGE_MANIFEST_REL_PATH}); tropo- is Tropo's prefix, so an upgrade may "
+                    "overwrite this file or never know it (a Studio's own type takes the "
+                    "Studio's prefix; never refused)")
+    defects = sum(1 for f in findings if f.startswith('[FAIL]') or f.startswith('[ERROR]'))
+    return findings, len(discovery.entries), defects
 
 
 def check_mint_id_chokepoint(vault: Path) -> tuple[list[str], int, int]:
@@ -3891,9 +4041,31 @@ EXTERNAL_ARTIFACT_REQUIRED_FIELDS = {
     'member_of', 'governance', 'schema_version',
 }
 
+# The schema_version values an external-artifact instance carries (importer v2 f0150d693472, AC12, as Argus ruled, evt
+# 2498): 1, the manual scaffold and the import walker before v1.0.6; 2, the walker since v1.0.6. Both pass; anything
+# else (3, a value that is not an integer, an empty or missing field) WARNs. The expectation was 1 alone, so every
+# walker entry WARNed.
+EXTERNAL_ARTIFACT_SCHEMA_VERSIONS = frozenset({'1', '2'})
+
 VALID_HASH_FUNCTIONS = {'stable-id', 'content-aware', 'sha256'}
 VALID_GOVERNANCE_VALUES = {'tier-1-sidecar', 'tier-2-vault-native'}
-VALID_EXTRACTION_SCOPE_VALUES = {'ship', 'argo-reference', 'argo-private', 'external', 'internal'}
+
+# THE EXTRACTION-SCOPE VALUES, each defined (f015064996f3). `ship` is OS content that
+# ships in the Tropo release and crosses a publish (public). `external` is the vault
+# projection of content imported from a mount, legal on `type: external-artifact` only
+# (public; spec 2b49ba79 §C.7). `private` is the Studio-neutral private value, and
+# `argo-private` its synonym forever, with no stored value rewritten (Mike, 2026-10-03):
+# private means "never ships silently", so a path that sends records out of the Studio
+# holds a private record back by default and names it in a loud warning (studio memory
+# f0154869c23e); the importer writes `private` by default (f01541d1e04c). `argo-reference`
+# is reference use, what the path backfill gives an unmarked vault/files record. `internal`
+# is the company tier for a team vault: shared within the company that owns the team
+# vault, neither public nor one person's private record; no tool treats it specially, and
+# like every non-public value it stays out of a publish by the default-deny. The two
+# private spellings come from lib/private_scope.py, the one set.
+VALID_EXTRACTION_SCOPE_VALUES = (
+    {'ship', 'argo-reference', 'external', 'internal'} | private_scope.PRIVATE_EXTRACTION_SCOPES
+)
 
 # v1.42.0 Stream B — ship-artifact.capsule v1.3 Check 24: target field shape + enum
 # Always-array shape per capsule v1.3 §Target Semantics. Allowed elements: release | web.
@@ -4729,7 +4901,9 @@ def check_external_artifact_typing(vault: Path) -> tuple[list[str], int, int]:
     """Validate every type: external-artifact entry has required fields per external-artifact.capsule v1.0.
 
     Walks vault/files/*.md and vault/files/<uid>/metadata.md looking for type: external-artifact.
-    For each, verify all required fields present + governance/hash_function enums valid.
+    For each, verify all required fields present + governance/hash_function enums valid, and a
+    schema_version of 1 (the manual scaffold, and the import walker before v1.0.6) or 2 (the walker
+    since v1.0.6): anything else, an empty value included, WARNs (importer v2 AC12, evt 2498).
 
     Returns (findings, total_checked, defects)."""
     findings: list[str] = []
@@ -4788,12 +4962,59 @@ def check_external_artifact_typing(vault: Path) -> tuple[list[str], int, int]:
             )
             defects += 1
         sv = get_scalar(fm, 'schema_version')
-        if sv and sv.strip() != '1':
+        if (sv or '').strip() not in EXTERNAL_ARTIFACT_SCHEMA_VERSIONS:
             findings.append(
-                f'[WARN] {path.relative_to(vault)} — schema_version={sv!r} (expected "1" for external-artifact v1.0)'
+                f'[WARN] {path.relative_to(vault)} — schema_version={sv!r} (expected "1" or "2": 1 the manual '
+                f'scaffold and the import walker before v1.0.6, 2 the walker since v1.0.6)'
             )
             defects += 1
 
+    return findings, checked, defects
+
+
+def check_sidecar_entry_parity(vault: Path) -> tuple[list[str], int, int]:
+    """Each import sidecar and its vault entry agree field by field but for the named derived fields (importer v2
+    f0150d693472, AC12): the comparison is verify's own, lib/import_verify.pair_disagreements, imported and called,
+    never a second copy, and both sides are read by the parser verify reads them with. A sidecar whose entry is missing
+    is check_uid_stability_across_tier's to report; this check reads only pairs that exist. If the importer's libraries
+    fail to import, the section is ONE WARN naming the failure and the validator runs on: a gate that dies on an
+    optional section is worse than one that says it did not run (Talos's ruling on phase 8).
+
+    Returns (findings, total_checked, defects)."""
+    try:  # the importer's libraries, loaded for this check only
+        from lib import import_apply, import_pair, import_verify
+    except Exception as exc:  # noqa: BLE001 -- any failure to load them is this section's one WARN, never the gate's end
+        return ([f'[WARN] the sidecar-to-entry parity check did not run: the importer libraries '
+                 f'(lib/import_apply, lib/import_pair, lib/import_verify) failed to import: '
+                 f'{type(exc).__name__}: {exc}'], 0, 0)
+    findings: list[str] = []
+    checked = 0
+    defects = 0
+    for sidecar in sorted(vault.rglob('*.tropo.md')):
+        if sidecar.name == '.tropo-folder.md' or not sidecar.is_file():
+            continue
+        if _in_retained_home(sidecar, vault):
+            continue   # a retained copy is history, not a live pair (AC14, as amended)
+        try:
+            holder = import_apply._frontmatter(sidecar)
+        except Exception:  # noqa: BLE001 -- an unreadable sidecar is another check's finding
+            continue
+        if holder.get('type') != 'external-artifact' or not holder.get('uid'):
+            continue
+        entry_path = import_pair.entry_path(vault, str(holder['uid']))
+        if not entry_path.is_file():
+            continue
+        try:
+            entry = import_apply._frontmatter(entry_path)
+        except Exception:  # noqa: BLE001 -- an unreadable entry is another check's finding
+            continue
+        checked += 1
+        differ = import_verify.pair_disagreements(holder, entry, 'file')
+        if differ:
+            defects += 1
+        for field, held, kept in differ:
+            findings.append(f'[WARN] {sidecar.relative_to(vault)} — the sidecar and its entry '
+                            f'{entry_path.relative_to(vault)} disagree on {field}: {held!r} and {kept!r}')
     return findings, checked, defects
 
 
@@ -4822,6 +5043,8 @@ def check_sidecar_source_pairing(vault: Path) -> tuple[list[str], int, int]:
     for tropo_studio in vault.rglob('.tropo-studio'):
         if not tropo_studio.is_dir():
             continue
+        if _in_retained_home(tropo_studio, vault):
+            continue   # a retained folder is history, not a governed folder (AC14, as amended)
         # Skip the kernel .tropo-studio at Studio root if it lacks .tropo-folder.md
         # (kernel .tropo-studio holds institutional metadata + maybe root-level sidecars)
         if tropo_studio.parent == vault:
@@ -4935,6 +5158,8 @@ def check_uid_stability_across_tier(vault: Path) -> tuple[list[str], int, int]:
         # Skip the .tropo-folder.md markers (different schema; not external-artifact)
         if sidecar.name == '.tropo-folder.md':
             continue
+        if _in_retained_home(sidecar, vault):
+            continue   # a retained copy is history: its uid has no projection here, by design (AC14, as amended)
         try:
             text = sidecar.read_text()
         except (OSError, UnicodeDecodeError):
@@ -5327,19 +5552,44 @@ def check_index_union_completeness(vault: Path) -> tuple[list[str], int, int]:
         # replaced flagged every composite-uid file on disk as an identity
         # defect instead of checking it for indexing. Reuses the module-level
         # `UID_RE` (line ~284), which already accepts both shapes.
-        if str(path.stem) != uid or not UID_RE.fullmatch(uid):
+        #
+        # The FILENAME is split by lib.governed_path.parse_anchored_uid, the way
+        # check_uid_consistency splits it: `<uid>.md` and `<slug>-<uid>.md` both
+        # anchor a uid, and the name PROPOSES while the frontmatter DECIDES.
+        # Comparing the raw stem to the uid flagged every readable-named file
+        # (f01582ed7220: 680 of 680 in one tree, none of them mismatched), and
+        # those lines filled the 10-line cap the report prints, so the real
+        # omissions below never showed.
+        parsed = governed_path.parse_anchored_uid(path.name)
+        name_uid = parsed[1] if parsed else None
+        if name_uid != uid or not UID_RE.fullmatch(uid):
             # A malformed or filename-mismatched uid is an IDENTITY defect, owned by
             # the UID-consistency gate, not an indexable omission. Counting it here
-            # would be wrong twice: it inflates the omission census with a file that
-            # can never be indexed, and its cure would read
-            # `--only 1361518` — an instruction that cannot succeed, because there is
-            # no valid UID to rebuild. A finding whose cure is impossible teaches the
-            # reader to distrust the finding. Named, not counted, and not silent.
+            # would inflate the omission census with a file whose cure
+            # (`--only <uid>`) names a uid its filename does not carry. Named, not
+            # counted, and not silent. The wording states what was FOUND, including
+            # what the index union says about each uid, and no longer claims the
+            # file cannot be indexed: that was false for a file already indexed.
+            what = []
+            if name_uid is None:
+                what.append(
+                    'the filename anchors no governed UID '
+                    '(expected <uid>.md or <slug>-<uid>.md)'
+                )
+            elif name_uid != uid:
+                what.append(
+                    f'the filename anchors {name_uid!r} but the frontmatter '
+                    f'declares uid={uid!r}'
+                )
+            if not UID_RE.fullmatch(uid):
+                what.append(f'frontmatter uid {uid!r} is not a governed UID shape')
+            seen = [f'declared uid {"present" if uid in union else "absent"}']
+            if name_uid is not None and name_uid != uid:
+                seen.append(f'filename uid {"present" if name_uid in union else "absent"}')
             findings.append(
-                f'[WARN] {path.relative_to(vault)} — declares uid={uid!r}, which is not '
-                f'a valid governed UID matching its filename. Not counted as an index '
-                f'omission (it cannot be indexed until its identity is repaired); this '
-                f'is a UID-consistency defect and that gate owns the cure.'
+                f'[WARN] {path.relative_to(vault)} — {"; ".join(what)}. Index union: '
+                f'{", ".join(seen)}. Not counted as an index omission: this is a '
+                f'UID-consistency defect and check_uid_consistency owns the cure.'
             )
             continue
         checked += 1
@@ -7726,6 +7976,11 @@ def check_enforced_enum_compliance(vault: Path, baseline: dict = None) -> tuple[
         enums = parsed.get('enforced_enums')
         if not enums or not isinstance(enums, dict):
             continue
+        # f015219a69e7 AC6: only the capsule the shared capsule resolver says
+        # governs its type enforces its enums. An inactive tropo- twin (a Studio's
+        # locked capsule governs the type) enforces nothing on the Studio's records.
+        if not _load_template_leg_module().is_effective_capsule(vault, capsule_path):
+            continue
         # v1.89 271d28d7 AC2: resolve the governed type through the one shared
         # resolver. This keyed 'tropo-project' while source entries carry
         # 'type: project', so the membership test below never matched and the
@@ -8596,6 +8851,58 @@ def check_r1_fail_loud_fixture() -> tuple[list[str], int, int]:
     return findings, n_pass, n_fail
 
 
+def _fold_boundary(surface_text: str, log_text: str) -> tuple[int, str]:
+    """(N, basis): the fold boundary F5 Condition B counts from (f0154b0493ed step B).
+
+    N is in the unit tropo-memory-fold.py fixes at begin: newline-terminated log lines, blank
+    ones counted. The boundary has ONE owner, the surface's frontmatter `last_curated_boundary`,
+    read as YAML reads it: the LAST occurrence of the key wins even when its value is not a
+    number, and a number is bare or quoted digits with any comment after whitespace (`5'` and
+    `5#c` are strings). Without one, the read-only legacy FALLBACK: the line number of the last
+    `boundary_marker: true` row among the complete lines; otherwise 0. lib/memory_fold.py's
+    prior_boundary reads the same fact, and BoundaryReadersAgree in
+    tests/test_memory_fold_f0154b0493ed.py holds the two to one answer per shape."""
+    import json as _json
+    import re as _re
+    block = _re.match(r'---[ \t]*\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|$)', surface_text or '', _re.S)   # CRLF files too
+    raw = None
+    for line in (block.group(1).splitlines() if block else []):
+        m = _re.match(r'^last_curated_boundary:(.*)$', line)
+        if m:
+            raw = m.group(1)                  # a repeated key keeps its LAST value, as YAML does
+    if raw is not None:
+        value = _re.fullmatch(r'''\s*(?:'([0-9]+)'|"([0-9]+)"|([0-9]+))(?:\s+#.*)?\s*''', raw)
+        if value:
+            return (int(next(g for g in value.groups() if g is not None)),
+                    'frontmatter last_curated_boundary')
+    marker = 0
+    for number, line in enumerate((log_text or '').split('\n')[:-1], 1):
+        try:
+            row = _json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(row, dict) and row.get('boundary_marker'):
+            marker = number
+    if marker:
+        return marker, 'jsonl boundary_marker row (legacy fallback)'
+    return 0, 'none (no frontmatter boundary and no marker row)'
+
+
+def _unfolded_past_boundary(memory_dir: Path, surface_text: str) -> tuple[int, str]:
+    """(entries past the fold boundary, the basis it was read from): F5 Condition B's reader.
+
+    Every log line after line N (_fold_boundary) is unfolded; blank ones are not entries and
+    are not counted; a trailing partial line is. Before step B this reader saw only the marker
+    rows, so a fold that wrote the frontmatter boundary and no marker (every live surface since
+    the T93 pilot) read as unfolded."""
+    jsonl = memory_surfaces.resolve(memory_dir, memory_surfaces.AGENT_LOG_NAMES)
+    if not jsonl.exists():
+        return 0, 'no log'
+    data = jsonl.read_text('utf-8')
+    boundary, basis = _fold_boundary(surface_text, data)
+    return sum(1 for ln in data.split('\n')[boundary:] if ln.strip()), basis
+
+
 def check_curator_dispatch_fixture() -> tuple[list[str], int, int]:
     """AC5 (v1.69 dev-spec 0c61a52b §S3; argus-a110 2026-06-12) — boot-conditional
     curator dispatch fixtures against agent-activation.playbook v2.17 §2.5.
@@ -8655,19 +8962,10 @@ def check_curator_dispatch_fixture() -> tuple[list[str], int, int]:
             # staleness measurement. A mismatch means the surface names another agent's
             # lineage and the honest answer is 0, not a difference.
             gens_since = int(m_gen.group(2)) - int(m_lcg.group(2))
-        # F5 Condition B — entries past the LAST fold-boundary line in the episodic log
-        unfolded = 0
-        jsonl = memory_surfaces.resolve(memory_dir, memory_surfaces.AGENT_LOG_NAMES)
-        if jsonl.exists():
-            rows = [ln for ln in jsonl.read_text('utf-8').splitlines() if ln.strip()]
-            last_boundary = -1
-            for i, ln in enumerate(rows):
-                try:
-                    if _json.loads(ln).get('boundary_marker'):
-                        last_boundary = i
-                except Exception:
-                    continue
-            unfolded = len(rows) - (last_boundary + 1)
+        # F5 Condition B — entries past the fold boundary in the episodic log. The boundary's
+        # one owner is the surface's frontmatter last_curated_boundary; jsonl marker rows are
+        # the legacy fallback (f0154b0493ed step B). One reader, _unfolded_past_boundary.
+        unfolded, _basis = _unfolded_past_boundary(memory_dir, text)
         if gens_since >= 3 or unfolded >= 50:
             return 'catch_up'
         # Citation-resolution sweep — every 8-hex UID cited in §Top-of-Mind resolves
@@ -8773,6 +9071,33 @@ def check_curator_dispatch_fixture() -> tuple[list[str], int, int]:
                 f'  [FAIL] AC5 fixture: the POST-RENAME surface (memory.md / memories.jsonl) '
                 f'must reach the same verdict as the legacy name — expected catch_up, got '
                 f'{got}. The F5 gate cannot read a renamed surface.')
+
+        # 9, 10 — THE FRONTMATTER BOUNDARY IS THE OWNER (f0154b0493ed step B). Every case above
+        # writes no last_curated_boundary, so together they prove only the marker-row FALLBACK.
+        # These two make the readers disagree in each direction. 9: the fold wrote the boundary
+        # and no marker row (every live surface since the T93 pilot): 60 lines, all folded ->
+        # none, where the marker-only reader said 60 unfolded. 10: a stale marker row at the end
+        # of the log but a frontmatter boundary of 3 -> catch_up, where the marker said 0.
+        for label, boundary, marker_at_end, expected in (
+                ('frontmatter boundary 60 over 60 unmarked lines', 60, False, 'none'),
+                ('frontmatter boundary 3 over a marker row at line 64', 3, True, 'catch_up')):
+            d = tmp / ('fm-boundary-%d' % boundary); d.mkdir()
+            (d / 'agent-memory.md').write_text(
+                "---\nagent: fixture\ngeneration: 110\nlast_curated_generation: 109\n"
+                f"last_curated_boundary: {boundary}\nspec_version: \"3.0\"\n---\n\n"
+                "## §Top-of-Mind\n\n- pin cites `aaaa1111`\n", 'utf-8')
+            rows = ['{"kind": "entry", "n": %d}' % i for i in range(3 if marker_at_end else 60)]
+            if marker_at_end:
+                rows += ['{"kind": "entry", "n": %d}' % (10 + i) for i in range(60)]
+                rows.append('{"kind": "fold-boundary", "boundary_marker": true}')
+            (d / 'agent-memories.jsonl').write_text('\n'.join(rows) + '\n', 'utf-8')
+            got = _evaluate(d, resolvable)
+            if got == expected:
+                n_pass += 1
+            else:
+                n_fail += 1
+                findings.append(f'  [FAIL] AC5 fixture: {label} — expected {expected}, got {got}. '
+                                f'The F5 reader does not prefer the frontmatter boundary.')
 
         # 5 — F5 generation trip on otherwise-healthy surface (Condition A): gens_since=4 -> catch_up
         _write_surface(d1, gen=110, lcg=106, cited='aaaa1111')
@@ -8952,6 +9277,29 @@ def _normalize_trigger_text(text: str) -> str:
     return _re.sub(r'\s+', ' ', stripped).strip()
 
 
+def _load_package_state_exclusions():
+    """lib/package_state_exclusions.py, loaded by path like this file's other lib helpers.
+
+    The release tools load it by path too, and it imports no `lib`. The compaction
+    section reads the build's own derivation list and its state rule from it
+    (dev-spec f01505ef93d0 C2): one home for each fact, never a copy.
+    """
+    module_name = 'tropo_validate_package_state_exclusions'
+    existing = sys.modules.get(module_name)
+    if existing is not None:
+        return existing
+    spec = _importlib_util.spec_from_file_location(
+        module_name,
+        Path(__file__).resolve().parent / 'lib' / 'package_state_exclusions.py',
+    )
+    if spec is None or spec.loader is None:
+        raise ImportError('package_state_exclusions helper could not be loaded')
+    module = _importlib_util.module_from_spec(spec)
+    sys.modules[module_name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
 def check_compact_continue_trigger_copy(vault: Path, customer_mode: bool = False) -> tuple[list[str], int, int]:
     """Compact-Continue trigger copy + no compact-to-born routing (d5f8fe55 §1/§7).
 
@@ -8960,9 +9308,16 @@ def check_compact_continue_trigger_copy(vault: Path, customer_mode: bool = False
     or retirement surface may tell a compacted session to activate or run
     ``born`` — that is the phantom-generation P0 this stream exists to close.
 
-    Customer/release mode honors only explicitly declared if-present surfaces:
-    installed copies still fail on drift, required shipped copies still fail on
-    absence. Source mode keeps the original all-surfaces-required contract.
+    In a recipient tree (--customer, --release, or .tropo/update-source.json
+    present, flag or no flag), a declared surface that is absent and either in
+    the build's PER_STUDIO_BOOT_DERIVATIONS or declared if-present is skipped by
+    design, out loud: one [INFO] line names it and why (dev-spec f01505ef93d0
+    C2). A present one is checked as always. Each declaration resolves to the
+    file it lands on (a shipped template relocates onto its root file) and each
+    file is checked once: a finding names every declaration that resolved to
+    it, and `checked` counts files. A FAIL on a file no update writes says so
+    and names the cure. Outside a recipient tree every declared surface is
+    required, as before.
 
     Returns (findings, total_checked, defects).
     """
@@ -8975,6 +9330,18 @@ def check_compact_continue_trigger_copy(vault: Path, customer_mode: bool = False
     trigger, surfaces, error = _load_compact_continue_contract(vault)
     if error:
         return ([f'[FAIL] Compact-Continue trigger contract unreadable: {error}'], 0, 1)
+
+    psx = _load_package_state_exclusions()
+    # The build's own list, read where it lives, never copied: a third derivation
+    # added there is skipped here with no second edit.
+    derivations = psx.PER_STUDIO_BOOT_DERIVATIONS
+    recipient = customer_mode or _is_recipient_package(vault)
+
+    def _shortened(reason: str, limit: int = 160) -> str:
+        # why_excluded's own words, cut at a word boundary; never restated.
+        if len(reason) <= limit:
+            return reason
+        return reason[:limit].rsplit(' ', 1)[0].rstrip(' ,;:') + '…'
 
     wanted = _normalize_trigger_text(trigger)
     resolved_surfaces = set()
@@ -8989,42 +9356,66 @@ def check_compact_continue_trigger_copy(vault: Path, customer_mode: bool = False
         "vault/templates/harness-configs/.gemini/settings.json":
             ".gemini/settings.json",
     }
+    # Resolve every declaration to the file it lands on, then check each file once.
+    by_file: dict[str, dict] = {}
     for rel, definition in sorted(surfaces.items()):
         kind = definition if isinstance(definition, str) else definition['kind']
         path = vault / rel
-        if (customer_mode and isinstance(definition, dict)
-                and definition['customer'] == 'if-present'
-                and not path.exists() and not path.is_symlink()):
-            findings.append(f'[INFO] {rel} — optional local Compact-Continue surface not installed; '
-                            'no trigger delivery or harness encounter claimed')
+        absent = not path.exists() and not path.is_symlink()
+        declared_if_present = (isinstance(definition, dict)
+                               and definition['customer'] == 'if-present')
+        if recipient and absent and (rel in derivations or declared_if_present):
+            if rel in derivations:
+                reason = ('absent by design: the build excludes per-Studio boot derivations '
+                          '(PER_STUDIO_BOOT_DERIVATIONS); no trigger delivery claimed')
+            elif rel == '.codex/hooks.json':
+                reason = ('installed Studio config, not shipped; Codex reads the trigger from '
+                          'AGENTS.md; no hook delivery claimed')
+            else:
+                reason = ('optional local Compact-Continue surface not installed; '
+                          'no trigger delivery or harness encounter claimed')
+            findings.append(f'[INFO] {rel} — {reason}')
             continue
-        total_checked += 1
-        if (
-            not path.is_file()
-            and (customer_mode or _is_recipient_package(vault))
-            and rel in recipient_relocations
-        ):
+        if not path.is_file() and recipient and rel in recipient_relocations:
             path = vault / recipient_relocations[rel]
+        resolved = path.relative_to(vault).as_posix()
+        group = by_file.setdefault(resolved, {
+            'resolved': resolved, 'path': path, 'kind': kind, 'declared': []})
+        group['declared'].append(rel)
+
+    for key in sorted(by_file):
+        group = by_file[key]
+        resolved, path = group['resolved'], group['path']
+        total_checked += 1  # one per resolved file
+        others = [rel for rel in group['declared'] if rel != resolved]
+        label = resolved
+        if others:
+            also = 'also declared' if resolved in group['declared'] else 'declared'
+            label = f'{resolved} ({also} as {", ".join(others)})'
+        cause = ''
+        if recipient and psx.is_studio_state(resolved):
+            cause = (f'; {_shortened(psx.why_excluded(resolved))}; an update never writes '
+                     f'this file; add TRIGGER_LINE from vault/tools/tropo-compact-continue.py to it')
         if not path.is_file():
             findings.append(
-                f'[FAIL] {rel} — declared Compact-Continue surface is missing; a '
-                f'harness listed in TRIGGER_SURFACES with no file delivers no trigger'
+                f'[FAIL] {label} — declared Compact-Continue surface is missing; a '
+                f'harness listed in TRIGGER_SURFACES with no file delivers no trigger{cause}'
             )
             defects += 1
             continue
-        resolved_surfaces.add(path.relative_to(vault).as_posix())
+        resolved_surfaces.add(resolved)
         try:
             text = path.read_text(errors='replace')
         except OSError as exc:
-            findings.append(f'[FAIL] {rel} — unreadable: {exc}')
+            findings.append(f'[FAIL] {label} — unreadable: {exc}{cause}')
             defects += 1
             continue
         if wanted not in _normalize_trigger_text(text):
             findings.append(
-                f'[FAIL] {rel} — does not carry the canonical trigger verbatim '
-                f'({kind} surface). Copy TRIGGER_LINE from '
+                f'[FAIL] {label} — does not carry the canonical trigger verbatim '
+                f'({group["kind"]} surface). Copy TRIGGER_LINE from '
                 f'vault/tools/tropo-compact-continue.py; wording drift here means '
-                f'a compacted session gets different instructions per harness'
+                f'a compacted session gets different instructions per harness{cause}'
             )
             defects += 1
 
@@ -9333,6 +9724,29 @@ def check_po_map_render_fresh(vault: Path) -> tuple[list[str], int, int]:
             'tropo-render-studio-map.py'
         )
     return findings, checked, defects
+
+def check_studio_memory_tier(vault: Path) -> tuple[list[str], int]:
+    """f015dcf61b39 AC5: studio memory's current tier equals its rendering by lib/studio_memory_tier.
+
+    A difference means a hand edit, or a writer that bypassed the renderer (the memory-write skill's
+    old hand-append, a curator pass that rebuilt the tier from `tier: current`). WARN, never FAIL:
+    the cure is `tropo-memory-tier.py render`, and nothing here is irreversible. A tier the renderer
+    cannot parse is said, never read as clean. Returns (findings, warnings)."""
+    try:
+        from lib import memory_surfaces, studio_memory_tier
+        path = memory_surfaces.studio_index(vault)
+        text = path.read_text(encoding='utf-8')
+        rendered, _kept = studio_memory_tier.render(vault, text)
+    except Exception as e:  # noqa: BLE001 - unreadable is a warning with its cause, never a pass
+        return [f'[WARN] studio memory tier could not be rendered to compare: {type(e).__name__}: {e}'], 1
+    if rendered == text:
+        return [f'[PASS] {path.relative_to(vault)} current tier equals its rendering'], 0
+    have = {r.uid: r.text for r in studio_memory_tier.parse(text).rows}
+    want = {r.uid: r.text for r in studio_memory_tier.parse(rendered).rows}
+    rows = [u for u in have if have.get(u) != want.get(u)]
+    return [f'[WARN] {path.relative_to(vault)} current tier differs from its rendering in {len(rows)} row(s) '
+            f'({", ".join(str(u) for u in rows[:5])}): a hand edit or a writer that bypassed the renderer; '
+            f'run python3 vault/tools/tropo-memory-tier.py render'], 1
 
 def check_boot_derivation_fresh(vault: Path) -> tuple[list[str], int, int]:
     """v1.70 S3.5.2 — Drift-gate for compressed boot artifacts.
@@ -9923,6 +10337,10 @@ _NONWORK_TYPES = frozenset({
     'reconcile-report', 'registry', 'session-agent', 'ship-artifact',
     'subsystem-hub', 'tool', 'capsule-definition', 'document', 'release',
     'pipeline-run', 'release-plan', 'roadmap',
+    # argus-a218, 2026-10-15: a loop is a standing definition and a memory entry is a pin, not backlog. Counted
+    # as work, two shipped loops and one memory entry crossed 45 days and turned every v1.103 box's own
+    # post-upgrade diagnostic red, a failure that time alone produces (rehearsal build, stops: 1).
+    'loop', 'memory',
 })
 
 _TERMINAL_STATUSES = frozenset({
@@ -13215,16 +13633,30 @@ def check_mint_provenance(vault: Path) -> tuple[list[str], int, int]:
         return [], 0, 0
 
     # Which types carry a §Template leg? Cheap: ~80 capsule files, not per-instance.
+    # f015219a69e7: the capsule that GOVERNS a type is the shared resolver's answer,
+    # so a Studio's own <prefix>-<type> capsule counts and an inactive twin does not.
+    # A tropo- file the resolver cannot read still counts by its filename, as before.
     leg_types: set[str] = set()
     if capsules_dir.is_dir():
         heading_re = _re.compile(r'^##[ \t]+§Template\b', _re.MULTILINE)
-        for cap in capsules_dir.glob('tropo-*.capsule.md'):
+        resolver = _load_template_leg_module()
+        discovery = resolver.discover_capsules(vault_root)
+        for entry in discovery.entries:
+            decl = entry.declaration
+            if decl is not None:
+                if discovery.effective.get(decl.name) is not decl:
+                    continue
+                type_name = decl.name
+            elif entry.path.name.startswith(resolver.TROPO_CAPSULE_PREFIX):
+                type_name = entry.path.name[len(resolver.TROPO_CAPSULE_PREFIX):-len(resolver.CAPSULE_SUFFIX)]
+            else:
+                continue
             try:
-                text = cap.read_text(errors='ignore')
+                text = entry.path.read_text(errors='ignore')
             except Exception:
                 continue
             if heading_re.search(text):
-                leg_types.add(cap.name[len('tropo-'):-len('.capsule.md')])
+                leg_types.add(type_name)
 
     if not leg_types:
         return [], 0, 0
@@ -15293,6 +15725,40 @@ def main() -> int:
         _tb.print_exc()
         total_fails += 1
 
+    # --- f015219a69e7: Studio-authored capsules, read through the shared resolver ---
+    print(
+        '\n--- Studio-Authored Capsules '
+        '(f015219a69e7; shared resolver, collisions, Studio lock shape; ERROR/WARN) ---'
+    )
+    try:
+        sac_findings, sac_checked, sac_defects = check_studio_authored_capsules(vault)
+        sac_warnings = [f for f in sac_findings if f.startswith('[WARN]')]
+        studio_count = sum(
+            1 for d in _load_template_leg_module().discover_capsules(vault).declarations
+            if d.origin == 'studio'
+        )
+        if sac_defects == 0:
+            print(
+                f'[PASS] {sac_checked} capsule file(s) resolved through the shared resolver '
+                f'({studio_count} Studio-prefixed; {len(sac_warnings)} warning(s))'
+            )
+            total_passes += 1
+        else:
+            print(
+                f'[FAIL] {sac_checked} capsule file(s) resolved; {sac_defects} capsule defect(s)'
+            )
+        for line in _cap(sac_findings, 25):
+            print(f'  {line}')
+        if _cut(sac_findings, 25):
+            print(f'  ... and {len(sac_findings) - 25} more')
+        total_fails += sac_defects
+        total_warnings += len(sac_warnings)
+    except Exception as e:
+        import traceback as _tb
+        print(f'[FAIL] studio-authored-capsules check CRASHED: {e}')
+        _tb.print_exc()
+        total_fails += 1
+
     # --- Identity Minting Chokepoint (796d9330 / ADR-050; WARN now, ERROR ratchet after first clean pass) ---
     print('\n--- Identity Minting Chokepoint (796d9330/ADR-050; WARN now, ERROR ratchet after first clean pass) ---')
     try:
@@ -15401,6 +15867,10 @@ def main() -> int:
                 continue
             # Skip excluded top-level dirs
             if rel.parts and rel.parts[0] in exclude_top:
+                continue
+            # A uid found in a retained copy is history, never reference authority (importer v2 AC14, as amended): a live
+            # record that names a foreign uid kept only there must still fail the cross-reference check.
+            if legacy_home.LEGACY_SIDECARS in rel.parts:
                 continue
             # Skip vault/files/* (already loaded from index)
             if len(rel.parts) >= 2 and rel.parts[0] == 'vault' and rel.parts[1] == 'files':
@@ -15930,6 +16400,22 @@ def main() -> int:
             total_warnings += remaining
             print(f'  ... and {remaining} more (run with -v for full list)')
 
+    # --- Sidecar↔Entry Parity (importer v2 f0150d693472, AC12; the comparison verify uses) ---
+    print('\n--- Sidecar↔Entry Parity (importer v2 AC12; lib/import_verify) ---')
+    sp_findings, sp_checked, sp_defects = check_sidecar_entry_parity(vault)
+    if not sp_findings:
+        print(f'[PASS] {sp_checked} sidecar and entry pairs agree field by field (derived fields excepted)')
+        total_passes += 1
+    else:
+        print(f'[INFO] {sp_checked} sidecar and entry pairs checked; {sp_defects} disagree (WARN)')
+        for line in _cap(sp_findings, 10):
+            print(f'  {line}')
+            total_warnings += 1
+        if _cut(sp_findings, 10):
+            remaining = len(sp_findings) - 10
+            total_warnings += remaining
+            print(f'  ... and {remaining} more (run with -v for full list)')
+
     # --- Sidecar↔Source Pairing (v1.25.0 Stream E; spec 2b49ba79 §C.5) ---
     print('\n--- Sidecar↔Source Pairing (v1.25.0 Stream E; spec 2b49ba79) ---')
     ss_findings, ss_checked, ss_defects = check_sidecar_source_pairing(vault)
@@ -16281,6 +16767,16 @@ def main() -> int:
         print(f'[FAIL] boot-derivation-freshness check CRASHED: {e}')
         _tb.print_exc()
         total_fails += 1
+
+    # --- Studio memory's current tier equals its rendering (f015dcf61b39 AC5; WARN) ---
+    print('\n--- Studio Memory Tier Rendering (spec f015dcf61b39 AC5; WARN) ---')
+    smt_findings, smt_warnings = check_studio_memory_tier(vault)
+    for line in smt_findings:
+        print(line)
+    if smt_warnings:
+        total_warnings += smt_warnings
+    else:
+        total_passes += 1
 
     # --- B-7 Check 37: Po Map Render Freshness (f01564310146 AC5; ERROR) ---
     print('\n--- Po Map Render Freshness (Check 37; spec f01564310146 AC5; ERROR) ---')
@@ -16661,6 +17157,79 @@ def main() -> int:
     except ImportError as e:
         print(f'[WARN] test-spec validator lib not importable: {e}')
         total_warnings += 1
+
+    # --- ERM B1 (f015e652f0dc): person records, the person capsule's 14 checks ---
+    # One entry, lib.person_checks.run_all_person_checks, the same one check-one's
+    # DISPATCHER row calls, over the current index. Runs in customer mode too:
+    # a box's own people are the records this protects.
+    print('\n--- person records (person.capsule 1.0; 14 checks via lib.person_checks; f015e652f0dc) ---')
+    try:
+        from lib.person_checks import run_all_person_checks
+        pr_findings, pr_total, pr_errors = run_all_person_checks(vault)
+        pr_warnings = sum(1 for line in pr_findings if line.startswith('[WARN]'))
+        if not pr_findings:
+            print(f'[PASS] {pr_total} person record(s) checked — 14-check family clean')
+            total_passes += 1
+        else:
+            rollup = '[FAIL]' if pr_errors else '[WARN]'
+            print(f'{rollup} {pr_total} person record(s) checked; {pr_errors} ERROR, {pr_warnings} WARN')
+            for line in _cap(pr_findings, 10):
+                print(f'  {line}')
+            if _cut(pr_findings, 10):
+                print(f'  ... and {len(pr_findings) - 10} more')
+            total_fails += pr_errors
+            total_warnings += pr_warnings
+    except Exception as e:  # noqa: BLE001 -- a check that cannot run must not read as a pass
+        print(f'[FAIL] person records: lib.person_checks could not run: {type(e).__name__}: {e}')
+        total_fails += 1
+
+    # --- ERM B2 (f01569bcd334): company records, the company capsule's 18 checks ---
+    # One entry, lib.company_checks.run_all_company_checks, the same one check-one's
+    # DISPATCHER row calls, over the current index. Runs in customer mode too.
+    print('\n--- company records (company.capsule 1.0; 18 checks via lib.company_checks; f01569bcd334) ---')
+    try:
+        from lib.company_checks import run_all_company_checks
+        co_findings, co_total, co_errors = run_all_company_checks(vault)
+        co_warnings = sum(1 for line in co_findings if line.startswith('[WARN]'))
+        if not co_findings:
+            print(f'[PASS] {co_total} company record(s) checked — 18-check family clean')
+            total_passes += 1
+        else:
+            rollup = '[FAIL]' if co_errors else '[WARN]'
+            print(f'{rollup} {co_total} company record(s) checked; {co_errors} ERROR, {co_warnings} WARN')
+            for line in _cap(co_findings, 10):
+                print(f'  {line}')
+            if _cut(co_findings, 10):
+                print(f'  ... and {len(co_findings) - 10} more')
+            total_fails += co_errors
+            total_warnings += co_warnings
+    except Exception as e:  # noqa: BLE001 -- a check that cannot run must not read as a pass
+        print(f'[FAIL] company records: lib.company_checks could not run: {type(e).__name__}: {e}')
+        total_fails += 1
+
+    # --- ERM B2 (f01569bcd334): interaction records, the interaction capsule's 26 checks ---
+    # One entry, lib.interaction_checks.run_all_interaction_checks, the same one
+    # check-one's DISPATCHER row calls, over the current index. Runs in customer mode too.
+    print('\n--- interaction records (interaction.capsule 1.0; 26 checks via lib.interaction_checks; f01569bcd334) ---')
+    try:
+        from lib.interaction_checks import run_all_interaction_checks
+        ix_findings, ix_total, ix_errors = run_all_interaction_checks(vault)
+        ix_warnings = sum(1 for line in ix_findings if line.startswith('[WARN]'))
+        if not ix_findings:
+            print(f'[PASS] {ix_total} interaction record(s) checked — 26-check family clean')
+            total_passes += 1
+        else:
+            rollup = '[FAIL]' if ix_errors else '[WARN]'
+            print(f'{rollup} {ix_total} interaction record(s) checked; {ix_errors} ERROR, {ix_warnings} WARN')
+            for line in _cap(ix_findings, 10):
+                print(f'  {line}')
+            if _cut(ix_findings, 10):
+                print(f'  ... and {len(ix_findings) - 10} more')
+            total_fails += ix_errors
+            total_warnings += ix_warnings
+    except Exception as e:  # noqa: BLE001 -- a check that cannot run must not read as a pass
+        print(f'[FAIL] interaction records: lib.interaction_checks could not run: {type(e).__name__}: {e}')
+        total_fails += 1
 
     # --- v1.51 Phase A: v1.14 schema split §Validation Checks 10-11 (project.capsule v2.5; 2 checks; lib module wire-up) ---
     print('\n--- v1.14 schema split §Validation Checks (project.capsule v2.5 Checks 10-11; 2 checks; WARN at v1.51 / ERROR ratchet v1.52+) ---')

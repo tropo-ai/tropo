@@ -8,8 +8,8 @@ title: Tropo Rendering
 description: Living history of Tropo Rendering — board-definitions, board-snapshots, prose query vocabulary, render engine, synthesizer. Reframed from the prior layered-graph system to the render-engine subsystem per v1.3 capability matrix.
 owner: metis
 created: 2026-04-14 00:00:00+00:00
-modified: 2026-05-25
-modified_by: orpheus-o11
+modified: 2026-10-06
+modified_by: orpheus-o44
 tags:
   - rendering
   - tlgs
@@ -104,7 +104,7 @@ Charter dated 2026-09-05 by metis-g121; the subsystem list was ruled by Mike on 
 
 ## Current account
 
-The current account is Architecture Review v5, sections 3 — The typed substrate: capsules, the Vault, the graph (the index builds), 2 — The system map: three layers, nine subsystems, and a CI lane outside them (the map renderer), and 13 — Callable surfaces (the tools and catalogs). Measured at commit 51803f445 on 2026-09-08, at v1.95.0, it ships in this Studio at `docs/architecture-review-v5/`.
+The current account is Architecture Review v6, sections 3 — The typed foundation: capsules, the Vault, the graph (the index builds), 2 — The system map: three layers, nine subsystems, and a CI lane outside them (the map renderer), and 13 — Callable surfaces (the tools and catalogs). Measured on 2026-10-04 against public release v1.102.0, it ships in this Studio at `docs/architecture-review/`.
 
 ## History
 

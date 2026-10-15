@@ -1154,6 +1154,21 @@ def _emit(obj: Mapping[str, Any]) -> None:
     print(json.dumps(obj, ensure_ascii=False))
 
 
+def _refresh_release_pages(root: Path) -> None:
+    """Every release page after an authority install (dev-spec f015075f4be2, B8).
+
+    Called once install_authority_bundle has RETURNED, so its authority lock is released.
+    A page's fingerprint binds the authority revision, so the adapter refreshes every page
+    whose recorded revision differs from the one now installed. Advisory: it never raises
+    into the install and prints nothing on stdout (which carries the install's JSON)."""
+    try:
+        from lib import release_board_refresh
+        release_board_refresh.refresh_after_write(root, [], gesture="authority-install")
+    except Exception as exc:  # noqa: BLE001 - a release page is never the gate
+        print(f"release pages: not refreshed ({type(exc).__name__}); repair: "
+              "python3 vault/tools/tropo-render-roadmap.py --refresh-releases", file=sys.stderr)
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = _build_arg_parser()
     args = parser.parse_args(list(sys.argv[1:] if argv is None else argv))
@@ -1209,6 +1224,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 source_dir=args.source_dir,
             )
             _emit(result)
+            _refresh_release_pages(root)
             return 0
 
         parser.error(f"unknown command {args.command!r}")

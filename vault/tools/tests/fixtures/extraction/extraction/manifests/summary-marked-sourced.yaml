@@ -1,0 +1,27 @@
+# A NEGATIVE (AC1, AC12): a drafted interaction whose only source is a summary written afterwards
+# (fc0902000004), marked `sourced`. A draft never claims more than `unverified`, and a summary-basis
+# source is never sourced: plan refuses this entry naming it and its key, and apply writes nothing.
+# Invented, like every file of this corpus.
+batch:
+  run: summary-marked-sourced
+  executive: fixture-drafter
+  scope: private
+sources:
+  - fc0902000004
+parties: []
+interactions:
+  - key: pier-walk
+    interaction_type: meeting
+    occurrence: occurred
+    occurred: '2026-02'
+    participants:
+      - name: Okafor, Dami
+        role: attended
+      - name: Calloway, Ines
+        role: attended
+    source:
+      uid: fc0902000004
+      basis: summary
+    level: sourced
+    summary: A pier walk with the harbour office, known only from a summary written afterwards.
+tasks: []

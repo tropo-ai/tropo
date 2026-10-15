@@ -8,8 +8,8 @@ title: Tropo Agents
 description: Living history of Tropo Agents — executive lifecycle, three-tier boot configuration (absorbs former TBS), soul letter + lineage, v2 three-tier memory system, session agent catalog (sa.*), fleet operations, retirement. Every agent primitive lives here.
 owner: vela
 created: 2026-04-14 00:00:00+00:00
-modified: 2026-05-05
-modified_by: argus-a45
+modified: 2026-10-06
+modified_by: orpheus-o44
 tags:
   - agents
   - tas
@@ -121,7 +121,7 @@ Charter dated 2026-09-05 by metis-g121 in `.tropo-studio/registries/subsystems.y
 
 ## Current account
 
-The current account is Architecture Review v5 (`docs/architecture-review-v5/`), sections 5 — Agent lifecycle: boot, session, retirement, succession; 6 — The crew's physical topology: one agent, one clone, main is the bus; 7 — Memory architecture; 14 — Identity, genesis, and arrival. Measured at commit `51803f445` on 2026-09-08 against studio v1.95.0; it marks BUILT, PROVEN and RULED separately.
+The current account is Architecture Review v6 (`docs/architecture-review/`), sections 5 — Agent lifecycle: boot, session, retirement, succession; 6 — The crew's physical topology: main is the bus, a clone is optional; 7 — Memory architecture; 14 — Identity, genesis, and arrival. Measured on 2026-10-04 against public release v1.102.0; it marks BUILT, PROVEN and RULED separately.
 
 ## History
 

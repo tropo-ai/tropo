@@ -127,6 +127,16 @@ _FRONT_MATTER = re.compile(r'^---\r?\n(.*?\r?\n)---\r?\n?', re.DOTALL)
 _TYPE_RELEASE = re.compile(r'''^type:\s*['"]?release['"]?\s*$''', re.MULTILINE)
 
 
+def _private_scopes():
+    """lib/private_scope.PRIVATE_EXTRACTION_SCOPES: `private` and its synonym `argo-private`
+    (f015064996f3), loaded by path like the helpers above; standard library only."""
+    path = Path(__file__).resolve().with_name('lib') / 'private_scope.py'
+    spec = importlib.util.spec_from_file_location('_update_manifest_private_scope', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.PRIVATE_EXTRACTION_SCOPES
+
+
 def _safe_load():
     """lib/fast_yaml.safe_load: the C loader when this machine has it, pure Python otherwise."""
     path = Path(__file__).resolve().with_name('lib') / 'fast_yaml.py'
@@ -145,15 +155,17 @@ def load_release_catalog(entries_dir=None):
     Tropo-OS product releases — ascending by semver, deduped by version (last wins).
 
     Two discriminators exclude non-product release records that share the same
-    capsule type: (1) extraction_scope must not be 'argo-private' (excludes Mike's
-    day-job/MindBridge content releases, e.g. 'kb-marketing-v14.0', which are real
-    test cargo for the studio but not Tropo-OS versions); (2) release_version must
-    be strict semver X.Y.Z (excludes non-OS version tags like 'mos-v13.0').
+    capsule type: (1) extraction_scope must not be private, either spelling ('private'
+    or its synonym 'argo-private', f015064996f3; excludes Mike's day-job/MindBridge
+    content releases, e.g. 'kb-marketing-v14.0', which are real test cargo for the
+    studio but not Tropo-OS versions); (2) release_version must be strict semver X.Y.Z
+    (excludes non-OS version tags like 'mos-v13.0').
     """
     entries_dir = Path(entries_dir or RELEASE_ENTRIES_DIR)
     if not entries_dir.is_dir():
         return []
     safe_load = _safe_load()
+    private_scopes = _private_scopes()
     by_version = {}
     for path in sorted(entries_dir.glob('*.md')):
         match = _FRONT_MATTER.match(path.read_text(encoding='utf-8', errors='replace'))
@@ -169,7 +181,8 @@ def load_release_catalog(entries_dir=None):
             continue
         if row.get('status') != 'shipped':
             continue
-        if row.get('extraction_scope') == 'argo-private':
+        scope = row.get('extraction_scope')
+        if isinstance(scope, str) and scope in private_scopes:
             continue
         version = str(row.get('release_version') or '').lstrip('v')
         if _semver_key(version) == (-1, -1, -1):

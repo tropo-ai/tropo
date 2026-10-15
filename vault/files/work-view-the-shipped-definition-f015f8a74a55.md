@@ -11,8 +11,8 @@ state: active
 status: active
 created: 2026-09-27
 created_by: talos-t95
-modified: 2026-09-28
-modified_by: metis-g149
+modified: 2026-10-06
+modified_by: orpheus-o44
 extraction_scope: ship
 governed_by: 8dd772a0
 member_of:
@@ -86,7 +86,7 @@ Direction opens with the selected plan's own description, falling back to its ex
 python3 vault/tools/tropo-render-roadmap.py --definition work-view --as <agent> [--release-plan UID] [--days N]
 ```
 
-The page lands at `boards/local/work.html`. Git ignores everything in `boards/local/` except its `.gitignore`, so the page is local to each clone and never committed. Each clone renders from what it has fetched. Without `--release-plan` the all-active-agents next view remains usable and the release-specific sections say no release selected.
+The page lands at `boards/local/work.html`. The page commits and syncs like every other board; only that machine's own working files in `boards/local/` (its request, fetch and refresh state, and its locks) stay out of Git. Each clone renders from what it has fetched. Without `--release-plan` the all-active-agents next view remains usable and the release-specific sections say no release selected.
 
 ## Filters, refresh and limits
 

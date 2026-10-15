@@ -1,0 +1,113 @@
+{
+ "amendments": [
+  {
+   "new_paragraph": "folder-mirror UID-duplication sanctioned exception.",
+   "old_paragraph": "Per arch-spec [5a89297a v0.5](5a89297a.md) \u00a73.5.5 Amendment 1 + \u00a73.8\nfolder-mirror UID-duplication sanctioned exception.",
+   "only_difference": "yes: each golden's `base_sha256` is the sha256 of the golden with this paragraph put back (test_the_goldens_differ_from_the_base_only_by_the_stripped_link)",
+   "ruled_by": "A213 2774 (Metis verifies); the finding is Talos T113's 1630",
+   "what": "The folder mirror's last paragraph no longer links to Argo's architecture spec 5a89297a (a customer Studio cannot follow it; its indexer printed a dead-link warning on every rebuild)."
+  },
+  {
+   "counts_per_golden": {
+    "create-sidecar-df7ff13cb.golden.json": [
+     16,
+     8
+    ],
+    "create-sidecar-mounted-df7ff13cb.golden.json": [
+     16,
+     0
+    ],
+    "ingest-df7ff13cb.golden.json": [
+     16,
+     8
+    ],
+    "ingest-mounted-df7ff13cb.golden.json": [
+     16,
+     0
+    ]
+   },
+   "only_difference": "yes: with both amendments put back, each golden's sha256 is its base_sha256 (test_the_goldens_differ_from_the_base_only_by_the_amendments)",
+   "replace": [
+    [
+     "\nowner: import-walker-v1.0.6\n",
+     "\nowner: pair-test\n"
+    ],
+    [
+     "\"owner\":\"import-walker-v1.0.6\"",
+     "\"owner\":\"pair-test\""
+    ]
+   ],
+   "ruled_by": "dev-spec f0150d693472 AC3 (the REQUIRED difference its text names); wired by Talos T113 on the importer branch composed with L4 (bb08a3be6)",
+   "what": "The owner of every pair is the executive that ran the import (importer v2 AC3, on L4's resolver lib/import_owner), not the tool. created_by and modified_by still name the tool."
+  }
+ ],
+ "command": "env -u PYTHONPATH python3 -B vault/tools/tests/test_import_manifest_f0150d693472.py --measure-golden --base <a clean checkout at measured_at_commit>",
+ "files": {
+  "create-sidecar-df7ff13cb.golden.json": {
+   "artifacts": {
+    "entry": 6,
+    "index-row": 8,
+    "journal": 1,
+    "marker": 2,
+    "mirror": 2,
+    "other": 7,
+    "sidecar": 6
+   },
+   "base_sha256": "1ba5a4d7cc8d985fe989299f6e5697f2b216ee1fcd54d82fd9d74330b7d84857",
+   "base_walker_sha256": "8efff6c251571c1c1455e081e3d67fc405b458cd3a39d14b178f1fcf7824dad4",
+   "scenario": "create-sidecar",
+   "sha256": "66a7f3f5336da74ed0e554216b9a4c04c083618f83a6fe5ff4023e7e83c543c0"
+  },
+  "create-sidecar-mounted-df7ff13cb.golden.json": {
+   "artifacts": {
+    "entry": 6,
+    "journal": 1,
+    "marker": 2,
+    "mirror": 2,
+    "other": 7,
+    "sidecar": 6
+   },
+   "base_sha256": "9d9f93a1c4b53210e70609c37ad1c662e7da0552923ef51a4c78c1ed0a51969b",
+   "base_walker_sha256": "8efff6c251571c1c1455e081e3d67fc405b458cd3a39d14b178f1fcf7824dad4",
+   "scenario": "create-sidecar-mounted",
+   "sha256": "480669387351015e9e5f8b091b68b9f5d5d132db89495f5fdf8ef031a123c4c7"
+  },
+  "ingest-df7ff13cb.golden.json": {
+   "artifacts": {
+    "entry": 6,
+    "index-row": 8,
+    "journal": 1,
+    "marker": 2,
+    "mirror": 2,
+    "other": 7,
+    "sidecar": 6
+   },
+   "base_sha256": "b1a4defdf6bded7797ae5e7b1bd92811ae606f79b317ea11d1f746f43ec42cfd",
+   "base_walker_sha256": "8efff6c251571c1c1455e081e3d67fc405b458cd3a39d14b178f1fcf7824dad4",
+   "scenario": "ingest",
+   "sha256": "d856497be064782c381d8eb695bbed16383118c1ed9333331b69f8a9db4c148a"
+  },
+  "ingest-mounted-df7ff13cb.golden.json": {
+   "artifacts": {
+    "entry": 6,
+    "journal": 1,
+    "marker": 2,
+    "mirror": 2,
+    "other": 7,
+    "sidecar": 6
+   },
+   "base_sha256": "de488796c2574fa0b14b348a39d687677fa1159be4058a2bcaf782769b441f73",
+   "base_walker_sha256": "8efff6c251571c1c1455e081e3d67fc405b458cd3a39d14b178f1fcf7824dad4",
+   "scenario": "ingest-mounted",
+   "sha256": "c21f6e1b3881e307f3e01fd51bba300aa509a3b6448c27f5b58729a37bd8b36e"
+  }
+ },
+ "fixture_inputs_sha256": "e8b7268bbe66ba6098656127dc6e626bf6d804bf17050346506254f30bb8e889",
+ "measured_at": "2026-10-07T04:51Z",
+ "measured_at_commit": "df7ff13cb99c39dca15d3b42a9fdb5ae7a3547f4",
+ "measured_by": "talos-t110 builder I1 (model: opus)",
+ "normalisation": "artifacts() of this file: each uid replaced by {the role it names} (FILE:<root>:<path>, FOLDER:<root>:<path>), each fixture root by <STUDIO> or <MOUNT>, a folder mirror's Members rows sorted, journal event ids dropped; sidecars, entries, markers and mirrors as their full text, index rows as their JSON line, sources by sha256",
+ "remeasure_when": "never for a code change that must not move these bytes (that is what they catch). Only when this test file's fixture inputs change (fixture_inputs_sha256 then fails by name): re-run the command at measured_at_commit and replace every golden and this file together. A later phase that moves these bytes on purpose (AC3: owner and scope) names each difference it requires, as the comparison's REQUIRED table does; it does not re-measure away a difference it did not mean.",
+ "run_from": "the root of a worktree of the importer v2 branch (the fixture, the runner and the normalisation are that test file's; only the walker is the base's)",
+ "what": "The bytes the walker's create paths that importer v2 phase 1 must not move (create-sidecar and ingest, in-tree and mounted as tropo-folder runs them) wrote AT THE BASE, for this file's fixed fixture: six source files, fixed mtimes, uids and clock, a sealed index (f0150d693472 AC2, AC12)."
+}

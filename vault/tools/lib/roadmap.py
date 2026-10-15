@@ -209,14 +209,23 @@ class UnreadableRoadmap(Exception):
     """
 
 
-def _split_frontmatter(text: str) -> dict:
+def frontmatter_slice(text: str) -> str:
+    """The text between the opening fence and the first closing `\\n---`: exactly what is handed to the YAML
+    parser. Raises UnreadableRoadmap when there is none. The ONE place this cut is made: the strict reader
+    (`_split_frontmatter`) and the index's recorded verdict (`lib/frontmatter_verdict`, task f01565bfd042)
+    both call it, so the bytes a verdict is taken on and the bytes a reader parses cannot differ."""
     if not text.startswith("---"):
         raise UnreadableRoadmap("no YAML frontmatter")
     end = text.find("\n---", 3)
     if end == -1:
         raise UnreadableRoadmap("unterminated YAML frontmatter")
+    return text[3:end]
+
+
+def parse_frontmatter_slice(front: str) -> dict:
+    """The strict parse of a slice `frontmatter_slice` returned: a mapping, or UnreadableRoadmap."""
     try:
-        data = fast_yaml.safe_load(text[3:end])
+        data = fast_yaml.safe_load(front)
     except Exception as exc:  # noqa: BLE001 - loader dialect varies by backend
         # Every malformed shape becomes the ONE reported failure. Letting a
         # parser exception escape would take down whichever consumer asked --
@@ -226,6 +235,12 @@ def _split_frontmatter(text: str) -> dict:
     if not isinstance(data, dict):
         raise UnreadableRoadmap("frontmatter is not a mapping")
     return data
+
+
+def _split_frontmatter(text: str) -> dict:
+    """The strict reader: cut (`frontmatter_slice`), then parse (`parse_frontmatter_slice`). Unchanged in
+    behaviour and in the messages it raises."""
+    return parse_frontmatter_slice(frontmatter_slice(text))
 
 
 def load_roadmap(path: Path) -> Roadmap:

@@ -1,0 +1,16 @@
+---
+uid: 'a0a0a001'
+name: gizmo
+type: capsule-definition
+extends: core
+version: '1.0'
+status: draft
+template_enforced_from: '2026-01-01'
+mint_mode: human
+mint_template: vault/capsules/templates/gizmo.template.md
+mint_template_version: '1.0'
+mint_template_sha256: daddf3e3df24dc08f4e3b189b11fa3a580e0eb14d5ea43121a1ff3e03f556247
+mint_output_home: vault/files
+---
+
+# gizmo capsule (a draft that declares a human mint binding)

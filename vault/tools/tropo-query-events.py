@@ -41,6 +41,7 @@ member_of: ["8dd772a0"]
 schema_version: 2
 extraction_scope: ship
 belt: true
+belt_moment: find and read
 belt_invocation: "python3 vault/tools/tropo-query-events.py"
 belt_example: "python3 vault/tools/tropo-query-events.py --type tropo.broadcast.crew"
 ---

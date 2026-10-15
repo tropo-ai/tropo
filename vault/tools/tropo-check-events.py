@@ -48,6 +48,7 @@ member_of: ["8dd772a0"]
 schema_version: 2
 extraction_scope: ship
 belt: true
+belt_moment: talk to the crew
 belt_invocation: "python3 vault/tools/tropo-check-events.py --as <name>"
 belt_example: "python3 vault/tools/tropo-check-events.py --as talos"
 ---

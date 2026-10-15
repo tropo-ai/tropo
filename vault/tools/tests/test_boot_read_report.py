@@ -438,9 +438,9 @@ class DefaultDeclarationContract(Scratch):
     read steps; stripping them restores the no-declared-reads diagnostic, which
     names where the declaration belongs."""
 
-    DEFAULT_PATHS = ('.tropo/boot-fast-path.md', '.tropo/boot-digest.md', 'vault/agents/76f0219f.md',
-                     'agents/argus/.tropo-capsule/memory/agent-memory.md', '.tropo-studio/memory/memory-current.md',
-                     'docs/tropo-studio-map.md', '.tropo/orientation.md', '00-crew-brief.md')
+    # Agent Lifecycle v4 slice 1 (f01592f200c8): the fast path declares exactly three reads, the
+    # view standing in for the unified entry, both memories, the Map, orientation and the brief.
+    DEFAULT_PATHS = ('.tropo/boot-fast-path.md', '.tropo/boot-digest.md', 'agents/argus/.tropo-capsule/boot-view.md')
 
     def agent(self, slug='argus', uid='76f0219f', extension='Plain prose, no markers.\n'):
         write(self.root, f'agents/{slug}/{slug}-activation.md', f'---\nagent_uid: {uid}\n---\n')
@@ -463,7 +463,7 @@ class DefaultDeclarationContract(Scratch):
         write(self.root, '.tropo/boot-digest.md', 'digest\n')
         self.read('.tropo/boot-digest.md')
         r = self.result(token, manifest=None, agent=slug)
-        self.assertEqual((r['observed'], r['due']), (1, 8), r)
+        self.assertEqual((r['observed'], r['due']), (1, 3), r)
         # Every marker sits on a line of the fast-path that names the file it
         # declares (placeholders aside), so the list and the procedure agree.
         for line in fast_path.read_text().splitlines():
@@ -489,28 +489,33 @@ class DefaultDeclarationContract(Scratch):
         fast_path.write_text(saved)
         self.assertTrue(self.begin(manifest=None, agent=slug))
 
-    def test_agent_declarations_add_and_win_by_path_and_missing_uid_drops(self):
-        memory = 'agents/argus/.tropo-capsule/memory/agent-memory.md'
-        slug = self.agent(extension='1. `x.md` ' + declaration('x.md', 'own-x') + '\n2. `memory` ' +
-                          declaration(memory, 'own-memory', optional=True) + '\n')
+    def test_agent_declarations_add_and_win_by_path_and_the_view_fills_from_the_slug(self):
+        # An agent's own marker on a default's path wins (the digest here, since slice 1 made
+        # the memories view content rather than defaults), and a new path adds.
+        digest = '.tropo/boot-digest.md'
+        slug = self.agent(extension='1. `x.md` ' + declaration('x.md', 'own-x') + '\n2. `digest` ' +
+                          declaration(digest, 'own-digest', optional=True) + '\n')
         self.fast_path()
         _, items = br.manifest_for(self.root, agent=slug)
         ids = [i['id'] for i in items]
-        self.assertIn('own-x', ids); self.assertIn('own-memory', ids)
-        self.assertNotIn('fast-path-agent-memory', ids)
-        self.assertEqual(next(i for i in items if i['path'] == memory)['applicability'], 'if-present')
+        self.assertIn('own-x', ids); self.assertIn('own-digest', ids)
+        self.assertNotIn('fast-path-boot-digest', ids)
+        self.assertEqual(next(i for i in items if i['path'] == digest)['applicability'], 'if-present')
         self.assertEqual(len(items), len(self.DEFAULT_PATHS) + 1)
+        # No default needs an agent_uid any more, so a charter-shaped agent gets all three, its view
+        # filled from its slug; the unified-entry default it used to drop is gone.
         write(self.root, 'agents/nouid/nouid-activation.md', '---\ncharter_file: agents/nouid/c.md\n---\n')
         write(self.root, 'agents/nouid/c.md', '## Boot-Extension\nnone\n')
         _, items = br.manifest_for(self.root, agent='nouid')
         self.assertNotIn('fast-path-unified-entry', [i['id'] for i in items])
-        self.assertEqual(len(items), len(self.DEFAULT_PATHS) - 1)
+        self.assertIn('agents/nouid/.tropo-capsule/boot-view.md', [i['path'] for i in items])
+        self.assertEqual(len(items), len(self.DEFAULT_PATHS))
 
     def test_nothing_observed_is_one_loud_line(self):
         slug = self.agent(); self.fast_path()
         token = self.begin(manifest=None, agent=slug)
         r = self.result(token, manifest=None, agent=slug)
-        self.assertTrue(r['summary'].startswith('NOTHING OBSERVED: 0/8'), r['summary'])
+        self.assertTrue(r['summary'].startswith('NOTHING OBSERVED: 0/3'), r['summary'])
 
 
 class ClosingReportRunState(Scratch):
@@ -836,7 +841,7 @@ class TheReportDoesNotHandTheAgentTheWholePacket(Scratch):
         self.assertFalse(hasattr(br, 'ORIENT_PACKET_COMMAND'))
 
     def test_every_state_prints_verbatim_and_small(self):
-        rerun = 'python3 vault/tools/tropo-orient.py --boot --as talos --generation T9 --packet --bounded'
+        rerun = 'python3 vault/tools/tropo-orient.py --boot --as talos --generation T9 --view'
         for delivery in (
                 {'status': 'delivered', 'request_id': 'fcc43c0c',
                  'recovery_attempted': False, 'observed_reads': False, 'use': None},
@@ -855,12 +860,86 @@ class TheReportDoesNotHandTheAgentTheWholePacket(Scratch):
         reason = ('incomplete boot for talos; finish its existing activation; '
                   'never run born')
         failed = {'status': 'unavailable', 'reason': reason,
-                  'rerun': 'python3 vault/tools/tropo-orient.py --boot --as talos --generation T9 --packet --bounded',
+                  'rerun': 'python3 vault/tools/tropo-orient.py --boot --as talos --generation T9 --view',
                   'recovery_attempted': False, 'observed_reads': False, 'use': None}
         line, _whole = self.printed(failed)
         self.assertEqual(json.loads(line), failed, 'a failed delivery was altered on its way to the line')
         self.assertIn(reason, line)
         self.assertNotIn('delivered', line, 'a failure line carries a success word')
+
+
+class HarnessNames(Scratch):
+    """f015ab311beb — a misspelled harness is not an unobservable harness.
+
+    `--begin --harness claude-code`, the product's own name, printed "not observable in this
+    harness": the words Codex gets. An agent that follows the fast-path's rule to relay a diagnostic
+    lost its read report to a spelling, and four consecutive Argus boots met it. The two states are
+    told apart here: claude-code is an alias of claude, a value that is not a harness exits 2 naming
+    itself and the accepted values, and codex, gemini and unknown keep the unobservable diagnostic.
+    """
+    ACCEPTED = ('claude', 'codex', 'gemini', 'unknown')
+
+    def test_claude_code_is_the_same_harness_as_claude(self):
+        for spelling in ('claude-code', 'Claude', ' claude '):
+            try:
+                a = self.begin(harness=spelling)
+            except ValueError as exc:
+                self.fail('%r was refused: %s' % (spelling, exc))
+            self.read()
+            self.assertEqual(self.result(a, harness=spelling)['done'], 1, spelling)
+
+    def test_a_value_that_is_not_a_harness_names_itself_and_exits_two(self):
+        for verb in ([], ['--begin']):
+            p = self.cli(*verb, '--harness', 'claud')
+            self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
+            self.assertEqual(p.stdout, '')
+            self.assertIn("'claud'", p.stderr)
+            for name in self.ACCEPTED:
+                self.assertIn(name, p.stderr)
+            self.assertNotIn('not observable in this harness', p.stdout + p.stderr)
+        with self.assertRaises(br.UnknownHarness):
+            br.report(self.args(harness='claud'))
+
+    def test_real_harnesses_that_cannot_be_observed_keep_the_diagnostic(self):
+        for harness in ('codex', 'gemini', 'unknown'):
+            for verb in ([], ['--begin']):
+                p = self.cli(*verb, '--harness', harness)
+                self.assertEqual(p.stdout.strip(), 'not observable in this harness', (harness, verb))
+                self.assertEqual(p.returncode, 0, (harness, verb))
+
+    def test_a_missing_harness_says_what_to_pass_and_is_not_the_codex_answer(self):
+        p = self.cli('--begin')
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn('no harness named', p.stdout)
+        for name in self.ACCEPTED:
+            self.assertIn(name, p.stdout)
+        self.assertNotEqual(p.stdout.strip(), 'not observable in this harness')
+
+    def test_the_environment_value_is_read_the_same_way(self):
+        with patch.dict(os.environ, {'TROPO_BOOT_READ_HARNESS': 'claude-code',
+                                     'TROPO_BOOT_READ_SESSION_ID': self.session}):
+            try:
+                token = br.report(self.args(harness=None, begin=True))['window_id']
+            except ValueError as exc:
+                self.fail('the environment value claude-code was refused: %s' % exc)
+            self.assertTrue(token)
+        with patch.dict(os.environ, {'TROPO_BOOT_READ_HARNESS': 'claud'}):
+            with self.assertRaises(br.UnknownHarness):
+                br.report(self.args(harness=None))
+
+    def test_the_accepted_values_are_pinned_and_the_kernel_pointer_names_them(self):
+        # The instruction is read before the tool is: an agent that meets the placeholder with no way
+        # to fill it repeats the miss. The tool's list and the pointer's line are one fact, two readers.
+        self.assertEqual(br.HARNESS_ACCEPTED, self.ACCEPTED)
+        self.assertEqual(br.HARNESS_ALIASES, {'claude-code': 'claude'})
+        pointer = ROOT / '.tropo/playbooks/agent-activation.playbook.md'
+        if not pointer.is_file():
+            self.skipTest('no kernel pointer in this tree: %s' % pointer)
+        line = next((l for l in pointer.read_text().splitlines()
+                     if '--begin --agent <slug> --harness' in l), None)
+        self.assertIsNotNone(line, 'the kernel pointer no longer gives the --begin command')
+        for name in self.ACCEPTED:
+            self.assertIn(name, line)
 
 
 if __name__ == '__main__':

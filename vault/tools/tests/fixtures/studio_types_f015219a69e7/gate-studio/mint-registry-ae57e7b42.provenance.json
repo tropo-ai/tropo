@@ -1,0 +1,14 @@
+{
+  "what": "The mint registry of the gate-studio fixture exactly as the generator BEFORE the draft gate wrote it (f015219a69e7 AC3; AC1 (c) is measured against it).",
+  "baseline_file": "mint-registry-ae57e7b42.json",
+  "studio": "this folder: each <name>.capsule.txt is copied to vault/capsules/<name>.capsule.md and each <name>.template.txt to vault/capsules/templates/<name>.template.md of an empty Studio (plus vault/files)",
+  "measured_at_commit": "ae57e7b428ff0ce6492dcea129f3927a748cf776",
+  "command": "env -u PYTHONPATH python3 -B vault/tools/tropo-generate-mint-registry.py --vault-path <that Studio> --output <scratch file>",
+  "run_from": "the root of a worktree at measured_at_commit (builder D's tip plus Talos's two commits, before builder B's gate)",
+  "row_count": 8,
+  "sha256": "e3b1ada522e1deec1a4578e3be34ca7cf36b03c6829d7525b516ade77da1ec55",
+  "pre_gate_modes": {"bare": "human", "compat": "human", "engine": "system-only", "gizmo": "human", "gone": "disabled", "plain": "disabled", "relic": "human", "sound": "human"},
+  "measured_by": "talos-t109 builder B (model: opus)",
+  "measured_at": "2026-10-06T20:47Z",
+  "remeasure_when": "never for a code change (the fixture's capsules are frozen copies); only if a file in this folder is edited: rerun the command at the commit before the gate and replace both files together"
+}

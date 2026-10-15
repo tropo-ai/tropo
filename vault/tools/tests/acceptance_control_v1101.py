@@ -27,6 +27,7 @@ _SUI = "vault/tools/tests/test_suite_evidence_folder.py"
 _TL = "vault/tools/lib/tool_log.py"
 _TR = "vault/tools/lib/tool_run.py"
 _SC = "vault/tools/lib/suite_capture.py"
+_AF = "vault/tools/lib/accepted_failures.py"   # f0153453e447: the one matcher, where the baseline lookup was
 _RF = "vault/tools/tropo-release-folder.py"
 _PR = "vault/tools/tropo-publish-release.py"
 _DC = "vault/tools/tests/studio_debt_classes.py"
@@ -54,7 +55,7 @@ CASES = {
     # f015188cef9c, suite evidence: each case breaks ONE contract-fixed mechanism.
     "suite-one-classifier": {"file": _PR, "test": [_SUI, "S1OneClassifier"]},
     "suite-json-rederive": {"file": _SC, "test": [_SUI, "S1OneClassifier"]},
-    "suite-per-identity": {"file": _SC, "test": [_SUI, "S2FailureIdentity"]},
+    "suite-per-identity": {"file": _AF, "test": [_SUI, "S2FailureIdentity"]},   # re-pointed by f0153453e447
     "suite-synthetic-identity": {"file": _SC, "test": [_SUI, "S3NothingFallsThrough"]},
     "suite-write-split": {"file": _SC, "test": [_SUI, "S4WritesDuringRun"]},
     "suite-shallow-check": {"file": _SC, "test": [_SUI, "S5PreparedRoot"]},
@@ -185,10 +186,11 @@ def fault(case, text):
     if case == "suite-json-rederive":
         return _neuter(text, "_json_matches_archive", "return True")
     if case == "suite-per-identity":
-        # Per SUITE, not per identity: any named failure in the baseline suite makes
-        # every red identity in that suite read pre-existing.
-        return _neuter(text, "_baseline_failed",
-                       'return bool((baseline.get(suite) or {}).get("identities"))')
+        # Per SUITE, not per identity: any listed identity in a suite makes every red identity in that
+        # suite read accepted. Re-pointed at f0153453e447: the baseline lookup this once neutered
+        # (_baseline_failed) is gone, and the one matcher is accepted_failures.is_accepted.
+        return _neuter(text, "is_accepted",
+                       'return any(k.split("::", 1)[0] == key.split("::", 1)[0] for k, _ in index)')
     if case == "suite-synthetic-identity":
         return _neuter(text, "_synthetic_identity", "return None")
     if case == "suite-write-split":

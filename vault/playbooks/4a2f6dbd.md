@@ -8,8 +8,8 @@ locked_by: argus-a62
 locked_at: 2026-05-14
 v1_1_locked_by: argus-a61
 v1_1_locked_at: 2026-05-13
-modified: 2026-07-02
-modified_by: argus-a123
+modified: 2026-10-06
+modified_by: orpheus-o44
 created: 2026-05-13
 created_by: argus-a60
 author:
@@ -72,7 +72,7 @@ The playbook is **the intelligence**. sa.reconciler is the process that runs it.
 
 **Per-spawn ephemeral execution.** This playbook is invoked once per sa.reconciler dispatch. The agent runs steps 1–10 sequentially, then terminates with `[SHUTDOWN]`.
 
-**Exclusive substrate lock.** Step 7 (Application) acquires `.tropo-studio/reconciler/.lock` before any write. If lock is held, exits cleanly with a STATUS bulletin to `channels/ops.md`. Stale lock (mtime > 1 hour) is overridden with a WARN bulletin.
+**Exclusive substrate lock.** Step 7 (Application) acquires `.tropo-studio/reconciler/.lock` before any write. If lock is held, exits cleanly and says so in a crew broadcast (`tropo-emit-event.py --type tropo.broadcast.crew`). Stale lock (mtime > 1 hour) is overridden with a warning in a crew broadcast.
 
 **Categorize before applying.** Every event has a confidence value `[0.0, 1.0]` and a category (`routine` | `pattern-matched` | `judgment` | `blocking`). Apply boundary uses strict inequalities:
 
@@ -338,11 +338,11 @@ Executive picks up the report; triages per §A.7 + §C.5 of the arch-spec; compo
 
 | Failure | Response |
 |---|---|
-| Lock held by another reconciler | Exit cleanly; STATUS bulletin to channels/ops.md; defer to lock-holder |
-| Stale lock (mtime > 1 hour) | Override with WARN bulletin to channels/ops.md; proceed |
+| Lock held by another reconciler | Exit cleanly; say so in a crew broadcast (`tropo.broadcast.crew`); defer to lock-holder |
+| Stale lock (mtime > 1 hour) | Override with a warning in a crew broadcast; proceed |
 | tropo-import-walker.py error during apply | Mark event as deferred; continue with remaining events; surface error in §Blocking |
-| journal.jsonl write failure | HALT; surface CRITICAL to channels/alerts.md; substrate may be in inconsistent state |
-| Tool unavailable / Python error | HALT; surface CRITICAL to channels/alerts.md; this pass terminates without producing a report |
+| journal.jsonl write failure | HALT; emit a crew broadcast with `severity: flash`; substrate may be in inconsistent state |
+| Tool unavailable / Python error | HALT; emit a crew broadcast with `severity: flash`; this pass terminates without producing a report |
 | Activation record [RESPONSE] missing scope | Request clarification via additional [QUERY]; if no response in reasonable window, terminate with [SHUTDOWN] + skip-reason |
 
 ---

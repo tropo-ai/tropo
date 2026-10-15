@@ -393,5 +393,73 @@ class TheStudioMemorySurfacesAreProtected(unittest.TestCase):
                 self.assertNotEqual(psx.why_excluded(path).strip(), "")
 
 
+class B4RunFoldersAreStudioState(unittest.TestCase):
+    """Task f015d7ec339a (Argus 3353, Metis GO 2010): the two folders B4's tools write under `.tropo-studio/` (conversion's
+    lock, journal with the pre-image bytes of every file it touched, and receipt; extraction's lock and receipts) are this
+    studio's own state. Harmless before only because the ship list denies everything under `.tropo-studio/` unruled; the
+    table now names them, with the reason, as it names `import-runs/`. Import, old-prefix and near-prefix behaviour is
+    unchanged, and the readers (package operations, apply-image) drop both."""
+
+    FOLDERS = (".tropo-studio/conversion-runs/", ".tropo-studio/extraction-runs/")
+    TAILS = ("harbour-1/journal.jsonl", "harbour-1/receipt.json", "harbour-1.json", "apply.lock", "a/b/deep.md")
+
+    def test_a_path_under_each_run_folder_is_studio_state_and_says_why(self) -> None:
+        probed = []
+        for folder in self.FOLDERS:
+            for tail in self.TAILS:
+                path = folder + tail
+                probed.append(path)
+                with self.subTest(path=path):
+                    self.assertTrue(psx.is_studio_state(path), f"a path under {folder} is not Studio state: {path}")
+                    reason = psx.why_excluded(path)
+                    self.assertTrue(reason.startswith("per-studio state: ") and "f0151e47e6f6" in reason and len(reason) > 80,
+                                    f"the run folder's reason does not name its dev-spec or is not actionable: {reason}")
+        self.assertEqual(len(probed), 10, "FIXTURE DID NOT PLANT: every path of both folders was probed")
+
+    def test_a_sibling_under_the_studio_state_folder_is_not_made_state_by_them(self) -> None:
+        siblings = (".tropo-studio/conversion-runs-old/x.json", ".tropo-studio/extraction-runs.json", ".tropo-studio/extraction-runs",
+                    ".tropo-studio/extraction/notes.md", ".tropo-studio/conversion/x.md", ".tropo-studio/import-runs-extra/x",
+                    ".tropo-studio/other-thing/x.md")
+        for path in siblings:
+            with self.subTest(path=path):
+                self.assertFalse(psx.is_studio_state(path), f"a neighbour of a run folder was made Studio state: {path}")
+        for path in (".tropo-studio/import-runs/r/entries.jsonl", ".tropo-studio/tool-log/a.jsonl", ".tropo/flags/x.flag"):
+            with self.subTest(path=path):
+                self.assertTrue(psx.is_studio_state(path), f"an existing state folder stopped being state: {path}")
+
+    def test_package_operations_and_apply_image_drop_both_folders(self) -> None:
+        import tempfile
+        paths = [folder + tail for folder in self.FOLDERS for tail in ("harbour-1/receipt.json", "harbour-1.json")]
+        keep = ["vault/tools/tropo-validate.py", ".tropo-studio/other-thing/x.md"]
+        gen_spec = importlib.util.spec_from_file_location("gen_under_test", TOOLS / "tropo-generate-package-operations.py")
+        gen = importlib.util.module_from_spec(gen_spec)
+        gen_spec.loader.exec_module(gen)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for base, listed in (("pkg/files", paths + keep), ("base", ["vault/tools/tropo-validate.py"])):
+                for rel in listed:
+                    target = root / base / rel
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_text("x", encoding="utf-8")
+            operations, excluded = gen.plan_operations(root / "pkg" / "files", root / "base", allow_partial_baseline=True)
+        self.assertEqual(sorted(path for path, _why in excluded), sorted(paths),
+                         f"package operations did not exclude both run folders: {sorted(path for path, _why in excluded)}")
+        self.assertEqual(sorted(op["path"] for op in operations), sorted(keep),
+                         "package operations planned a run-folder file, or dropped an ordinary one")
+        apply_spec = importlib.util.spec_from_file_location("apply_image_under_test", TOOLS / "tropo-apply-image.py")
+        apply_image = importlib.util.module_from_spec(apply_spec)
+        apply_spec.loader.exec_module(apply_image)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for rel in paths + keep:
+                target = root / "image" / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text("x", encoding="utf-8")
+            (root / "studio").mkdir()
+            planned = apply_image.plan(root / "image", root / "studio", None)
+        self.assertEqual(sorted(planned["skip"]), sorted(paths), f"apply-image did not skip both run folders: {planned['skip']}")
+        self.assertEqual(sorted(planned["replace"]), sorted(keep), "apply-image replaced a run-folder file, or skipped an ordinary one")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

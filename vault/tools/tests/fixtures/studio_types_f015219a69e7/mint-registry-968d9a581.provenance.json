@@ -1,0 +1,17 @@
+{
+  "what": "The mint registry exactly as the PRE-CHANGE generator wrote it: the AC1 baseline of f015219a69e7 (every existing row must stay byte-identical).",
+  "baseline_file": "mint-registry-968d9a581.json",
+  "measured_at_commit": "968d9a5818ba3201b32223fa51c71f01a49a41b6",
+  "command": "env -u PYTHONPATH python3 -B vault/tools/tropo-generate-mint-registry.py --vault-path . --output <scratch file>",
+  "run_from": "the root of a detached worktree checked out at measured_at_commit",
+  "row_count": 74,
+  "sha256": "2117e490dd0487d5079a43721646e4a319ae49939c440d8c587fb36289ae7a2d",
+  "equals_committed_registry_at_that_commit": true,
+  "source_text_at_that_commit": "vault/capsules/tropo-*.capsule.md frontmatter",
+  "measured_by": "talos-t110 (model: sonnet 5.5), the landing re-measure the previous provenance asked for (second one: ERM B2 landed after the first)",
+  "measured_at": "2026-10-07T05:33Z",
+  "replaces": "mint-registry-9fae73655.json (72 rows, sha256 d536b72d450951361f3ae8a6e69ba7ba9e9bcdb66e73bfd1dcec1cdcdc56f2a0) on the earlier candidate branch, and before it mint-registry-31647285d.json (71 rows, sha256 8f6f1ec8dcead927e63ef6a8b15949530fb16760ec5aaee19597bf10142ce450)",
+  "difference_from_the_replaced_baseline": "main's own changes only: ERM B2's two new types, company and interaction, and B2's version 1.2 of the capsule-definition capsule (its capsule_sha256 and capsule_version) and of any other row B2 moved. Nothing from the Studio-types build is in this baseline: it was generated at a main commit that does not contain it.",
+  "remeasure_when": "a capsule or companion template changes on main before this build lands: rerun the command at the new pre-change commit and replace both files together",
+  "amended_after_this_baseline": "The build has landed, so this baseline is not re-measured; a Tropo capsule amended after it (the person and company capsules, 1.0 to 1.1 on 2026-10-09, task f015f64867df) is excused in its row's capsule_sha256 and capsule_version only, its new sha being the capsule file's own and its new version being the version in that file's own front matter, and every other key and every unchanged capsule's row must still equal this baseline (class (e) of classify_registry_delta, Argus A215's ruling on f015f64867df); this file's baseline bytes are untouched."
+}

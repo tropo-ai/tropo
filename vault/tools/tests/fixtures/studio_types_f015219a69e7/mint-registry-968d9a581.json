@@ -1,0 +1,581 @@
+{
+  "generated_by": "argus-a144",
+  "schema_version": 2,
+  "source": "vault/capsules/tropo-*.capsule.md frontmatter",
+  "types": [
+    {
+      "capsule_path": "vault/capsules/tropo-action.capsule.md",
+      "capsule_sha256": "c1e52363619af0b38bc2392bfdbcb4406f3b8e5e0aeea488213310a99100f90a",
+      "capsule_version": "1.2",
+      "mint_mode": "disabled",
+      "type": "action"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-activation.capsule.md",
+      "capsule_sha256": "edd49324db00d49860a13a48ed732dd30e8020d92cc3ac93081591502d674cb7",
+      "capsule_version": "1.0.7",
+      "mint_mode": "disabled",
+      "type": "activation"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-activation-log.capsule.md",
+      "capsule_sha256": "3b48b9b59fe3c15b7e6c3c66484eb6bde518c248c87128bcf4c7bd3d497d0ecb",
+      "capsule_version": "1.1",
+      "mint_mode": "disabled",
+      "type": "activation-log"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-agent.capsule.md",
+      "capsule_sha256": "eadf3dd7fa9141ebc2b36b3dc829ec72751fa4c720b45f9cde1bbb2f67ba0eca",
+      "capsule_version": "2.1",
+      "mint_mode": "disabled",
+      "type": "agent"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-agent-configurator.capsule.md",
+      "capsule_sha256": "be199f3aa9d559f6f9fe8251319029d0c3db346c0c336430729a98d02b128a0b",
+      "capsule_version": "2.2",
+      "mint_mode": "disabled",
+      "type": "agent-configurator"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-arch-spec.capsule.md",
+      "capsule_sha256": "acffb74a26691371fb5e941f0f6fca8192dbf10eb3b9ce6943112e9212822de9",
+      "capsule_version": "2.2",
+      "mint_mode": "disabled",
+      "type": "arch-spec"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-board-definition.capsule.md",
+      "capsule_sha256": "c10abb921d07a402b999f74e53b122021ff36c786ffe48c36530a81b7914588a",
+      "capsule_version": "1.1",
+      "mint_mode": "disabled",
+      "type": "board-definition"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-board-snapshot.capsule.md",
+      "capsule_sha256": "064d75df6cc8b39745f224efcfffd6e646295e6c142a72c0f28c3468dc940cea",
+      "capsule_version": "1.1",
+      "mint_mode": "disabled",
+      "type": "board-snapshot"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-build.capsule.md",
+      "capsule_sha256": "6eeeca94286047eee8c273b72e1563d19104d12f62c342c08c93b3a1b25944b4",
+      "capsule_version": "2.3",
+      "mint_mode": "disabled",
+      "type": "build"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-capsule-definition.capsule.md",
+      "capsule_sha256": "0310ee21c94571f62ac975565ae29d90db93090d7d4a57b63c5fa1c21cf13f58",
+      "capsule_version": "1.2",
+      "mint_mode": "disabled",
+      "type": "capsule-definition"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-capsule-history.capsule.md",
+      "capsule_sha256": "7560d8c46b644ad98a248b54e44784ad3102a90d5f7f5abbbba8420fccf58e28",
+      "capsule_version": "1.1",
+      "mint_mode": "disabled",
+      "type": "capsule-history"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-charter.capsule.md",
+      "capsule_sha256": "33b828ccdea9bc40059666b8403da57634d46d46b51e576d497a739d6dba2453",
+      "capsule_version": "1.0.3",
+      "mint_mode": "disabled",
+      "type": "charter"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-chat-session.capsule.md",
+      "capsule_sha256": "ed5e9c032faf354353a605f6ee400f76c0fb8f614d4d79be5b10be9ffe6fcb1a",
+      "capsule_version": "1.0",
+      "mint_mode": "disabled",
+      "type": "chat-session"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-collection.capsule.md",
+      "capsule_sha256": "5ffdcc83cc3482f0b7441389dfc1b604f8159412c12e0655ce969d77653d1716",
+      "capsule_version": "1.1",
+      "mint_mode": "disabled",
+      "type": "collection"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-collection-ref.capsule.md",
+      "capsule_sha256": "64ec6e3ac5853740d93f11f80c7d695dfcceaab8a618d8b22b2699fd751ef538",
+      "capsule_version": "3.0",
+      "mint_mode": "disabled",
+      "type": "collection-ref"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-company.capsule.md",
+      "capsule_sha256": "f35fd721bcbdd1534d501fd5b0dafb565c7f3f290b64d1dadd445098d52b4dd4",
+      "capsule_version": "1.0",
+      "mint_mode": "human",
+      "mint_output_home": "vault/files",
+      "mint_template": "vault/capsules/templates/company.template.md",
+      "mint_template_sha256": "9fdc1cb5dace2116861d5b719482fea713f513c1d734b7169cff2a0758935325",
+      "mint_template_version": "1.1",
+      "type": "company"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-completion-report.capsule.md",
+      "capsule_sha256": "eead358a76e80b58f8446da25c5af9b098697141f22ec66a19e0580dbb069050",
+      "capsule_version": "1.0",
+      "mint_mode": "disabled",
+      "type": "completion-report"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-concept.capsule.md",
+      "capsule_sha256": "2ea7f15e8d11c2084e582a3abacf878d6cac366bd7cc50e1ac9aa71fbbb650cf",
+      "capsule_version": "1.0",
+      "mint_mode": "disabled",
+      "type": "concept"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-core.capsule.md",
+      "capsule_sha256": "ba7563e4f819c34285b591d3904d66462eb62541c3443183a6af5b409111df8b",
+      "capsule_version": "2.2",
+      "mint_mode": "disabled",
+      "type": "core"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-decision.capsule.md",
+      "capsule_sha256": "e664113985afa4826c3465a56f3793e161ba0761ac7c1e5504ac9571026defb7",
+      "capsule_version": "3.3",
+      "mint_mode": "human",
+      "mint_output_home": "vault/files",
+      "mint_template": "vault/capsules/templates/decision.template.md",
+      "mint_template_sha256": "778b10ba179232c1f2923a57ffdbbb8d9eb802d71af3c4f7735ac6df2655975e",
+      "mint_template_version": "1.0",
+      "type": "decision"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-design-brief.capsule.md",
+      "capsule_sha256": "0a10147792dfdcc11e824ec657e11cfb5d7052b1e57874a458f5194c82a970d6",
+      "capsule_version": "3.7",
+      "mint_mode": "human",
+      "mint_output_home": "vault/files",
+      "mint_template": "vault/capsules/templates/design-brief.template.md",
+      "mint_template_sha256": "532a9082275a94cd9ef76cb00fb35b8b20f1cd58237aab1ac2d334fba45a023d",
+      "mint_template_version": "1.0",
+      "type": "design-brief"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-design-spec.capsule.md",
+      "capsule_sha256": "62a3582611fd0cdfa005057d983e3395b0f0b969e2816d75a7d715f42b9e8bd0",
+      "capsule_version": "2.2",
+      "mint_mode": "disabled",
+      "type": "design-spec"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-dev-spec.capsule.md",
+      "capsule_sha256": "33603f97f333b4e268b396e31be8953c1b0c1c4a41b03be53cc53bb75593c769",
+      "capsule_version": "1.13",
+      "mint_mode": "human",
+      "mint_output_home": "vault/files",
+      "mint_template": "vault/capsules/templates/dev-spec.template.md",
+      "mint_template_sha256": "444e0966ddc257039bf14acef499c6e84485a2b4ee9b5c6baa77f7b22d59441e",
+      "mint_template_version": "1.1",
+      "type": "dev-spec"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-doc-spec.capsule.md",
+      "capsule_sha256": "ee027dcc2b0d2f33ba809202eaf0f6622c4ce4a38dd89b1cc52d98557965d4ab",
+      "capsule_version": "1.0.2",
+      "mint_mode": "disabled",
+      "type": "doc-spec"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-document.capsule.md",
+      "capsule_sha256": "42e380215cd009af752e56b25e47af491f387a58e2d4d795a4d991c3b36cf97a",
+      "capsule_version": "3.3",
+      "mint_mode": "human",
+      "mint_output_home": "vault/files",
+      "mint_template": "vault/capsules/templates/document.template.md",
+      "mint_template_sha256": "123f8be65d88558cad9260248a62ccf385de1bd96465f518756c71dbbadbb8f9",
+      "mint_template_version": "1.0",
+      "type": "document"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-docx-template.capsule.md",
+      "capsule_sha256": "ce980e74684685e50b1e53445b4ff08ba7159d7e48dae56dfa314353f541ad42",
+      "capsule_version": "1.1",
+      "mint_mode": "disabled",
+      "type": "docx-template"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-entity.capsule.md",
+      "capsule_sha256": "294492941f174565536dc6b8637837b782fafa6417903c2596bce28a7e5410dd",
+      "capsule_version": "1.3",
+      "mint_mode": "disabled",
+      "type": "entity"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-events.capsule.md",
+      "capsule_sha256": "c6d32682a45e076c48738e8482a4a6183736a0c25412181d091f0ff5b3271d49",
+      "capsule_version": "1.16",
+      "mint_mode": "disabled",
+      "type": "events"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-external-artifact.capsule.md",
+      "capsule_sha256": "4b35afc7b1618b8e17d7f8c84204549f1a142e026afadfef7b684a9761607daa",
+      "capsule_version": "1.4",
+      "mint_mode": "disabled",
+      "type": "external-artifact"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-generation-log.capsule.md",
+      "capsule_sha256": "41617b9e62cb8225b6c7b49a6e65d35904a9a1d2738d3cb11717490e5010d7bf",
+      "capsule_version": "1.0",
+      "mint_mode": "disabled",
+      "type": "generation-log"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-governance-contract.capsule.md",
+      "capsule_sha256": "3c41748169417e20165fe8979f3e428592400d39bf3e9d9e3cf7f95e1d380273",
+      "capsule_version": "1.1",
+      "mint_mode": "disabled",
+      "type": "governance-contract"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-group.capsule.md",
+      "capsule_sha256": "700abeb15c26827169694c99bc2da80260001273ac734ba6b912822873600163",
+      "capsule_version": "1.0",
+      "mint_mode": "disabled",
+      "type": "group"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-how-to.capsule.md",
+      "capsule_sha256": "fc02644cdee0deb695630c23a850fc69fe120fc2a3f2b4944507353dcc8e976d",
+      "capsule_version": "1.5",
+      "mint_mode": "disabled",
+      "type": "how-to"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-interaction.capsule.md",
+      "capsule_sha256": "f3a9ed801956155704c3a59f970ad930e33f3bee9d82bab92c0adf0dfb9b29b0",
+      "capsule_version": "1.0",
+      "mint_mode": "human",
+      "mint_output_home": "vault/files",
+      "mint_template": "vault/capsules/templates/interaction.template.md",
+      "mint_template_sha256": "e146619c4c4488814e89977df7f3292b569b01888aa9c874d1134717b9270e75",
+      "mint_template_version": "1.0",
+      "type": "interaction"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-kb-article.capsule.md",
+      "capsule_sha256": "8abca6087b6700c26cd14f203c4ddc762244b38b63e2461b8b55441b704cc85c",
+      "capsule_version": "1.2",
+      "mint_mode": "disabled",
+      "type": "kb-article"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-kernel.capsule.md",
+      "capsule_sha256": "d12eb3f999a5a4efcd3916d9b4305c887b9d7e6a069e88cf57b287c70eb92630",
+      "capsule_version": "2.0",
+      "mint_mode": "disabled",
+      "type": "kernel"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-list.capsule.md",
+      "capsule_sha256": "ae77d96ddec8d999bf137cf566dc5a00eb2ff250009d1e3c096d7603cf9eed74",
+      "capsule_version": "1.0",
+      "mint_mode": "human",
+      "mint_output_home": "vault/files",
+      "mint_template": "vault/capsules/templates/list.template.md",
+      "mint_template_sha256": "87c65032f5f20aaa75ee5c8c27b1075b72acc4412b69de1fe2fa58014e88417a",
+      "mint_template_version": "1.1",
+      "type": "list"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-loop.capsule.md",
+      "capsule_sha256": "064dbd53e5b87b4ddb9ba6b81520ce6ce15693293e52e57fcfd90c82ac1e9a8d",
+      "capsule_version": "1.6",
+      "mint_mode": "disabled",
+      "type": "loop"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-loop-run.capsule.md",
+      "capsule_sha256": "c1748fd35b8f9251d01f080d0018cb931a626e567a4771eed51bb1fde5aa2db8",
+      "capsule_version": "1.0",
+      "mint_mode": "disabled",
+      "type": "loop-run"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-memory.capsule.md",
+      "capsule_sha256": "20df6e4752753a2f27c4adb5ec0b59be7e878dcd8cf51112a2eb2e86dd4123dd",
+      "capsule_version": "1.9",
+      "mint_mode": "disabled",
+      "type": "memory"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-node.capsule.md",
+      "capsule_sha256": "9bf8bfb495d7c43d73a6c44806c87e85bee3294e104e78494edea203fcf3ef38",
+      "capsule_version": "1.0",
+      "mint_mode": "disabled",
+      "type": "node"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-note.capsule.md",
+      "capsule_sha256": "bb2d221de48ce4d2231a74bad5536a796b86137c649c6c9e6434b75174e5bd58",
+      "capsule_version": "3.6",
+      "mint_mode": "human",
+      "mint_output_home": "vault/files",
+      "mint_template": "vault/capsules/templates/note.template.md",
+      "mint_template_sha256": "786e93806d3456e7093a568fb02a3efa2d51e963482b14560c480b6ea14e63b3",
+      "mint_template_version": "1.0",
+      "type": "note"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-numeric-folder-prefix.capsule.md",
+      "capsule_sha256": "800d9deef99f8b95c521c98720f7bac14018754d8f8c155bfc159876b0be0e01",
+      "capsule_version": "1.0",
+      "mint_mode": "disabled",
+      "type": "numeric-folder-prefix"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-os-config.capsule.md",
+      "capsule_sha256": "47cf275de742fd5f29a1dc9d4dedbed0d3dd2eb2966c4ef3555d79fae72c170e",
+      "capsule_version": "1.1",
+      "mint_mode": "disabled",
+      "type": "os-config"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-person.capsule.md",
+      "capsule_sha256": "5d09577b393396171af831a489eb5c589d59b950aa19eea5050d44fd1b26fb59",
+      "capsule_version": "1.0",
+      "mint_mode": "human",
+      "mint_output_home": "vault/files",
+      "mint_template": "vault/capsules/templates/person.template.md",
+      "mint_template_sha256": "36aa63e1c3c5872eb2bf84d4e3fda10850f30818ff88849d2d9f7863f260d3e4",
+      "mint_template_version": "1.1",
+      "type": "person"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-pipeline.capsule.md",
+      "capsule_sha256": "3b0586de7337653f3734ad81995fe51317b7fb2f29b5d15e678e194e771e10cd",
+      "capsule_version": "3.4",
+      "mint_mode": "disabled",
+      "type": "pipeline"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-pipeline-run.capsule.md",
+      "capsule_sha256": "3d914789fa8ba07f0cd1da487ff12d04d75dee86a7fb6cf45e540e65afd2d0e6",
+      "capsule_version": "2.2",
+      "mint_mode": "disabled",
+      "type": "pipeline-run"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-playbook.capsule.md",
+      "capsule_sha256": "5e69b2fdc7023e618c1486edc39e2e861aaa5dfa450d592a424dc5c199d8e844",
+      "capsule_version": "2.6",
+      "mint_mode": "disabled",
+      "type": "playbook"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-playbook-run.capsule.md",
+      "capsule_sha256": "ee648fc05ea7101b8470094bb7caff00a812ddac9afb2c0b4c48882d4536ddae",
+      "capsule_version": "2.1",
+      "mint_mode": "disabled",
+      "type": "playbook-run"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-principal.capsule.md",
+      "capsule_sha256": "db9102bb51805deba8be43aa48638a2fc69e394348505ab09800a941bdb3c9e4",
+      "capsule_version": "1.1",
+      "mint_mode": "human",
+      "mint_output_home": "vault/files",
+      "mint_template": "vault/capsules/templates/principal.template.md",
+      "mint_template_sha256": "f757934f59ede925d6eec863899276ee4868299532178b404e6191277e6c5cce",
+      "mint_template_version": "1.0",
+      "type": "principal"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-project.capsule.md",
+      "capsule_sha256": "66f56c36eb2df20c7f37e294ce04e1b9d9ade9efc1b32e33589b1a73df5a23f9",
+      "capsule_version": "3.0",
+      "mint_mode": "human",
+      "mint_output_home": "vault/files",
+      "mint_template": "vault/capsules/templates/project.template.md",
+      "mint_template_sha256": "7a72dcd07c13bc1339b4dcfc2cb0f13a010865753f69c78aa13a167c8899a5d5",
+      "mint_template_version": "1.0",
+      "type": "project"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-project-plan.capsule.md",
+      "capsule_sha256": "cd02bc898ef9987fa1d6e00c9dbe9fdfcc5dd7c49f26101837828f3b9fd39aac",
+      "capsule_version": "1.5",
+      "mint_mode": "disabled",
+      "type": "project-plan"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-publish-pipeline.capsule.md",
+      "capsule_sha256": "e6944a6610037966863a0c730b950c85ef43e0250846021b932ea81695fe381d",
+      "capsule_version": "1.3.0",
+      "mint_mode": "disabled",
+      "type": "publish-pipeline"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-reconcile-report.capsule.md",
+      "capsule_sha256": "175ecc20fad62b942d6c858ce992139a330c5d49f1c5e6bd80d7900cc5c38248",
+      "capsule_version": "1.0",
+      "mint_mode": "disabled",
+      "type": "reconcile-report"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-registry.capsule.md",
+      "capsule_sha256": "e859bfbdcae3d66da747e60ae1504d64803825b5d587c70d467f88255ebbeccd",
+      "capsule_version": "1.1",
+      "mint_mode": "disabled",
+      "type": "registry"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-release.capsule.md",
+      "capsule_sha256": "6a30a7a428e68599723c1db7161d1318a0a6003ccd483c1c4d3248e114cba641",
+      "capsule_version": "3.15",
+      "mint_mode": "disabled",
+      "type": "release"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-release-plan.capsule.md",
+      "capsule_sha256": "0165758fba2e01aec4b91d72d87ab6d5724bcf5482f035f8bd8032d4f8497df1",
+      "capsule_version": "1.10",
+      "mint_mode": "human",
+      "mint_output_home": "vault/files",
+      "mint_template": "vault/capsules/templates/release-plan.template.md",
+      "mint_template_sha256": "ac5fb5e6e26048f4d12fbcc39c44120390d5d8035af4513b9615f44e68c33448",
+      "mint_template_version": "1.1",
+      "type": "release-plan"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-release-profile.capsule.md",
+      "capsule_sha256": "da853225b0703afe643538323d5325c7146a6b4a8ec7c89fe8e6d7de91c5a0c5",
+      "capsule_version": "1.0",
+      "mint_mode": "disabled",
+      "type": "release-profile"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-research.capsule.md",
+      "capsule_sha256": "d01050ac08f8c032c93281bd6f1a6fcea174a5eea7e09813a5b8d85a60ea9197",
+      "capsule_version": "1.0",
+      "mint_mode": "disabled",
+      "type": "research"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-roadmap.capsule.md",
+      "capsule_sha256": "c3b087c6a2c210290b31ed3b5ae7a9b2308bae1d3560520cbf7ad5182d136094",
+      "capsule_version": "1.0",
+      "mint_mode": "human",
+      "mint_output_home": "vault/files",
+      "mint_template": "vault/capsules/templates/roadmap.template.md",
+      "mint_template_sha256": "8f070196ebd78846ed00e7caa96e5f48c102aef68f24cd12a9f0f866a08c967a",
+      "mint_template_version": "1.0",
+      "type": "roadmap"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-session-agent.capsule.md",
+      "capsule_sha256": "184afa14997b018e6e6391336b8e52c23e156a89f474c99977dabcc8459b07f8",
+      "capsule_version": "1.6",
+      "mint_mode": "disabled",
+      "type": "session-agent"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-ship-artifact.capsule.md",
+      "capsule_sha256": "1dea1287ef9402e44b5e05028c92c46868af3584ff724292baa52b7701e11b7f",
+      "capsule_version": "1.5",
+      "mint_mode": "disabled",
+      "type": "ship-artifact"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-subsystem-hub.capsule.md",
+      "capsule_sha256": "e9073ac8006cfdb33508b9c466b0214fa68f5480cc6a97bfe036cb959d97c750",
+      "capsule_version": "1.6",
+      "mint_mode": "disabled",
+      "type": "subsystem-hub"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-task.capsule.md",
+      "capsule_sha256": "452ced771fef7fea52e9a637f7926c92f745e09787b3635451926bed797c9f58",
+      "capsule_version": "4.10",
+      "mint_mode": "human",
+      "mint_output_home": "vault/files",
+      "mint_template": "vault/capsules/templates/task.template.md",
+      "mint_template_sha256": "cf7dd1ad42866e48beadb25198d0751451a73a9c853fdb09f2de79c4e389a998",
+      "mint_template_version": "1.0",
+      "type": "task"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-team.capsule.md",
+      "capsule_sha256": "d0de9ba9cc714d89a9ef733d411644f437ebfe9e729d914a9cb9485e5d6380d9",
+      "capsule_version": "1.0",
+      "mint_mode": "disabled",
+      "type": "team"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-team-def.capsule.md",
+      "capsule_sha256": "de978c99f81198d6f94c948e197bf23d3c4c4918350e2ea69031ed3520ef9610",
+      "capsule_version": "1",
+      "mint_mode": "disabled",
+      "type": "team-def"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-test-run.capsule.md",
+      "capsule_sha256": "afd8475adb9d8fcfd8152f136b408178d8bc2ac14971f938ea5627ecd55e1863",
+      "capsule_version": "1.1",
+      "mint_mode": "disabled",
+      "type": "test-run"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-test-scenario.capsule.md",
+      "capsule_sha256": "5616dff8623e43ffe1340ab3fcef9ed75dd594eba62ca1fbfba02fea64380be0",
+      "capsule_version": "1.1",
+      "mint_mode": "disabled",
+      "type": "test-scenario"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-test-spec.capsule.md",
+      "capsule_sha256": "93c843fb27b32102b8f83cc26a10a4bba875b42a13477a8c9c7e6a4ca4d95c48",
+      "capsule_version": "1.7",
+      "mint_mode": "disabled",
+      "type": "test-spec"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-tool.capsule.md",
+      "capsule_sha256": "ffee4878ffd6dc8d8cc76bc063c3efbdc6aa76f47c8cc1fda086bdb29d890679",
+      "capsule_version": "1.8",
+      "mint_mode": "disabled",
+      "type": "tool"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-vault.capsule.md",
+      "capsule_sha256": "eb2fe1851b5d180cb713de869a3cac9db2e42915317dc724aa0e9f94c418af62",
+      "capsule_version": "1.0",
+      "mint_mode": "disabled",
+      "type": "vault"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-vault-entity.capsule.md",
+      "capsule_sha256": "bf3d906b23a47db3f90ad6166cd276d9c25363dd4b9869cb7de640eafdf4047e",
+      "capsule_version": "1.1",
+      "mint_mode": "disabled",
+      "type": "vault-entity"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-vault-ops-spec.capsule.md",
+      "capsule_sha256": "9df0939f97b36be10b302cff28e4b4d9f0f1de034b0d6f2d24558cca78f53f1b",
+      "capsule_version": "1.0",
+      "mint_mode": "disabled",
+      "type": "vault-ops-spec"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-working-copy.capsule.md",
+      "capsule_sha256": "71ffb0cf354c77979f7cbd4339e0f7d8d3ce1305ff79ebce73895964f29d6617",
+      "capsule_version": "1.0",
+      "mint_mode": "disabled",
+      "type": "working-copy"
+    }
+  ]
+}

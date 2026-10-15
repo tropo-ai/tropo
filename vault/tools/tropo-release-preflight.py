@@ -1145,6 +1145,12 @@ BUILD_GUARD_ROSTER = (
      "the shipped tropo-test.py --quick runs GREEN or YELLOW inside the box; RED "
      "refuses — a box whose own test surface fails inside itself was frozen and "
      "green-lit (v1.80 S2, be1979b6)"),
+    ("build-box-post-upgrade-diagnostic", "box-post-upgrade-diagnostic-fail",
+     ("extracted_tree",),
+     "the shipped tropo-post-upgrade-diagnostic.py reads PASS on an initialized copy of "
+     "the box with the fixture actor; FAIL refuses, UNAVAILABLE could not run — the one "
+     "command the update walk's Step 9 names must work in the box it ships in "
+     "(dev-spec f0152d36c336 AC8)"),
     ("build-box-registry-rows", "box-registry-empty",
      ("extracted_tree",),
      "subsystem-registry.jsonl in the box carries rows — an empty registry means "
@@ -1282,6 +1288,28 @@ def _build_box_self_test(context: Dict[str, Any]) -> GateOutcome:
     return _problems_outcome("build-box-self-test", problems,
                              "shipped self-test GREEN/YELLOW on an initialized copy; "
                              "artifact untouched", {"output": out[-2000:]})
+
+
+def _build_box_post_upgrade_diagnostic(context: Dict[str, Any]) -> GateOutcome:
+    # dev-spec f0152d36c336 AC8. On an initialized disposable copy WITH genesis and the
+    # fixture actor (the diagnostic mints a list, which needs a studio identity); the copy's
+    # own diagnostic copies it again. FAIL refuses; UNAVAILABLE could not run, which is this
+    # registry's operational error (blocking here, a stop in the release folder); no new
+    # override or severity. The evidence carries the diagnostic's verdict line. A box whose own
+    # update walk does not name the diagnostic (a release that predates it) reads NOT APPLICABLE:
+    # a pass that says so and says why, because the build phase stops on anything that is not a
+    # pass and there is nothing in such a box to prove; the premise was read, never assumed.
+    outcome, problems, evidence = build_guards.post_upgrade_diagnostic_on_initialized_copy(
+        _tree(context, "extracted_tree"))
+    if outcome == build_guards.DIAGNOSTIC_COULD_NOT_RUN:
+        return GateOutcome(gate_id="build-box-post-upgrade-diagnostic", verdict=VERDICT_ERROR,
+                           detail="could-not-run: " + "; ".join(problems), evidence=evidence)
+    if outcome == build_guards.DIAGNOSTIC_NOT_APPLICABLE:
+        return GateOutcome(gate_id="build-box-post-upgrade-diagnostic", verdict=VERDICT_PASS,
+                           detail="not applicable: " + evidence["not_applicable_reason"], evidence=evidence)
+    return _problems_outcome("build-box-post-upgrade-diagnostic", problems,
+                             "%s on an initialized copy of the box (a copy of a copy); "
+                             "artifact untouched" % evidence.get("verdict_line"), evidence)
 
 
 def _build_box_registry_rows(context: Dict[str, Any]) -> GateOutcome:
@@ -1490,6 +1518,23 @@ BUILD_GUARD_FACTS = {
                 "source tree, rebuild. A box ships without its index by design, "
                 "so 'NOT INITIALIZED' is a fixture defect, not a product one.",
     },
+    "build-box-post-upgrade-diagnostic": {
+        "harm": "The update walk's Step 9 tells every upgraded Studio to run "
+                "tropo-post-upgrade-diagnostic.py; a box whose own diagnostic "
+                "fails, or cannot run, ships a Step 9 that sends every customer to "
+                "the manual battery or to a false verdict.",
+        "result_meaning": "REFUSED: the box's diagnostic read FAIL on an initialized "
+                          "disposable copy with the fixture actor (the failing "
+                          "primitives are named), the box lacks the tool, or the box "
+                          "changed while the gate ran. OPERATIONAL-ERROR: could not "
+                          "run, the diagnostic read UNAVAILABLE or wrote no receipt "
+                          "(a release carrying it is unshippable). SKIPPED: no box "
+                          "was supplied.",
+        "cure": "Read the named primitive and its detail in the evidence (the "
+                "verdict line and vector are there), fix it in the source tree and "
+                "rebuild. For UNAVAILABLE, the reason code names what was missing "
+                "(an instrument, the actor, a timeout).",
+    },
     "build-box-registry-rows": {
         "harm": "The box ships an empty subsystem registry, so regeneration "
                 "never landed and the release is incomplete in a way the "
@@ -1609,6 +1654,7 @@ BUILD_GUARD_VERIFIERS = {
     "build-shadow-substitutions": _build_shadow_substitutions,
     "build-release-harness": _build_release_harness,
     "build-box-self-test": _build_box_self_test,
+    "build-box-post-upgrade-diagnostic": _build_box_post_upgrade_diagnostic,
     "build-box-registry-rows": _build_box_registry_rows,
     "build-covenant-floor": _build_covenant_floor,
 }

@@ -1,0 +1,278 @@
+{
+ "schema": "tier-membership/1",
+ "spec": "f015dcf61b39 AC4",
+ "index": ".tropo-studio/memory/memory-current.md",
+ "index_sha256": "d7bbbed36baf971c0a94c6d7e1493d1db93ae50d84decdcddcb2c5f11afb42ba",
+ "rows": [
+  {
+   "n": 1,
+   "target": "f0154869c23e",
+   "kind": "entry",
+   "link": "entries/f0154869c23e.md"
+  },
+  {
+   "n": 2,
+   "target": "f01594e4de53",
+   "kind": "entry",
+   "link": "entries/f01594e4de53.md"
+  },
+  {
+   "n": 3,
+   "target": "f0158b5e17e0",
+   "kind": "external",
+   "link": "../../vault/files/the-release-machinerys-requirements-as-one-readable-f0158b5e17e0.md"
+  },
+  {
+   "n": 4,
+   "target": "f015bfae0b57",
+   "kind": "entry",
+   "link": "entries/f015bfae0b57.md"
+  },
+  {
+   "n": 5,
+   "target": "f015c1cfcda2",
+   "kind": "entry",
+   "link": "entries/f015c1cfcda2.md"
+  },
+  {
+   "n": 6,
+   "target": "f015a277e9e0",
+   "kind": "entry",
+   "link": "entries/f015a277e9e0.md"
+  },
+  {
+   "n": 7,
+   "target": "f01551185fbb",
+   "kind": "entry",
+   "link": "entries/f01551185fbb.md"
+  },
+  {
+   "n": 8,
+   "target": "f015fd3a22e7",
+   "kind": "entry",
+   "link": "entries/f015fd3a22e7.md"
+  },
+  {
+   "n": 9,
+   "target": "f0153f48ff1e",
+   "kind": "entry",
+   "link": "entries/f0153f48ff1e.md"
+  },
+  {
+   "n": 10,
+   "target": "f01559d65dc0",
+   "kind": "entry",
+   "link": "entries/f01559d65dc0.md"
+  },
+  {
+   "n": 11,
+   "target": "f015c84ac47e",
+   "kind": "entry",
+   "link": "entries/f015c84ac47e.md"
+  },
+  {
+   "n": 12,
+   "target": "f01518b9a6e7",
+   "kind": "entry",
+   "link": "entries/f01518b9a6e7.md"
+  },
+  {
+   "n": 13,
+   "target": "f0153395dc24",
+   "kind": "entry",
+   "link": "entries/f0153395dc24.md"
+  },
+  {
+   "n": 14,
+   "target": "f015ee22d31f",
+   "kind": "entry",
+   "link": "entries/f015ee22d31f.md"
+  },
+  {
+   "n": 15,
+   "target": "f01551275eba",
+   "kind": "entry",
+   "link": "entries/f01551275eba.md"
+  },
+  {
+   "n": 16,
+   "target": "f015a7546c60",
+   "kind": "entry",
+   "link": "entries/f015a7546c60.md"
+  },
+  {
+   "n": 17,
+   "target": "f0158f19fefe",
+   "kind": "entry",
+   "link": "entries/f0158f19fefe.md"
+  },
+  {
+   "n": 18,
+   "target": "f015ab6b28ec",
+   "kind": "entry",
+   "link": "entries/f015ab6b28ec.md"
+  },
+  {
+   "n": 19,
+   "target": "f01595f04994",
+   "kind": "entry",
+   "link": "entries/f01595f04994.md"
+  },
+  {
+   "n": 20,
+   "target": "f0152d18f605",
+   "kind": "entry",
+   "link": "entries/f0152d18f605.md"
+  },
+  {
+   "n": 21,
+   "target": "f0158a2399c6",
+   "kind": "entry",
+   "link": "entries/f0158a2399c6.md"
+  },
+  {
+   "n": 22,
+   "target": "f015794903b2",
+   "kind": "entry",
+   "link": "entries/f015794903b2.md"
+  },
+  {
+   "n": 23,
+   "target": "f015ad53d2b4",
+   "kind": "entry",
+   "link": "entries/f015ad53d2b4.md"
+  },
+  {
+   "n": 24,
+   "target": "f015c1b6d76c",
+   "kind": "entry",
+   "link": "entries/f015c1b6d76c.md"
+  },
+  {
+   "n": 25,
+   "target": "f015a8795140",
+   "kind": "entry",
+   "link": "entries/f015a8795140.md"
+  },
+  {
+   "n": 26,
+   "target": "f015e6b61c79",
+   "kind": "entry",
+   "link": "entries/f015e6b61c79.md"
+  },
+  {
+   "n": 27,
+   "target": "f015cb737702",
+   "kind": "entry",
+   "link": "entries/f015cb737702.md"
+  },
+  {
+   "n": 28,
+   "target": "4b20f2ab",
+   "kind": "entry",
+   "link": "entries/4b20f2ab.md"
+  },
+  {
+   "n": 29,
+   "target": "f015c08c02c8",
+   "kind": "entry",
+   "link": "entries/f015c08c02c8.md"
+  },
+  {
+   "n": 30,
+   "target": "f01591218f07",
+   "kind": "entry",
+   "link": "entries/f01591218f07.md"
+  },
+  {
+   "n": 31,
+   "target": "f0153da692c7",
+   "kind": "entry",
+   "link": "entries/f0153da692c7.md"
+  },
+  {
+   "n": 32,
+   "target": "f015eb797361",
+   "kind": "entry",
+   "link": "entries/f015eb797361.md"
+  },
+  {
+   "n": 33,
+   "target": "74e9676b",
+   "kind": "entry",
+   "link": "entries/74e9676b.md"
+  },
+  {
+   "n": 34,
+   "target": "deb77758",
+   "kind": "entry",
+   "link": "entries/deb77758.md"
+  },
+  {
+   "n": 35,
+   "target": "e6c0fef2",
+   "kind": "entry",
+   "link": "entries/e6c0fef2.md"
+  },
+  {
+   "n": 36,
+   "target": "623f47c4",
+   "kind": "entry",
+   "link": "entries/623f47c4.md"
+  },
+  {
+   "n": 37,
+   "target": "5b141be5",
+   "kind": "entry",
+   "link": "entries/5b141be5.md"
+  },
+  {
+   "n": 38,
+   "target": "3285c707",
+   "kind": "entry",
+   "link": "entries/3285c707.md"
+  },
+  {
+   "n": 39,
+   "target": "9d754abb",
+   "kind": "entry",
+   "link": "entries/9d754abb.md"
+  },
+  {
+   "n": 40,
+   "target": "a952bfd5",
+   "kind": "entry",
+   "link": "entries/a952bfd5.md"
+  },
+  {
+   "n": 41,
+   "target": "839a65f9",
+   "kind": "entry",
+   "link": "entries/839a65f9.md"
+  },
+  {
+   "n": 42,
+   "target": "54f514e8",
+   "kind": "entry",
+   "link": "entries/54f514e8.md"
+  },
+  {
+   "n": 43,
+   "target": "7b69bd19",
+   "kind": "entry",
+   "link": "entries/7b69bd19.md"
+  },
+  {
+   "n": 44,
+   "target": "fd8a56ef",
+   "kind": "entry",
+   "link": "entries/fd8a56ef.md"
+  },
+  {
+   "n": 45,
+   "target": "f9a91cfc",
+   "kind": "entry",
+   "link": "entries/f9a91cfc.md"
+  }
+ ]
+}

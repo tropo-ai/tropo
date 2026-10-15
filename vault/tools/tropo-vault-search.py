@@ -24,9 +24,11 @@ member_of:
 schema_version: 2
 trigger_description: "The lookup verb. Find any tool/skill/entry not on the belt."
 belt: true
+belt_moment: find and read
 extraction_scope: ship
 title: "vault-search — Multi-field vault index search"
 belt_invocation: "python3 vault/tools/tropo-vault-search.py \"<query>\""
+belt_hint: "`--include-archive` adds archived history."
 belt_example: "python3 vault/tools/tropo-vault-search.py \"argus soul\""
 ---
 """

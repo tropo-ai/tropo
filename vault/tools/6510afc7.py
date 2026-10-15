@@ -207,7 +207,11 @@ def discover_crew() -> list[dict]:
         if live:
             generation = live['gen']
             status = 'RETIRED' if live['retired'] else 'ACTIVE'
-            last_session = str(live.get('at', last_session))[:10]
+            # last_session prefers the status card's own value (the agent's real
+            # last activity); the lineage born-timestamp is only a fallback for
+            # agents with no card field — f015eebbab91 (freshness 060, 10-09).
+            if last_session in ('?', None):
+                last_session = str(live.get('at', last_session))[:10]
         crew.append({
             'slug': slug,
             'class': agent_class,

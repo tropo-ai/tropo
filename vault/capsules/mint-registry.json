@@ -1,7 +1,7 @@
 {
   "generated_by": "argus-a144",
   "schema_version": 2,
-  "source": "vault/capsules/tropo-*.capsule.md frontmatter",
+  "source": "vault/capsules/*.capsule.md frontmatter",
   "types": [
     {
       "capsule_path": "vault/capsules/tropo-action.capsule.md",
@@ -68,9 +68,13 @@
     },
     {
       "capsule_path": "vault/capsules/tropo-capsule-definition.capsule.md",
-      "capsule_sha256": "fb58ef074e8b5f1014cfffdeced52569757bc36e4907bbb90ae2cbb9fc8c0ca7",
-      "capsule_version": "1.1",
-      "mint_mode": "disabled",
+      "capsule_sha256": "a5f2c2e9ced5078c8e3d8d09e51099fc784d4112e1f2118c3ff35e3c0b8ca92b",
+      "capsule_version": "1.3",
+      "mint_mode": "human",
+      "mint_output_home": "vault/capsules",
+      "mint_template": "vault/capsules/templates/capsule-definition.template.md",
+      "mint_template_sha256": "d2a1d6c83065b20ba385036359e7c85fc920cbb36ee18925e0117a875af44379",
+      "mint_template_version": "1.0",
       "type": "capsule-definition"
     },
     {
@@ -100,6 +104,17 @@
       "capsule_version": "3.0",
       "mint_mode": "disabled",
       "type": "collection-ref"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-company.capsule.md",
+      "capsule_sha256": "2b856749be863088b0950cb9e55a064c891223a8431f4e9b6a3e8c19f67de35b",
+      "capsule_version": "1.1",
+      "mint_mode": "human",
+      "mint_output_home": "vault/files",
+      "mint_template": "vault/capsules/templates/company.template.md",
+      "mint_template_sha256": "9fdc1cb5dace2116861d5b719482fea713f513c1d734b7169cff2a0758935325",
+      "mint_template_version": "1.1",
+      "type": "company"
     },
     {
       "capsule_path": "vault/capsules/tropo-completion-report.capsule.md",
@@ -189,8 +204,8 @@
     },
     {
       "capsule_path": "vault/capsules/tropo-entity.capsule.md",
-      "capsule_sha256": "17994871521e7b9e8b6550ab6ccd8e37b74b769d8c718b9225630bc53dfcbb33",
-      "capsule_version": "1.1",
+      "capsule_sha256": "294492941f174565536dc6b8637837b782fafa6417903c2596bce28a7e5410dd",
+      "capsule_version": "1.3",
       "mint_mode": "disabled",
       "type": "entity"
     },
@@ -228,6 +243,17 @@
       "capsule_version": "1.5",
       "mint_mode": "disabled",
       "type": "how-to"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-interaction.capsule.md",
+      "capsule_sha256": "f3a9ed801956155704c3a59f970ad930e33f3bee9d82bab92c0adf0dfb9b29b0",
+      "capsule_version": "1.0",
+      "mint_mode": "human",
+      "mint_output_home": "vault/files",
+      "mint_template": "vault/capsules/templates/interaction.template.md",
+      "mint_template_sha256": "e146619c4c4488814e89977df7f3292b569b01888aa9c874d1134717b9270e75",
+      "mint_template_version": "1.0",
+      "type": "interaction"
     },
     {
       "capsule_path": "vault/capsules/tropo-kb-article.capsule.md",
@@ -270,8 +296,8 @@
     },
     {
       "capsule_path": "vault/capsules/tropo-memory.capsule.md",
-      "capsule_sha256": "06c6af74e2838a469a8e8a59d0284e8b961dbbd0c057c084adf6cba0384907d6",
-      "capsule_version": "1.7",
+      "capsule_sha256": "20df6e4752753a2f27c4adb5ec0b59be7e878dcd8cf51112a2eb2e86dd4123dd",
+      "capsule_version": "1.9",
       "mint_mode": "disabled",
       "type": "memory"
     },
@@ -302,10 +328,21 @@
     },
     {
       "capsule_path": "vault/capsules/tropo-os-config.capsule.md",
-      "capsule_sha256": "47cf275de742fd5f29a1dc9d4dedbed0d3dd2eb2966c4ef3555d79fae72c170e",
-      "capsule_version": "1.1",
+      "capsule_sha256": "62c17cb6a4b0acc3e842c9dc06e129b3960cdb21688c14b04acbc44e6b46e0e2",
+      "capsule_version": "1.2",
       "mint_mode": "disabled",
       "type": "os-config"
+    },
+    {
+      "capsule_path": "vault/capsules/tropo-person.capsule.md",
+      "capsule_sha256": "9989123d2153cca33204b5b0537543ede4e60d0e9711e84ee703d373bef6f3ce",
+      "capsule_version": "1.1",
+      "mint_mode": "human",
+      "mint_output_home": "vault/files",
+      "mint_template": "vault/capsules/templates/person.template.md",
+      "mint_template_sha256": "36aa63e1c3c5872eb2bf84d4e3fda10850f30818ff88849d2d9f7863f260d3e4",
+      "mint_template_version": "1.1",
+      "type": "person"
     },
     {
       "capsule_path": "vault/capsules/tropo-pipeline.capsule.md",

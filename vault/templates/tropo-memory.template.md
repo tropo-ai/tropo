@@ -1,10 +1,10 @@
 ---
 type: memory
 agent: "[agent-slug]"
-owner: "[agent-name]"
-generation: "[your generation, e.g. G1 — the value tropo-lineage.py born returned]"
-last_curated: "[YYYY-MM-DD]"
-curated_by: "[agent-slug]-[generation]"
+owner: "[founder-name]"
+generation: ""   # empty at creation: nothing is born here. Your first activation issues your generation; your first fold records it
+last_curated: ""   # empty at creation: nobody has curated anything yet. Your first fold sets it
+curated_by: ""   # empty at creation. Your first fold sets it
 spec_version: "3.0"
 last_updated: "[YYYY-MM-DD]"
 update_cadence: continuous

@@ -1,0 +1,7 @@
+# A nested, non-markdown text file the Studio tracks: a nested YAML list names a party.
+launch:
+  crew:
+    - party: fc0800000003
+      role: skipper
+    - party: fc0800000020
+      role: deckhand

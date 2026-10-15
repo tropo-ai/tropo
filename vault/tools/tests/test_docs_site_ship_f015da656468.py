@@ -58,17 +58,20 @@ HANDBOOK_NAMED = re.compile(r"c92ae197|the-tropo-handbook\.md|\btropo handbook\b
 #: is (path, a substring of the line). A hit outside this list fails, and an entry that matches no
 #: line fails too, so the list cannot quietly go stale.
 HANDBOOK_HISTORY_LINES = [
-    ("docs/architecture-review-v5/tropo-l1-architecture-review.md", "at `26be7d6f2`"),
     ("vault/files/1aba710c.md", "v1.4 → v1.6 catch-up"),
     ("vault/files/1aba710c.md", "v1.7 ship: NEW how-tropo-subsystems-work.md"),
-    ("vault/files/37d22f44.md", "| A36 | 2026-04-26 |"),
-    ("vault/files/37d22f44.md", "| A45 | 2026-05-05 | 2026-05-05 |"),
     ("vault/files/fbb13cca.md", "| 1.0.2 | 2026-04-27 |"),
     ("vault/files/f87e33f0.md", "Tropo Handbook (c92ae197) body sweep (7 → 0)"),
     # The reverse link tropo-archive writes on a successor (supersedes), per orpheus-o42's archive of
     # c92ae197 at 823d0f149: a relation to the retired record, not a claim that it is current.
     ("vault/files/tropo-docs-navigation-f015e2d4c58d.md", "- c92ae197"),
 ]
+
+#: The shipped Architecture Review at its stable path (dev-spec f01513370a02). Its v5 edition had one
+#: history line naming the Handbook (a count of vault/files "at `26be7d6f2`" beside a symlink to it);
+#: v6 names the Handbook on no line, so it needs no exemption. The scan must still have READ it: a
+#: Review missing from the ship list would pass the scan by never being looked at.
+REVIEW = "docs/architecture-review/tropo-l1-architecture-review.md"
 
 
 def _load(name: str, path: Path):
@@ -224,7 +227,7 @@ class HandbookRetired(unittest.TestCase):
         self.assertEqual(defects, 0, findings)
 
     def test_no_shipped_file_names_the_handbook_as_current(self):
-        offenders, used = [], set()
+        offenders, used, scanned = [], set(), set()
         for row in ship_rows():
             rel = row["from"]
             if rel == f"vault/files/{HANDBOOK_UID}.md":
@@ -232,6 +235,7 @@ class HandbookRetired(unittest.TestCase):
             path = ROOT / rel
             if not path.is_file():
                 continue
+            scanned.add(rel)
             for n, line in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
                 if not HANDBOOK_NAMED.search(line):
                     continue
@@ -240,6 +244,7 @@ class HandbookRetired(unittest.TestCase):
                     used.update(exempt)
                 else:
                     offenders.append(f"{rel}:{n}: {line.strip()[:120]}")
+        self.assertIn(REVIEW, scanned, "the shipped Architecture Review was not among the files scanned")
         self.assertEqual(offenders, [], "shipped lines name the Handbook as current")
         unused = [HANDBOOK_HISTORY_LINES[i] for i in range(len(HANDBOOK_HISTORY_LINES)) if i not in used]
         self.assertEqual(unused, [], "history exemptions that match no shipped line; remove them")

@@ -8,8 +8,8 @@ uid: b2c3d4e5
 status: active
 owner: argus
 created: 2026-04-15
-modified: 2026-05-09
-modified_by: argus-a53
+modified: 2026-10-06
+modified_by: orpheus-o44
 governed_by: a7c3f489
 capsule_version: '1.3'
 extraction_scope: ship
@@ -58,11 +58,13 @@ Use this whenever you create a new folder that will contain files.
 
 6. **Register CAPSULE.md.** Use the `register-file` skill to add the CAPSULE.md to `.tropo-studio/registries/agent-registry.yaml`. (AGENTS.md does not get a registry entry — it has no UID by design.)
 
-7. **Log to ops.** Append to `channels/ops.md`:
- ```
- [YYYY-MM-DD HH:MM] <your-agent-id> — Created governed folder <path>. CAPSULE.md UID: <uid>.
+7. **Log the creation to the crew event log.** Emit a crew broadcast (`channels/ops.md` was retired at v1.61; the event log is the crew surface):
+ ```bash
+ python3 vault/tools/tropo-emit-event.py --type tropo.broadcast.crew \
+   --source /skills/create-governed-folder --source-uid b2c3d4e5 --lifecycle ephemeral \
+   --data '{"headline": "Created governed folder <path>", "body": "<path> · CAPSULE.md UID <uid>"}'
  ```
 
 ## Success
 
-The folder contains AGENTS.md (thin template), CAPSULE.md (with UID and frontmatter), and 00-index.md. CAPSULE.md is projected into `vault/00-index.jsonl` automatically on the next `python3 vault/tools/tropo-rebuild-vault.py --apply`. The creation is logged in `channels/ops.md`.
+The folder contains AGENTS.md (thin template), CAPSULE.md (with UID and frontmatter), and 00-index.md. CAPSULE.md is projected into `vault/00-index.jsonl` automatically on the next `python3 vault/tools/tropo-rebuild-vault.py --apply`. The creation is on the crew event log.

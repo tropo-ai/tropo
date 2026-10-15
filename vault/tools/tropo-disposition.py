@@ -37,7 +37,6 @@ schema_version: 2
 extraction_scope: ship
 trigger_description: "Dispose of stale backlog items safely: archives referenced items, recycles unreferenced ones, surfaces judgment cases for review. Default dry-run — add --apply to execute."
 tags: [tool, disposition, governance, backlog, bounded-verification, safety-invariants, talos-t21]
-belt: true
 belt_invocation: "python3 vault/tools/tropo-disposition.py --owner <owner>"
 belt_example: "python3 vault/tools/tropo-disposition.py --owner argus --apply"
 ---

@@ -572,16 +572,84 @@ def observe_status_notes(root: Path, agent: str, gen: str, unified_entry_uid: Op
 def observe_crew_surfaces(
     root: Path, agent: str, gen: str, unified_entry_uid: Optional[str], perform: bool = True,
 ) -> tuple[bool, str]:
-    rerendered, rerender_evidence = (
-        perform_crew_brief_rerender(root) if perform else (True, "skipped (--no-act)")
+    """ONE PRODUCER (f0154b0493ed AC12). `tropo-lineage.py retire` renders the crew brief
+    as its own idempotent effect and records it in the close journal; a driver that also
+    rendered it was a second producer of one surface. The driver now only observes, and
+    `perform` is kept for its callers and ignored. perform_crew_brief_rerender stays for
+    anything that imports it, and is not called here."""
+    brief = root / CREW_BRIEF_RELATIVE_PATH
+    # The `re-render:` head is kept so readers of this evidence (test_retire_driver_v192's
+    # real-root guard reads "re-render: skipped (--no-act)") see the same shape.
+    brief_evidence = (
+        "skipped (--no-act)" if not perform else
+        "not performed: the close renders the crew brief (one producer); the driver only observes"
+        if os.path.lexists(brief) else
+        f"not applicable — this Studio keeps no {CREW_BRIEF_RELATIVE_PATH}"
     )
     status_ok, status_evidence = observe_status_notes(root, agent, gen, unified_entry_uid)
-    # `rerendered is None` is NOT APPLICABLE, not failure: this Studio keeps no
-    # crew brief. The step then rests on §Status-Notes alone, which every Studio
-    # has. `False` still fails — a renderer that exists and errored is a real gap.
-    ok = status_ok if rerendered is None else (rerendered and status_ok)
-    evidence = f"re-render: {rerender_evidence} | status-notes: {status_evidence}"
-    return ok, evidence
+    evidence = f"re-render: {brief_evidence} | status-notes: {status_evidence}"
+    return status_ok, evidence
+
+
+# --- The producer's receipt: the close journal (f0154b0493ed AC12) -------------
+
+#: Which driver step observes each journaled content effect. The journal is the
+#: producer's receipt; the driver's observation of the world is the second reader.
+JOURNAL_EFFECT_STEPS = {
+    "memo": "Append session memories",
+    "log": "Captain's Log",
+    "status_note": "Crew surfaces",
+    "broadcast": "Retirement broadcast",
+}
+
+
+def compare_close_journal(root: Path, agent: str, gen: str, steps: dict) -> dict:
+    """Does the close journal agree with what this driver observed? A disagreement is
+    REPORTED, never resolved: the journal saying an effect is confirmed while the world
+    shows it absent is a late hand edit, a lost write, or a reader that is wrong."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from lib import close_effects  # noqa: E402
+
+    journal = close_effects.Journal(root, agent, gen, append_fn=None).load()
+    if journal.status == "absent":
+        return {"status": "no-journal",
+                "evidence": f"no {journal.rel}: a close made before f0154b0493ed, or not yet made"}
+    if journal.status == "unreadable":
+        return {"status": "UNREADABLE", "evidence": f"{journal.rel}: {journal.error}"}
+    # Every row is read (sa.skeptic 290 finding 9): an effect the journal holds as unknown,
+    # failed or pending, or whose last attempt was refused, is UNSETTLED and named as such;
+    # `agree` only ever means every journaled effect is confirmed and none is observed absent.
+    disagreements, agreed, unsettled = [], [], []
+    for effect in close_effects.EFFECTS:
+        last = journal.last(effect)
+        if last is not None and last.get("state") == "refused":
+            unsettled.append(f"{effect} refused ({str(last.get('detail') or '')[:60]})")
+        row = journal.decision(effect)
+        if not row:
+            continue
+        if row.get("state") != "confirmed":
+            unsettled.append(f"{effect} {row.get('state')} ({str(row.get('detail') or '')[:60]})")
+            continue
+        step_name = JOURNAL_EFFECT_STEPS.get(effect)
+        if step_name is None:
+            continue
+        observed = (steps.get(step_name) or {}).get("status")
+        if observed == STATUS_OPEN:
+            disagreements.append(
+                f"journal says {effect} confirmed ({str(row.get('detail') or '')[:80]}); the driver "
+                f"observed {step_name!r} open")
+        else:
+            agreed.append(effect)
+    named = f"; not settled in the journal: {'; '.join(unsettled)}" if unsettled else ""
+    if disagreements:
+        return {"status": "DISAGREE",
+                "evidence": "; ".join(disagreements) + named + " — reported, not resolved."}
+    if unsettled:
+        return {"status": "UNSETTLED",
+                "evidence": f"journal {journal.rel}: {'; '.join(unsettled)}; confirmed and observed: "
+                            f"{', '.join(agreed) or 'none'} — reported, not resolved."}
+    return {"status": "agree",
+            "evidence": f"journal {journal.rel}: confirmed and observed: {', '.join(agreed) or 'none'}"}
 
 
 # --- One commit: the checklist artifacts land together, read from git ---------
@@ -787,6 +855,10 @@ def run_driver(
     # AC10: last, because it reads what every step above observed and compares
     # it with what the tool wrote on the row.
     steps["Close debt (row vs driver)"] = compare_close_debt(root, agent, gen, steps)
+    # f0154b0493ed AC12: the close journal is the producer's receipt; compare it too. Kept
+    # OUTSIDE `steps`: readers of `steps` (lib/candidate_scenario.py) treat every key but the
+    # one known diagnostic as a required practice, and this is evidence, not a practice.
+    close_journal = compare_close_journal(root, agent, gen, steps)
 
     # A not-applicable step does not block completion — there was nothing to do
     # — and it is NOT counted as complete either. It is listed on its own key so
@@ -804,6 +876,7 @@ def run_driver(
         "open_steps": open_steps,
         "not_applicable_steps": not_applicable,
         "overall": overall,
+        "close_journal": close_journal,
     }
 
 
@@ -820,7 +893,9 @@ def main(argv=None) -> int:
     parser.add_argument("--unified-entry-uid", default=None)
     parser.add_argument("--letter-source", default=None, help="path to a letter authored but not yet placed")
     parser.add_argument("--flag-thread", action="append", default=[], help="event id explicitly flagged-and-proceed (repeatable)")
-    parser.add_argument("--no-act", action="store_true", help="skip the crew-brief re-render (observe only)")
+    parser.add_argument("--no-act", action="store_true",
+                        help="accepted and ignored: since f0154b0493ed the driver never re-renders the "
+                             "crew brief (the close is its one producer)")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
 
@@ -855,6 +930,8 @@ def main(argv=None) -> int:
             # either is the reporting half of the same defect.
             marker = markers[step["status"]]
             print(f"  {marker}  {label}  ({step['evidence']})")
+        verdict = report["close_journal"]
+        print(f"  close journal (producer vs driver): {verdict['status']}  ({verdict['evidence']})")
     return 0 if report["overall"] == "complete" else 1
 
 

@@ -9,8 +9,8 @@ description: 'Tropo Documentation — first-class subsystem hub for canonical OS
 owner: argus
 created: 2026-05-05
 created_by: argus-a46
-modified: 2026-05-25
-modified_by: orpheus-o11
+modified: 2026-10-06
+modified_by: orpheus-o44
 tags:
   - documentation
   - subsystem-hub
@@ -114,8 +114,8 @@ Charter dated 2026-09-05 by metis-g121; list ruled by Mike 2026-09-07 ("yes, 9, 
 ## What it owns today
 
 - `docs/`, under the contract at `docs/CAPSULE.md`: the Studio Map (`tropo-studio-map.md`, uid
-  `3e581123`), the Architecture Review (`architecture-review-v5/tropo-l1-architecture-review.md`,
-  uid `f0156cc12c89`), and `how-we-build-software.html`. Anything else entering that folder is
+  `3e581123`), the Architecture Review (`architecture-review/tropo-l1-architecture-review.md`,
+  uid `f01592df1af5`), and `how-we-build-software.html`. Anything else entering that folder is
   RULED to need Mike's word.
 - Prior editions `architecture-review-v1/` through `-v4/`, frozen; v4 stopped shipping 2026-09-09.
 - The L1 canonical entry `vault/files/eca73d77.md`, the "What is Tropo?" document the boot chain

@@ -44,6 +44,7 @@ import os
 import re
 import secrets
 import time
+import unicodedata
 from pathlib import Path
 from typing import NamedTuple
 
@@ -58,6 +59,45 @@ GOVERNED_HOMES: tuple[str, ...] = (
 )
 
 SLUG_MAX = 60
+
+#: Latin-script letters outside a-z, as inclusive code point ranges (f015224bcb77; completed for Metis G151's
+#: correction 3, where MᶜDonald slugged to "mdonald"). The table is every code point whose Unicode Script property
+#: is Latin in Scripts.txt of LATIN_RANGES_UNICODE, less ASCII A-Z and a-z. Each row is a run of consecutive Latin
+#: code points inside one Unicode block, so no row spans a code point of another script: Greek U+1D26-1D2A,
+#: U+1D5D-1D61, U+1D66-1D6A and U+1DBF and Cyrillic U+1D2B and U+1D78 sit between the Phonetic Extensions rows,
+#: Greek U+AB65 inside Latin Extended-E, and the Common signs × and ÷ inside Latin-1. Script, not
+#: Script_Extensions: Common letters (U+02B9 modifier prime, mathematical and circled letters) are not Latin.
+#:
+#: Membership alone decides, with no letter-category test. Every row is Latin by construction, so a category test
+#: adds nothing, and it would read a letter newer than the interpreter's Unicode data (Python 3.9 carries 13.0) as
+#: unassigned and drop it, where the TypeScript twin, on newer data, would void the slug.
+#:
+#: A table and not a script lookup because Python's unicodedata has no Script property. Written out once,
+#: identically, in tropo-app/lib/governed-path.ts and declared again in the vector file as `latin_letter_ranges`,
+#: with its source in `latin_letter_ranges_source`; each suite asserts they agree, and the TypeScript suite (GP1-m)
+#: checks the table against its runtime's own Script property.
+LATIN_RANGES_UNICODE = "17.0.0"
+LATIN_RANGES: tuple[tuple[int, int], ...] = (
+    (0x00AA, 0x00AA), (0x00BA, 0x00BA),                    # Latin-1 Supplement: the ordinal indicators
+    (0x00C0, 0x00D6), (0x00D8, 0x00F6), (0x00F8, 0x00FF),  # Latin-1 Supplement letters, not × or ÷
+    (0x0100, 0x017F),                                      # Latin Extended-A
+    (0x0180, 0x024F),                                      # Latin Extended-B
+    (0x0250, 0x02AF),                                      # IPA Extensions
+    (0x02B0, 0x02B8), (0x02E0, 0x02E4),                    # Spacing Modifier Letters, the Latin ones
+    (0x1D00, 0x1D25), (0x1D2C, 0x1D5C), (0x1D62, 0x1D65), (0x1D6B, 0x1D77), (0x1D79, 0x1D7F),  # Phonetic Extensions
+    (0x1D80, 0x1DBE),                                      # Phonetic Extensions Supplement (U+1D9C of MᶜDonald)
+    (0x1E00, 0x1EFF),                                      # Latin Extended Additional
+    (0x2071, 0x2071), (0x207F, 0x207F), (0x2090, 0x209C),  # Superscripts and Subscripts, the Latin letters
+    (0x212A, 0x212B), (0x2132, 0x2132), (0x214E, 0x214E),  # Letterlike Symbols: Kelvin, Angstrom, turned F
+    (0x2160, 0x2188),                                      # Number Forms: the Roman numerals
+    (0x2C60, 0x2C7F),                                      # Latin Extended-C
+    (0xA722, 0xA787), (0xA78B, 0xA7DC), (0xA7F1, 0xA7FF),  # Latin Extended-D
+    (0xAB30, 0xAB5A), (0xAB5C, 0xAB64), (0xAB66, 0xAB69),  # Latin Extended-E
+    (0xFB00, 0xFB06),                                      # Alphabetic Presentation Forms: the Latin ligatures
+    (0xFF21, 0xFF3A), (0xFF41, 0xFF5A),                    # Halfwidth and Fullwidth Forms: fullwidth Latin
+    (0x10780, 0x10785), (0x10787, 0x107B0), (0x107B2, 0x107BA),  # Latin Extended-F
+    (0x1DF00, 0x1DF1E), (0x1DF25, 0x1DF2A),                # Latin Extended-G
+)
 
 #: Portable, fail-closed. Writers consult it; resolvers never do.
 FLAG_PATH = ".tropo-studio/readable-filenames.json"
@@ -281,26 +321,52 @@ class UnsafeGovernedPath(Exception):
     """The request or the candidate would leave the governed homes."""
 
 
+def _fold_diacritics(text: str) -> str:
+    """Canonical decomposition (NFD), then every combining mark (Unicode category M) removed: é is e,
+    ü is u, ñ is n. Letters with no canonical decomposition (ł, ø, ß, æ) are left whole."""
+    return "".join(ch for ch in unicodedata.normalize("NFD", text) if not unicodedata.category(ch).startswith("M"))
+
+
+def _loses_a_latin_letter(text: str) -> bool:
+    """True when `text` (lowercased and folded) holds a Latin-script character outside a-z, which the drop below
+    would delete and leave a partial word behind. Latin is membership in LATIN_RANGES, the Script=Latin table; a-z
+    are not in it, and neither are × and ÷."""
+    for ch in text:
+        code = ord(ch)
+        if any(low <= code <= high for low, high in LATIN_RANGES):
+            return True
+    return False
+
+
 def slug_from_title(title: str | None) -> str | None:
     """The human-readable half of a governed filename, or None if there isn't one.
 
-    Lowercase; whitespace (explicit class above) and underscores become hyphens;
-    anything outside [a-z0-9-] is DROPPED rather than transliterated — guessing
-    which ASCII letter an accent meant is a different feature the spec excludes.
-    Hyphens collapse and trim. Truncate to 60 characters at a word boundary, or
-    hard-truncate when no boundary exists at or before 60.
+    Lowercase; Latin diacritics fold to their base letter (NFD, then the combining marks go): José is
+    jose, Zoë Müller is zoe-muller. Whitespace (explicit class above) and underscores become hyphens;
+    anything outside [a-z0-9-] is DROPPED. Hyphens collapse and trim. Truncate to 60 characters at a word
+    boundary, or hard-truncate when no boundary exists at or before 60.
 
-    Dropping rather than transliterating means a title with no Latin characters
-    yields None and the file is named for its UID. That is correct: a slug is a
-    convenience, and a convenience that cannot be produced is absent, not
-    approximated.
+    A title that still holds a Latin-script letter outside a-z after folding (ł, ø, ß, æ, the modifier letter
+    in MᶜDonald, a Roman numeral, fullwidth Latin: none has a canonical decomposition to a-z) has NO slug and
+    its file is named for its UID, because dropping the letter would leave a partial word that reads as a real
+    one (Łukasz would be "ukasz", MᶜDonald "mdonald"). Letters of other scripts are dropped as before, so
+    "日本語 Report 2026" keeps "report-2026": there the dropped part is plainly absent, not half of a word.
+    A title with no Latin characters at all yields None and the file is named for its UID. A slug is a
+    convenience, and a convenience that cannot be produced is absent, not approximated.
+
+    Latin-script is LATIN_RANGES, the Script=Latin table of Scripts.txt (LATIN_RANGES_UNICODE), written out
+    once identically in both adapters and declared again in the vector file, which each suite compares. The
+    Unicode data for lowercasing and decomposition is the interpreter's own (Python 3.9: 13.0).
 
     No `.strip()` anywhere: whitespace has already become hyphens by then, and
     the hyphen trim below does the work identically in both languages.
     """
     if title is None:
         return None
-    slug = _COLLAPSE.sub("-", _DROP.sub("", _TO_HYPHEN.sub("-", title.lower()))).strip("-")
+    folded = _fold_diacritics(title.lower())
+    if _loses_a_latin_letter(folded):
+        return None
+    slug = _COLLAPSE.sub("-", _DROP.sub("", _TO_HYPHEN.sub("-", folded))).strip("-")
     if not slug:
         return None
     if len(slug) > SLUG_MAX:

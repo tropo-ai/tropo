@@ -505,7 +505,10 @@ def _count(calls: list, key: str) -> dict:
 
 def _tally(calls: list) -> dict:
     ms = [c["ms"] for c in calls if c["ms"] is not None]
+    # `reasons` counts only the calls whose end line names one (tool_run.set_reason; the first
+    # user is a refused full index rebuild, f015c532bd56 item 4): a call with none is not "none".
     return {"count": len(calls), "outcomes": _count(calls, "outcome"),
+            "reasons": _count([c for c in calls if c.get("reason")], "reason"),
             "origins": _count(calls, "origin"), "agents": _count(calls, "agent"),
             "harnesses": _count(calls, "harness"),
             "duration_ms": {"p50": _percentile(ms, 50), "p95": _percentile(ms, 95)}}
@@ -549,6 +552,7 @@ def report(studio_root: Path, *, expect_hosts=(), since=None, until=None) -> dic
             "agent": ("unknown" if not found else "ambiguous" if len(found) > 1
                       else " ".join(next(iter(found)))),
             "ms": end["ms"] if end else None,
+            "reason": end.get("reason") if end else None,
             "bindings": sorted(" ".join(b) for b in found or ())})
     by_tool: dict = {}
     for call in calls:
@@ -634,6 +638,8 @@ def _print_report(r: dict) -> None:
     w, d, lines = r["window"], r["duration_ms"], r["lines"]
     print(f"tool-call log  {r['root']}  window {w['since']} .. {w['until']}")
     print(f"calls: {r['calls']}; outcomes: {_fmt(r['outcomes'])}; p50 {d['p50']} ms, p95 {d['p95']} ms")
+    if r["reasons"]:
+        print(f"reasons the tools named: {_fmt(r['reasons'])}")
     print(f"origins: {_fmt(r['origins'])}; harnesses: {_fmt(r['harnesses'])}")
     print(f"agents: {_fmt(r['agents'])}")
     print(f"lines: {lines['lines']} in {lines['shards']} shard(s); {lines['duplicates']} duplicate(s), "
@@ -642,7 +648,8 @@ def _print_report(r: dict) -> None:
     for name, t in r["tools"].items():
         td = t["duration_ms"]
         print(f"  {name:44s} {t['count']:>5}  {_fmt(t['outcomes'])}; agents: {_fmt(t['agents'])}; "
-              f"p50 {td['p50']} ms, p95 {td['p95']} ms")
+              f"p50 {td['p50']} ms, p95 {td['p95']} ms"
+              + (f"; reasons: {_fmt(t['reasons'])}" if t["reasons"] else ""))
     print(f"\nnever invoked in the window: {len(r['never_invoked'])} wrapped tool(s)")
     for name in r["never_invoked"]:
         print(f"  {name}")

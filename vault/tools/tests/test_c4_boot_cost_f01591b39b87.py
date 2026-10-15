@@ -50,7 +50,7 @@ from lib import pruning_contract as pc  # noqa: E402
 from tests.test_orient_adoption import BootFixture  # noqa: E402
 
 PRINCIPAL = '7b921d17'  # BootFixture's sage principal
-RERUN = 'python3 vault/tools/tropo-orient.py --boot --as sage --generation G1 --packet --bounded'
+RERUN = 'python3 vault/tools/tropo-orient.py --boot --as sage --generation G1 --view'
 
 
 # ── AC1 ──────────────────────────────────────────────────────────────────────────────────────

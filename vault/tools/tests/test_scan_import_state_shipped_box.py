@@ -49,6 +49,18 @@ class ImportStateBootTests(unittest.TestCase):
         self.assertTrue(result['anomaly_detected'])
         self.assertEqual(result['orphan_paths'], ['customer-requirements.txt'])
 
+    def test_shipped_root_gitignore_is_quiet_but_a_lookalike_stays_visible(self):
+        """f01576beb22e: the box now ships a root `.gitignore` beside `.gitattributes`.
+        Unlisted, it would be an orphan-file anomaly at a fresh box's first boot. The
+        never-list is exact-name, so a customer file merely named like it still shows."""
+        (self.root / '.gitignore').write_text('.tropo/flags/\n')
+        result = self.scan()
+        self.assertFalse(result['anomaly_detected'], result['orphan_paths'])
+        (self.root / '.gitignore.orig').write_text('a customer backup\n')
+        result = self.scan()
+        self.assertTrue(result['anomaly_detected'])
+        self.assertEqual(result['orphan_paths'], ['.gitignore.orig'])
+
     def write_scaffold_manifest(self, readme):
         raw = readme.read_bytes()
         (self.root / 'tropo-image-manifest.json').write_text(json.dumps({

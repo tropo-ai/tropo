@@ -39,6 +39,16 @@ STEP_ACCOUNTABILITY = {
     "Context Loaded": ["2.0"],
 }
 
+# A disposition status that is accounted for but should still be NAMED by the
+# audit as a finding (f0150ae5e8ce). Only statuses listed here: the audit has
+# never judged a status, and widening it to the others is its own decision.
+DEGRADED_DISPOSITIONS = {
+    "resolved_short": (
+        "the soul resolved but is under the character floor, so it may be truncated; "
+        "read the source entry by hand"
+    ),
+}
+
 
 def find_latest_run_journal(vault_root: Path, slug: str) -> Optional[Path]:
     """Newest `playbook-runs/agent-activation-<slug>-*/run.jsonl`, by mtime.
@@ -158,6 +168,14 @@ def audit(journal: Path) -> AuditResult:
                             step, dispositions[step], milestone
                         )
                     )
+                    if dispositions[step] in DEGRADED_DISPOSITIONS:
+                        result.findings.append(
+                            "Step {} reported `{}`: {}.".format(
+                                step,
+                                dispositions[step],
+                                DEGRADED_DISPOSITIONS[dispositions[step]],
+                            )
+                        )
                 else:
                     result.unaccounted.append(step)
                     result.findings.append(

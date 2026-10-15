@@ -85,7 +85,11 @@ MUTATIONS: dict = {
         T + "TheReleasePlanIsReadToItsFence.test_a_plan_whose_key_sits_past_4_kb_protects_its_specs",
         ROUTED + "test_a_record_past_64_kb_resolves"),
     "rebuild-reads-unread-as-new": (  # the bare path comes back for a record never identified
-        [("tropo-rebuild-index.py", "    except FrontmatterTooLong:\n", "    except ZeroDivisionError:\n")],
+        # The anchor carries the NEXT line: f015c532bd56 added an 8-space `except FrontmatterTooLong:` whose
+        # text contains the 4-space one, so the bare line matched twice and the mutation took nowhere (A205's
+        # gate at verify merge 12b42ba6d: 1 of 8 missed).
+        [("tropo-rebuild-index.py", "    except FrontmatterTooLong:\n        # f0151743324e:",
+          "    except ZeroDivisionError:\n        # f0151743324e:")],
         T + "TheCallersNeverReadTheNameAsAbsent.test_the_rebuild_never_treats_an_unread_record_as_new",
         T + "TheCallersNeverReadTheNameAsAbsent.test_the_runtime_never_writes_a_second_file"),
     "runtime-writes-a-second-file": (  # the write falls back to the bare name

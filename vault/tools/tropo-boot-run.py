@@ -17,6 +17,9 @@ governance_category: lifecycle
 created: 2026-09-20
 created_by: talos-t87
 governed_by: 8dd772a0
+trigger_description: Reach for this at every boot for the run's bookkeeping - open after born, sync at Group 2 (it runs tropo-sync and journals each attempt), one milestone per group, close at Agent Active - and for the daily update check. It writes only the run journal and never refuses a boot.
+belt: true
+belt_moment: boot and recover
 ---
 
 Task `f015ef0efeca`, sized YES by vela-v83 on `f015895a04b7` row 4 at Mike's word.
@@ -61,6 +64,7 @@ import json
 import re
 import secrets
 import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -255,6 +259,53 @@ def action_milestone(args) -> int:
     return 0
 
 
+def load_sync(studio: Path):
+    """The Studio's own tropo-sync.py, imported, so its result arrives as data."""
+    import importlib.util
+    path = studio / "vault" / "tools" / "tropo-sync.py"
+    spec = importlib.util.spec_from_file_location("tropo_sync_for_boot_run", str(path))
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def action_sync(args) -> int:
+    """Group 2's sync (f01592f200c8 step 4): run tropo-sync for the agent and append ONE
+    `operation_outcome` row for this attempt. A retry is a second call and a second row;
+    nothing edits an earlier one, so the journal keeps every attempt and the view can say
+    which outcome was final. Fields come from tropo-sync's result dict, never from its
+    printed lines. The exit code is tropo-sync's: 1 means not current, and the boot
+    continues either way (a sync never refuses a boot)."""
+    studio = Path(args.studio or STUDIO).resolve()
+    folder, notes = resolve_run(studio, args.agent, args.generation, args.run)
+    for note in notes:
+        print(note, file=sys.stderr)
+    run_jsonl = folder / "run.jsonl"
+    attempt = 1 + sum(1 for e in read_events(run_jsonl)
+                      if e.get("event") == "operation_outcome" and e.get("operation") == "sync")
+    try:
+        code, result = load_sync(studio).run_sync(studio, args.agent, collect=True)
+    except Exception as exc:  # noqa: BLE001  an unrunnable sync is journaled as unknown
+        code, result = 1, {"outcome": "unknown", "overlapping_paths": [], "origin_bus_for_agent": None,
+                           "detail": "tropo-sync could not run: %s: %s" % (type(exc).__name__, str(exc)[:160])}
+    row = {
+        "event": "operation_outcome",
+        "operation": "sync",
+        "attempt": attempt,
+        "at": utc_now(),
+        "exit": code,
+        "outcome": result.get("outcome", "unknown"),
+        "overlapping_paths": result.get("overlapping_paths", []),
+        "origin_bus_for_agent": result.get("origin_bus_for_agent"),
+        "detail": result.get("detail", ""),
+    }
+    append_event(run_jsonl, row)
+    print(f"[DONE] sync attempt {attempt}: {row['outcome']} (exit {code}); "
+          f"journaled in {run_jsonl.relative_to(studio)}")
+    return code
+
+
 def action_close(args) -> int:
     """The final milestone, carrying `run_status: complete`.
 
@@ -311,6 +362,7 @@ def action_close(args) -> int:
 
 UPDATE_LINE = "🔔 Studio update available — ask Po or the concierge to apply."
 CACHE_REL = Path(".tropo") / "cache" / "update-manifest.json"
+SOURCE_REL = Path(".tropo") / "update-source.json"
 
 
 def pending_updates(studio: Path) -> list[str]:
@@ -338,15 +390,38 @@ def read_version(studio: Path) -> str:
     return path.read_text(encoding="utf-8", errors="replace").strip().splitlines()[0].strip()
 
 
-def fetch_manifest(studio: Path) -> tuple[dict | None, str]:
-    """(manifest, why). OFFLINE IS A SILENT SKIP, never a failure.
+WARN = "[WARN] "
 
-    The address comes from the release tooling's own resolver rather than being
-    restated here. `tropo-build-release.py` says why in its own words: "there is
-    one definition of where the manifest lives". A second copy of a URL is a
-    second thing to update when it moves, and the one that does not get updated
-    is always the one nobody is looking at.
+
+def manifest_address(studio: Path) -> tuple[str | None, str]:
+    """(url, why). Where THIS Studio asks about updates; `why` says so when it cannot.
+
+    Two sources, in the order the rest of the system reads them:
+
+      1. `.tropo/update-source.json` `manifest_url`, which `tropo-build-release.py`
+         (step 3g) writes into every built box and which Po's boot reads. The build's
+         own note is the rule: its absence is "a CONFIGURATION GAP, not an offline
+         condition: report it, do not silently skip".
+      2. Otherwise the source Studio's publish environment, through the generator's
+         own resolver, with the build's arithmetic for the same address
+         (`_resolve_update_manifest_url` in `tropo-build-release.py`): the package
+         base `.../releases/updates` names the folder, and the manifest is
+         `updates-manifest.json` beside it. The control in
+         `tests/test_update_check_manifest_f0159a81de0a.py` compares the two.
+
+    Until 2026-10-08 (task f0159a81de0a) this appended `/manifest.json` to the PACKAGE
+    base, an address that has never held an object, and called the 404 "offline".
     """
+    source = studio / SOURCE_REL
+    if source.is_file():
+        try:
+            url = json.loads(source.read_text(encoding="utf-8")).get("manifest_url")
+        except (OSError, ValueError, AttributeError) as exc:
+            return None, (f"{WARN}{SOURCE_REL} is unreadable ({type(exc).__name__}): a configuration "
+                          f"gap, not an offline condition")
+        if isinstance(url, str) and url.startswith(("https://", "http://")):
+            return url, ""
+        return None, f"{WARN}{SOURCE_REL} carries no manifest_url: a configuration gap, not an offline condition"
     try:
         import importlib.util
         spec = importlib.util.spec_from_file_location(
@@ -359,17 +434,77 @@ def fetch_manifest(studio: Path) -> tuple[dict | None, str]:
             pass
         base = module._resolve_package_url_base()
     except Exception as exc:  # noqa: BLE001
-        return None, f"could not resolve the manifest address ({type(exc).__name__})"
+        return None, f"{WARN}could not resolve the manifest address ({type(exc).__name__})"
     if not base:
-        return None, "no manifest address is configured on this machine"
+        return None, (f"{WARN}no update address: {SOURCE_REL} is absent and no publish environment "
+                      f"resolves one (a configuration gap, not an offline condition)")
+    return base.rstrip("/").rsplit("/", 1)[0] + "/updates-manifest.json", ""
 
-    url = base.rstrip("/") + "/manifest.json"
+
+def fetch_manifest(studio: Path) -> tuple[dict | None, str]:
+    """(manifest, why). ONLY A TRANSPORT FAILURE IS A SILENT SKIP.
+
+    No route, a timeout, a refused connection: offline is normal and never fatal.
+    An ANSWER is not offline. A server that replies 400 or 404 has told us the
+    address is wrong, and calling that "unreachable" made the step report fresh
+    for as long as it ran, while it could not see a single release. It now says
+    what the server said, and still exits 0: a boot is never failed over this.
+    """
+    url, why = manifest_address(studio)
+    if url is None:
+        return None, why
+    import urllib.error
+    import urllib.request
+    probe = url + ("&" if "?" in url else "?") + f"cb={int(time.time())}"   # Po fetches cache-busted
     try:
-        import urllib.request
-        with urllib.request.urlopen(url, timeout=10) as response:  # noqa: S310
-            return json.loads(response.read().decode("utf-8")), url
+        with urllib.request.urlopen(probe, timeout=10) as response:  # noqa: S310
+            body = response.read()
+    except urllib.error.HTTPError as exc:
+        try:
+            detail = exc.read(160).decode("utf-8", errors="replace").strip().replace("\n", " ")
+        except Exception:  # noqa: BLE001
+            detail = ""
+        return None, f"{WARN}the manifest address answered HTTP {exc.code}: {url}" + (f" ({detail})" if detail else "")
     except Exception as exc:  # noqa: BLE001 — offline is normal, never fatal
         return None, f"offline or unreachable ({type(exc).__name__}): {url}"
+    try:
+        manifest = json.loads(body.decode("utf-8"))
+    except ValueError as exc:
+        return None, f"{WARN}the manifest at {url} did not parse ({type(exc).__name__})"
+    if not isinstance(manifest, dict):
+        return None, f"{WARN}the manifest at {url} is not a JSON object"
+    return manifest, url
+
+
+def version_tuple(text) -> tuple[int, ...] | None:
+    """`v1.102.0` -> (1, 102, 0); anything that is not dotted integers -> None.
+
+    A TUPLE, never a string: as strings `1.99.0 > 1.102.0` is true, so the old
+    comparison told a Studio ahead of the channel that an update was waiting.
+    None is an unknown, not 0.0.0 (the shared `release_capsule_contract.parse_version`
+    makes the same choice; a control keeps the two in step).
+    """
+    cleaned = str(text or "").strip().lstrip("v")
+    if not re.fullmatch(r"\d+(\.\d+)*", cleaned):
+        return None
+    return tuple(int(part) for part in cleaned.split("."))
+
+
+def published_version(manifest) -> tuple[str, str]:
+    """(version, note). The published current version, from the key the generator writes.
+
+    `tropo-generate-update-manifest.py` `build_manifest` writes `current` (None while no
+    release is recorded). The step used to read `latest` or `version`, which no
+    producer has ever written, so even a reachable manifest could not report a version.
+    """
+    if not isinstance(manifest, dict):
+        return "", ""
+    current = manifest.get("current")
+    if isinstance(current, str) and current.strip():
+        return current.strip(), ""
+    if "current" in manifest:
+        return "", f"{WARN}the manifest names no published release yet (current is empty)"
+    return "", f"{WARN}the manifest carries no 'current' version (the key the generator writes)"
 
 
 def append_ops_row(studio: Path, row: dict) -> str:
@@ -442,6 +577,8 @@ def action_update_check(args) -> int:
     if first_of_day:
         result = (f"boot-inline free check ran (flag {flag.relative_to(studio)} "
                   f"written); {len(pending)} pending updates")
+        if manifest is None and not args.offline:
+            result += f"; manifest not read: {why.replace(WARN, '')}"   # the row says when the check was blind
         try:
             shard = append_ops_row(studio, {
                 "at": date,
@@ -471,18 +608,25 @@ def action_update_check(args) -> int:
 
     # The ONE signal line, or nothing.
     local = read_version(studio)
-    remote = ""
-    if isinstance(manifest, dict):
-        remote = str(manifest.get("latest") or manifest.get("version") or "")
-    newer = bool(remote) and bool(local) and remote.lstrip("v") > local.lstrip("v")
+    remote, remote_note = published_version(manifest)
+    local_key, remote_key = version_tuple(local), version_tuple(remote)
+    newer = bool(local_key) and bool(remote_key) and remote_key > local_key
+    ahead = bool(local_key) and bool(remote_key) and local_key > remote_key
 
     print(f"[update-check] {slug} · {date} · "
           f"{'first of day' if first_of_day else 'already checked today'}")
     print(f"  pending: {len(pending)} real file(s)"
           + (f" — {', '.join(pending)}" if pending else " (dotfiles ignored)"))
     print(f"  manifest: {why}")
+    if remote_note:
+        print(f"  manifest: {remote_note}")
     if local or remote:
-        print(f"  version: local {local or '?'} · published {remote or '?'}")
+        comment = ""
+        if ahead:
+            comment = " (ahead of the channel: a normal state, nothing to offer)"
+        elif local and remote and not (local_key and remote_key):
+            comment = f" ({'local' if not local_key else 'published'} version does not parse: no comparison made)"
+        print(f"  version: local {local or '?'} · published {remote or '?'}{comment}")
     for line in lines:
         print(line)
     print()
@@ -495,7 +639,7 @@ def action_update_check(args) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Boot bookkeeping as tool calls: open | milestone | close")
+        description="Boot bookkeeping as tool calls: open | milestone | sync | close")
     parser.add_argument("--studio", default=None, help="studio root (default: auto)")
     sub = parser.add_subparsers(dest="action")
 
@@ -521,6 +665,11 @@ def build_parser() -> argparse.ArgumentParser:
     closer.add_argument("--group", default="Group 5")
     closer.add_argument("--run", default=None, help="run folder, if not resolvable")
 
+    syncer = sub.add_parser("sync", help="run tropo-sync and journal this attempt's outcome")
+    syncer.add_argument("--agent", required=True)
+    syncer.add_argument("--generation", required=True)
+    syncer.add_argument("--run", default=None, help="run folder, if not resolvable")
+
     check = sub.add_parser("update-check",
                            help="fast-path step 5.1.6, whole, as one call")
     check.add_argument("--as", dest="as_agent", required=True,
@@ -540,6 +689,7 @@ def main(argv=None) -> int:
         "open": action_open,
         "milestone": action_milestone,
         "close": action_close,
+        "sync": action_sync,
         "update-check": action_update_check,
     }[args.action](args)
 

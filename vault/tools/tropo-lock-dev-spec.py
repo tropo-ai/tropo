@@ -312,7 +312,7 @@ PLAN_APPENDABLE_STATUSES = frozenset({"design", "specify", "active"})
 def append_uid_to_plan_list(plan_text: str, uid: str) -> tuple:
     """Append `uid` to the plan's dev_spec_uids. Returns (text, changed).
 
-    Handles the three shapes a plan actually carries:
+    Creates an absent key inside valid frontmatter, and handles these shapes:
       * `dev_spec_uids: []` inline-empty, with or without a trailing comment
         (the shape v1.94 had) -> becomes a block list, comment preserved;
       * `dev_spec_uids:` followed by `  - <uid>` entries -> appended after the
@@ -322,9 +322,13 @@ def append_uid_to_plan_list(plan_text: str, uid: str) -> tuple:
     Idempotent: a uid already present returns the text unchanged. Never writes a
     second key.
     """
+    fm_text = split_frontmatter(plan_text)
+    if fm_text is None or not parse_frontmatter(plan_text):
+        raise ValueError("plan frontmatter is unreadable; repair it before appending")
     lines = plan_text.splitlines(keepends=True)
+    end_idx = next(i for i in range(1, len(lines)) if lines[i].rstrip("\r\n") == "---")
     key_idx = None
-    for i, line in enumerate(lines):
+    for i, line in enumerate(lines[:end_idx]):
         if re.match(r"^%s\s*:" % re.escape(_PLAN_LIST_KEY), line):
             if key_idx is not None:
                 raise ValueError(
@@ -332,7 +336,10 @@ def append_uid_to_plan_list(plan_text: str, uid: str) -> tuple:
                     % _PLAN_LIST_KEY)
             key_idx = i
     if key_idx is None:
-        return plan_text, False
+        if _PLAN_LIST_KEY in parse_frontmatter(plan_text):
+            raise ValueError("plan carries an unsupported dev_spec_uids key spelling")
+        lines[end_idx:end_idx] = ["dev_spec_uids:\n", "  - %s\n" % uid]
+        return "".join(lines), True
 
     head, _, rest = lines[key_idx].partition(":")
     value, hashmark, comment = rest.partition("#")
@@ -809,6 +816,21 @@ def _refresh_lock_projection(root, uids):
         return code == 0, output.getvalue().strip()
     except Exception as exc:
         return False, str(exc)
+
+
+def _refresh_release_pages(root, touched, *, index_ok):
+    """The release pages after the lock's projection refresh (dev-spec f015075f4be2, B2).
+
+    Outside the workspace lock, after _refresh_lock_projection; touched is the spec and the
+    plan it was appended to. Advisory: it never raises into the lock and prints nothing on
+    stdout (the adapter's one line goes to stderr)."""
+    try:
+        from lib import release_board_refresh
+        release_board_refresh.refresh_after_write(root, [uid for uid in touched if uid],
+                                                   gesture="lock-dev-spec", index_ok=index_ok)
+    except Exception as exc:  # noqa: BLE001 - a release page is never the gate
+        print(f"release pages: not refreshed ({type(exc).__name__}); repair: "
+              "python3 vault/tools/tropo-render-roadmap.py --refresh-releases", file=sys.stderr)
 
 
 def repair_lock_projection(dev_spec_uid, files_dir):
@@ -1443,11 +1465,19 @@ def lock_dev_spec(dev_spec_uid: str, locked_by: str, pipeline_uid: str = DEFAULT
                       "The lock proceeds; no plan's dev_spec_uids changed.",
                       file=sys.stderr)
             else:
-                plan_raw = plan_path.read_text(encoding="utf-8")
+                try:
+                    plan_raw = plan_path.read_text(encoding="utf-8")
+                except (OSError, UnicodeError) as exc:
+                    plan_raw = ""
+                    print(f"  [WARN] release-plan {plan_path.stem}: unreadable ({exc}); "
+                          f"{dev_spec_uid} was NOT appended. Repair the plan's dev_spec_uids. "
+                          "The lock proceeds.", file=sys.stderr)
                 plan_fm = parse_frontmatter(plan_raw)
                 plan_uid = str(plan_fm.get("uid") or plan_path.stem)
                 plan_status = str(plan_fm.get("status") or "").strip().lower()
-                if plan_status not in PLAN_APPENDABLE_STATUSES:
+                if not plan_raw:
+                    pass  # the read failure above already names the skipped plan
+                elif plan_status not in PLAN_APPENDABLE_STATUSES:
                     print(f"  [WARN] release-plan {plan_uid} is status {plan_status!r}, not a "
                           f"pre-lock state ({sorted(PLAN_APPENDABLE_STATUSES)}); "
                           f"{dev_spec_uid} was NOT appended to its dev_spec_uids. "
@@ -1455,9 +1485,12 @@ def lock_dev_spec(dev_spec_uid: str, locked_by: str, pipeline_uid: str = DEFAULT
                 else:
                     try:
                         plan_text, plan_changed = append_uid_to_plan_list(plan_raw, dev_spec_uid)
+                        members = parse_frontmatter(plan_text).get("dev_spec_uids")
+                        if not isinstance(members, list) or dev_spec_uid not in [str(m) for m in members]:
+                            raise ValueError("proposed plan does not list the spec; repair dev_spec_uids")
                     except ValueError as exc:
                         print(f"  [WARN] release-plan {plan_uid}: {exc}; {dev_spec_uid} was NOT "
-                              "appended. The lock proceeds.", file=sys.stderr)
+                              "appended. Repair the plan's dev_spec_uids. The lock proceeds.", file=sys.stderr)
                     else:
                         if plan_changed:
                             plan.patch(plan_path, plan_raw, plan_text)
@@ -1488,6 +1521,8 @@ def lock_dev_spec(dev_spec_uid: str, locked_by: str, pipeline_uid: str = DEFAULT
                              | set(plan.notes["implementation_targets"])
                              | {pipeline_uid, plan.notes["activation_uid"], plan.notes["activation_root_uid"]})
     projection_ok, projection_message = _refresh_lock_projection(files_dir.parent.parent, projection_uids)
+    _refresh_release_pages(files_dir.parent.parent, [dev_spec_uid, plan.notes.get("release_plan_appended")],
+                           index_ok=projection_ok)
     projection_note = ("index-refreshed" if projection_ok else
         "source-committed/index-stale: " + projection_message + "; repair: "
         + _repair_command(dev_spec_uid, locked_by))

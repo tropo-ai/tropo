@@ -1,0 +1,284 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 1284" font-family="Helvetica, Arial, sans-serif" role="img">
+  <title>Federation at public release v1.102.0: two Studios share a team vault over a plain git remote, behind a mount gate and a client-side publish covenant, with the red-team proof record; the per-vault grounding check and the cross-vault lint are built but suspended while no vault manifest exists. A lower row adds composite identity, the owner-signed join, the residency scope and the merge seam, each coloured by what has and has not run.</title>
+  <defs>
+    <style>
+      .title { font-size: 26px; font-weight: bold; fill: #1a2332; }
+      .subtitle { font-size: 14px; fill: #5a6a7a; }
+      .layer-label { font-size: 15px; font-weight: bold; fill: #ffffff; }
+      .layer-label-dark { font-size: 15px; font-weight: bold; fill: #0d1520; }
+      .box-title { font-size: 14px; font-weight: bold; fill: #1a2332; }
+      .box-sub { font-size: 11.5px; fill: #44525f; }
+      .box-amber { font-size: 11.5px; fill: #8a6a35; }
+      .box-red { font-size: 11.5px; fill: #9c2b2b; }
+      .seg { font-size: 11px; font-weight: bold; fill: #1a2332; }
+      .seg-sub { font-size: 11px; fill: #5a6a7a; }
+      .flow { font-size: 11px; font-weight: bold; fill: #ffffff; opacity: 0.9; }
+      .strip-title { font-size: 13px; font-weight: bold; fill: #1a2332; }
+      .chip-title { font-size: 12px; font-weight: bold; fill: #1a2332; }
+      .chip-green { font-size: 12px; font-weight: bold; fill: #3d7358; }
+      .chip-amber { font-size: 12px; font-weight: bold; fill: #8a6a35; }
+      .chip-sub { font-size: 11px; fill: #5a6a7a; }
+      .flow-arrow { font-size: 16px; fill: #5a6a7a; }
+      .legend { font-size: 11px; fill: #5a6a7a; }
+      .caption { font-size: 12px; fill: #5a6a7a; font-style: italic; }
+      .stamp { font-size: 13px; font-weight: bold; fill: #5a6a7a; }
+    </style>
+    <marker id="aw" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#dbe4ec"/>
+    </marker>
+  </defs>
+
+  <rect width="1280" height="1284" fill="#fafbfc"/>
+  <text x="40" y="48" class="title">Federation — segmented vaults and the sovereignty covenant</text>
+  <text x="40" y="72" class="subtitle">Two Studios share a team vault over a plain git remote. The covenant shipped at v1.84.1 (2026-07-10); the join, residency and merge=tropo first appear in public tag v1.95.0 (2026-09-06).</text>
+
+  <!-- ===== Band 1: Two studios + team vault ===== -->
+  <rect x="40" y="96" width="1200" height="294" rx="10" fill="#2c4a6e" opacity="0.95"/>
+  <text x="60" y="124" class="layer-label">TWO STUDIOS, ONE TEAM VAULT  ·  segments derive per record on every index rebuild; the team remote is a plain git repo</text>
+
+  <!-- Studio A -->
+  <rect x="60" y="138" width="310" height="112" rx="6" fill="#ffffff"/>
+  <text x="72" y="158" class="box-title">STUDIO A — full private Studio</text>
+  <rect x="72" y="168" width="138" height="42" rx="4" fill="#eef2f6" stroke="#5a6a7a"/>
+  <text x="80" y="185" class="seg">private segment</text>
+  <text x="80" y="199" class="seg-sub">the default</text>
+  <rect x="222" y="168" width="138" height="42" rx="4" fill="#e8eef5" stroke="#2c4a6e"/>
+  <text x="230" y="185" class="seg">os segment</text>
+  <text x="230" y="199" class="seg-sub">ship · team-reference</text>
+  <text x="72" y="228" class="box-sub">from the box: 258 records in vault/files/, all ship</text>
+  <text x="72" y="243" class="box-sub">segments recompute on every index rebuild</text>
+
+  <!-- Team vault -->
+  <rect x="490" y="158" width="300" height="76" rx="6" fill="#ffffff"/>
+  <text x="502" y="178" class="box-title">TEAM VAULT — plain git remote</text>
+  <text x="502" y="196" class="box-sub">own repo; segment = its manifest's vault_uid</text>
+  <text x="502" y="211" class="box-sub">audience: a group UID · kind immutable</text>
+  <text x="502" y="226" class="box-sub">no server logic; hooks are never trusted</text>
+
+  <!-- Studio B -->
+  <rect x="910" y="138" width="310" height="112" rx="6" fill="#ffffff"/>
+  <text x="922" y="158" class="box-title">STUDIO B — a teammate's Studio</text>
+  <rect x="922" y="168" width="138" height="42" rx="4" fill="#eef2f6" stroke="#5a6a7a"/>
+  <text x="930" y="185" class="seg">private segment</text>
+  <text x="930" y="199" class="seg-sub">the default</text>
+  <rect x="1072" y="168" width="138" height="42" rx="4" fill="#e8eef5" stroke="#2c4a6e"/>
+  <text x="1080" y="185" class="seg">os segment</text>
+  <text x="1080" y="199" class="seg-sub">ship · team-reference</text>
+  <text x="922" y="228" class="box-sub">same derivation, same gates —</text>
+  <text x="922" y="243" class="box-sub">run on the teammate's machine</text>
+
+  <!-- Arrows A <-> vault -->
+  <line x1="374" y1="182" x2="484" y2="182" stroke="#dbe4ec" stroke-width="2" marker-end="url(#aw)"/>
+  <text x="430" y="174" class="flow" text-anchor="middle">publish (covenant)</text>
+  <line x1="486" y1="216" x2="378" y2="216" stroke="#dbe4ec" stroke-width="2" marker-end="url(#aw)"/>
+  <text x="430" y="233" class="flow" text-anchor="middle">pull · re-checked</text>
+
+  <!-- Arrows B <-> vault -->
+  <line x1="906" y1="182" x2="796" y2="182" stroke="#dbe4ec" stroke-width="2" marker-end="url(#aw)"/>
+  <text x="850" y="174" class="flow" text-anchor="middle">publish (covenant)</text>
+  <line x1="794" y1="216" x2="902" y2="216" stroke="#dbe4ec" stroke-width="2" marker-end="url(#aw)"/>
+  <text x="850" y="233" class="flow" text-anchor="middle">pull · re-checked</text>
+
+  <!-- Model rule chips -->
+  <rect x="60" y="260" width="373" height="120" rx="6" fill="#ffffff"/>
+  <text x="72" y="280" class="box-title">Segments DERIVE — never authored</text>
+  <text x="72" y="297" class="box-sub">Computed from extraction_scope (home vault) or the</text>
+  <text x="72" y="311" class="box-sub">vault manifest; hand-edits are overridden on rebuild.</text>
+  <text x="72" y="325" class="box-sub">Default-deny: the publish allowlist is a frozen code</text>
+  <text x="72" y="339" class="box-sub">constant, {ship, external}.</text>
+
+  <!-- D7 and lattice: ruled, built, suspended (amber); D7 classifier tested directly, check's own tests predate the gate -->
+  <rect x="453" y="260" width="373" height="120" rx="6" fill="#ffffff" stroke="#b08a4a" stroke-width="3"/>
+  <text x="465" y="280" class="box-title">D7 — grounding ruled per-vault (ADR-051)</text>
+  <text x="465" y="297" class="box-sub">Each work item should trace membership to ITS</text>
+  <text x="465" y="311" class="box-sub">OWN vault's anchor entity, so the ownership chain</text>
+  <text x="465" y="325" class="box-sub">resolves the same on every team member's machine.</text>
+  <text x="465" y="343" class="box-amber">Check built; suspended while zero live vault manifests</text>
+  <text x="465" y="357" class="box-amber">exist (Option G, 2026-08-28). Its classifier is tested</text>
+  <text x="465" y="371" class="box-amber">directly; the check's own tests predate the gate.</text>
+
+  <rect x="846" y="260" width="374" height="120" rx="6" fill="#ffffff" stroke="#b08a4a" stroke-width="3"/>
+  <text x="858" y="280" class="box-title">member_of lattice (cross-vault refs)</text>
+  <text x="858" y="297" class="box-sub">Up-lattice (equal-or-wider audience) is legal.</text>
+  <text x="858" y="311" class="box-sub">Down-lattice or incomparable edges are classified</text>
+  <text x="858" y="325" class="box-sub">illegal-but-present: to be excluded from authority</text>
+  <text x="858" y="339" class="box-sub">and surfaced as lint. Built and tested on fixtures.</text>
+  <text x="858" y="355" class="box-amber">No cross-vault edge has run; the lint is suspended</text>
+  <text x="858" y="369" class="box-amber">while zero live vault manifests exist.</text>
+
+  <!-- ===== Band 2: Mount gate + shard index (built, tested, never mounted in either tree) ===== -->
+  <rect x="40" y="408" width="1200" height="168" rx="10" fill="#b08a4a" opacity="0.95"/>
+  <text x="60" y="436" class="layer-label-dark">THE MOUNT GATE + SHARD INDEX  ·  validated, consented, commit-pinned, fails closed  ·  tested; zero mounts in the box or the crew Studio</text>
+
+  <rect x="60" y="450" width="740" height="112" rx="6" fill="#ffffff"/>
+  <text x="72" y="470" class="box-title">MOUNT GATE — eight refusal checks before a foreign vault attaches</text>
+  <text x="72" y="488" class="box-sub">1 · Manifest validated against the vault schema</text>
+  <text x="72" y="502" class="box-sub">2 · Audience must resolve to a live group — enforced</text>
+  <text x="88" y="516" class="box-sub">once a group authority is installed</text>
+  <text x="72" y="530" class="box-sub">3 · Commit pinned in compose.lock; a dirty tree is refused</text>
+  <text x="72" y="544" class="box-sub">4 · A published team branch is re-checked at mount</text>
+  <text x="430" y="488" class="box-sub">5 · Capability names vault-qualified — the dependency-</text>
+  <text x="446" y="502" class="box-sub">confusion defence, Unicode-normalised (NFKC)</text>
+  <text x="430" y="516" class="box-sub">6 · One clone per vault UID</text>
+  <text x="430" y="530" class="box-sub">7 · Executable consent, recorded in compose.lock</text>
+  <text x="430" y="544" class="box-sub">8 · A narrowed contract needs a version bump + re-consent</text>
+
+  <rect x="820" y="450" width="400" height="112" rx="6" fill="#ffffff"/>
+  <text x="832" y="470" class="box-title">SHARD INDEX — incremental, fails closed</text>
+  <text x="832" y="488" class="box-sub">Each mounted vault's index rows cache as a</text>
+  <text x="832" y="502" class="box-sub">shard keyed on the lockfile's commit pin —</text>
+  <text x="832" y="516" class="box-sub">the mount pin IS the dirty-check key.</text>
+  <text x="832" y="530" class="box-sub">Stale shard ⇒ a "cannot-compose" validator</text>
+  <text x="832" y="544" class="box-sub">finding — never a silently-partial index.</text>
+
+  <!-- ===== Band 3: Publish covenant ===== -->
+  <rect x="40" y="594" width="1200" height="192" rx="10" fill="#4a8a6b" opacity="0.95"/>
+  <text x="60" y="622" class="layer-label-dark">THE PUBLISH COVENANT  ·  no private byte crosses the wire, in either direction  ·  proven fail-closed under attack in a two-clone harness</text>
+
+  <rect x="60" y="636" width="275" height="136" rx="6" fill="#ffffff"/>
+  <text x="72" y="656" class="box-title">Fresh tree, not a filter</text>
+  <text x="72" y="674" class="box-sub">A git push carries a ref + its whole</text>
+  <text x="72" y="688" class="box-sub">history, never a file list, so filter-</text>
+  <text x="72" y="702" class="box-sub">then-push leaks. The publisher commits</text>
+  <text x="72" y="716" class="box-sub">a fresh tree of exactly the files passing</text>
+  <text x="72" y="730" class="box-sub">two gates: scope in {ship, external} and</text>
+  <text x="72" y="744" class="box-sub">segment = this vault's uid; pushes one ref.</text>
+
+  <rect x="355" y="636" width="275" height="136" rx="6" fill="#ffffff"/>
+  <text x="367" y="656" class="box-title">Public-only history</text>
+  <text x="367" y="674" class="box-sub">First publish = orphan-root commit</text>
+  <text x="367" y="688" class="box-sub">(no parent). Later publishes parent</text>
+  <text x="367" y="702" class="box-sub">only on the prior public-only tip —</text>
+  <text x="367" y="716" class="box-sub">public history accumulates without</text>
+  <text x="367" y="730" class="box-sub">ever anchoring to private history.</text>
+  <text x="367" y="744" class="box-sub">Default branch: team-main.</text>
+
+  <rect x="650" y="636" width="275" height="136" rx="6" fill="#ffffff"/>
+  <text x="662" y="656" class="box-title">Committed-tree re-validation</text>
+  <text x="662" y="674" class="box-sub">Re-reads the committed tree from git</text>
+  <text x="662" y="688" class="box-sub">(ls-tree, show), never the working tree,</text>
+  <text x="662" y="702" class="box-sub">at every reachable commit, not just the</text>
+  <text x="662" y="716" class="box-sub">tip (closes TOCTOU). The earlier step</text>
+  <text x="662" y="730" class="box-sub">enumerates the filesystem, not git's list.</text>
+  <text x="662" y="744" class="box-sub">Refuses symlinks, submodules, LFS,</text>
+  <text x="662" y="758" class="box-sub">merge commits, multi-worktree.</text>
+
+  <rect x="945" y="636" width="275" height="136" rx="6" fill="#ffffff"/>
+  <text x="957" y="656" class="box-title">Pull side trusts nothing</text>
+  <text x="957" y="674" class="box-sub">Refuses shallow clones; re-runs every</text>
+  <text x="957" y="688" class="box-sub">boundary check itself. The publisher's</text>
+  <text x="957" y="702" class="box-sub">receipt is informational — never the</text>
+  <text x="957" y="716" class="box-sub">guarantee. Enforcement is entirely</text>
+  <text x="957" y="730" class="box-sub">client-side; a server hook is never</text>
+  <text x="957" y="744" class="box-sub">trusted.</text>
+
+  <!-- ===== Proof strip: chips 1-3 crew Studio history, chip 4 the box ===== -->
+  <rect x="40" y="802" width="1200" height="88" rx="10" fill="#eef2f6" stroke="#c5d0da"/>
+  <text x="60" y="821" class="strip-title">PROOF RECORD — adversarial, not self-graded  ·  first three: crew Studio history at commit 7567d1b81, 2026-07-08 to 2026-07-10  ·  last: the box</text>
+
+  <rect x="60" y="828" width="262" height="52" rx="5" fill="#ffffff" stroke="#c5d0da"/>
+  <text x="70" y="846" class="chip-title">Red-teamed twice at spec stage</text>
+  <text x="70" y="862" class="chip-sub">~10 HIGH leak paths folded before build</text>
+  <text x="337" y="857" class="flow-arrow" text-anchor="middle">→</text>
+
+  <rect x="352" y="828" width="262" height="52" rx="5" fill="#ffffff" stroke="#c5d0da"/>
+  <text x="362" y="846" class="chip-title">First build leaked — 4 of 6 angles</text>
+  <text x="362" y="862" class="chip-sub">a 6-attacker fleet forced private bytes across</text>
+  <text x="629" y="857" class="flow-arrow" text-anchor="middle">→</text>
+
+  <rect x="644" y="828" width="262" height="52" rx="5" fill="#ffffff" stroke="#c5d0da"/>
+  <text x="654" y="846" class="chip-green">5 HIGH + 6 MEDIUM fixed</text>
+  <text x="654" y="862" class="chip-sub">re-verify 6/6 fail-closed; 69/69 tests green</text>
+  <line x1="921" y1="828" x2="921" y2="880" stroke="#8a98a6" stroke-width="1.5" stroke-dasharray="4 3"/>
+
+  <rect x="936" y="828" width="284" height="52" rx="5" fill="#ffffff" stroke="#c5d0da"/>
+  <text x="946" y="846" class="chip-title">In the box at v1.102.0</text>
+  <text x="946" y="861" class="chip-sub">24-test proof suite · 8 regression plants</text>
+  <text x="946" y="875" class="chip-sub">72 tests in 4 suites (69 at v1.84.1)</text>
+
+  <!-- ===== Band 4a: identity (built, in routine use) ===== -->
+  <rect x="40" y="906" width="305" height="220" rx="10" fill="#2c4a6e" opacity="0.95"/>
+  <text x="60" y="934" class="layer-label">IDENTITY  ·  in routine use</text>
+
+  <rect x="60" y="948" width="265" height="164" rx="6" fill="#ffffff"/>
+  <text x="72" y="968" class="box-title">Composite identifiers</text>
+  <text x="72" y="986" class="box-sub">Every new uid is 12 flat hex: a 4-hex</text>
+  <text x="72" y="1000" class="box-sub">mint_prefix the Studio draws once, at</text>
+  <text x="72" y="1014" class="box-sub">genesis, plus 8 random hex. Legacy</text>
+  <text x="72" y="1028" class="box-sub">8-hex uids stay valid. 25 of the 258</text>
+  <text x="72" y="1042" class="box-sub">records in the box's vault/files/ are</text>
+  <text x="72" y="1056" class="box-sub">composite.</text>
+  <text x="72" y="1070" class="box-amber">No cross-Studio collision check: the</text>
+  <text x="72" y="1084" class="box-amber">mint tool rules it out of scope.</text>
+
+  <!-- ===== Band 4b: join, residency, merge seam (built, tested, not run for a real team) ===== -->
+  <rect x="355" y="906" width="885" height="220" rx="10" fill="#b08a4a" opacity="0.95"/>
+  <text x="375" y="934" class="layer-label-dark">THE JOIN, RESIDENCY AND THE MERGE SEAM  ·  built and tested; what has not run is in amber and red</text>
+
+  <rect x="375" y="948" width="268" height="164" rx="6" fill="#ffffff"/>
+  <text x="387" y="968" class="box-title">Join — one owner signature</text>
+  <text x="387" y="986" class="box-sub">tropo-join-teammate.py: an operator</text>
+  <text x="387" y="1000" class="box-sub">prepares three legs (principal record,</text>
+  <text x="387" y="1014" class="box-sub">new immutable group generation,</text>
+  <text x="387" y="1028" class="box-sub">residency) and the owner applies them</text>
+  <text x="387" y="1042" class="box-sub">with one Ed25519 signature. All or none.</text>
+  <text x="387" y="1056" class="box-amber">Crew Studio, 2026-09-04: rehearsed in a</text>
+  <text x="387" y="1070" class="box-amber">scratch Studio; failed, cured, re-run to a</text>
+  <text x="387" y="1084" class="box-amber">mount. No join output there or in the box.</text>
+
+  <rect x="663" y="948" width="268" height="164" rx="6" fill="#ffffff"/>
+  <text x="675" y="968" class="box-title">Residency scope — one reader</text>
+  <text x="675" y="986" class="box-sub">The index rebuild resolves scope in</text>
+  <text x="675" y="1000" class="box-sub">order: explicit frontmatter; genesis-</text>
+  <text x="675" y="1014" class="box-sub">minted (unscoped); the author's residency</text>
+  <text x="675" y="1028" class="box-sub">(team-resident gives team-reference,</text>
+  <text x="675" y="1042" class="box-sub">segment os); then the path rule.</text>
+  <text x="675" y="1056" class="box-amber">Inert: its one file, .tropo-studio/group-</text>
+  <text x="675" y="1070" class="box-amber">authority/principals.jsonl, is in neither</text>
+  <text x="675" y="1084" class="box-amber">the box nor the crew Studio. tropo-publish.py</text>
+  <text x="675" y="1098" class="box-amber">does not read it: its gate is {ship, external}.</text>
+
+  <rect x="951" y="948" width="268" height="164" rx="6" fill="#ffffff"/>
+  <text x="963" y="968" class="box-title">Merge seam — not installed</text>
+  <text x="963" y="986" class="box-sub">.gitattributes:44 declares merge=tropo</text>
+  <text x="963" y="1000" class="box-sub">for vault/files/*.md. tropo_merge.py</text>
+  <text x="963" y="1014" class="box-sub">merges frontmatter field by field; a</text>
+  <text x="963" y="1028" class="box-sub">pre-commit gate refuses broken records;</text>
+  <text x="963" y="1042" class="box-sub">a GitHub required check is optional.</text>
+  <text x="963" y="1056" class="box-red">No shipped tool installs the driver or</text>
+  <text x="963" y="1070" class="box-red">the gate, or calls the detector: a clone</text>
+  <text x="963" y="1084" class="box-red">gets git's default line merge, silently.</text>
+
+  <!-- ===== Ceilings strip ===== -->
+  <rect x="40" y="1142" width="1200" height="70" rx="10" fill="#eef2f6" stroke="#c5d0da"/>
+  <text x="60" y="1161" class="strip-title">CEILINGS — three named in the shipped source itself; the fourth measured 2026-10-04</text>
+
+  <rect x="60" y="1168" width="275" height="34" rx="5" fill="#ffffff" stroke="#c5d0da"/>
+  <text x="70" y="1182" class="chip-amber">Revocation is forward-only</text>
+  <text x="70" y="1196" class="chip-sub">a file reclassified private is already out</text>
+
+  <rect x="355" y="1168" width="275" height="34" rx="5" fill="#ffffff" stroke="#c5d0da"/>
+  <text x="365" y="1182" class="chip-amber">Platform remote sees metadata</text>
+  <text x="365" y="1196" class="chip-sub">reflog-off cannot be verified on a hosted remote</text>
+
+  <rect x="650" y="1168" width="275" height="34" rx="5" fill="#ffffff" stroke="#c5d0da"/>
+  <text x="660" y="1182" class="chip-amber">Segment gate structural, not crypto</text>
+  <text x="660" y="1196" class="chip-sub">a forged matching segment: value defeats it</text>
+
+  <rect x="945" y="1168" width="275" height="34" rx="5" fill="#ffffff" stroke="#c5d0da"/>
+  <text x="955" y="1182" class="chip-amber">Zero mounts on record</text>
+  <text x="955" y="1196" class="chip-sub">no compose.lock in the box or the crew Studio</text>
+
+  <!-- ===== legend ===== -->
+  <rect x="40" y="1228" width="10" height="10" fill="#2c4a6e"/>
+  <text x="58" y="1237" class="legend">navy / steel — BUILT and in routine use</text>
+  <rect x="300" y="1228" width="10" height="10" fill="#b08a4a"/>
+  <text x="318" y="1237" class="legend">amber — ruled but unbuilt, unproven, or held</text>
+  <rect x="588" y="1228" width="10" height="10" fill="#9c2b2b"/>
+  <text x="606" y="1237" class="legend">red — known broken, or an unlanded cure</text>
+  <rect x="876" y="1228" width="10" height="10" fill="#4a8a6b"/>
+  <text x="894" y="1237" class="legend">green — proven: here, the covenant under attack</text>
+
+  <text x="40" y="1264" class="caption">Enforced client-side and proven fail-closed by a red team tasked with making it leak. No mount and no join exists in the box or in the crew Studio.</text>
+  <text x="1240" y="1264" text-anchor="end" class="stamp">measured 2026-10-04 · v1.102.0</text>
+</svg>

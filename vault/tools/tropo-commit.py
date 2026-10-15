@@ -36,6 +36,8 @@ member_of:
   - 8dd772a0
 extraction_scope: ship
 schema_version: 2
+belt: true
+belt_moment: verify and land
 ---
 """
 """tropo-commit: the commit command for a tree other agents share.
@@ -63,16 +65,22 @@ commit step is run a second time. If the most recent change to it on HEAD is its
 deletion, it is reported as already landed; otherwise it refuses like any other
 typo (P1 f01510831290, argus-a202's re-verification, item 1).
 
+A commit that changes a file the Tropo box ships (one the Studio's
+tropo-image-manifest.json lists and an upgrade replaces) is WARNED on stderr, each
+file named: the next upgrade overwrites it. It is never refused, and the exit code
+and receipt are unchanged. No manifest, no warning (f015e1ba1832).
+
 Exit codes start at 10 on purpose. Python exits 1 on a crash and argparse exits 2
 on a usage error, so a "refused" of 1 would read exactly like a traceback: the
 first run of this tool's own test proved it, passing a refusal check on a
 SyntaxError. 0 committed, nothing to commit, or dry run · 10 refused (a named
-path is unusable; nothing touched) · 11 git refused the commit (a hook, an error)
+path is unusable, or `--push` from a tree that is not on main; nothing touched) · 11 git refused the commit (a hook, an error)
 · 12 a lock stayed held past --lock-wait · 13 committed, but the requested push
 did not happen · 14 the commit carries a path nobody named (inspect it, do not
 push it).
 """
 import argparse
+import json
 import os
 import sys
 from pathlib import Path
@@ -108,6 +116,61 @@ def build_message(args) -> str:
     return '\n\n'.join(p.strip('\n') for p in parts if p.strip())
 
 
+#: f015e1ba1832: the list of every file a Tropo box ships, at the root of a Studio installed or
+#: upgraded from one (tropo-build-release.py step 9d writes it; tropo-apply-image.py installs it
+#: and reads it). Argo's own Studio has none.
+IMAGE_MANIFEST = 'tropo-image-manifest.json'
+
+
+def tropo_governed(root, changes):
+    """(governed, note): the (letter, path) pairs in `changes` the next upgrade overwrites, and a
+    note when the check could not be made.
+
+    A path is Tropo-governed when the Studio's image manifest lists it and apply does not skip it
+    as the Studio's own state: the same two inputs tropo-apply-image.py derives its replace set
+    from. A path lookup only, never a hash (Mike, 2026-10-04: upgrades stay at copy-and-paste
+    speed). One git call and at most one JSON read, nothing cached. With no manifest the answer
+    is ([], None), so a Studio not installed from a box commits exactly as before. It never
+    raises: a warning must never become the reason a commit fails."""
+    try:
+        top = sc._git(Path(root), 'rev-parse', '--show-toplevel')
+        if top.returncode != 0:
+            return [], None
+        manifest = Path(top.stdout.strip()) / IMAGE_MANIFEST
+        if not manifest.is_file():
+            return [], None
+        files = json.loads(manifest.read_text(encoding='utf-8')).get('files')
+        if not isinstance(files, (dict, list)):
+            raise ValueError("it has no 'files' list")
+        from lib.package_state_exclusions import is_studio_state
+        listed = set(files)
+        return [(letter, path) for letter, path in changes
+                if path in listed and not is_studio_state(path)], None
+    except Exception as error:  # noqa: BLE001
+        return [], (f'the Tropo-governed check against {IMAGE_MANIFEST} was skipped '
+                    f'({type(error).__name__}: {str(error)[:200]}); the commit is unaffected.')
+
+
+def warn_tropo_governed(root, changes, *, dry_run=False) -> None:
+    """Warn on stderr, naming each Tropo-governed file this commit changes. Never refuses."""
+    governed, note = tropo_governed(root, changes)
+    if not (governed or note):
+        return
+    sys.stdout.flush()  # after the receipt, also when both streams share one pipe
+    if note:
+        print(f'NOTE: {note}', file=sys.stderr)
+    if not governed:
+        return
+    print(f"WARNING: this commit {'would change' if dry_run else 'changes'} {len(governed)} "
+          f'Tropo-governed file(s). The Tropo box ships them ({IMAGE_MANIFEST} at the Studio root '
+          "lists them), so the next upgrade replaces each with Tropo's copy and this change "
+          "survives only in that upgrade's backup. Make Studio changes in Studio-owned files, and "
+          'send a fix to a Tropo file upstream to Tropo.', file=sys.stderr)
+    for letter, path in governed:
+        print(f"  TROPO-GOVERNED {letter} {path}: the next upgrade will "
+              f"{'restore' if letter == 'D' else 'overwrite'} it", file=sys.stderr)
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(
         prog='tropo-commit',
@@ -135,6 +198,28 @@ def main(argv=None) -> int:
     except OSError as error:
         print(f'REFUSED: cannot read the message file: {error}', file=sys.stderr)
         return EXIT[sc.REFUSED]
+
+    # Which branch is this tree on? Asked BEFORE anything is staged or committed (f0158609acd0).
+    # `--push` means main, and a commit made on another agent's branch in a tree the whole crew
+    # commits in is the harm itself: refusing at push time, as push_fast_forward still does, is
+    # correct and arrives after it. Without --push the commit still lands where the tree is, as
+    # before, but the first line says where that is. An unknown state (not a repository) is left
+    # to commit_paths, which refuses it in its own words.
+    state, branch = sc.head_state(root)
+    where = f'branch {branch}' if state == 'branch' else 'a detached HEAD'
+    if state in ('branch', 'detached') and branch != 'main':
+        cure = ("Commit from your own .crew/<slug> clone, or ask the branch's owner to return "
+                'this tree to main.')
+        if args.push and not args.dry_run:
+            print(f'REFUSED: --push targets main, but this tree is on {where}. Nothing was staged or '
+                  f'committed: a commit here would land on that branch, not on main. {cure} '
+                  '(Without --push, tropo-commit commits on the current branch.)', file=sys.stderr)
+            return EXIT[sc.REFUSED]
+        if args.push:
+            print(f'NOTE: --push would be REFUSED here: this tree is on {where}, not main. {cure}')
+        else:
+            print(f'ON {where.upper() if state == "detached" else where} (not main): this commit lands there, '
+                  'not on main.')
 
     # The tool-call log travels with ordinary commits (f0159d2e3913): when at least
     # one named path is being committed, this machine's changed log files ride
@@ -172,6 +257,9 @@ def main(argv=None) -> int:
         more = f' and {len(result.others_staged) - 8} more' if len(result.others_staged) > 8 else ''
         print(f'  Left alone: {len(result.others_staged)} path(s) someone else has staged ({shown}{more}). '
               'They were not committed and are still staged.')
+    # f015e1ba1832: a change to a file the box ships is warned on stderr, never refused.
+    if result.status in (sc.COMMITTED, sc.PLANNED):
+        warn_tropo_governed(root, result.changes, dry_run=result.status == sc.PLANNED)
 
     if args.push and result.status == sc.COMMITTED:
         pushed, detail = sc.push_fast_forward(root)

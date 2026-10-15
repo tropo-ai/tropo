@@ -1,0 +1,283 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 1368" role="img" font-family="Helvetica, Arial, sans-serif">
+<title>The uid width migration at release v1.102.0: the one shape authority that mints 4+8 composite 12-hex uids, the readers and rules that turned to accept both widths, and the five rule lines and two crew decision records that still state eight hex. Underneath, the filename fork: a shipped flag that reads as off, and Python readers that still join a bare uid path.</title>
+<defs>
+<style>
+  .bg     { fill:#ffffff; }
+  .title  { font-size:21px; font-weight:bold; fill:#1a2332; }
+  .subtitle { font-size:12.5px; fill:#5a6a7a; }
+  .stamp  { font-size:11px; fill:#5a6a7a; }
+  .panel  { fill:#eef2f6; stroke:#c5d0da; stroke-width:1; }
+  .layer-label { font-size:11px; font-weight:bold; fill:#2c4a6e; letter-spacing:0.9px; }
+  .layer-note  { font-size:11px; fill:#5a6a7a; }
+  .box    { fill:#ffffff; stroke-width:1.5; }
+  .s-navy  { stroke:#2c4a6e; }
+  .s-steel { stroke:#3a6b8a; }
+  .s-green { stroke:#4a8a6b; }
+  .s-amber { stroke:#b08a4a; }
+  .s-red   { stroke:#9c2b2b; }
+  .box-title { font-size:11.5px; font-weight:bold; fill:#1a2332; }
+  .t-navy  { fill:#2c4a6e; }
+  .t-steel { fill:#3a6b8a; }
+  .t-green { fill:#4a8a6b; }
+  .t-amber { fill:#b08a4a; }
+  .t-red   { fill:#9c2b2b; }
+  .box-sub { font-size:11px; fill:#2c3742; }
+  .box-mut { font-size:11px; fill:#5a6a7a; }
+  .box-sub.t-navy  { fill:#2c4a6e; }
+  .box-sub.t-steel { fill:#3a6b8a; }
+  .box-sub.t-green { fill:#4a8a6b; }
+  .box-sub.t-amber { fill:#b08a4a; }
+  .box-sub.t-red   { fill:#9c2b2b; }
+  .code    { font-size:11px; fill:#2c3742; font-family:ui-monospace, Menlo, Consolas, monospace; }
+  .code-r  { font-size:11px; fill:#9c2b2b; font-family:ui-monospace, Menlo, Consolas, monospace; }
+  .glyph   { font-size:13px; fill:#ffffff; font-weight:bold; font-family:ui-monospace, Menlo, Consolas, monospace; }
+  .glyph-d { font-size:12.5px; fill:#1a2332; font-family:ui-monospace, Menlo, Consolas, monospace; }
+  .conn    { stroke:#5a6a7a; stroke-width:1.4; fill:none; }
+  .conn-r  { stroke:#9c2b2b; stroke-width:1.4; fill:none; }
+  .rule    { stroke:#c5d0da; stroke-width:1; }
+  .arrowlab{ font-size:11px; fill:#5a6a7a; }
+  .tick    { font-size:11px; font-weight:bold; fill:#9c2b2b; font-family:ui-monospace, Menlo, Consolas, monospace; }
+  .num     { font-size:11px; fill:#1a2332; font-family:ui-monospace, Menlo, Consolas, monospace; }
+  .numb    { font-size:11px; font-weight:bold; fill:#9c2b2b; font-family:ui-monospace, Menlo, Consolas, monospace; }
+</style>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+  <path d="M0,0 L10,5 L0,10 z" fill="#5a6a7a"/>
+</marker>
+<marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+  <path d="M0,0 L10,5 L0,10 z" fill="#9c2b2b"/>
+</marker>
+</defs>
+
+<rect class="bg" x="0" y="0" width="1280" height="1368"/>
+
+<text class="title" x="32" y="44">The identity width migration</text>
+<text class="subtitle" x="32" y="68">8-hex &#8594; 4+8 composite 12-hex: one shape authority, the readers and rules that turned, the five rule lines that did not, and the filename fork underneath</text>
+
+<!-- ============================= BAND A ============================= -->
+<rect class="panel" x="32" y="92" width="1216" height="228" rx="4"/>
+<text class="layer-label" x="48" y="116">THE MINT &#8212; ONE SHAPE AUTHORITY</text>
+<text class="layer-note" x="48" y="134">ADR-067 (1b08a89c, crew Studio; accepted 2026-08-29, shape-amended 2026-08-30): width is a module parameter, not constitution. 8-hex uids stay first-class forever &#8212; no migration.</text>
+
+<rect class="box s-green" x="56" y="148" width="384" height="156" rx="4"/>
+<text class="box-title t-green" x="70" y="167">vault/tools/lib/governed_path.py</text>
+<text class="code" x="70" y="187">:106 MINT_HEX_HISTORY = (8, 12) &#8212; append-only</text>
+<text class="code" x="70" y="204">:107 MINT_HEX_LEN = HISTORY[-1]  &#8594; 12</text>
+<text class="code" x="70" y="221">:108 UID_SHAPES = frozenset(HISTORY) &#8594; {8, 12}</text>
+<text class="code" x="70" y="238">:153 is_governed_uid_shape() &#8212; readers call it</text>
+<text class="code" x="70" y="255">:196 COMPOSITE_PREFIX_HEX_LEN = 4</text>
+<text class="code" x="70" y="272">:208 mint_is_composite() = LEN &gt; HISTORY[0]</text>
+<text class="box-mut" x="70" y="291">last entry mints; every entry stays readable</text>
+
+<rect class="box s-steel" x="464" y="148" width="300" height="156" rx="4"/>
+<text class="box-title t-steel" x="478" y="167">.tropo/studio-identity.md</text>
+<text class="box-sub" x="478" y="187">Not in the box. The first index rebuild writes</text>
+<text class="box-sub" x="478" y="202">it once, on the customer&#8217;s machine</text>
+<text class="box-mut" x="478" y="217">(vault/tools/tropo-rebuild-index.py:8082).</text>
+<text class="code" x="478" y="239">mint_prefix: &lt;4 hex, drawn once&gt;</text>
+<text class="box-sub" x="478" y="258">Read at every mint, never invented there;</text>
+<text class="box-sub" x="478" y="273">a mint that finds no manifest refuses.</text>
+<text class="box-mut" x="478" y="292">crew Studio&#8217;s manifest: f015, created 2026-08-31</text>
+
+<rect class="box s-navy" x="788" y="148" width="436" height="90" rx="4"/>
+<text class="box-title t-navy" x="802" y="167">the composite &#8212; concatenated, no separator</text>
+<rect x="806" y="176" width="58" height="26" rx="2" fill="#2c4a6e"/>
+<text class="glyph" x="835" y="194" text-anchor="middle">f015</text>
+<rect x="864" y="176" width="116" height="26" rx="2" fill="#3a6b8a"/>
+<text class="glyph" x="922" y="194" text-anchor="middle">2873c86d</text>
+<text class="glyph-d" x="994" y="194">&#8594; f0152873c86d</text>
+<text class="box-mut" x="806" y="217">4 hex issued</text>
+<text class="box-mut" x="884" y="217">8 hex local random &#8212; 32 bits, not 48</text>
+<text class="box-mut" x="806" y="231">a uid that ships in the box; f015 is the crew Studio&#8217;s prefix</text>
+
+<rect class="box s-amber" x="788" y="246" width="436" height="58" rx="4"/>
+<text class="box-title t-amber" x="802" y="264">The registrar ADR-067 names &#8212; RULED, NOT IN THE BOX</text>
+<text class="box-sub" x="802" y="280">Each Studio draws its own prefix at random (tropo-mint-id.py:297);</text>
+<text class="box-sub" x="802" y="295">every manifest is written hq_registered: false (:435).</text>
+
+<!-- the one authority feeds every reader in the band below -->
+<path class="conn" d="M248,304 L248,346" marker-end="url(#ar)"/>
+<text class="arrowlab" x="260" y="338">every reader below must agree with UID_SHAPES</text>
+
+<!-- ============================= BAND B ============================= -->
+<rect class="panel" x="32" y="348" width="1216" height="426" rx="4"/>
+<text class="layer-label" x="48" y="372">WHO READS THE WIDTH &#8212; A WIDTH CHANGE IS NEVER LOCAL</text>
+
+<rect class="box s-green" x="56" y="386" width="356" height="126" rx="4"/>
+<text class="box-title t-green" x="70" y="405">tropo-emit-event.py &#8212; event identity</text>
+<text class="box-mut" x="70" y="421">crew commit 68807ff53 &#183; 2026-09-01 &#183; 6 sites cured</text>
+<text class="box-sub" x="70" y="439">3 &#215; re.fullmatch(r&quot;[0-9a-f]{8}&quot;) gates raised</text>
+<text class="box-sub" x="70" y="454">1 dropped a 12-hex activation or run uid silently</text>
+<text class="box-sub" x="70" y="469">2 party_uid scans with no end anchor returned the</text>
+<text class="box-sub" x="70" y="484">first 8 of 12 &#8212; a wrong identity, not a missing one</text>
+<text class="box-mut" x="70" y="501">Until it landed, no post-flip agent could emit.</text>
+
+<rect class="box s-green" x="56" y="524" width="356" height="98" rx="4"/>
+<text class="box-title t-green" x="70" y="543">one-prompt-release-scorecard.schema.json</text>
+<text class="box-mut" x="70" y="559">vault/schema/ &#183; uid patterns predated the flip</text>
+<text class="code" x="70" y="577">:37 saga_id  &#183;  :42 pipeline_run_uid</text>
+<text class="box-sub" x="70" y="594">accept both widths, derived from UID_SHAPES</text>
+<text class="box-mut" x="70" y="610">crew commit fa2bfd5d7 &#183; 2026-09-06 &#183; v1.95&#8217;s last blocker</text>
+
+<rect class="box s-navy" x="436" y="386" width="430" height="236" rx="4"/>
+<text class="box-title t-navy" x="450" y="405">.tropo/scripts/lib/release_authorization.py</text>
+<text class="box-mut" x="450" y="421">_post_mint_event_allowed(), :622 &#8212; turned last: v1.97.0, 2026-09-14</text>
+<text class="code" x="450" y="441">:687 is_governed_uid_shape(step_uid) &#8212; 8 or 12 passes</text>
+<text class="code" x="450" y="457">:690 resolve_governed_path(step_uid, &#8230;)</text>
+<text class="box-sub" x="450" y="473">so a composite step passes, bare or slug-named.</text>
+<text class="box-mut" x="450" y="489">Through v1.96.0: only ^[0-9a-f]{8}$, and a bare &lt;uid&gt;.md join.</text>
+<line class="rule" x1="450" y1="500" x2="852" y2="500"/>
+<text class="box-title t-amber" x="450" y="518">BUILT &#8212; NOT PROVEN IN A RELEASE</text>
+<text class="box-sub" x="450" y="535">All 12 step definitions under the shipped release pipeline</text>
+<text class="box-sub" x="450" y="550">634913c2 are 8-hex, and the plan lock mints only 4 uids &#8212;</text>
+<text class="box-sub" x="450" y="565">root, activation, run, release &#8212; never a step</text>
+<text class="box-sub" x="450" y="580">(vault/tools/tropo-lock-release-plan.py:1093-1096).</text>
+<text class="box-mut" x="450" y="598">No release step has exercised the composite branch; its proof</text>
+<text class="box-mut" x="450" y="612">is vault/tools/tests/test_release_auth_uid_shape.py.</text>
+
+<rect class="box s-navy" x="890" y="386" width="334" height="92" rx="4"/>
+<text class="box-title t-navy" x="904" y="405">Doctrine that turned before the sweep &#8212; BUILT</text>
+<text class="code" x="904" y="424">.tropo/TROPO-CONTROL.md:61  (v1.95.0)</text>
+<text class="code" x="904" y="439">STUDIO.md:58-59  (v1.96.0)</text>
+<text class="box-sub" x="904" y="456">Both name the uid as the tool mints it.</text>
+<text class="box-sub" x="904" y="471">TROPO-CONTROL carries Mike&#8217;s 2026-09-05 ruling.</text>
+
+<rect class="box s-steel" x="890" y="490" width="334" height="132" rx="4"/>
+<text class="box-title t-steel" x="904" y="509">The sweep that turned the rest &#8212; BUILT</text>
+<text class="box-sub" x="904" y="525">Shipped in v1.97.0, 2026-09-14. In its 5 declared roots:</text>
+<text class="num" x="904" y="543">v1.95.0: 123 lines in 49 files</text>
+<text class="num" x="904" y="558">v1.102.0: 26 lines in 13 files</text>
+<text class="box-sub" x="904" y="575">uid-rule-sweep.json classifies 143 spans:</text>
+<text class="box-sub" x="904" y="590">113 rewritten &#183; 25 kept &#183; 5 protected live rules</text>
+<text class="box-mut" x="904" y="608">dev-spec f0152efa4cd6 (crew Studio) &#183; closed 2026-09-10</text>
+
+<!-- the five lines the sweep left are the red box below it -->
+<path class="conn-r" d="M1057,622 L1057,646" marker-end="url(#arr)"/>
+
+<rect class="box s-amber" x="56" y="648" width="536" height="110" rx="4"/>
+<text class="box-title t-amber" x="70" y="667">Two decision records that never turned &#8212; crew Studio</text>
+<text class="box-sub" x="70" y="685">ADR-067&#8217;s body still carries the retracted flat-random model; only its frontmatter</text>
+<text class="box-sub" x="70" y="700">was amended. ADR-048 (95886a10) clause 3 still defines the uid as &#8220;the last 8-hex</text>
+<text class="box-sub" x="70" y="715">segment of a non-shipped filename&#8221;.</text>
+<text class="box-mut" x="70" y="733">No sweep can reach them: an accepted decision may only be superseded, never edited</text>
+<text class="box-mut" x="70" y="747">in place (vault/capsules/tropo-decision.capsule.md:122). Neither record ships in the box.</text>
+
+<rect class="box s-red" x="616" y="648" width="608" height="110" rx="4"/>
+<text class="box-title t-red" x="630" y="667">5 rule lines the sweep had to leave &#8212; LIVE DEFECT</text>
+<text class="code-r" x="630" y="685">vault/capsules/tropo-release-profile.capsule.md:180-207</text>
+<text class="box-sub" x="630" y="702">&lt;8-hex&gt; placeholders for uid, pipeline_uid and three step_uid, inside an inline template</text>
+<text class="box-sub" x="630" y="717">the sweep was bound to preserve byte for byte.</text>
+<text class="box-mut" x="630" y="733">Cure unlanded: task f0154e2d512a (crew Studio) &#183; status: new &#183; target_release: later.</text>
+<text class="box-mut" x="630" y="747">No standing guard: tests/test_no_hard_coded_uid_length.py:79 skips in the box, where its governing spec is absent.</text>
+
+<!-- ============================= BAND C ============================= -->
+<rect class="panel" x="32" y="790" width="1216" height="508" rx="4"/>
+<text class="layer-label" x="48" y="814">THE FILENAME FORK &#8212; IDENTITY IS NOT THE FILENAME</text>
+<text class="layer-note" x="48" y="832">ADR-048 (95886a10, crew Studio; accepted 2026-06-24): human meaning lives in filenames; uids stay invisible. 25 of the box&#8217;s 258 records follow it; 69 of the 78 Python files that join a bare uid path name no shared lookup.</text>
+
+<rect class="box s-navy" x="56" y="846" width="330" height="196" rx="4"/>
+<text class="box-title t-navy" x="70" y="865">ADR-048 &#8212; two tiers, plus one the code adds</text>
+<text class="box-sub t-navy" x="70" y="884">shipped standard library &#8594; tropo-&lt;name&gt;</text>
+<text class="box-mut" x="70" y="899">skills 27 of 27 &#183; tools 122 of 144 &#183; playbooks 0 of 26</text>
+<text class="box-sub t-amber" x="70" y="918">everything else &#8594; &lt;slug&gt;-&lt;uid&gt;.md</text>
+<text class="box-mut" x="70" y="933">uid is the anchored suffix, so a resolver finds</text>
+<text class="box-mut" x="70" y="947">the file by uid whatever slug precedes it.</text>
+<text class="box-sub" x="70" y="966">third case, in code but not in the ADR:</text>
+<text class="code" x="70" y="982">&lt;uid&gt;.md when the title yields no slug</text>
+<text class="box-mut" x="70" y="997">governed_path.py:313-322 &#8212; governed_filename()</text>
+<text class="box-sub t-red" x="70" y="1016">kb-article vault/files/021fe0c9.md (:64, :110) offers</text>
+<text class="box-sub t-red" x="70" y="1031">&lt;uid&gt;-&lt;slug&gt;.md &#8212; uid first, the reverse order.</text>
+
+<rect class="box s-red" x="56" y="1054" width="330" height="140" rx="4"/>
+<text class="box-title t-red" x="70" y="1073">.tropo-studio/readable-filenames.json</text>
+<text class="code-r" x="70" y="1091">enabled: true &#8212; and no schema_version</text>
+<text class="box-sub" x="70" y="1108">The gate fails closed: readable_minting_enabled()</text>
+<text class="box-sub" x="70" y="1123">(governed_path.py:342) also needs schema_version: 1,</text>
+<text class="box-sub" x="70" y="1138">so a customer Studio&#8217;s writers emit bare &lt;uid&gt;.md.</text>
+<text class="box-mut" x="70" y="1155">The crew Studio&#8217;s copy carries the field: switched on</text>
+<text class="box-mut" x="70" y="1169">2026-08-31 in crew commit 83a1c8a7a.</text>
+<text class="box-mut" x="70" y="1184">Resolution never consults the flag.</text>
+
+<rect class="box s-steel" x="404" y="846" width="410" height="216" rx="4"/>
+<text class="box-title t-steel" x="418" y="865">Filename shape in vault/files/</text>
+<text class="box-mut" x="706" y="884" text-anchor="end">box</text>
+<text class="box-mut" x="800" y="884" text-anchor="end">crew Studio</text>
+<line class="rule" x1="418" y1="891" x2="800" y2="891"/>
+<text class="code" x="418" y="908">&lt;8-hex&gt;.md</text>
+<text class="box-mut" x="552" y="908">pre-flip, bare</text>
+<text class="num" x="660" y="908" text-anchor="end">233</text>
+<text class="num" x="706" y="908" text-anchor="end">90.3%</text>
+<text class="num" x="754" y="908" text-anchor="end">5,168</text>
+<text class="num" x="800" y="908" text-anchor="end">81.3%</text>
+<text class="code" x="418" y="926">&lt;12-hex&gt;.md</text>
+<text class="box-mut" x="552" y="926">composite, bare</text>
+<text class="num" x="660" y="926" text-anchor="end">0</text>
+<text class="num" x="706" y="926" text-anchor="end">&#8212;</text>
+<text class="num" x="754" y="926" text-anchor="end">507</text>
+<text class="num" x="800" y="926" text-anchor="end">8.0%</text>
+<text class="code" x="418" y="944">&lt;slug&gt;-&lt;12-hex&gt;.md</text>
+<text class="box-mut" x="552" y="944">readable</text>
+<text class="num" x="660" y="944" text-anchor="end">25</text>
+<text class="num" x="706" y="944" text-anchor="end">9.7%</text>
+<text class="num" x="754" y="944" text-anchor="end">683</text>
+<text class="num" x="800" y="944" text-anchor="end">10.7%</text>
+<text class="code-r" x="418" y="962">&lt;slug&gt;-&lt;8-hex&gt;.md</text>
+<text class="numb" x="660" y="962" text-anchor="end">0</text>
+<text class="numb" x="706" y="962" text-anchor="end">&#8212;</text>
+<text class="numb" x="754" y="962" text-anchor="end">0</text>
+<text class="numb" x="800" y="962" text-anchor="end">&#8212;</text>
+<line class="rule" x1="418" y1="971" x2="800" y2="971"/>
+<text class="code" x="418" y="988">total .md</text>
+<text class="num" x="660" y="988" text-anchor="end">258</text>
+<text class="num" x="754" y="988" text-anchor="end">6,358</text>
+<text class="box-mut" x="418" y="1008">The zero is the finding: the &lt;slug&gt;-&lt;uid&gt; tier was ruled in June</text>
+<text class="box-mut" x="418" y="1022">but only ever ran on mints made after the flip of 2026-08-31,</text>
+<text class="box-mut" x="418" y="1036">so every slug name counted here is also a composite one &#8212;</text>
+<text class="box-mut" x="418" y="1050">two independent changes entangled by accident.</text>
+
+<rect class="box s-red" x="832" y="846" width="392" height="216" rx="4"/>
+<text class="box-title t-red" x="846" y="865">Python readers that join the bare uid</text>
+<text class="box-sub t-red" x="846" y="884">vault/tools/ and .tropo/scripts/, tests excluded</text>
+<text class="code" x="846" y="902">78 files build &lt;files-dir&gt;/&lt;uid&gt;.md</text>
+<text class="box-sub" x="846" y="919">9 of them name the shared lookup: 8 call</text>
+<text class="box-sub" x="846" y="934">resolve_governed_path and the shape authority defines it.</text>
+<text class="box-sub" x="846" y="949">Others carry a private fallback &#8212; glob(f&quot;*-{uid}.md&quot;) in</text>
+<text class="box-sub" x="846" y="964">tropo-recycle.py and tropo-lock-release-plan.py.</text>
+<line class="rule" x1="846" y1="974" x2="1210" y2="974"/>
+<text class="box-mut" x="846" y="990">A grep is a bound, not a measurement. Crew Studio read of</text>
+<text class="box-mut" x="846" y="1004">2026-10-03: 30 files with no fallback seen; 2 were run and</text>
+<text class="box-mut" x="846" y="1018">both found a slug-named record.</text>
+<text class="box-sub t-red" x="846" y="1037">The exposure ships either way: 25 of the box&#8217;s 258</text>
+<text class="box-sub t-red" x="846" y="1052">records are slug-named.</text>
+
+<path class="conn-r" d="M1028,1062 L1028,1086" marker-end="url(#arr)"/>
+
+<rect class="box s-red" x="404" y="1088" width="820" height="106" rx="4"/>
+<text class="box-title t-red" x="418" y="1107">2026-09-07, crew Studio &#8212; the fork reached the founder&#8217;s screen</text>
+<text class="tick" x="418" y="1126">&#8212;&#8212;</text>
+<text class="box-sub" x="484" y="1126">Mike could not open the v1.96 design brief. The crew&#8217;s cockpit, which does not ship in the box, searched</text>
+<text class="box-sub" x="484" y="1141">vault/files/f0155c4aa2c7.md; the file was v196-design-brief-f0155c4aa2c7.md.</text>
+<text class="tick" x="418" y="1160">16:10:38</text>
+<text class="box-sub" x="484" y="1160">crew commit 442b94f28 renames 68 slug-prefixed files back to bare uid, because the cockpit cannot open them.</text>
+<text class="tick" x="418" y="1177">16:12:51</text>
+<text class="box-sub" x="484" y="1177">3fb127ff2 reverts it, two minutes and thirteen seconds later. The file stayed slug-named.</text>
+
+<rect class="box s-amber" x="56" y="1206" width="1168" height="76" rx="4"/>
+<text class="box-title t-amber" x="70" y="1225">RULED: FINISH &#8212; NOT BUILT</text>
+<text class="box-sub" x="70" y="1242">Mike, 2026-09-14: &#8220;new studios should mint file names with a descriptor&#8221; (task f01566e2bc2a, crew Studio). The reader migration is dev-spec f015c310eb56 (crew Studio):</text>
+<text class="box-sub" x="70" y="1257">status: draft, never locked, target_release 1.101.0 &#8212; a release that shipped on 2026-09-26 without it. The flag cure, adding schema_version to the shipped flag, was held on</text>
+<text class="box-sub" x="70" y="1272">2026-10-03: before the readers move, it would have every new customer Studio mint slug-named files that its own tools build bare paths to.</text>
+
+<!-- ============================= LEGEND ============================= -->
+<text class="layer-label" x="32" y="1322">STATE</text>
+<rect x="86" y="1312" width="12" height="12" rx="2" fill="#ffffff" stroke="#4a8a6b" stroke-width="1.5"/>
+<text class="box-sub" x="104" y="1322">PROVEN &#8212; ran against the world and could have failed</text>
+<rect x="404" y="1312" width="12" height="12" rx="2" fill="#ffffff" stroke="#2c4a6e" stroke-width="1.5"/>
+<text class="box-sub" x="422" y="1322">BUILT, in routine use (navy or steel)</text>
+<rect x="640" y="1312" width="12" height="12" rx="2" fill="#ffffff" stroke="#b08a4a" stroke-width="1.5"/>
+<text class="box-sub" x="658" y="1322">RULED and unbuilt, unproven, or held</text>
+<rect x="880" y="1312" width="12" height="12" rx="2" fill="#ffffff" stroke="#9c2b2b" stroke-width="1.5"/>
+<text class="box-sub" x="898" y="1322">KNOWN BROKEN &#8212; live defect or unlanded cure</text>
+
+<text class="stamp" x="32" y="1348">crew Studio = the crew&#8217;s own Studio at commit 7567d1b81. Everything not marked crew is the box: public release v1.102.0.</text>
+<text class="stamp" x="1248" y="1348" text-anchor="end">measured 2026-10-04 &#183; v1.102.0</text>
+</svg>

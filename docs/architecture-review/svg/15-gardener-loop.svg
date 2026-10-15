@@ -1,0 +1,183 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 1109" font-family="Helvetica, Arial, sans-serif" role="img">
+  <title>The Gardener's proposal-only pruning loop at v1.102.0: a governed policy that is the judge's identity, a caged judge, proposals, a human-reviewed sitting, evidence-bound stamps and archive. The box ships the cage and no judge; the crew Studio's five judge cycles, its runner and dispatch drift, and the 398 proposals no sitting has walked are marked crew.</title>
+  <defs>
+    <style>
+      .title { font-size: 26px; font-weight: bold; fill: #1a2332; }
+      .subtitle { font-size: 14px; fill: #5a6a7a; }
+      .panel-title { font-size: 15px; font-weight: bold; fill: #1a2332; }
+      .node { font-size: 14px; font-weight: bold; fill: #1a2332; }
+      .node-sub { font-size: 12px; fill: #5a6a7a; }
+      .node-sub-explicit { font-size: 12px; }
+      .body { font-size: 13px; }
+      .label { font-size: 13px; fill: #44525f; }
+      .small { font-size: 11.5px; fill: #5a6a7a; }
+      .th { font-size: 11.5px; font-weight: bold; fill: #5a6a7a; }
+      .td { font-size: 13px; fill: #1a2332; }
+      .td-amber { font-size: 13px; fill: #8a6a35; }
+      .tag { font-size: 11px; font-weight: bold; fill: #ffffff; }
+      .lever { font-size: 12.5px; font-weight: bold; fill: #ffffff; }
+      .edge { stroke: #8aa0b5; stroke-width: 1.8; fill: none; }
+      .edge-r { stroke: #9c2b2b; stroke-width: 1.8; fill: none; }
+      .legend { font-size: 11px; fill: #5a6a7a; }
+      .caption { font-size: 12px; fill: #5a6a7a; font-style: italic; }
+      .stamp { font-size: 13px; font-weight: bold; fill: #5a6a7a; }
+    </style>
+    <marker id="arr15" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#8aa0b5"/>
+    </marker>
+    <marker id="arr15r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#9c2b2b"/>
+    </marker>
+  </defs>
+
+  <rect width="1280" height="1109" fill="#fafbfc"/>
+  <text x="40" y="48" class="title">The Gardener — the Vault's proposal-only pruning loop</text>
+  <text x="40" y="72" class="subtitle">The box ships the cage without the judge: the queue builder, the stamp writer and 18 frozen fixture cases; no judge policy, prompt or run record.</text>
+  <text x="40" y="92" class="subtitle">Lines marked crew are the crew Studio's own policy, cycles and dispatch, read at commit 7567d1b81.</text>
+
+  <!-- Governed policy -->
+  <rect x="40" y="116" width="370" height="266" rx="10" fill="#2c4a6e"/>
+  <text x="64" y="146" class="panel-title" style="fill:#ffffff">Governed policy = judge identity</text>
+  <text x="64" y="173" class="body" fill="#cfe0ee">a pinned judge-prompt SHA-256 + the policy version</text>
+  <text x="64" y="190" class="body" fill="#cfe0ee">identify the judge; the stamp writer reads the hash</text>
+  <text x="64" y="207" class="body" fill="#cfe0ee">from the policy record, never from its caller</text>
+  <text x="64" y="235" class="body" fill="#ffffff" font-weight="bold">No policy record ships: the queue builder and</text>
+  <text x="64" y="252" class="body" fill="#ffffff" font-weight="bold">the stamp writer refuse without exactly one.</text>
+  <text x="64" y="280" class="body" fill="#cfe0ee">crew policy 341823aa v2.3.1: one edited character</text>
+  <text x="64" y="297" class="body" fill="#cfe0ee">in the prompt requires re-qualification</text>
+  <text x="64" y="325" class="body" fill="#cfe0ee">its authority was earned blind, 2026-07-25: 18/18 on</text>
+  <text x="64" y="342" class="body" fill="#cfe0ee">the principal's hand-marked cases; an earlier prompt</text>
+  <text x="64" y="359" class="body" fill="#cfe0ee">scored 16/18 and its failing scorecard is kept</text>
+
+  <path class="edge" d="M 410 249 L 448 249" marker-end="url(#arr15)"/>
+
+  <!-- Caged judge -->
+  <rect x="450" y="116" width="370" height="266" rx="10" fill="#3a6b8a"/>
+  <rect x="656" y="128" width="150" height="20" rx="10" fill="#2c4a6e"/>
+  <text x="731" y="142" class="tag" text-anchor="middle">CAGED · $0 CEILING</text>
+  <text x="474" y="146" class="panel-title" style="fill:#ffffff">The judge</text>
+  <text x="474" y="173" class="body" fill="#d6e6ef">the queue builder locks what a policy may declare:</text>
+  <text x="474" y="190" class="body" fill="#d6e6ef">a $0.00 spend ceiling, one pass, 180 minutes, no</text>
+  <text x="474" y="207" class="body" fill="#d6e6ef">provider API call. No shipped tool judges a Vault body.</text>
+  <text x="474" y="233" class="body" fill="#ffffff" font-weight="bold">proposal-only: it writes no governed content</text>
+  <text x="474" y="259" class="body" fill="#d6e6ef">crew: an executive dispatches sub-agents on the pinned</text>
+  <text x="474" y="276" class="body" fill="#d6e6ef">prompt. Qualified once, on Cursor; cycles 1–2 ran on</text>
+  <text x="474" y="293" class="body" fill="#d6e6ef">Cursor, 3 and 5 on Claude Code, 4 on GLM 5.3.</text>
+  <rect x="462" y="304" width="346" height="66" rx="6" fill="#fbf6ec" stroke="#b08a4a" stroke-width="1.5"/>
+  <text x="474" y="323" class="node-sub-explicit" fill="#5c4520">crew policy names a Cursor sub-agent — drift filed,</text>
+  <text x="474" y="339" class="node-sub-explicit" fill="#5c4520">uncorrected. It says weekly — on no agent's schedule</text>
+  <text x="474" y="355" class="node-sub-explicit" fill="#5c4520">since 2026-08-29; cycle 5 ran at the principal's word.</text>
+
+  <path class="edge" d="M 820 249 L 858 249" marker-end="url(#arr15)"/>
+
+  <!-- Proposals -->
+  <rect x="860" y="116" width="380" height="266" rx="10" fill="#eef2f6" stroke="#9db4c8"/>
+  <text x="884" y="146" class="panel-title">Proposals — five judge cycles (crew)</text>
+  <text x="884" y="171" class="node-sub">one verdict per body: finished / superseded / abandoned</text>
+  <text x="884" y="188" class="node-sub">the judge cannot dispose of its own proposals</text>
+  <text x="884" y="218" class="th">cycle</text>
+  <text x="930" y="218" class="th">judged</text>
+  <text x="1086" y="218" class="th" text-anchor="end">proposals</text>
+  <text x="1110" y="218" class="th">disposition</text>
+  <line x1="884" y1="226" x2="1216" y2="226" stroke="#c5d0da" stroke-width="1"/>
+  <text x="884" y="246" class="td">1</text>
+  <text x="930" y="246" class="td">2026-07-25</text>
+  <text x="1086" y="246" class="td" text-anchor="end">250</text>
+  <text x="1110" y="246" class="td">dispositioned</text>
+  <text x="884" y="265" class="td">2</text>
+  <text x="930" y="265" class="td">2026-08-08</text>
+  <text x="1086" y="265" class="td" text-anchor="end">281</text>
+  <text x="1110" y="265" class="td">dispositioned</text>
+  <rect x="872" y="272" width="4" height="55" fill="#b08a4a"/>
+  <text x="884" y="284" class="td-amber">3</text>
+  <text x="930" y="284" class="td-amber">2026-08-27</text>
+  <text x="1086" y="284" class="td-amber" text-anchor="end">315</text>
+  <text x="1110" y="284" class="td-amber">not walked</text>
+  <text x="884" y="303" class="td-amber">4</text>
+  <text x="930" y="303" class="td-amber">2026-08-29</text>
+  <text x="1086" y="303" class="td-amber" text-anchor="end">31</text>
+  <text x="1110" y="303" class="td-amber">not walked</text>
+  <text x="884" y="322" class="td-amber">5</text>
+  <text x="930" y="322" class="td-amber">2026-09-13</text>
+  <text x="1086" y="322" class="td-amber" text-anchor="end">52</text>
+  <text x="1110" y="322" class="td-amber">not walked</text>
+  <line x1="884" y1="334" x2="1216" y2="334" stroke="#c5d0da" stroke-width="1"/>
+  <text x="884" y="354" class="node" style="fill:#8a6a35">398 proposals from cycles 3–5, none walked</text>
+  <text x="884" y="372" class="node-sub" style="fill:#8a6a35">394 still match their bodies; 4 re-judged or edited since</text>
+
+  <path class="edge" d="M 1050 382 L 1050 406 L 950 406 L 950 428" marker-end="url(#arr15)"/>
+
+  <!-- Human sitting -->
+  <rect x="250" y="430" width="780" height="180" rx="10" fill="#ffffff" stroke="#b08a4a" stroke-width="2"/>
+  <rect x="270" y="446" width="452" height="24" rx="12" fill="#b08a4a"/>
+  <text x="496" y="463" class="lever" text-anchor="middle">HUMAN-REVIEWED SITTING — the policy's rule, not a code check</text>
+  <text x="270" y="496" class="label">the stamp writer requires an --actor and accepts any string; in the crew Studio, agents ran it on the principal's rulings</text>
+  <text x="270" y="514" class="label">the shipped night runner never runs the Gardener: what acts must “stay word-gated forever” (tropo-fleet-ops-night.py)</text>
+  <text x="270" y="542" class="label">cycle 2, 2026-08-11 (crew): the principal walked 14 proposals one by one — every OS-segment item and every</text>
+  <text x="270" y="559" class="label">“abandoned” verdict; the rest were executive-reviewed span by span · 279 stamped · 2 held</text>
+  <text x="270" y="589" class="label" font-weight="bold" style="fill:#8a6a35">cycles 3–5 (crew): 398 proposals and no stamp written — the newest stamp is judged 2026-08-15</text>
+
+  <path class="edge" d="M 330 610 L 330 638" marker-end="url(#arr15)"/>
+
+  <!-- Evidence-bound stamps -->
+  <rect x="40" y="640" width="580" height="223" rx="10" fill="#4a8a6b"/>
+  <text x="64" y="670" class="panel-title" style="fill:#ffffff">Evidence-bound stamps</text>
+  <text x="64" y="695" class="body" fill="#dcefe4">a stamp binds: the exact quoted span · its byte offsets · the body's hash at judgment ·</text>
+  <text x="64" y="712" class="body" fill="#dcefe4">the policy uid, its version and the prompt hash; the actor is written to modified_by</text>
+  <text x="64" y="739" class="body" fill="#ffffff" font-weight="bold">edit a stamped body → the stamp is stale and the body re-queues</text>
+  <text x="64" y="756" class="body" fill="#dcefe4">the writer aborts if the body's bytes or hashes move: it changes frontmatter, never prose</text>
+  <text x="64" y="783" class="body" fill="#dcefe4">as shipped: none of the 258 records in vault/files is stamped; three other files</text>
+  <text x="64" y="800" class="body" fill="#dcefe4">carry a crew stamp naming policy 341823aa v2.1.0, which does not ship</text>
+  <text x="64" y="827" class="body" fill="#dcefe4">crew: 275 stamped records in vault/files. All name policy v2.1.0 or v2.0.0;</text>
+  <text x="64" y="844" class="body" fill="#dcefe4">the policy is v2.3.1, so the queue counts every one stale.</text>
+
+  <path class="edge" d="M 620 751 L 658 751" marker-end="url(#arr15)"/>
+
+  <!-- Archive -->
+  <rect x="660" y="640" width="580" height="223" rx="10" fill="#2c4a6e"/>
+  <text x="684" y="670" class="panel-title" style="fill:#ffffff">Archive with receipts</text>
+  <text x="684" y="695" class="body" fill="#cfe0ee">tropo-archive.py flips state to archived, writes archived_at and archived_by,</text>
+  <text x="684" y="712" class="body" fill="#cfe0ee">and emits an event — a gesture separate from the stamp</text>
+  <text x="684" y="742" class="body" fill="#ffffff" font-weight="bold">crew, cycle 2: 75 stamped entries archived, 2026-08-11</text>
+  <text x="684" y="772" class="body" fill="#cfe0ee">cycle 2's failures were tooling seams, filed that day as three findings (crew):</text>
+  <text x="684" y="792" class="body" fill="#cfe0ee">e2f5d274 · a render-state-dependent content hash — status new</text>
+  <text x="684" y="811" class="body" fill="#cfe0ee">469f361f · a lock tool that breaks its own record on an apostrophe — status new</text>
+  <text x="684" y="830" class="body" fill="#cfe0ee">2c6afe9e · a recycle tool that searched two vault directories — closed 2026-08-15</text>
+
+  <!-- content-gate return -->
+  <path class="edge" d="M 1200 640 L 1200 384" marker-end="url(#arr15)"/>
+  <text x="1188" y="497" class="small" text-anchor="end">content gate —</text>
+  <text x="1188" y="513" class="small" text-anchor="end">a stamped body re-queues</text>
+  <text x="1188" y="529" class="small" text-anchor="end">only when its text or the</text>
+  <text x="1188" y="545" class="small" text-anchor="end">policy version changes</text>
+
+  <!-- The gap -->
+  <rect x="40" y="889" width="1200" height="132" rx="10" fill="#ffffff" stroke="#c5d0da"/>
+  <rect x="40" y="889" width="6" height="132" fill="#9c2b2b"/>
+  <text x="64" y="916" class="node">The gap (crew) — the loop launches and does not land</text>
+  <text x="64" y="940" class="body" fill="#44525f">cycle 2: the judge ran, and its 281 proposals sat unnoticed for three days behind a status</text>
+  <text x="64" y="957" class="body" fill="#44525f">field written mid-run. Cycles 3–5: no sitting followed.</text>
+  <text x="64" y="983" class="body" fill="#44525f">the loop's surface is a generic overdue warning, and a queue dry-run clears it:</text>
+  <text x="64" y="1000" class="body" fill="#44525f">two did, 2026-09-20 and 2026-10-03, and judged no case</text>
+
+  <path class="edge-r" d="M 602 955 L 646 955" marker-end="url(#arr15r)"/>
+
+  <rect x="650" y="903" width="572" height="104" rx="6" fill="#eef2f6" stroke="#9c2b2b" stroke-width="1.5"/>
+  <text x="666" y="927" class="node">Gardener v2 — design brief 62266628 (crew), status: design</text>
+  <text x="666" y="949" class="node-sub">closes the consumption loop: a pending-disposition marker + one boot-signal line ·</text>
+  <text x="666" y="965" class="node-sub">the disposition steps named in the loop's own procedure · confidence triage to shrink the sitting</text>
+  <text x="666" y="989" class="node-sub" font-weight="bold" style="fill:#9c2b2b">created 2026-08-12 · unbuilt: no shipped tool carries the marker</text>
+
+  <!-- legend -->
+  <rect x="40" y="1041" width="10" height="10" fill="#2c4a6e"/>
+  <text x="58" y="1050" class="legend">navy / steel — BUILT and in routine use</text>
+  <rect x="300" y="1041" width="10" height="10" fill="#b08a4a"/>
+  <text x="318" y="1050" class="legend">amber — ruled but unbuilt, unproven, or held</text>
+  <rect x="588" y="1041" width="10" height="10" fill="#9c2b2b"/>
+  <text x="606" y="1050" class="legend">red — known broken, or an unlanded cure</text>
+  <rect x="876" y="1041" width="10" height="10" fill="#4a8a6b"/>
+  <text x="894" y="1050" class="legend">green — proven: the stamp's evidence binding</text>
+
+  <text x="40" y="1085" class="caption">The cage ships and the judge does not. Every stamp can prove itself stale; since cycle 2 the crew's loop has launched without landing.</text>
+  <text x="1240" y="1085" text-anchor="end" class="stamp">measured 2026-10-04 · v1.102.0</text>
+</svg>

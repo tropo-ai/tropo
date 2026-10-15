@@ -30,6 +30,8 @@ class RoadmapFixture(_FlagFixture):
             "vault/capsules/tropo-roadmap.capsule.md",
             "vault/capsules/templates/roadmap.template.md",
             "vault/capsules/tropo-capsule-definition.capsule.md",
+            # Bound by the capsule above since f015219a69e7: a Studio that holds the capsule holds its template.
+            "vault/capsules/templates/capsule-definition.template.md",
         ):
             shutil.copy2(ROOT / relative, self.root / relative)
         self.refresh_registry()

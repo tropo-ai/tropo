@@ -75,6 +75,7 @@ _CALL = re.compile(r"[0-9a-f]{32}")
 _TOOL = re.compile(r"[A-Za-z0-9_.-]{1,96}\.py")
 _SESS = re.compile(r"[A-Za-z0-9-]{1,64}")
 _AT = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
+_REASON = re.compile(r"[a-z][a-z0-9-]{0,39}")
 # The same patterns lib/lifecycle_target.py applies to an agent slug and a generation.
 _AGENT = re.compile(r"[a-z][a-z0-9_-]*")
 _GENERATION = re.compile(r"[A-Za-z]+[0-9]+")
@@ -83,7 +84,10 @@ _GENERATION = re.compile(r"[A-Za-z]+[0-9]+")
 _KEYS = {
     "begin": (frozenset({"k", "v", "i", "tool", "sess", "harness", "origin", "at"}),
               frozenset({"parent", "run"})),
-    "end": (frozenset({"k", "v", "i", "out", "exit", "ms", "at"}), frozenset()),
+    # `reason`: why the call ended, as the tool names it (tool_run.set_reason), a code, never
+    # free text. Optional under v=1 (f015c532bd56 item 4, argus-a204's ruling (a)): the reader
+    # and the writer arrive in one pull, so no reader meets the key before it knows it.
+    "end": (frozenset({"k", "v", "i", "out", "exit", "ms", "at"}), frozenset({"reason"})),
     "session": (frozenset({"k", "v", "sess", "harness", "agent", "generation", "at"}), frozenset()),
 }
 
@@ -107,6 +111,7 @@ _SHAPES = {
     "at": lambda x: isinstance(x, str) and bool(_AT.fullmatch(x)),
     "agent": lambda x: isinstance(x, str) and bool(_AGENT.fullmatch(x)),
     "generation": lambda x: isinstance(x, str) and bool(_GENERATION.fullmatch(x)),
+    "reason": lambda x: isinstance(x, str) and bool(_REASON.fullmatch(x)),
 }
 
 #: Counted in process only. A log that cannot be written must not print.
@@ -308,8 +313,11 @@ def begin(call, tool_file, parent=None, env=None):
     return shard
 
 
-def end(shard, call, out, code, ms):
+def end(shard, call, out, code, ms, reason=None):
     fields = {"k": "end", "v": 1, "i": call, "out": out, "exit": code, "ms": ms, "at": _now()}
+    # A reason outside its shape is left off, never allowed to cost the call its end line.
+    if reason is not None and _SHAPES["reason"](reason):
+        fields["reason"] = reason
     _append(shard, lambda: _line("end", fields))
 
 

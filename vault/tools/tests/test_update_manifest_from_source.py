@@ -45,7 +45,9 @@ class ScratchStudio:
         lib.mkdir(parents=True)
         self.tool = self.root / "vault" / "tools" / "tropo-generate-update-manifest.py"
         shutil.copy2(TOOLS / self.tool.name, self.tool)
-        for name in ("tropo_roots.py", "fast_yaml.py"):
+        # The generator's by-path lib helpers; private_scope.py since f015064996f3 (the
+        # catalog leaves out a release record of either private spelling).
+        for name in ("tropo_roots.py", "fast_yaml.py", "private_scope.py"):
             shutil.copy2(TOOLS / "lib" / name, lib / name)
 
     def run(self):

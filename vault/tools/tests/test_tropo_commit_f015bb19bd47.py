@@ -34,10 +34,13 @@ WHAT TURNS EACH TEST RED (a negative test must change verdict when its mechanism
   test_the_retirement_close_... / test_the_backstop_... / test_the_night_landing_...
         -> restore the caller's old `git add` + bare `git commit`. Each was red before
         this change: the three callers that used to sweep, each pinned by its own case.
+  TheOwnershipWarning (f015e1ba1832): the warning on a commit that changes a file the box
+        ships. Its own docstring names what turns each of its tests red.
 """
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 import subprocess
 import sys
@@ -469,6 +472,271 @@ class TheCommand(unittest.TestCase):
         self.assertEqual(10, cp.returncode, cp.stdout + cp.stderr)
         self.assertIn('REFUSED', cp.stderr)
         self.assertNotIn('Traceback', cp.stderr)
+
+
+class TheBranchCheck(unittest.TestCase):
+    """f0158609acd0. 2026-09-28 about 20:20Z: the shared tree was on vela-v85's C5 branch and
+    argus-a203 ran `tropo-commit.py --push -- <his stream file>`. The commit landed on Vela's
+    branch (0547fdfdc) and only THEN did push_fast_forward refuse, "this tree is on vela-v85/...,
+    not main": correct, and after the harm. The branch is known before the commit.
+
+    WHAT TURNS EACH TEST RED: delete the early check in tropo-commit.py main() and every
+    `--push` refusal below goes red (the old behavior: commit first, refuse at push time);
+    delete the banner and the first-line test goes red. Both are in mutate_tropo_commit_*.py."""
+
+    SIDE = 'vela-v85/c5-work-view'
+
+    def _run(self, cwd, *args):
+        return subprocess.run([sys.executable, str(CLI), *args], cwd=str(cwd), env=git_env.scrubbed_env(),
+                              capture_output=True, text=True, timeout=120)
+
+    def _on_side_branch(self):
+        """A neighbour's branch is checked out, with their staged file and a dirty tracked file."""
+        r = Repo(self)
+        r.git('checkout', '-q', '-b', self.SIDE)
+        r.neighbour_stages()
+        r.write('mine.txt', 'mine v2\n')
+        r.write('new.txt', 'a new file of mine\n')
+        return r
+
+    def _nothing_was_touched(self, r, head):
+        self.assertEqual(head, r.head(), 'a commit was made')
+        self.assertEqual({'theirs.txt'}, r.staged(), "someone's staged set changed")
+        self.assertIn('new.txt', r.untracked(), 'a new file was marked intent-to-add')
+        self.assertEqual('mine.txt v1\n', r.git('show', 'HEAD:mine.txt').stdout)
+
+    def test_head_state_names_a_branch_a_detached_head_and_a_non_repository(self):
+        r = Repo(self)
+        self.assertEqual(('branch', 'main'), sc.head_state(r.root))
+        r.git('checkout', '-q', '-b', self.SIDE)
+        self.assertEqual(('branch', self.SIDE), sc.head_state(r.root))
+        r.git('checkout', '-q', '--detach')
+        self.assertEqual(('detached', None), sc.head_state(r.root))
+        plain = tempfile.TemporaryDirectory()
+        self.addCleanup(plain.cleanup)
+        self.assertEqual(('unknown', None), sc.head_state(plain.name))
+
+    def test_push_from_another_branch_refuses_before_it_commits_anything(self):
+        r = self._on_side_branch()
+        head = r.head()
+        cp = self._run(r.root, '--push', '-m', 'mine', '--', 'mine.txt', 'new.txt')
+        self.assertEqual(10, cp.returncode, cp.stdout + cp.stderr)
+        self.assertIn('REFUSED', cp.stderr)
+        self.assertIn(self.SIDE, cp.stderr, 'the refusal must name the branch it found')
+        self.assertIn('.crew/', cp.stderr, 'and the cure')
+        self.assertNotIn('Traceback', cp.stderr)
+        self._nothing_was_touched(r, head)
+
+    def test_push_from_a_detached_head_refuses_before_it_commits_anything(self):
+        r = Repo(self)
+        r.git('checkout', '-q', '--detach')
+        r.neighbour_stages()
+        r.write('mine.txt', 'mine v2\n')
+        r.write('new.txt', 'a new file of mine\n')
+        head = r.head()
+        cp = self._run(r.root, '--push', '-m', 'mine', '--', 'mine.txt', 'new.txt')
+        self.assertEqual(10, cp.returncode, cp.stdout + cp.stderr)
+        self.assertIn('a detached HEAD', cp.stderr)
+        self._nothing_was_touched(r, head)
+
+    def test_push_from_main_still_commits_and_pushes(self):
+        r = Repo(self)
+        origin = r.tmp / 'origin.git'
+        git_env.git_run('init', '-q', '--bare', str(origin), cwd=r.tmp)
+        r.git('remote', 'add', 'origin', str(origin))
+        r.git('push', '-q', 'origin', 'HEAD:main')
+        r.write('mine.txt', 'mine v2\n')
+        cp = self._run(r.root, '--push', '-m', 'mine', '--', 'mine.txt')
+        self.assertEqual(0, cp.returncode, cp.stdout + cp.stderr)
+        self.assertTrue(cp.stdout.splitlines()[0].startswith('COMMITTED'), cp.stdout)
+        self.assertIn('PUSHED', cp.stdout)
+        self.assertEqual(r.head(), git_env.git_run('rev-parse', 'main', cwd=origin).stdout.strip())
+
+    def test_without_push_a_side_branch_commit_still_lands_and_the_first_line_names_the_branch(self):
+        r = self._on_side_branch()
+        head = r.head()
+        cp = self._run(r.root, '-m', 'mine', '--', 'mine.txt', 'new.txt')
+        self.assertEqual(0, cp.returncode, cp.stdout + cp.stderr)
+        first = cp.stdout.splitlines()[0]
+        self.assertIn(self.SIDE, first)
+        self.assertIn('not main', first)
+        self.assertNotEqual(head, r.head(), 'without --push the commit lands where the tree is, as before')
+        self.assertEqual({'mine.txt', 'new.txt'}, r.files_in())
+        self.assertEqual({'theirs.txt'}, r.staged(), "the neighbour's staged file was taken")
+
+    def test_on_main_without_push_there_is_no_banner(self):
+        r = Repo(self)
+        r.write('mine.txt', 'mine v2\n')
+        cp = self._run(r.root, '-m', 'mine', '--', 'mine.txt')
+        self.assertEqual(0, cp.returncode, cp.stdout + cp.stderr)
+        self.assertTrue(cp.stdout.splitlines()[0].startswith('COMMITTED'), cp.stdout)
+        self.assertNotIn('not main', cp.stdout)
+
+    def test_a_dry_run_with_push_on_another_branch_touches_nothing_and_says_it_would_refuse(self):
+        r = self._on_side_branch()
+        head = r.head()
+        cp = self._run(r.root, '--push', '--dry-run', '-m', 'mine', '--', 'mine.txt', 'new.txt')
+        self.assertEqual(0, cp.returncode, cp.stdout + cp.stderr)
+        self.assertIn('would be REFUSED', cp.stdout)
+        self.assertIn(self.SIDE, cp.stdout)
+        self._nothing_was_touched(r, head)
+
+    def test_a_non_repository_is_still_refused_for_its_own_reason(self):
+        plain = tempfile.TemporaryDirectory()
+        self.addCleanup(plain.cleanup)
+        (Path(plain.name) / 'a.txt').write_text('x\n')
+        cp = self._run(plain.name, '--push', '-m', 'x', '--', 'a.txt')
+        self.assertEqual(10, cp.returncode, cp.stdout + cp.stderr)
+        self.assertIn('not a git work tree', cp.stderr)
+        self.assertNotIn('Traceback', cp.stderr)
+
+
+class TheOwnershipWarning(unittest.TestCase):
+    """f015e1ba1832. MindBridge's v1.102.0 apply replaced their locally fixed importer and two
+    folder READMEs with the shipped copies, and nothing had told the agent who changed those
+    files that the box owned them. Mike, 2026-10-04: upgrades stay lift-and-replace at copy
+    speed with no hashing; make it clear which files are Tropo's, and warn the agent at the
+    moment it takes one on. So tropo-commit looks each committed path up in the Studio's
+    tropo-image-manifest.json and warns on stderr. It never refuses: the exit code and the
+    receipt on stdout are exactly what they were.
+
+    WHAT TURNS EACH TEST RED (each is a mutation in mutate_tropo_commit_*.py):
+      the shipped-path test      -> drop the warning call in main().
+      the never-replaced test    -> drop the never-touch filter: STUDIO.md is in the manifest,
+                                    but an upgrade never replaces it, so a warning is false.
+      the no-manifest test       -> drop the guard for a missing manifest: a note appears in a
+                                    Studio with no box (Argo's own), where nothing appeared before.
+      the unreadable test        -> let a manifest error escape: the commit crashes."""
+
+    SHIPPED = 'vault/tools/shipped-tool.py'
+    MANIFEST = 'tropo-image-manifest.json'
+
+    def _run(self, cwd, *args):
+        return subprocess.run([sys.executable, str(CLI), *args], cwd=str(cwd), env=git_env.scrubbed_env(),
+                              capture_output=True, text=True, timeout=120)
+
+    @staticmethod
+    def receipt(cp):
+        """stdout without the tool-call log's carry lines, which depend on where this run's
+        telemetry root is (a temp root outside the fixture prints `tool-log: skipped`)."""
+        return ''.join(line for line in cp.stdout.splitlines(keepends=True)
+                       if not line.startswith(('  tool-log: ', '  CARRIED tool-call log: ')))
+
+    def _studio(self, manifest=True):
+        """A Studio installed from a box: three shipped files, the box's manifest at the root
+        (manifest=True), none (None) or these raw bytes (a str), and the Studio's own files,
+        which no manifest lists (mine.txt, theirs.txt, keep.txt)."""
+        r = Repo(self)
+        r.write(self.SHIPPED, 'shipped v1\n')
+        r.write('vault/README.md', 'shipped folder readme\n')
+        r.write('STUDIO.md', 'the box ships it, and an upgrade never replaces it\n')
+        if manifest is True:
+            listed = (self.SHIPPED, 'vault/README.md', 'STUDIO.md')
+            r.write(self.MANIFEST, json.dumps({
+                'schema': 'tropo.image-manifest/v1', 'version': '9.9.9', 'file_count': len(listed),
+                'files': {path: {'sha256': '0' * 64, 'bytes': 1} for path in listed}}, indent=1))
+        elif manifest is not None:
+            r.write(self.MANIFEST, manifest)
+        r.git('add', '-A')
+        r.git('commit', '-q', '-m', 'installed from a box')
+        return r
+
+    def test_a_commit_to_shipped_paths_warns_on_stderr_naming_each_one(self):
+        r = self._studio()
+        r.write(self.SHIPPED, 'shipped v1, with a local fix\n')
+        (r.root / 'vault' / 'README.md').unlink()
+        r.write('notes/mine.md', "the Studio's own\n")
+        cp = self._run(r.root, '-m', 'local fix', '--', self.SHIPPED, 'vault/README.md', 'notes/mine.md')
+        self.assertEqual(0, cp.returncode, cp.stdout + cp.stderr)
+        self.assertEqual({self.SHIPPED, 'vault/README.md', 'notes/mine.md'}, r.files_in(),
+                         'a warning never refuses: every named path is committed')
+        self.assertEqual(f'COMMITTED {r.head()[:12]}: 3 path(s), all of them named\n'
+                         '  A notes/mine.md\n'
+                         '  D vault/README.md\n'
+                         f'  M {self.SHIPPED}\n'
+                         '  (1 new file(s) were marked intent-to-add, which stages no content)\n',
+                         self.receipt(cp), 'the receipt on stdout must be exactly what it was')
+        self.assertIn('WARNING', cp.stderr)
+        self.assertIn('Tropo-governed', cp.stderr)
+        self.assertIn(f'{self.SHIPPED}: the next upgrade will overwrite it', cp.stderr)
+        self.assertIn('vault/README.md: the next upgrade will restore it', cp.stderr)
+        self.assertIn('upstream', cp.stderr)
+        self.assertNotIn('notes/mine.md', cp.stderr, "a Studio-owned file was named as Tropo's")
+        self.assertNotIn('Traceback', cp.stderr)
+
+    def test_a_studio_owned_file_prints_nothing(self):
+        """THE CONTROL: the same Studio, the same manifest, a file the box does not ship."""
+        r = self._studio()
+        r.write('mine.txt', 'mine v2\n')
+        cp = self._run(r.root, '-m', 'mine', '--', 'mine.txt')
+        self.assertEqual(0, cp.returncode, cp.stdout + cp.stderr)
+        self.assertEqual('', cp.stderr)
+        self.assertEqual(f'COMMITTED {r.head()[:12]}: 1 path(s), all of them named\n  M mine.txt\n',
+                         self.receipt(cp))
+
+    def test_a_near_name_of_a_shipped_path_is_the_studios_own_and_is_not_warned(self):
+        """Argus A209's wave-1 gate (2026-10-06): a path that merely STARTS like a manifest entry is not that entry.
+        Only `vault/tools/shipped-tool.py` is listed; its editor leftovers and a folder named after it are the Studio's."""
+        r = self._studio()
+        near = ('vault/tools/shipped-tool.py.orig', 'vault/tools/shipped-tool.pyc', 'vault/tools/shipped-tool.py.bak/x.txt')
+        for rel in near:
+            r.write(rel, "the Studio's own\n")
+        cp = self._run(r.root, '-m', 'near names', '--', *near)
+        self.assertEqual(0, cp.returncode, cp.stdout + cp.stderr)
+        self.assertEqual(set(near), r.files_in(), 'a warning never refuses: every named path is committed')
+        self.assertEqual('', cp.stderr, 'a near name was warned as Tropo-governed')
+
+    def test_a_shipped_file_an_upgrade_never_replaces_gets_no_warning(self):
+        """STUDIO.md is in the box and in its manifest, and apply skips it as the Studio's own.
+        Warning that the next upgrade overwrites it would be false."""
+        r = self._studio()
+        r.write('STUDIO.md', 'our organization defaults\n')
+        cp = self._run(r.root, '-m', 'ours', '--', 'STUDIO.md')
+        self.assertEqual(0, cp.returncode, cp.stdout + cp.stderr)
+        self.assertEqual({'STUDIO.md'}, r.files_in())
+        self.assertEqual('', cp.stderr)
+
+    def test_without_a_manifest_the_commit_is_exactly_as_before(self):
+        """Argo's own Studio has no box manifest: no warning, no note, the same receipt."""
+        r = self._studio(manifest=None)
+        r.write(self.SHIPPED, 'shipped v1, with a local fix\n')
+        cp = self._run(r.root, '-m', 'fix', '--', self.SHIPPED)
+        self.assertEqual(0, cp.returncode, cp.stdout + cp.stderr)
+        self.assertEqual('', cp.stderr)
+        self.assertEqual(f'COMMITTED {r.head()[:12]}: 1 path(s), all of them named\n  M {self.SHIPPED}\n',
+                         self.receipt(cp))
+
+    def test_an_unreadable_manifest_never_breaks_a_commit(self):
+        for raw in ('{"files": {"vault/tools/shipped-tool.py": {', '[]', '{"files": 7}'):
+            with self.subTest(manifest=raw):
+                r = self._studio(manifest=raw)
+                head = r.head()
+                r.write(self.SHIPPED, 'shipped v1, with a local fix\n')
+                cp = self._run(r.root, '-m', 'fix', '--', self.SHIPPED)
+                self.assertEqual(0, cp.returncode, cp.stdout + cp.stderr)
+                self.assertNotEqual(head, r.head(), 'the commit did not land')
+                self.assertEqual({self.SHIPPED}, r.files_in())
+                self.assertTrue(cp.stdout.startswith('COMMITTED'), cp.stdout)
+                self.assertNotIn('Traceback', cp.stderr)
+                self.assertNotIn('WARNING', cp.stderr)
+                self.assertIn(self.MANIFEST, cp.stderr, 'a skipped check must say it was skipped')
+
+    def test_a_dry_run_names_the_shipped_file_it_would_change(self):
+        r = self._studio()
+        head = r.head()
+        r.write(self.SHIPPED, 'shipped v1, with a local fix\n')
+        cp = self._run(r.root, '--dry-run', '--', self.SHIPPED)
+        self.assertEqual(0, cp.returncode, cp.stdout + cp.stderr)
+        self.assertEqual(head, r.head())
+        self.assertIn('would change', cp.stderr)
+        self.assertIn(f'{self.SHIPPED}: the next upgrade will overwrite it', cp.stderr)
+
+    def test_from_a_subdirectory_the_manifest_at_the_studio_root_still_counts(self):
+        r = self._studio()
+        r.write(self.SHIPPED, 'shipped v1, with a local fix\n')
+        cp = self._run(r.root / 'vault' / 'tools', '-m', 'fix', '--', 'shipped-tool.py')
+        self.assertEqual(0, cp.returncode, cp.stdout + cp.stderr)
+        self.assertIn(f'{self.SHIPPED}: the next upgrade will overwrite it', cp.stderr)
 
 
 class TheCallersThatUsedToSweep(unittest.TestCase):

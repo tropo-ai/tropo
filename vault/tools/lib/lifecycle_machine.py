@@ -18,6 +18,8 @@ except ImportError:  # pragma: no cover - exercised only in dependency-broken in
     yaml = None  # type: ignore[assignment]
     ConstructorError = ValueError  # type: ignore[assignment,misc]
 
+from . import template_leg as _template_leg  # the shared capsule resolver (f015219a69e7)
+
 
 VALID_DIRECTIONS = frozenset({"forward", "back"})
 VALID_META_STATUS_BUCKETS = frozenset(
@@ -657,11 +659,16 @@ def load_lifecycle_machines(vault_root: Path) -> tuple[LifecycleMachine, ...]:
     capsules_dir = vault_root / "vault" / "capsules"
     if not capsules_dir.is_dir():
         return ()
-    machines = [
-        machine
-        for path in sorted(capsules_dir.glob("*.capsule.md"))
-        if (machine := parse_capsule_lifecycle_machine(path)) is not None
-    ]
+    # f015219a69e7 AC6, the same bounded rule as lifecycle_pairing: Tropo's own
+    # spelling only, and only the capsule the shared resolver says governs its
+    # type (a Studio declaration and an inactive tropo- twin are skipped).
+    machines = []
+    for path in sorted(capsules_dir.glob(_template_leg.TROPO_CAPSULE_GLOB)):
+        if not _template_leg.is_effective_capsule(vault_root, path):
+            continue
+        machine = parse_capsule_lifecycle_machine(path)
+        if machine is not None:
+            machines.append(machine)
     machines.sort(key=lambda machine: machine.type_name)
     type_names = [machine.type_name for machine in machines]
     if len(type_names) != len(set(type_names)):

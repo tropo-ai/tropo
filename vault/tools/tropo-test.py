@@ -40,7 +40,6 @@ subsystem_hub:
 - 8dd772a0
 trigger_description: "Single-gesture green/yellow/red substrate health verdict."
 capsule_version: '2.5'
-belt: true
 belt_invocation: "python3 vault/tools/tropo-test.py"
 belt_example: "python3 vault/tools/tropo-test.py --quick"
 ---

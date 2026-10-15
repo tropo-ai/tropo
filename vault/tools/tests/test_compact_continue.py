@@ -691,7 +691,8 @@ class BroadcastAndRetryTests(ContinueCase):
         first = fx.packet("--attest")
         self.assertEqual(len(fx.broadcasts()), 1)
         # Re-plant the pending record exactly as a crash between emit and
-        # cleanup would leave it.
+        # cleanup would leave it. Since f01592f200c8 AC12 a continue run journals
+        # what it offered, so the record a crash leaves carries that offering.
         CC.save_journal(
             fx.root,
             SLUG,
@@ -704,6 +705,7 @@ class BroadcastAndRetryTests(ContinueCase):
                 "run_identity_hash": first["activation_run"]["run_identity_hash"],
                 "started": "2026-08-12T00:00:00Z",
                 "phases": ["git", "events"],
+                "offering": CC.offering(fx.root, first["read_list"]),
             },
         )
 

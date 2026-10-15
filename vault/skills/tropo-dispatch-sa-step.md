@@ -6,12 +6,11 @@ status: active
 owner: argus
 created: 2026-05-05
 created_by: argus-a45
-modified: 2026-05-09
-modified_by: argus-a53
+modified: 2026-10-14
+modified_by: argus-a218
 version: 1.0.0
 governed_by: a7c3f489
 aligned_with:
-  - 18a3d11a
   - 6b5f7886
 capsule_version: '1.3'
 extraction_scope: ship

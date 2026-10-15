@@ -6,13 +6,12 @@ status: active
 owner: argus
 created: 2026-05-05
 created_by: argus-a45
-modified: 2026-05-09
-modified_by: argus-a53
+modified: 2026-10-14
+modified_by: argus-a218
 version: 1.0.0
 governed_by: a7c3f489
 aligned_with:
   - 8a4e21c5
-  - 18a3d11a
 capsule_version: '1.3'
 extraction_scope: ship
 schema_version: 2
@@ -22,8 +21,6 @@ trigger_description: Reach for this when grooming a subsystem hub entry — appl
 relationships:
   - rel: implements
     to: 8a4e21c5
-  - rel: bound-to
-    to: 18a3d11a
 subsystem_hub:
   - 76bab75f
 ---

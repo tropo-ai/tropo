@@ -37,8 +37,9 @@ domain_tags:
 trigger_description: "Reach for this at the weekly memory-curation sweep, at boot when memory freshness is in question, or whenever a retirement ceremony was skipped or botched and you need to know whether the agent's memory surface went quietly stale."
 created: 2026-09-07
 created_by: vela-v79
-modified: 2026-09-28
-modified_by: talos-t97
+modified: 2026-10-05
+modified_by: talos-t106
+fold_debt_note: "f0154b0493ed step B (talos-t106, 2026-10-05): each row also reads the agent's memory/folds.jsonl, the receipts tropo-memory-fold.py writes, and reports every fold whose last receipt is begun, publishing or unknown (not published) as fold debt, naming the fold id. Debt makes the run exit 1 and adds fold_debt_count to --json, so the weekly backstop and the studio-status curator row see a fold a session left unfinished. The receipts are read through lib/fold_receipts.py, the one reader the fold tool uses too, so a receipt the fold tool refuses is reported here as unreadable debt, never read as clean."
 governed_by: 8dd772a0
 member_of:
   - 8dd772a0
@@ -67,7 +68,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from lib import memory_surfaces  # noqa: E402  — Phase 2 (f0153a6df07f) name resolution
+from lib import fold_receipts, memory_surfaces  # noqa: E402  — Phase 2 (f0153a6df07f) name resolution
 
 STALE_THRESHOLD = 3  # mirrors the F5 gate's generations arm
 # The byte ERROR bound the validator enforces. Its one home is lib.memory_surfaces
@@ -76,6 +77,10 @@ BYTE_CEILING = memory_surfaces.SURFACE_HARD_BYTES
 BYTE_WARN_FLOOR = 2048  # O38's second axis: a surface that cannot accept its next pin
 #                     is as stale as one never folded — it fails at validation, on
 #                     someone else's commit (live-proven 2026-09-07 at 65 bytes clear)
+# The fold receipts tropo-memory-fold.py appends (f0154b0493ed step B) are read through lib/fold_receipts.py,
+# the one reader of that file (stdlib only, so this tool still runs without the fold tool's own module). Two
+# readers of one state set disagreed in review 289: an operator's hand-appended state cleared the debt here
+# while every gesture of the fold tool refused the file.
 
 
 def studio_root(explicit: str | None) -> Path:
@@ -162,7 +167,39 @@ def born_generations(lineage: Path) -> list:
     return born
 
 
+def fold_debt(root: Path, slug: str) -> list:
+    """Every fold of `slug` that is fold debt (f0154b0493ed AC18): begun, publishing or unknown.
+
+    The receipts are read through lib/fold_receipts.py, the one reader the fold tool uses too, so the two
+    tools cannot disagree about what a state is or what is debt. A fold's state is the state on its LAST
+    line. Nothing clears `unknown` (review 289 finding 2 was withdrawn as a build item).
+    No classification is attempted here: a fold still `publishing` stays debt until
+    `tropo-memory-fold.py reconcile` (or a retried publish) records what happened. A receipt file that the
+    shared reader cannot read is reported as debt too, because this tool cannot tell what it holds."""
+    path = memory_surfaces.agent_memory_dir(root, slug) / fold_receipts.RECEIPTS_NAME
+    try:
+        rows = fold_receipts.read(path)
+    except fold_receipts.ReceiptsUnreadable as exc:
+        return [{"fold": None, "state": "unreadable", "detail": str(exc)}]
+    return [{"fold": f["fold"], "state": f["state"]} for f in fold_receipts.debt(fold_receipts.folds_of(rows))]
+
+
+def _debt_note(debt: list) -> str:
+    return " | fold debt: " + ", ".join(
+        "%s (%s)" % (d["fold"], d["state"]) if d["fold"] else "%s (%s)" % (d.get("detail"), d["state"])
+        for d in debt)
+
+
 def check_agent(root: Path, slug: str) -> dict:
+    """The surface's freshness row, plus the fold debt read from its receipts."""
+    row = surface_freshness(root, slug)
+    row["fold_debt"] = fold_debt(root, slug)
+    if row["fold_debt"]:
+        row["detail"] += _debt_note(row["fold_debt"])
+    return row
+
+
+def surface_freshness(root: Path, slug: str) -> dict:
     # Phase 2 (f0153a6df07f): resolves memory.md, falls back to agent-memory.md.
     # The reported `surface` is whichever one actually resolved, so a stale
     # verdict names the file the reader must open — not a name from this source.
@@ -269,9 +306,10 @@ def main(argv: list | None = None) -> int:
     slugs = [args.agent] if args.agent else memory_agents(root)
     rows = [check_agent(root, slug) for slug in slugs]
     stale = [r for r in rows if r["verdict"] in ("STALE", "never-folded", "BYTE-TIGHT")]
+    debt = [(r["agent"], d) for r in rows for d in r["fold_debt"]]
 
     if args.json:
-        print(json.dumps({"rows": rows, "stale_count": len(stale)}, indent=2))
+        print(json.dumps({"rows": rows, "stale_count": len(stale), "fold_debt_count": len(debt)}, indent=2))
     else:
         print("Memory-surface freshness (from lineage births, not ceremonies)")
         for r in rows:
@@ -285,11 +323,23 @@ def main(argv: list | None = None) -> int:
                     r["detail"],
                 )
             )
+        cure = {
+            "begun": "publish it, or begin a new fold",
+            "publishing": "run `reconcile --agent <slug>`, which records what happened to the replace",
+            "unknown": "a person decides (the tool never replays an unknown fold)",
+            "unreadable": "a person repairs the receipt file",
+        }
+        for agent, d in debt:
+            print("  FOLD DEBT %-9s %s is %s and not published; python3 vault/tools/tropo-memory-fold.py "
+                  "status --agent %s, then: %s" % (agent, d["fold"] or d.get("detail"), d["state"], agent,
+                                                   cure.get(d["state"], "see status").replace("<slug>", agent)))
         print(
             "%d of %d surface(s) past the fold-freshness gate"
             % (len(stale), len(rows))
         )
-    return 1 if stale else 0
+        if debt:
+            print("%d fold(s) begun and not published (fold debt)" % len(debt))
+    return 1 if stale or debt else 0
 
 
 if __name__ == "__main__":

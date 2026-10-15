@@ -786,7 +786,7 @@ def _redirect_stub(priv_uid: str, team_uid: str) -> str:
         "title: \"Promoted to team segment\"\n"
         "owner: tropo-federation\n"
         f"redirect_to: {team_uid}\n"
-        "extraction_scope: argo-private\n"
+        "extraction_scope: private\n"
         "promoted: true\n"
         "---\n"
         f"This record was promoted to the team segment as `{team_uid}`.\n"

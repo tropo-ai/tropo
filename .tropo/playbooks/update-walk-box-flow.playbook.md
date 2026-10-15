@@ -8,4 +8,4 @@ status: published
 
 # Update Walk — Box Flow — Thin Pointer
 
-*Canonical substrate: [`vault/playbooks/166c07db.md`](../../vault/playbooks/166c07db.md). The client half of the v1.94 delivery channel: manifest fetch → HEAD → staging OUTSIDE → plan → confirm → BOOTSTRAP → rebuild → receipt+row. This file is a thin pointer; all content is at the canonical path.*
+*Canonical substrate: [`vault/playbooks/166c07db.md`](../../vault/playbooks/166c07db.md). The client half of the v1.94 delivery channel: manifest fetch → HEAD → staging OUTSIDE → plan → confirm → BOOTSTRAP → merge the Git defaults (Step 6b) → rebuild → receipt+row → machinery acceptance (Step 9). This file is a thin pointer; all content is at the canonical path.*

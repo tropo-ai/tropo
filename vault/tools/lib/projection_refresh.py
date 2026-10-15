@@ -45,11 +45,29 @@ __all__ = ["freshen", "REPAIR_COMMAND"]
 REPAIR_COMMAND = "python3 vault/tools/tropo-rebuild-index.py --only {uid}"
 
 
+def _release_page_hook():
+    """(child_env, refresh_after_write) when THIS process can make the release-page call itself, else (None, None).
+
+    One call per gesture (A213 2664, 2689): every `--only` child makes call site A's adapter call, so a gesture that freshens
+    two records made two. The children are started with the silencing signal (lib/release_pages_signal) and this process makes
+    the one call after the loop. Both pieces are resolved HERE, before any child starts: if either cannot be loaded, the
+    children are left to make their own call and this lib makes none, so a refresh is never silenced by a caller that cannot
+    stand in for it."""
+    try:
+        from lib import release_board_refresh, release_pages_signal
+        return release_pages_signal.child_env(), release_board_refresh.refresh_after_write
+    except Exception:  # noqa: BLE001 -- anything unloadable means: leave the children's own call in place
+        return None, None
+
+
 def freshen(uids, *, studio_root: Path) -> list[str]:
     """Refresh the projection for `uids`. Returns warn lines; never raises.
 
     Empty or all-falsy `uids` is silent: nothing was written, so there is nothing
     to say, and a warn on every close trains readers to ignore warns.
+
+    The release pages are refreshed by ONE advisory call after the loop (A213 2689), covering exactly the uids the
+    children would have touched, with `index_ok` true only if every child succeeded. One uid is one call, as before.
     """
     warn: list[str] = []
     rebuild = Path(studio_root) / "vault" / "tools" / "tropo-rebuild-index.py"
@@ -65,13 +83,17 @@ def freshen(uids, *, studio_root: Path) -> list[str]:
             f"'python3 vault/tools/tropo-rebuild-index.py --only <uid>' for each."
         )
         return warn
+    child_env, refresh_pages = _release_page_hook()
+    every_child_succeeded = True
     for uid in targets:
         try:
             result = subprocess.run(
                 [sys.executable, str(rebuild), "--only", uid],
                 cwd=str(studio_root), capture_output=True, text=True, timeout=60,
+                env=child_env,
             )
             if result.returncode != 0:
+                every_child_succeeded = False
                 warn.append(
                     f"{uid}: source-committed / index-stale — index freshen failed "
                     f"(exit {result.returncode}): {(result.stderr or '').strip()}. "
@@ -79,9 +101,16 @@ def freshen(uids, *, studio_root: Path) -> list[str]:
                     f"'{REPAIR_COMMAND.format(uid=uid)}'."
                 )
         except Exception as exc:
+            every_child_succeeded = False
             warn.append(
                 f"{uid}: source-committed / index-stale — index freshen crashed "
                 f"({type(exc).__name__}: {exc}). The close is done and stands; "
                 f"repair with '{REPAIR_COMMAND.format(uid=uid)}'."
             )
+    if refresh_pages is not None:
+        try:   # advisory, like the children's own call was: a release page is never the gate
+            refresh_pages(Path(studio_root), list(dict.fromkeys(targets)), gesture="projection-refresh",
+                          index_ok=every_child_succeeded)
+        except Exception:  # noqa: BLE001
+            pass
     return warn

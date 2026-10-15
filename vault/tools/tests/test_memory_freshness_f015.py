@@ -84,7 +84,8 @@ class FreshnessGateTests(unittest.TestCase):
                 [sys.executable, str(TOOL), "--studio", str(root), "--json"],
                 capture_output=True, text=True)
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-            self.assertEqual(json.loads(proc.stdout), {"rows": [], "stale_count": 0})
+            # fold_debt_count is f0154b0493ed Step B's key (a fold begun, publishing or unknown and not published).
+            self.assertEqual(json.loads(proc.stdout), {"rows": [], "stale_count": 0, "fold_debt_count": 0})
             proc = subprocess.run(
                 [sys.executable, str(TOOL), "--studio", str(root), "--agent", "cedar", "--json"],
                 capture_output=True, text=True)

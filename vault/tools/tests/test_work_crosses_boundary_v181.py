@@ -200,7 +200,7 @@ class TestV181S1NamedDefects(unittest.TestCase):
         try:
             folder = fx.root / '04-external-work' / 'test-folder'
             folder.mkdir()
-            IW.write_folder_marker(folder, 'abcd1234', 'test-folder', '04-external-work/test-folder')
+            IW.write_folder_marker(folder, 'abcd1234', 'test-folder', '04-external-work/test-folder', owner="test-owner")
             marker = (folder / '.tropo-studio' / '.tropo-folder.md').read_text()
             self.assertIn('schema_version: 2', marker)
             self.assertNotIn('schema_version: 1', marker)

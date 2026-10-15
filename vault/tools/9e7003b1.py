@@ -595,12 +595,23 @@ def capsule_status_enum(entry_type: str) -> frozenset:
     An unreadable capsule yields an empty set, which disables the guard rather
     than breaking a write. A guard that can refuse a close over its own failure
     to read a file is worse than no guard.
+
+    WHICH capsule (f015219a69e7 AC6): the one the shared resolver says governs
+    the type, never `tropo-<type>` by spelling. Otherwise a tropo- twin that an
+    upgrade lands beside a Studio's locked capsule would start enforcing its
+    statuses on the Studio's records the moment it arrived. When a Studio's own
+    capsule governs, the set is empty: enum enforcement for a Studio type is not
+    implemented in this release, and its capsule text says so.
     """
     if entry_type in _STATUS_ENUM_CACHE:
         return _STATUS_ENUM_CACHE[entry_type]
     values: frozenset = frozenset()
     try:
-        path = VAULT_ROOT / "vault" / "capsules" / f"tropo-{entry_type}.capsule.md"
+        from lib import template_leg as _template_leg  # noqa: PLC0415
+        path = _template_leg.capsule_path_for_type(VAULT_ROOT, entry_type)
+        if not path.name.startswith(_template_leg.TROPO_CAPSULE_PREFIX):
+            _STATUS_ENUM_CACHE[entry_type] = values
+            return values
         text = path.read_text(encoding="utf-8")
         head = text[4:text.index("\n---", 3)]
         declared = (yaml.safe_load(head) or {}).get("enforced_enums") or {}

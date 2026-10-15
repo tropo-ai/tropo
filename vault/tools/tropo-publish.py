@@ -56,6 +56,16 @@ does NOT re-litigate (44badb55 "Rulings — build against these"):
     unprovable does not cross.
   - Honest receipt, no metadata leak: held-back is receipted (uid/scope/
     segment only, never title/body); never silently dropped.
+  - Private never ships silently (f015064996f3, Mike 2026-10-03; studio
+    memory f0154869c23e): a record whose scope is private, either spelling
+    (`private`, or `argo-private`, its synonym forever), is held back by the
+    same default-deny as before and is NAMED: a loud warning on stderr lists
+    each one (uid, scope, file) with the count; the receipt keeps its locked
+    v1 shape, with the record in held_back as before. A hold, not a refusal:
+    the run goes on. There is no option to send them yet: a team branch holding a
+    private record is refused by every later publish's own history walk
+    (below) and by every teammate's tropo-mount pull, so an include flag
+    waits on that rule (routed with f015064996f3).
   - Forward-only revocation (named limit, not a bug): the covenant holds at
     PUSH TIME; a file downgraded public->private after it crossed is
     already out. This tool does not attempt retroactive redaction.
@@ -142,6 +152,7 @@ sys.path.insert(0, str(SCRIPT_DIR))  # so `from lib.segment import ...` resolves
 from lib.segment import (  # noqa: E402
     TEAM_BRANCH_DEFAULT,
     is_public_scope,
+    is_private,
     normalize_extraction_scope,
     read_vault_manifest_uid,
     derive_segment,
@@ -267,6 +278,7 @@ def read_file_atomically(path: Path) -> bytes:
 def enumerate_and_filter(
     team_vault_root: Path,
     team_vault_uid: str,
+    private_held: Optional[list] = None,
 ) -> tuple[list[dict], list[dict]]:
     """Returns (crossed, held_back).
 
@@ -274,6 +286,11 @@ def enumerate_and_filter(
              normalized_extraction_scope, derived_segment, content_sha256}
     held_back: list of {uid, extraction_scope, segment} — NO title/type/
                description/body, per the receipt's no-metadata-leak rule.
+    private_held: when a list is passed, each held-back record whose scope is
+               private (lib.segment.is_private: either spelling) is ALSO
+               appended to it as {uid, extraction_scope, path}, so the caller
+               can name it in the operator's warning. That list goes to the
+               warning only, never to the receipt (f015064996f3).
 
     Enumerates the FILESYSTEM (Path.glob), never git's tracked-file list —
     an untracked/gitignored private file must still be seen and refused,
@@ -358,8 +375,32 @@ def enumerate_and_filter(
                 "extraction_scope": raw_scope,
                 "segment": segment,
             })
+            if private_held is not None and is_private(raw_scope):
+                private_held.append({
+                    "uid": uid,
+                    "extraction_scope": raw_scope,
+                    "path": f"vault/files/{f.name}",
+                })
 
     return crossed, held_back
+
+
+def private_hold_warning(private_held: list[dict]) -> str:
+    """The operator's loud warning for held-back private records (f015064996f3):
+    each one named by uid, scope and file, with the count, and what the hold
+    means. Empty when nothing private was held back."""
+    if not private_held:
+        return ""
+    lines = [f"⚠ HELD BACK: {len(private_held)} private record(s) not sent to the team vault:"]
+    for row in private_held:
+        lines.append(f"    - {row['uid']}  extraction_scope: {row['extraction_scope']}  {row['path']}")
+    lines.append(
+        "  Private means never ships silently: these stayed here, nothing private was sent, and "
+        "the rest of this run goes on (a hold, not a refusal). There is no option to send them "
+        "yet: a team branch that holds a private record is refused by every later publish and "
+        "by every teammate's mount (dev-spec 44badb55), so including one waits on that rule."
+    )
+    return "\n".join(lines)
 
 
 def collect_path_refusals(team_vault_root: Path) -> list[str]:
@@ -526,7 +567,13 @@ def run_publish(
         raise PublishRefused(reflog_detail)
 
     path_refusals = collect_path_refusals(team_vault_root)
-    crossed, held_back = enumerate_and_filter(team_vault_root, team_vault_uid)
+    private_held: list[dict] = []
+    crossed, held_back = enumerate_and_filter(team_vault_root, team_vault_uid, private_held)
+    # f015064996f3: named before any later branch can return, so the warning is
+    # given on a dry run, an apply, a no-op and a run where nothing crosses alike.
+    warning = private_hold_warning(private_held)
+    if warning:
+        print(warning, file=sys.stderr)
 
     receipt: dict[str, Any] = {
         "team_vault_uid": team_vault_uid,
@@ -538,6 +585,9 @@ def run_publish(
             for item in crossed
         ],
         "held_back_count": len(held_back),
+        # f015064996f3: the private records are in held_back (uid/scope/segment),
+        # as the locked v1 receipt schema has them; they are NAMED on stderr above,
+        # and no receipt key is added (.tropo/schema/publish-manifest-schema.md).
         "held_back": held_back,
         "path_refusals": path_refusals,
         "environment_assertions": {

@@ -117,6 +117,13 @@ JOURNAL_RELPATH = '.tropo-studio/reconciler/journal.jsonl'
 VAULT_INDEX_RELPATH = 'vault/00-index.jsonl'
 LOCK_STALE_SECONDS = 3600
 
+# The retained-copy home's one name and the ONE predicate that asks whether a path lies under it (importer v2 AC14, as amended): bound before the
+# imports below, which are stale (see the filed task) and stop this module from starting.
+_TOOLS_DIR = str(Path(__file__).resolve().parent)
+if _TOOLS_DIR not in sys.path:
+    sys.path.insert(0, _TOOLS_DIR)
+from lib import legacy_home  # noqa: E402
+
 # Shared modules
 # v1.56 Lane S: script relocated to vault/tools/; lib/ imports from .tropo/scripts/
 _SCRIPT_DIR = Path(__file__).resolve().parents[2] / '.tropo' / 'scripts'
@@ -354,6 +361,11 @@ def find_markers_without_mirrors(studio_root):
         if rel.parts and rel.parts[0] in skip_dirs:
             dirs[:] = []
             continue
+        # A retained copy of a replaced legacy marker is history: offering it for a vault mirror would make it a live governed folder (AC14, as
+        # amended; A213 2731). The walk starts at the Studio root, so every retained home is met as a directory here and none is descended.
+        if legacy_home.in_retained_home(Path(root), studio_root):
+            dirs[:] = []
+            continue
         # Look for .tropo-studio child
         if '.tropo-studio' in dirs:
             marker = Path(root) / '.tropo-studio' / '.tropo-folder.md'
@@ -371,6 +383,8 @@ def find_markers_without_mirrors(studio_root):
                         'folder_name': folder_path.name,
                         'folder_rel': str(folder_path.relative_to(studio_root)),
                         'marker_rel': str(marker.relative_to(studio_root)),
+                        # the marker is the authority on its own owner (L4): the mirror says what it says and the tool is never the owner
+                        'owner': str(fm.get('owner') or 'unknown'),
                     })
     return candidates
 
@@ -385,6 +399,7 @@ def backfill_folder_mirror(studio_root, candidate, executive='cli-user'):
             folder_name=candidate['folder_name'],
             original_path=candidate['folder_rel'],
             folder_marker_path_rel=candidate['marker_rel'],
+            owner=candidate['owner'],
         )
         os.replace(mirror_tmp, mirror_final)
         import_walker.append_folder_mirror_index_row(
@@ -393,6 +408,7 @@ def backfill_folder_mirror(studio_root, candidate, executive='cli-user'):
             folder_name=candidate['folder_name'],
             original_path=candidate['folder_rel'],
             folder_marker_path_rel=candidate['marker_rel'],
+            owner=candidate['owner'],
         )
         return {'status': 'updated', 'reason': f"mirror authored for marker uid {folder_uid}"}
     except Exception as e:

@@ -321,7 +321,8 @@ class BootstrapTests(unittest.TestCase):
             # the box is complete by design; a real image ships both.
             (image / "vault" / "tools" / "lib").mkdir(
                 parents=True, exist_ok=True)
-            for dependency in ("package_state_exclusions.py", "governed_path.py"):
+            # legacy_home.py: package_state_exclusions loads it by path from its sibling (importer v2 AC14); a real image ships every lib file.
+            for dependency in ("package_state_exclusions.py", "governed_path.py", "legacy_home.py"):
                 shutil.copy2(
                     Path(applier.__file__).parent / "lib" / dependency,
                     image / "vault" / "tools" / "lib" / dependency)

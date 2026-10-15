@@ -45,7 +45,7 @@ except ImportError:
 
 #: The tools this fixture's gestures and renders call, beyond the bus fixture's own.
 C5_TOOLS = ("tropo-judgement.py", "tropo-list.py", "tropo-emit-event.py",
-            "tropo-render-roadmap.py", "tropo-lineage.py")
+            "tropo-render-roadmap.py", "tropo-lineage.py", "tropo-sync.py")
 
 INBOX = "1b0c0001"
 ENTITY = "e0e00001"
@@ -1116,7 +1116,22 @@ class RefreshChain(SecondDelivery):
     def test_diverged_checkout_is_labelled_without_rendering_remote_facts(self):
         self.fetch_round(diverged=True)
 
-    def fetch_round(self, diverged=False):
+    def test_tropo_sync_alone_updates_the_rendered_fact_without_the_hook(self):
+        """f015e595b56b: no hook in the loop. The portable tool does the whole
+        sequence (fetch, fast-forward, the bus, the registered refresh), so a
+        Codex or ZCode session refreshes the work view too."""
+        self.fetch_round(via='tool')
+
+    def test_tropo_sync_labels_a_diverged_checkout_without_rendering_remote_facts(self):
+        self.fetch_round(diverged=True, via='tool')
+
+    def test_control_without_the_refresh_call_the_rendered_fact_stays_stale(self):
+        """MUTATION (verdict flips): the registered after-integrate list is emptied.
+        The positive test above asserts the fresh fact is on the page; here the page
+        keeps the OLD fact, so that assertion would fail."""
+        self.fetch_round(via='tool', mutation='ts.AFTER_INTEGRATE = ()')
+
+    def fetch_round(self, diverged=False, via='hook', mutation=None):
         hook = self.root / '.claude/hooks/ff-pull-origin.sh'
         hook.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(TOOLS.parents[1] / '.claude/hooks/ff-pull-origin.sh', hook)
@@ -1146,10 +1161,30 @@ class RefreshChain(SecondDelivery):
         self.git(original, 'add', 'vault/files/' + TASK + '.md')
         self.git(original, 'commit', '-qm', 'source update')
         self.git(original, 'push', 'origin', 'main')
-        env = _clean_env(); env['CLAUDE_PROJECT_DIR'] = str(clone)
-        result = subprocess.run(['sh', str(clone / '.claude/hooks/ff-pull-origin.sh')], cwd=clone,
-                                env=env, capture_output=True, text=True, timeout=120)
-        self.assertEqual(result.returncode, 0, result.stderr)
+        env = _clean_env()
+        if via == 'tool':
+            tool = clone / 'vault/tools/tropo-sync.py'
+            if mutation is None:
+                argv = [sys.executable, str(tool), '--root', str(clone)]
+            else:
+                argv = [sys.executable, '-c', (
+                    "import importlib.util, sys\n"
+                    "spec = importlib.util.spec_from_file_location('ts', %r)\n"
+                    "ts = importlib.util.module_from_spec(spec); sys.modules['ts'] = ts; spec.loader.exec_module(ts)\n"
+                    "%s\n"
+                    "sys.exit(ts.main(%r))\n") % (str(tool), mutation, ['--root', str(clone)])]
+            result = subprocess.run(argv, cwd=clone, env=env, capture_output=True, text=True, timeout=120)
+            # the tool exits 1 when it reports anything other than "current": that IS the diverged case
+            self.assertEqual(result.returncode, 1 if diverged else 0, result.stdout + result.stderr)
+        else:
+            env['CLAUDE_PROJECT_DIR'] = str(clone)
+            result = subprocess.run(['sh', str(clone / '.claude/hooks/ff-pull-origin.sh')], cwd=clone,
+                                    env=env, capture_output=True, text=True, timeout=120)
+            self.assertEqual(result.returncode, 0, result.stderr)
+        if mutation is not None:
+            self.assertNotIn('fresh-through-hook', self.page(),
+                             'the mutation must leave the old fact on the page')
+            return
         self.await_refresh(result.stdout)
         if diverged:
             self.assertIn('NOT fast-forwarded', result.stdout)

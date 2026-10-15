@@ -59,6 +59,25 @@ ACTIVATION_SPELLINGS = (
 
 SOUL_TITLES = ("soul", "soul letter", "identity")
 
+# The `## §Name` headings that open a unified entry's own sections. A `§`
+# section ends ONLY at one of these (f0150ae5e8ce); any other `§` heading is
+# inside the section it sits in. Measured over this Studio's 11 unified
+# entries: charter 11, status-notes 11, boot-extension 10, soul 9. The task
+# also names "who you are now" and "lineage", which no current entry carries.
+# A new entry section must be added here, or a soul would run past it: that
+# fails loud (a soul that is too long), never silent (a soul that is cut).
+UNIFIED_ENTRY_SECTIONS = frozenset(
+    {"who you are now", "charter", "soul", "boot-extension", "status-notes", "lineage"}
+)
+
+# A Shape A soul shorter than this reports `resolved_short`, not `resolved`.
+# Calibrated, not principled: the extractor's false greens measured 18, 159
+# (a redirect stub), 167 and 390 characters, and the smallest REAL soul among
+# the 11 entries is 2,657. Anything under 500 is far nearer a stub than a
+# soul. It is advisory: the soul is still printed and boot continues. Shapes
+# B, C and D carry no floor because no population of them was measured.
+SOUL_MIN_CHARS = 500
+
 # Values a shipped template leaves for a founder to fill. Deliberately an
 # explicit list plus one structural rule (a frontmatter scalar that is entirely
 # `[...]`), never a broad `\[...\]` regex -- markdown links are square brackets
@@ -87,7 +106,27 @@ PLACEHOLDER_MARKERS = (
 )
 
 BRACKETED_SCALAR = re.compile(r"^\[[^\]]+\]$")
+#: A frontmatter fence: "---" and its line end, "\n" or "\r\n". The closing fence needs the "\n" that ends the
+#: line before it, and is searched from the end of the opening fence (the original rule's index 4 for LF).
+_FENCE_OPEN = re.compile(r"---\r?\n")
+_FENCE_CLOSE = re.compile(r"\n---\r?\n")
 HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*$")
+
+
+def _split_lines(text: str) -> List[str]:
+    """`text`'s lines, split at "\\n" ONLY (f01592f200c8, task f015f9f14609). str.splitlines()
+    also splits at \\r, \\x0b, \\x0c, \\x1c-\\x1e, \\x85, U+2028 and U+2029, so a section text
+    rejoined with "\\n" would rewrite those bytes, and a separator inside a line could open a
+    heading. A final "\\n" ends the last line; it does not open an empty one."""
+    lines = text.split("\n")
+    if lines[-1] == "":
+        lines.pop()
+    return lines
+
+
+def _split_lines_kept(text: str) -> List[str]:
+    """`text`'s lines with their "\\n" kept, split at "\\n" only; "".join() gives `text` back."""
+    return re.findall(r"[^\n]*\n|[^\n]+", text)
 
 
 def _norm_title(raw: str) -> str:
@@ -192,6 +231,14 @@ def _parse_block(block: List[str]) -> Any:
 # ---------------------------------------------------------------------------
 
 
+def _is_entry_section_heading(heading_text: str) -> bool:
+    """True for a `§` heading that opens one of the unified entry's OWN sections
+    (`## §Soul`, `## §Boot-Extension`, ...), and false for any other `§` heading,
+    such as a soul letter's own `## §0 — Who You Are`."""
+    t = heading_text.strip()
+    return t.startswith("§") and _norm_title(t) in UNIFIED_ENTRY_SECTIONS
+
+
 def extract_section(text: str, titles: Tuple[str, ...]) -> Optional[Tuple[str, str]]:
     """Return (matched heading line, body) for the BEST heading whose
     normalized title is in `titles`.
@@ -204,15 +251,30 @@ def extract_section(text: str, titles: Tuple[str, ...]) -> Optional[Tuple[str, s
     (a) position in `titles` -- "soul" outranks "identity" -- then (b) a
     `§`-prefixed section marker outranks a plain heading of the same title.
 
-    Terminator rule, equally load-bearing on real substrate: a `§`-prefixed
-    heading is a UNIFIED-ENTRY SECTION MARKER, so it ends only at the next
-    `§` heading. Argus's `## §Soul` opens with an `# This Is Who We Are` two
-    lines in; the obvious "next heading of any shallower level" rule reports
-    his 7.8k-char soul as empty. A plain heading (a charter's `## Identity`)
-    ends at the next heading of the same or shallower level.
+    Terminator rule, equally load-bearing on real substrate. A `§`-prefixed
+    heading that is one of a UNIFIED ENTRY'S OWN sections (`## §Soul`,
+    `## §Boot-Extension`, ... : `UNIFIED_ENTRY_SECTIONS`) ends only at the next
+    heading that opens another of those, never at any `§` heading. Argus's
+    `## §Soul` opens with an `# This Is Who We Are` two lines in; the obvious
+    "next heading of any shallower level" rule reports his 7.8k-char soul as
+    empty. The opposite mistake, "any `§` heading ends it" (this function until
+    f0150ae5e8ce), reported Cosmo's soul as 390 characters of about 10,000,
+    because a soul letter numbers its own sections `## §0` to `## §7+`; a
+    MindBridge boot printed `soul: LOADED` over 167 of 12,353 characters.
+    Any OTHER `§` section (a work record's `## §Intent`, which work_view
+    reads) keeps the any-`§`-heading rule. A plain heading (a charter's
+    `## Identity`) ends at the next heading of the same or shallower level.
+
+    An entry may carry the same section marker twice, a wrapper and then the
+    letter's own heading (`## §Soul` ... `## §Soul`). Each ends at the next,
+    so the first is the wrapper alone; every section with the best title is
+    joined, in order, so nothing authored under the heading is dropped.
+
+    Lines end at "\\n" only (`_split_lines`), so a body keeps every other byte
+    and a line separator inside a line never opens a heading.
     """
-    lines = text.splitlines()
-    best: Optional[Tuple[int, int, int, int, bool]] = None
+    lines = _split_lines(text)
+    cands: List[Tuple[int, int, int, int, bool]] = []
     for idx, line in enumerate(lines):
         m = HEADING.match(line)
         if not m:
@@ -221,27 +283,47 @@ def extract_section(text: str, titles: Tuple[str, ...]) -> Optional[Tuple[str, s
         if title not in titles:
             continue
         marker = m.group(2).strip().startswith("§")
-        rank = (titles.index(title), 0 if marker else 1, idx)
-        cand = (rank[0], rank[1], rank[2], len(m.group(1)), marker)
-        if best is None or cand[:3] < best[:3]:
-            best = cand
-    if best is None:
+        cands.append((titles.index(title), 0 if marker else 1, idx, len(m.group(1)), marker))
+    if not cands:
         return None
-    start, level, is_section_marker = best[2], best[3], best[4]
+    best = min(cands, key=lambda c: c[:3])
+    # The new terminator and the join apply ONLY to a unified entry's own
+    # sections. Any other `§` section keeps the any-`§`-heading rule it always
+    # had: a work record's `## §Intent` still ends at its `## §Thesis`, and
+    # work_view reads it that way (the first version of this change ran every
+    # `§` section to the end of the record, caught by diffing old against new
+    # over 3,000 work records).
+    entry_scoped = best[4] and titles[best[0]] in UNIFIED_ENTRY_SECTIONS
+    if entry_scoped:
+        # Same title, same marker class: every one of them is the section.
+        starts = [c for c in cands if c[0] == best[0] and c[1] == best[1]]
+    else:
+        starts = [best]
 
-    end = len(lines)
-    for idx in range(start + 1, len(lines)):
-        m = HEADING.match(lines[idx])
-        if not m:
-            continue
-        if is_section_marker:
-            if m.group(2).strip().startswith("§"):
+    bodies: List[str] = []
+    for cand in starts:
+        start, level, is_section_marker = cand[2], cand[3], cand[4]
+        end = len(lines)
+        for idx in range(start + 1, len(lines)):
+            m = HEADING.match(lines[idx])
+            if not m:
+                continue
+            if is_section_marker:
+                ends_here = (
+                    _is_entry_section_heading(m.group(2))
+                    if entry_scoped
+                    else m.group(2).strip().startswith("§")
+                )
+                if ends_here:
+                    end = idx
+                    break
+            elif len(m.group(1)) <= level:
                 end = idx
                 break
-        elif len(m.group(1)) <= level:
-            end = idx
-            break
-    return lines[start], "\n".join(lines[start + 1 : end]).strip()
+        body = "\n".join(lines[start + 1 : end]).strip()
+        if body:
+            bodies.append(body)
+    return lines[starts[0][2]], "\n\n".join(bodies)
 
 
 def _is_redirect_stub(body: str) -> bool:
@@ -283,6 +365,7 @@ def find_placeholders(
 
 STATUS_RESOLVED = "resolved"
 STATUS_PLACEHOLDER = "resolved_placeholder"
+STATUS_SHORT = "resolved_short"
 STATUS_NOT_RESOLVED = "not_resolved"
 STATUS_NOT_COMMISSIONED = "not_commissioned"
 STATUS_NO_ACTIVATION = "no_activation_file"
@@ -302,7 +385,7 @@ class Resolution:
 
     @property
     def loaded(self) -> bool:
-        return self.status in (STATUS_RESOLVED, STATUS_PLACEHOLDER)
+        return self.status in (STATUS_RESOLVED, STATUS_PLACEHOLDER, STATUS_SHORT)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -328,8 +411,12 @@ def find_activation_file(vault_root: Path, slug: str) -> Optional[Path]:
 
 
 def _read(path: Path) -> Optional[str]:
+    """The file's own bytes as text. Path.read_text translates "\\r\\n" and a lone "\\r" to "\\n", which rewrote
+    a verbatim text before the boot view saw a byte (task f015f9f14609, A209's event 2150 and Metis's AC8
+    probe at 293c42166); reading bytes and decoding them keeps every one. A file that is not UTF-8 raises
+    UnicodeDecodeError, as read_text did."""
     try:
-        return path.read_text(encoding="utf-8")
+        return path.read_bytes().decode("utf-8")
     except OSError:
         return None
 
@@ -413,7 +500,11 @@ def resolve_soul(vault_root: Path, slug: str) -> Resolution:
                 if body.strip():
                     return Resolution(
                         agent=slug,
-                        status=STATUS_RESOLVED,
+                        status=(
+                            STATUS_SHORT
+                            if len(body.strip()) < SOUL_MIN_CHARS
+                            else STATUS_RESOLVED
+                        ),
                         shape="A",
                         source="vault/agents/{}.md".format(agent_uid),
                         section=section,
@@ -500,6 +591,211 @@ def resolve_soul(vault_root: Path, slug: str) -> Resolution:
         tried=tried,
         activation_file=act_rel,
     )
+
+
+# ---------------------------------------------------------------------------
+# Identity texts (f01592f200c8 step 1): what the boot view prints as Identity
+# ---------------------------------------------------------------------------
+
+#: The identity sections a boot delivers, in order. Everything else in an
+#: identity file is withheld, and named, never dropped silently.
+IDENTITY_SECTIONS = ("charter", "soul", "boot-extension")
+
+_WITHHELD_REASONS = {
+    "status-notes": "history: the current and predecessor generations' notes",
+    "frontmatter": "lifecycle metadata, not instructions",
+    "preamble": "the file's title and introduction",
+    "redirect": "a redirect stub; its target is delivered as the Soul",
+}
+
+
+@dataclass
+class IdentitySection:
+    name: str          # "Charter", "Soul" or "Boot-Extension"
+    source: str        # Studio-relative path the text was read from
+    heading: str       # the heading it sits under, or a whole-file label
+    text: str          # verbatim
+    note: str = ""     # a stated fact about this text, e.g. a Soul redirect
+
+
+@dataclass
+class IdentityTexts:
+    agent: str
+    status: str                    # resolve_soul's disposition of the soul
+    shape: Optional[str] = None
+    activation_file: Optional[str] = None
+    sections: List[IdentitySection] = field(default_factory=list)
+    withheld: List[Dict[str, Any]] = field(default_factory=list)
+    absent: List[str] = field(default_factory=list)
+    soul_redirect: bool = False
+    tried: List[Tuple[str, str]] = field(default_factory=list)
+
+
+def identity_texts(vault_root: Path, slug: str) -> IdentityTexts:
+    """The agent's identity as the boot view prints it: Charter, Soul and
+    Boot-Extension, each verbatim and each once, from the shape resolve_soul
+    resolved. A Soul that redirects to the Boot-Extension is delivered once,
+    as the Soul, with the redirect stated. Every other part of an identity file
+    (Status-Notes, frontmatter, a preamble, a redirect stub, any other section)
+    is listed in `withheld` with its path, line and bytes, so nothing leaves
+    silently. A missing section is named in `absent`, never printed empty.
+
+    NON-RECORDING (f01592f200c8 AC1): this reads files and writes nothing: no
+    run journal, lineage, list, event or record. `tropo-boot-identity.py soul`
+    is the recording path; f015718848cc is what happens when a read-shaped call
+    writes. Like everything here it never raises for a missing file."""
+    root = Path(vault_root)
+    res = resolve_soul(root, slug)
+    out = IdentityTexts(agent=slug, status=res.status, shape=res.shape,
+                        activation_file=res.activation_file, tried=list(res.tried))
+    if not res.loaded or not res.source:
+        return out
+    text = _read(root / res.source) or ""
+    if res.shape == "A":
+        _entry_texts(root, slug, res, text, out)
+    elif res.shape in ("C", "D"):
+        _charter_texts(root, slug, res, text, out)
+    else:
+        out.absent.append("Charter: a shape B agent declares a soul letter and no charter")
+        out.sections.append(IdentitySection("Soul", res.source, "(whole file)", res.text))
+        _extension_file(root, slug, out)
+    return out
+
+
+def _split_frontmatter(text: str) -> Tuple[str, str]:
+    """(frontmatter including both fences, the rest). No frontmatter: ("", text). A fence ends at "\\n" or "\\r\\n":
+    the file's own bytes are read (boot_identity._read), so a CRLF entry arrives with its carriage returns."""
+    opening = _FENCE_OPEN.match(text)
+    if opening:
+        closing = _FENCE_CLOSE.search(text, opening.end())
+        if closing:
+            return text[: closing.end()], text[closing.end():]
+    return "", text
+
+
+def _withhold(out: IdentityTexts, source: str, part: str, line: int, raw: str,
+              reason_key: Optional[str] = None) -> None:
+    if not raw.strip():
+        return
+    key = reason_key or _norm_title(part)
+    out.withheld.append({
+        "source": source,
+        "part": part,
+        "line": line,
+        "bytes": len(raw.encode("utf-8")),
+        "reason": _WITHHELD_REASONS.get(key, "not an identity section"),
+        "read": "{} line {}".format(source, line),
+    })
+
+
+def _entry_parts(text: str) -> Tuple[str, Tuple[int, str], List[Tuple[str, str, int, str]]]:
+    """A unified entry cut into the parts that partition it, every byte in one:
+    (frontmatter, (preamble line, preamble), [(title, heading text, line, raw)]),
+    lines 1-based. Its own `## §` section headings are the cuts."""
+    front, _ = _split_frontmatter(text)
+    lines = _split_lines_kept(text)
+    first = front.count("\n")
+    starts = []
+    for i in range(first, len(lines)):
+        m = HEADING.match(lines[i].rstrip("\n"))
+        if m and _is_entry_section_heading(m.group(2)):
+            starts.append((i, m.group(2).strip()))
+    preamble = "".join(lines[first: starts[0][0] if starts else len(lines)])
+    parts = []
+    for n, (i, heading) in enumerate(starts):
+        end = starts[n + 1][0] if n + 1 < len(starts) else len(lines)
+        parts.append((_norm_title(heading), heading, i + 1, "".join(lines[i:end])))
+    return front, (first + 1, preamble), parts
+
+
+def _entry_texts(root: Path, slug: str, res: Resolution, text: str, out: IdentityTexts) -> None:
+    """Shape A: a unified entry."""
+    src = res.source or ""
+    front, (pre_line, preamble), parts = _entry_parts(text)
+    _withhold(out, src, "frontmatter", 1, front)
+    _withhold(out, src, "preamble", pre_line, preamble)
+
+    redirected = "via §Soul redirect" in (res.section or "")
+    soul_heading = (res.section or "").replace(" (via §Soul redirect)", "").strip()
+    m = HEADING.match(soul_heading)
+    soul_in_own_section = bool(m) and _is_entry_section_heading(m.group(2))
+    for title, heading, line, raw in parts:
+        if title not in IDENTITY_SECTIONS:
+            _withhold(out, src, heading, line, raw)
+        elif title == "soul" and redirected:
+            _withhold(out, src, heading, line, raw, "redirect")
+
+    charter = extract_section(text, ("charter",))
+    if charter and charter[1].strip():
+        note = "" if soul_in_own_section else \
+            "the soul resolved inside this text, at {}".format(soul_heading)
+        out.sections.append(IdentitySection("Charter", src, charter[0].strip(), charter[1], note))
+    else:
+        out.absent.append("Charter: {} has no §Charter section".format(src))
+    if soul_in_own_section:
+        note = ""
+        if redirected:
+            out.soul_redirect = True
+            note = ("§Soul in {} redirects to {}; that text is the soul, delivered here "
+                    "once and not again as the Boot-Extension".format(src, soul_heading))
+        out.sections.append(IdentitySection("Soul", src, soul_heading, res.text, note))
+    if redirected:
+        return
+    ext = extract_section(text, ("boot-extension",))
+    if ext and ext[1].strip():
+        out.sections.append(IdentitySection("Boot-Extension", src, ext[0].strip(), ext[1]))
+    else:
+        _extension_file(root, slug, out)
+
+
+def _soul_block(front: str) -> Tuple[int, str]:
+    """(1-based line, raw text) of the `soul:` block inside a frontmatter, or (0, ""). The block
+    is delivered verbatim as the Soul, so its lines end at "\\n" only."""
+    lines = _split_lines_kept(front)
+    for i, line in enumerate(lines):
+        if re.match(r"^soul:\s*(#.*)?$", line.rstrip("\n")):
+            j = i + 1
+            while j < len(lines) and (lines[j].startswith((" ", "\t")) or not lines[j].strip()):
+                j += 1
+            return i + 1, "".join(lines[i:j])
+    return 0, ""
+
+
+def _charter_texts(root: Path, slug: str, res: Resolution, text: str, out: IdentityTexts) -> None:
+    """Shapes C and D: a charter. Its body is the Charter, its `soul:` frontmatter
+    block is the Soul, and the rest of its frontmatter is withheld."""
+    src = res.source or ""
+    front, body = _split_frontmatter(text)
+    line, block = _soul_block(front)
+    _withhold(out, src, "frontmatter", 1, front.replace(block, "", 1) if block else front)
+    ext = extract_section(body, ("boot-extension",))
+    if body.strip():
+        notes = []
+        if not block:
+            notes.append("the soul resolved inside this text, at {}".format(res.section))
+        if ext and ext[1].strip():
+            notes.append("its {} is part of this text".format(ext[0].strip()))
+        out.sections.append(IdentitySection("Charter", src, "(whole file after frontmatter)",
+                                            body, "; ".join(notes)))
+    else:
+        out.absent.append("Charter: {} has no body".format(src))
+    if block:
+        out.sections.append(IdentitySection(
+            "Soul", src, "soul: frontmatter block (line {})".format(line), block))
+    if not (ext and ext[1].strip()):
+        _extension_file(root, slug, out)
+
+
+def _extension_file(root: Path, slug: str, out: IdentityTexts) -> None:
+    """The Tier-3 file `agents/<slug>/agent-boot.extension.md`, whole, when the
+    identity file itself carries no Boot-Extension (boot_reads' last candidate)."""
+    rel = "agents/{}/agent-boot.extension.md".format(slug)
+    ext_text = _read(root / rel)
+    if ext_text is not None and ext_text.strip():
+        out.sections.append(IdentitySection("Boot-Extension", rel, "(whole file)", ext_text))
+    else:
+        out.absent.append("Boot-Extension: none in the identity file, and {} is {}".format(
+            rel, "empty" if ext_text is not None else "absent"))
 
 
 def _from_charter(

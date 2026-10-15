@@ -47,6 +47,7 @@ extraction_scope: ship
 trigger_description: "Flip entry state active↔archived with provenance and event."
 tags: [tool, archive, lifecycle, option-a, state-active-archived, paved-road, idempotent, talos-t14]
 belt: true
+belt_moment: create and change records
 belt_invocation: "python3 vault/tools/tropo-archive.py <uid> --reason <reason>"
 belt_example: "python3 vault/tools/tropo-archive.py 8f6ea459 --reason \"superseded\""
 ---

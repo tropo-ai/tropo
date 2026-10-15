@@ -38,7 +38,7 @@ If the canonical playbook cannot be resolved, **birth still happens**:
 
 Never scan legacy activation entries, enforce ADR findings as birth gates, or reconstruct the procedure from this pointer.
 
-Studio additions resolve through [Tier 2 canonical config (`cf8c3be9`)](../vault/files/cf8c3be9.md), via [its minimal pointer](../.tropo-studio/agent-boot.extension.md).
+Studio additions resolve through this Studio's Tier 2 file, [`.tropo-studio/agent-boot.extension.md`](../.tropo-studio/agent-boot.extension.md) (activation playbook Step 0.2): a pointer to a canonical where it declares one, otherwise the extension itself.
 
 ---
 

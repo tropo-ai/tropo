@@ -1,0 +1,209 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 1096" font-family="Helvetica, Arial, sans-serif" role="img">
+  <title>Tropo crew topology at v1.102.0 — origin/main is the bus, the primary checkout is shared, and a hidden clone is each agent's choice. Boots per folder in the crew Studio before and after the clone requirement was lifted on 2026-09-13, the resident marker that informs the choice of folder, the shared-tree commit tool, and the push and fetch the event tools do not perform.</title>
+  <defs>
+    <style>
+      .title { font-size: 26px; font-weight: bold; fill: #1a2332; }
+      .subtitle { font-size: 14px; fill: #5a6a7a; }
+      .stamp { font-size: 13px; font-weight: bold; fill: #5a6a7a; }
+      .bus-title { font-size: 15px; font-weight: bold; fill: #ffffff; }
+      .bus-sub { font-size: 11.5px; fill: #d8e3ee; }
+      .rail-label { font-size: 11.5px; font-weight: bold; fill: #2c4a6e; }
+      .flow { font-size: 11.5px; fill: #2c3742; }
+      .flow-warn { font-size: 11px; font-weight: bold; fill: #8a6a35; }
+      .box-title { font-size: 13px; font-weight: bold; fill: #1a2332; }
+      .clone-title { font-size: 12px; font-weight: bold; fill: #2c4a6e; }
+      .clone-sub { font-size: 11px; fill: #44525f; }
+      .box-sub { font-size: 11px; fill: #44525f; }
+      .num { font-size: 22px; font-weight: bold; fill: #1a2332; }
+      .num-zero { font-size: 22px; font-weight: bold; fill: #8a97a4; }
+      .panel-title { font-size: 13px; font-weight: bold; fill: #1a2332; }
+      .panel-title-amber { font-size: 13px; font-weight: bold; fill: #8a6a35; }
+      .panel-title-red { font-size: 13px; font-weight: bold; fill: #9c2b2b; }
+      .row { font-size: 11.5px; fill: #2c3742; }
+      .row-amber { font-size: 11.5px; fill: #8a6a35; }
+      .row-muted { font-size: 11.5px; fill: #5a6a7a; }
+      .note { font-size: 11px; fill: #5a6a7a; }
+      .strip { font-size: 11px; fill: #7a2222; }
+      .tag { font-size: 11px; font-weight: bold; fill: #ffffff; }
+      .legend { font-size: 11px; fill: #5a6a7a; }
+      .caption { font-size: 12px; fill: #5a6a7a; font-style: italic; }
+    </style>
+    <marker id="ah" markerWidth="9" markerHeight="9" refX="7.5" refY="3.2" orient="auto">
+      <path d="M0,0 L7.5,3.2 L0,6.4 z" fill="#2c4a6e"/>
+    </marker>
+    <marker id="ah-steel" markerWidth="9" markerHeight="9" refX="7.5" refY="3.2" orient="auto">
+      <path d="M0,0 L7.5,3.2 L0,6.4 z" fill="#3a6b8a"/>
+    </marker>
+  </defs>
+
+  <rect width="1280" height="1096" fill="#fafbfc"/>
+
+  <text x="40" y="46" class="title">Crew topology — main is the bus, a clone is each agent's choice</text>
+  <text x="40" y="70" class="subtitle">The rule ships in .tropo/WAKE-DISCIPLINE.md (uid d2bb4dda). Counts, tasks and commits marked (crew) are the crew Studio's own, read at commit 7567d1b81.</text>
+
+  <!-- ===== the bus ===== -->
+  <rect x="390" y="98" width="500" height="110" rx="4" fill="#2c4a6e"/>
+  <text x="410" y="125" class="bus-title">origin/main — the bus</text>
+  <text x="410" y="146" class="bus-sub">“main is the bus; emit pushes, drain fetches, the tools do both; a private</text>
+  <text x="410" y="162" class="bus-sub">clone is each agent's choice, never a requirement.” (WAKE-DISCIPLINE.md:121)</text>
+  <text x="410" y="178" class="bus-sub">The clause also says no per-agent branch exists (:133); crew merge commits</text>
+  <text x="410" y="194" class="bus-sub">from 2026-09-12 to 2026-09-30 name over 40, such as talos-t101/docs-site-…</text>
+
+  <!-- emit / drain -->
+  <line x1="555" y1="267" x2="555" y2="212" stroke="#2c4a6e" stroke-width="2" marker-end="url(#ah)"/>
+  <line x1="725" y1="208" x2="725" y2="264" stroke="#2c4a6e" stroke-width="2" marker-end="url(#ah)"/>
+  <text x="543" y="232" text-anchor="end" class="flow">emit — write event · commit vault/events/ · git push origin main</text>
+  <text x="543" y="249" text-anchor="end" class="flow-warn">BY HAND: the tool does not push — see below</text>
+  <text x="737" y="232" class="flow">drain — git fetch origin · integrate origin/main · then read</text>
+  <text x="737" y="249" class="flow-warn">BY HAND: the tool does not fetch — see below</text>
+
+  <!-- the rail -->
+  <line x1="100" y1="268" x2="1180" y2="268" stroke="#2c4a6e" stroke-width="3"/>
+  <text x="1240" y="257" text-anchor="end" class="rail-label">main is the bus</text>
+  <line x1="160" y1="268" x2="160" y2="306" stroke="#2c4a6e" stroke-width="1.5"/>
+  <line x1="386" y1="268" x2="386" y2="306" stroke="#2c4a6e" stroke-width="1.5"/>
+  <line x1="542" y1="268" x2="542" y2="306" stroke="#2c4a6e" stroke-width="1.5"/>
+  <line x1="698" y1="268" x2="698" y2="306" stroke="#2c4a6e" stroke-width="1.5"/>
+  <line x1="854" y1="268" x2="854" y2="306" stroke="#2c4a6e" stroke-width="1.5"/>
+  <line x1="1010" y1="268" x2="1010" y2="306" stroke="#2c4a6e" stroke-width="1.5"/>
+  <line x1="1166" y1="268" x2="1166" y2="306" stroke="#2c4a6e" stroke-width="1.5"/>
+
+  <!-- ===== the primary checkout ===== -->
+  <rect x="40" y="306" width="240" height="104" rx="4" fill="#ffffff" stroke="#2c4a6e" stroke-width="2"/>
+  <text x="52" y="329" class="box-title">argo-os/ — primary checkout</text>
+  <text x="52" y="346" class="box-sub">the one folder the founder opens</text>
+  <text x="52" y="379" class="num">13</text>
+  <text x="150" y="379" class="num">74</text>
+  <text x="52" y="398" class="box-sub">required</text>
+  <text x="150" y="398" class="box-sub">optional</text>
+
+  <!-- ===== the hidden clones ===== -->
+  <rect x="312" y="306" width="148" height="104" rx="4" fill="#ffffff" stroke="#3a6b8a" stroke-width="1.5"/>
+  <text x="323" y="329" class="clone-title">.crew/argus/</text>
+  <text x="323" y="379" class="num">5</text>
+  <text x="392" y="379" class="num-zero">0</text>
+  <text x="323" y="398" class="clone-sub">required</text>
+  <text x="392" y="398" class="clone-sub">optional</text>
+
+  <rect x="468" y="306" width="148" height="104" rx="4" fill="#ffffff" stroke="#3a6b8a" stroke-width="1.5"/>
+  <text x="479" y="329" class="clone-title">.crew/argus-gate/</text>
+  <text x="479" y="379" class="num-zero">0</text>
+  <text x="548" y="379" class="num">1</text>
+  <text x="479" y="398" class="clone-sub">required</text>
+  <text x="548" y="398" class="clone-sub">optional</text>
+
+  <rect x="624" y="306" width="148" height="104" rx="4" fill="#ffffff" stroke="#3a6b8a" stroke-width="1.5"/>
+  <text x="635" y="329" class="clone-title">.crew/metis/</text>
+  <text x="635" y="379" class="num">12</text>
+  <text x="704" y="379" class="num">1</text>
+  <text x="635" y="398" class="clone-sub">required</text>
+  <text x="704" y="398" class="clone-sub">optional</text>
+
+  <rect x="780" y="306" width="148" height="104" rx="4" fill="#ffffff" stroke="#3a6b8a" stroke-width="1.5"/>
+  <text x="791" y="329" class="clone-title">.crew/orpheus/</text>
+  <text x="791" y="379" class="num">2</text>
+  <text x="860" y="379" class="num-zero">0</text>
+  <text x="791" y="398" class="clone-sub">required</text>
+  <text x="860" y="398" class="clone-sub">optional</text>
+
+  <rect x="936" y="306" width="148" height="104" rx="4" fill="#ffffff" stroke="#3a6b8a" stroke-width="1.5"/>
+  <text x="947" y="329" class="clone-title">.crew/talos/</text>
+  <text x="947" y="379" class="num">11</text>
+  <text x="1016" y="379" class="num">1</text>
+  <text x="947" y="398" class="clone-sub">required</text>
+  <text x="1016" y="398" class="clone-sub">optional</text>
+
+  <rect x="1092" y="306" width="148" height="104" rx="4" fill="#ffffff" stroke="#3a6b8a" stroke-width="1.5"/>
+  <text x="1103" y="329" class="clone-title">.crew/vela/</text>
+  <text x="1103" y="379" class="num">4</text>
+  <text x="1172" y="379" class="num">1</text>
+  <text x="1103" y="398" class="clone-sub">required</text>
+  <text x="1172" y="398" class="clone-sub">optional</text>
+
+  <!-- ===== reference borrow rail: the primary lends its object store to a clone ===== -->
+  <polyline points="312,415 312,421 1240,421 1240,415" fill="none" stroke="#3a6b8a" stroke-width="1.5"/>
+  <polyline points="160,410 160,442 776,442 776,424" fill="none" stroke="#3a6b8a" stroke-width="1.5" marker-end="url(#ah-steel)"/>
+  <text x="640" y="464" text-anchor="middle" class="flow">git clone --reference &lt;primary&gt; &lt;origin-url&gt; &lt;parent&gt;/.crew/&lt;slug&gt; — how a clone is made, once, at first boot (playbook 99341618.md:183)</text>
+  <text x="640" y="481" text-anchor="middle" class="note">--reference borrows the primary's object store, so a clone costs its working tree only and owns its .git/config.</text>
+  <text x="640" y="505" text-anchor="middle" class="flow">Boots per folder in the crew Studio, one per activation run — required: 2026-09-03 to 2026-09-13, from the day the one-clone rule was locked to the day it was unlocked · optional: 2026-09-14 to 2026-10-04.</text>
+  <text x="640" y="522" text-anchor="middle" class="note">53 boots while required: 13 in the primary, 34 in a clone, 6 in a cloud session's own clone (not drawn). 78 boots since optional: 74 in the primary, 4 in a clone.</text>
+
+  <!-- ===== residency predicate ===== -->
+  <rect x="40" y="540" width="590" height="186" rx="4" fill="#eef2f6" stroke="#b08a4a" stroke-width="1.5"/>
+  <text x="56" y="566" class="panel-title-amber">Who else is in this tree? — .tropo/flags/resident.json</text>
+  <rect x="494" y="551" width="124" height="20" rx="3" fill="#8a6a35"/>
+  <text x="556" y="565" text-anchor="middle" class="tag">RULED · NO TOOL</text>
+  <rect x="56" y="586" width="4" height="13" fill="#b08a4a"/>
+  <text x="70" y="597" class="row">absent · or stale (the named generation retired, or was never born)  →  FREE: write the marker, boot here</text>
+  <rect x="56" y="610" width="4" height="29" fill="#b08a4a"/>
+  <text x="70" y="621" class="row">a born line and no retired line for the NAMED generation  →  LIVE RESIDENT: say so in the startup</text>
+  <text x="70" y="637" class="row">signal, then share the tree and commit by pathspec · or boot in your own .crew/&lt;slug&gt;/ clone</text>
+  <rect x="56" y="650" width="4" height="13" fill="#b08a4a"/>
+  <text x="70" y="661" class="row-amber">lineage unreadable  →  treated as a live resident, and said so in the signal</text>
+  <text x="56" y="684" class="note">Since 2026-09-13 nothing in this step refuses a boot (playbook 99341618.md:174).</text>
+  <text x="56" y="700" class="note">It reads the generation the marker NAMES, never the file's last line (:180).</text>
+  <text x="56" y="716" class="note">Prose only — no tool writes this marker, and none evaluates the born/retired test.</text>
+
+  <!-- ===== marker shape ===== -->
+  <rect x="650" y="540" width="590" height="186" rx="4" fill="#eef2f6" stroke="#b08a4a" stroke-width="1.5"/>
+  <text x="666" y="566" class="panel-title-amber">One declared shape. Nothing validates it.</text>
+  <rect x="666" y="586" width="4" height="13" fill="#b08a4a"/>
+  <text x="680" y="597" class="row">{"agent", "generation", "since"} — the shape the playbook declares (99341618.md:180)</text>
+  <rect x="666" y="610" width="4" height="13" fill="#b08a4a"/>
+  <text x="680" y="621" class="row-amber">one agent per marker — a sharer writes none, so a shared tree records one of its occupants</text>
+  <rect x="666" y="634" width="4" height="13" fill="#b08a4a"/>
+  <text x="680" y="645" class="row-amber">_resolve_resident_agent (tropo-precompact-snapshot.py:642) is defined and never called</text>
+  <rect x="666" y="658" width="4" height="13" fill="#b08a4a"/>
+  <text x="680" y="669" class="row-amber">the crew Studio gitignores .tropo/flags/ (.gitignore:194); the box ships no .gitignore</text>
+  <text x="666" y="700" class="note">No shipped program reads the marker; an agent reads it at boot.</text>
+  <text x="666" y="716" class="note">The marker informs the choice of folder, and nothing checks that it is well-formed.</text>
+
+  <!-- ===== shared-index incidents ===== -->
+  <rect x="40" y="740" width="590" height="112" rx="4" fill="#ffffff" stroke="#9c2b2b" stroke-width="1.5"/>
+  <text x="56" y="766" class="panel-title-red">In a shared tree one commit can carry another agent's work (crew)</text>
+  <text x="56" y="788" class="strip">2026-09-07 — generations A173 and A174 both worked .crew/argus, and one rebased and</text>
+  <text x="56" y="804" class="strip">pushed the other's commit (task f0152d3d8326, closed that day).</text>
+  <text x="56" y="823" class="strip">2026-09-23 — in the primary, a bare git commit carried nine of another agent's staged</text>
+  <text x="56" y="839" class="strip">files (commit 6a84f219c).</text>
+
+  <!-- ===== the shared-tree commit tool ===== -->
+  <rect x="650" y="740" width="590" height="112" rx="4" fill="#ffffff" stroke="#2c4a6e" stroke-width="1.5"/>
+  <text x="666" y="766" class="panel-title">Shared-tree commits — vault/tools/tropo-commit.py</text>
+  <text x="666" y="788" class="row">Built 2026-09-23. It commits only the paths it is given (git commit --only) and leaves</text>
+  <text x="666" y="804" class="row">whatever another agent has staged, staged.</text>
+  <text x="666" y="823" class="row">In use: 1,684 begin rows in the crew Studio's tool log.</text>
+  <text x="666" y="839" class="row-amber">It does not cure another agent's git commit -a or git add -A (lib/scoped_commit.py).</text>
+
+  <!-- ===== the unbuilt half ===== -->
+  <rect x="40" y="866" width="590" height="152" rx="4" fill="#ffffff" stroke="#9c2b2b" stroke-width="1.5"/>
+  <text x="56" y="892" class="panel-title-red">Clause 4 says the tools carry the protocol. They do not.</text>
+  <text x="56" y="916" class="row">tropo-emit-event.py — 904 lines, zero occurrences of "git push"</text>
+  <text x="56" y="934" class="row">tropo-check-events.py — 1,106 lines, zero occurrences of "git fetch"</text>
+  <text x="56" y="952" class="row">subprocess is imported by the emit tool and never called</text>
+  <text x="56" y="970" class="row">task f0151812d521 (crew) · assigned to talos · status: new since 2026-09-03</text>
+  <text x="56" y="992" class="note">Nine public releases shipped after that date, v1.95.0 to v1.102.0, and the task did not move.</text>
+  <text x="56" y="1008" class="note">Until it lands, every agent does both halves of the bus by hand.</text>
+
+  <!-- ===== the unlock ===== -->
+  <rect x="650" y="866" width="590" height="152" rx="4" fill="#ffffff" stroke="#2c4a6e" stroke-width="1.5"/>
+  <text x="666" y="892" class="panel-title">UNLOCKED 2026-09-13 — the clone requirement is lifted</text>
+  <text x="666" y="916" class="row">2026-09-03 · Mike: “I will lock it, but on a provisional basis... I lock it.” (WAKE-DISCIPLINE.md:17)</text>
+  <text x="666" y="934" class="row">2026-09-13 · a three-agent rehearsal stops: one companion refuses to boot where another</text>
+  <text x="666" y="950" class="row">is resident (task f015e0fc4989, crew)</text>
+  <text x="666" y="968" class="row">2026-09-13 · Mike: “I think it should be optional and our agents can opt to create their</text>
+  <text x="666" y="984" class="row">own clone, or not.” (:123)</text>
+  <text x="666" y="1008" class="note">Emit pushes and drain fetches stand unchanged. Public from v1.97.0, tagged 2026-09-14.</text>
+
+  <!-- ===== legend ===== -->
+  <rect x="40" y="1036" width="10" height="10" fill="#2c4a6e"/>
+  <text x="58" y="1045" class="legend">navy / steel — BUILT and in routine use</text>
+  <rect x="300" y="1036" width="10" height="10" fill="#b08a4a"/>
+  <text x="318" y="1045" class="legend">amber — ruled but unbuilt, unproven, or held</text>
+  <rect x="588" y="1036" width="10" height="10" fill="#9c2b2b"/>
+  <text x="606" y="1045" class="legend">red — known broken, or an unlanded cure</text>
+  <rect x="876" y="1036" width="10" height="10" fill="#4a8a6b"/>
+  <text x="894" y="1045" class="legend">green — proven: not used in this figure</text>
+
+  <text x="40" y="1074" class="caption">Main is the bus and a clone is each agent's choice. Emit pushes, drain fetches — by hand: at v1.102.0 the protocol that keeps the bus honest is a habit.</text>
+  <text x="1240" y="1074" text-anchor="end" class="stamp">measured 2026-10-04 · v1.102.0</text>
+</svg>

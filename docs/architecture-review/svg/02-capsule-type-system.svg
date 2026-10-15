@@ -1,0 +1,280 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 1078" font-family="Helvetica, Arial, sans-serif" role="img">
+  <title>The capsule type system at public release v1.102.0: 69 capsule definitions, 63 of them descending from core in two tiers, counted by status, beside what the task capsule declares and the path from contract to instance to validator. Every drawn capsule extends core directly except the four second-tier capsules. Amber marks the draft capsules, the unbuilt slug filename rule and the retired how-to type that 27 skills carry; red marks the amendment histories that do not ship; grey marks the four retired capsules.</title>
+  <defs>
+    <style>
+      .title { font-size: 26px; font-weight: bold; fill: #1a2332; }
+      .subtitle { font-size: 14px; fill: #5a6a7a; }
+      .node { font-size: 13.5px; font-weight: bold; fill: #1a2332; }
+      .node-w { font-size: 13.5px; font-weight: bold; fill: #ffffff; }
+      .node-grey { font-size: 13.5px; font-weight: bold; fill: #5a6a7a; }
+      .node-sub { font-size: 11px; fill: #5a6a7a; }
+      .node-sub-w { font-size: 11px; fill: #cfe0ee; }
+      .label { font-size: 12px; fill: #44525f; }
+      .label-b { font-size: 12px; font-weight: bold; fill: #1a2332; }
+      .label-amber { font-size: 12px; fill: #8a6a34; }
+      .label-red { font-size: 12px; fill: #9c2b2b; }
+      .edge { stroke: #8aa0b5; stroke-width: 1.6; fill: none; }
+      .panel-title { font-size: 15px; font-weight: bold; fill: #1a2332; }
+      .mono { font-family: Menlo, Consolas, monospace; font-size: 11px; fill: #2c4a6e; }
+      .mono-code { font-family: Menlo, Consolas, monospace; font-size: 11px; fill: #d7e3ee; }
+      .mono-note { font-family: Menlo, Consolas, monospace; font-size: 11px; fill: #a9b6c2; }
+      .caption { font-size: 12px; fill: #5a6a7a; font-style: italic; }
+      .tag { font-size: 11px; font-weight: bold; fill: #2c4a6e; letter-spacing: 0.4px; }
+      .bar-w { font-size: 11.5px; font-weight: bold; fill: #ffffff; }
+      .bar-d { font-size: 12px; font-weight: bold; fill: #1a2332; }
+      .legend { font-size: 11.5px; fill: #2c3742; }
+      .stamp { font-size: 13px; font-weight: bold; fill: #5a6a7a; }
+    </style>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#8aa0b5"/>
+    </marker>
+  </defs>
+
+  <rect width="1280" height="1078" fill="#fafbfc"/>
+  <text x="40" y="48" class="title">The Capsule Type System — Schema as Governed Markdown</text>
+  <text x="40" y="72" class="subtitle">The capsule is the contract; the file obeys it; the validator enforces it. 69 capsule definitions at vault/capsules/tropo-&lt;name&gt;.capsule.md (One Home, ADR-045).</text>
+
+  <!-- ===================== Inheritance tree ===================== -->
+  <rect x="40" y="100" width="700" height="676" rx="10" fill="#ffffff" stroke="#c5d0da"/>
+  <text x="60" y="130" class="panel-title">Type inheritance — 63 of 69 capsules descend from core</text>
+
+  <!-- core -->
+  <rect x="215" y="146" width="350" height="46" rx="8" fill="#2c4a6e"/>
+  <text x="390" y="168" class="node-w" text-anchor="middle">core.capsule</text>
+  <text x="390" y="184" class="node-sub-w" text-anchor="middle">required: uid · type · status · title · owner · created · modified</text>
+  <text x="580" y="165" class="label">59 capsules extend</text>
+  <text x="580" y="181" class="label">core directly; 15 drawn</text>
+
+  <!-- tier 1, row 1 -->
+  <g>
+    <rect x="60"  y="238" width="120" height="44" rx="6" fill="#e8f0f7" stroke="#9db4c8"/>
+    <text x="120" y="258" class="node" text-anchor="middle">task</text>
+    <text x="120" y="273" class="node-sub" text-anchor="middle">work + lifecycle</text>
+
+    <rect x="192" y="238" width="120" height="44" rx="6" fill="#e8f0f7" stroke="#9db4c8"/>
+    <text x="252" y="258" class="node" text-anchor="middle">decision</text>
+    <text x="252" y="273" class="node-sub" text-anchor="middle">ADRs, binding</text>
+
+    <rect x="324" y="238" width="120" height="44" rx="6" fill="#e8f0f7" stroke="#9db4c8"/>
+    <text x="384" y="258" class="node" text-anchor="middle">project</text>
+    <text x="384" y="273" class="node-sub" text-anchor="middle">container + board</text>
+
+    <rect x="456" y="238" width="120" height="44" rx="6" fill="#e8f0f7" stroke="#9db4c8"/>
+    <text x="516" y="258" class="node" text-anchor="middle">pipeline</text>
+    <text x="516" y="273" class="node-sub" text-anchor="middle">DAG template</text>
+
+    <rect x="588" y="238" width="120" height="44" rx="6" fill="#e8f0f7" stroke="#9db4c8"/>
+    <text x="648" y="258" class="node" text-anchor="middle">document</text>
+    <text x="648" y="273" class="node-sub" text-anchor="middle">guides, reference</text>
+  </g>
+
+  <!-- tier 1, row 2 -->
+  <g>
+    <rect x="60"  y="322" width="120" height="44" rx="6" fill="#e8f0f7" stroke="#9db4c8"/>
+    <text x="120" y="342" class="node" text-anchor="middle">release</text>
+    <text x="120" y="357" class="node-sub" text-anchor="middle">what shipped</text>
+
+    <rect x="192" y="322" width="120" height="44" rx="6" fill="#e8f0f7" stroke="#9db4c8"/>
+    <text x="252" y="342" class="node" text-anchor="middle">design-brief</text>
+    <text x="252" y="357" class="node-sub" text-anchor="middle">informs, never locks</text>
+
+    <rect x="324" y="322" width="120" height="44" rx="6" fill="#e8f0f7" stroke="#9db4c8"/>
+    <text x="384" y="342" class="node" text-anchor="middle">activation</text>
+    <text x="384" y="357" class="node-sub" text-anchor="middle">agent session record</text>
+
+    <rect x="456" y="322" width="120" height="44" rx="6" fill="#e8f0f7" stroke="#9db4c8"/>
+    <text x="516" y="342" class="node" text-anchor="middle">events</text>
+    <text x="516" y="357" class="node-sub" text-anchor="middle">envelope contract</text>
+
+    <rect x="588" y="322" width="120" height="44" rx="6" fill="#e8f0f7" stroke="#9db4c8"/>
+    <text x="648" y="342" class="node" text-anchor="middle">memory</text>
+    <text x="648" y="357" class="node-sub" text-anchor="middle">uid-addressed entries</text>
+  </g>
+
+  <!-- tier 1, row 3 -->
+  <g>
+    <rect x="60"  y="406" width="120" height="46" rx="6" fill="#e8f0f7" stroke="#9db4c8"/>
+    <text x="120" y="426" class="node" text-anchor="middle">loop</text>
+    <text x="120" y="441" class="node-sub" text-anchor="middle">iteration to a goal</text>
+
+    <rect x="192" y="406" width="120" height="46" rx="6" fill="#e8f0f7" stroke="#9db4c8"/>
+    <text x="252" y="426" class="node" text-anchor="middle">loop-run</text>
+    <text x="252" y="441" class="node-sub" text-anchor="middle">one loop execution</text>
+
+    <rect x="324" y="406" width="120" height="46" rx="6" fill="#e8f0f7" stroke="#9db4c8"/>
+    <text x="384" y="426" class="node" text-anchor="middle">entity</text>
+    <text x="384" y="441" class="node-sub" text-anchor="middle">who acts</text>
+
+    <rect x="456" y="406" width="120" height="46" rx="6" fill="#e8f0f7" stroke="#9db4c8"/>
+    <text x="516" y="426" class="node" text-anchor="middle">roadmap</text>
+    <text x="516" y="441" class="node-sub" text-anchor="middle">release horizon</text>
+
+    <rect x="588" y="406" width="120" height="46" rx="6" fill="#e8f0f7" stroke="#9db4c8"/>
+    <text x="648" y="426" class="node" text-anchor="middle">list</text>
+    <text x="648" y="441" class="node-sub" text-anchor="middle">ordered rows</text>
+  </g>
+
+  <!-- tier 2 -->
+  <text x="60" y="521" class="tag">SECOND TIER</text>
+  <text x="60" y="536" class="node-sub">4 capsules extend</text>
+  <text x="60" y="550" class="node-sub">entity or document</text>
+  <g>
+    <rect x="192" y="506" width="120" height="44" rx="6" fill="#e8f0f7" stroke="#9db4c8"/>
+    <text x="252" y="526" class="node" text-anchor="middle">agent</text>
+    <text x="252" y="541" class="node-sub" text-anchor="middle">crew agent identity</text>
+
+    <rect x="324" y="506" width="120" height="44" rx="6" fill="#e8f0f7" stroke="#9db4c8"/>
+    <text x="384" y="526" class="node" text-anchor="middle">team</text>
+    <text x="384" y="541" class="node-sub" text-anchor="middle">composite entity</text>
+
+    <rect x="456" y="506" width="120" height="44" rx="6" fill="#f1f3f5" stroke="#9aa7b3"/>
+    <text x="516" y="526" class="node-grey" text-anchor="middle">vault-entity</text>
+    <text x="516" y="541" class="node-sub" text-anchor="middle">retired 2026-07-12</text>
+
+    <rect x="588" y="506" width="120" height="44" rx="6" fill="#e8f0f7" stroke="#9db4c8"/>
+    <text x="648" y="526" class="node" text-anchor="middle">kb-article</text>
+    <text x="648" y="541" class="node-sub" text-anchor="middle">teaching articles</text>
+  </g>
+  <text x="394" y="472" class="node-sub">3 extend entity</text>
+  <text x="648" y="497" class="node-sub" text-anchor="middle">extends document</text>
+
+  <!-- edges -->
+  <path class="edge" d="M 390 192 L 120 238" marker-end="url(#arr)"/>
+  <path class="edge" d="M 390 192 L 252 238" marker-end="url(#arr)"/>
+  <path class="edge" d="M 390 192 L 384 238" marker-end="url(#arr)"/>
+  <path class="edge" d="M 390 192 L 516 238" marker-end="url(#arr)"/>
+  <path class="edge" d="M 390 192 L 648 238" marker-end="url(#arr)"/>
+  <!-- rows 2 and 3 also extend core directly: spine from core to two buses -->
+  <path class="edge" d="M 215 169 L 50 169 L 50 386"/>
+  <path class="edge" d="M 50 302 L 648 302"/>
+  <path class="edge" d="M 50 386 L 648 386"/>
+  <path class="edge" d="M 120 302 L 120 320" marker-end="url(#arr)"/>
+  <path class="edge" d="M 252 302 L 252 320" marker-end="url(#arr)"/>
+  <path class="edge" d="M 384 302 L 384 320" marker-end="url(#arr)"/>
+  <path class="edge" d="M 516 302 L 516 320" marker-end="url(#arr)"/>
+  <path class="edge" d="M 648 302 L 648 320" marker-end="url(#arr)"/>
+  <path class="edge" d="M 120 386 L 120 404" marker-end="url(#arr)"/>
+  <path class="edge" d="M 252 386 L 252 404" marker-end="url(#arr)"/>
+  <path class="edge" d="M 384 386 L 384 404" marker-end="url(#arr)"/>
+  <path class="edge" d="M 516 386 L 516 404" marker-end="url(#arr)"/>
+  <path class="edge" d="M 648 386 L 648 404" marker-end="url(#arr)"/>
+  <!-- entity to its three subtypes -->
+  <path class="edge" d="M 384 452 L 384 480"/>
+  <path class="edge" d="M 252 480 L 516 480"/>
+  <path class="edge" d="M 252 480 L 252 504" marker-end="url(#arr)"/>
+  <path class="edge" d="M 384 480 L 384 504" marker-end="url(#arr)"/>
+  <path class="edge" d="M 516 480 L 516 504" marker-end="url(#arr)"/>
+  <!-- document to kb-article -->
+  <path class="edge" d="M 708 260 L 724 260 L 724 528 L 710 528" marker-end="url(#arr)"/>
+
+  <!-- status strip -->
+  <g>
+    <rect x="60" y="568" width="648" height="110" rx="6" fill="#f8fafc" stroke="#d7e0e8"/>
+    <text x="76" y="588" class="label-b">The 69 definitions by status</text>
+    <rect x="76"  y="596" width="437" height="20" fill="#2c4a6e"/>
+    <rect x="513" y="596" width="98"  height="20" fill="#3a6b8a"/>
+    <rect x="611" y="596" width="45"  height="20" fill="#b08a4a"/>
+    <rect x="656" y="596" width="36"  height="20" fill="#9aa7b3"/>
+    <text x="294.5" y="610" class="bar-w" text-anchor="middle">49 locked</text>
+    <text x="562" y="610" class="bar-w" text-anchor="middle">11 active</text>
+    <text x="633.5" y="610" class="bar-d" text-anchor="middle">5</text>
+    <text x="674" y="610" class="bar-d" text-anchor="middle">4</text>
+    <rect x="76" y="626" width="10" height="10" rx="2" fill="#b08a4a"/>
+    <text x="92" y="635" class="label">5 draft: chat-session, node, registry, ship-artifact, vault</text>
+    <rect x="76" y="642" width="10" height="10" rx="2" fill="#9aa7b3"/>
+    <text x="92" y="651" class="label">4 retired, each file kept as a tombstone: completion-report, concept, how-to, vault-entity</text>
+    <text x="92" y="667" class="label-amber">how-to was retired on 2026-05-29, and all 27 shipped skills carry type: how-to (the capsule says so).</text>
+  </g>
+
+  <g>
+    <rect x="60" y="688" width="648" height="70" rx="6" fill="#f8fafc" stroke="#d7e0e8"/>
+    <text x="76" y="712" class="label">…plus note, collection, playbook, pipeline-run, board-definition, board-snapshot, charter, session-agent,</text>
+    <text x="76" y="729" class="label">tool, subsystem-hub, release-plan, dev/doc/test-spec, registry and others. Five capsules carry no extends</text>
+    <text x="76" y="746" class="label">line: capsule-definition, numeric-folder-prefix, os-config, principal, publish-pipeline.</text>
+  </g>
+
+  <!-- ===================== Contract panel ===================== -->
+  <rect x="770" y="100" width="470" height="676" rx="10" fill="#ffffff" stroke="#c5d0da"/>
+  <text x="790" y="130" class="panel-title">What a capsule declares (the contract)</text>
+
+  <rect x="790" y="146" width="430" height="206" rx="6" fill="#1e2a36"/>
+  <text x="806" y="170" class="mono-note"># tropo-task.capsule.md frontmatter, abridged and inlined</text>
+  <text x="806" y="189" class="mono-code">extends: core</text>
+  <text x="806" y="208" class="mono-code">version: '4.10'</text>
+  <text x="806" y="227" class="mono-code">core_field_specializations:</text>
+  <text x="819" y="246" class="mono-code">owner: {optional_until_status: accepted}</text>
+  <text x="806" y="265" class="mono-code">status: locked</text>
+  <text x="806" y="284" class="mono-code">enforced_enums:</text>
+  <text x="819" y="303" class="mono-code">status: [new, accepted, active, closed]</text>
+  <text x="819" y="322" class="mono-code">state: [active, archived]</text>
+  <text x="806" y="341" class="mono-note"># body, Rule 14: approver must differ from executor</text>
+
+  <g>
+    <text x="790" y="382" class="node">Closed canon + open aliases (SKOS-style)</text>
+    <text x="790" y="400" class="label">An enum declares one canon and, on 10 of 69 capsules, an alias map.</text>
+    <text x="790" y="416" class="label">On design-brief, “complete” is an alias of “done”: the validator reports</text>
+    <text x="790" y="432" class="label">it as a WARN (alias, groomer will normalize) and does not fail. A new</text>
+    <text x="790" y="448" class="label">unknown value is an ERROR since v1.72.0 (2026-06-18).</text>
+
+    <text x="790" y="478" class="node">Per-type strictness dial</text>
+    <text x="790" y="496" class="label">33 of 69 capsules declare enforced_enums, among them task, decision,</text>
+    <text x="790" y="512" class="label">release and activation. The other 36 stay loose.</text>
+
+    <text x="790" y="542" class="node">Two-tier naming (ADR-048)</text>
+    <text x="790" y="560" class="label">tropo-&lt;name&gt; names the shipped library: all 69 capsules, 27 skills and</text>
+    <text x="790" y="576" class="label">10 actions, 122 of 144 tools and none of the 26 playbooks. A record’s</text>
+    <text x="790" y="592" class="label">address is its uid: in vault/files, 233 files are &lt;8-hex&gt;.md and 25</text>
+    <text x="790" y="608" class="label">are &lt;slug&gt;-&lt;12-hex&gt;.md.</text>
+    <text x="790" y="624" class="label-amber">&lt;slug&gt;-&lt;uid&gt;.md for every record: ruled 2026-08-31 (crew Studio), not built.</text>
+
+    <text x="790" y="654" class="node">Schema evolution is a gated act</text>
+    <text x="790" y="672" class="label">A principal-signed amendment to a capsule is evolution; the same value</text>
+    <text x="790" y="688" class="label">silently written by an agent is drift. 49 of 69 capsules are locked;</text>
+    <text x="790" y="704" class="label">task reached v4.10 by a recorded lock-break on 2026-09-28.</text>
+    <text x="790" y="722" class="label-red">Amendment histories do not ship: 15 capsules link to a .history.md</text>
+    <text x="790" y="738" class="label-red">companion and the box holds none (16 exist in the crew Studio).</text>
+  </g>
+
+  <!-- ===================== Bottom flow ===================== -->
+  <rect x="40" y="802" width="1200" height="164" rx="10" fill="#eef2f6" stroke="#c5d0da"/>
+  <text x="60" y="832" class="panel-title">Contract → instance → enforcement</text>
+
+  <rect x="60" y="848" width="300" height="98" rx="6" fill="#ffffff" stroke="#9db4c8"/>
+  <text x="76" y="872" class="node">Capsule (the contract)</text>
+  <text x="76" y="891" class="mono">vault/capsules/tropo-task.capsule.md</text>
+  <text x="76" y="909" class="node-sub">Locked 2026-06-04. An amendment is a recorded</text>
+  <text x="76" y="924" class="node-sub">lock-break: v4.10 on 2026-09-28.</text>
+
+  <rect x="470" y="848" width="300" height="98" rx="6" fill="#ffffff" stroke="#9db4c8"/>
+  <text x="486" y="872" class="node">Instance (the file that obeys it)</text>
+  <text x="486" y="891" class="mono">vault/files/&lt;slug&gt;-f01538df4957.md</text>
+  <text x="486" y="909" class="node-sub">type: task. Flat store of 258 records;</text>
+  <text x="486" y="924" class="node-sub">each Studio builds its own index (none ships).</text>
+
+  <rect x="880" y="848" width="340" height="98" rx="6" fill="#ffffff" stroke="#9db4c8"/>
+  <text x="896" y="872" class="node">Validator (the gate)</text>
+  <text x="896" y="891" class="mono">tropo-validate.py: 122 check functions</text>
+  <text x="896" y="909" class="node-sub">Step 1 of 5 of a full rebuild; on FAIL the rebuild finishes, exit 8.</text>
+  <text x="896" y="924" class="node-sub">Reads enums straight from capsules; WARN→ERROR</text>
+  <text x="896" y="938" class="node-sub">ratchet with named grandfather exemptions.</text>
+
+  <path class="edge" d="M 360 897 L 470 897" marker-end="url(#arr)"/>
+  <path class="edge" d="M 770 897 L 880 897" marker-end="url(#arr)"/>
+
+  <text x="40" y="994" class="caption">Gradual structure on a language base: add structure per type, per field, tighten-only. 69 contracts; four are retired and kept on disk, two were added since v1.95.0: roadmap in v1.97.0, list in v1.100.0.</text>
+
+  <!-- ===================== legend ===================== -->
+  <rect x="40" y="1012" width="14" height="13" rx="2" fill="#4a8a6b"/>
+  <text x="60" y="1023" class="legend">PROVEN (not used here)</text>
+  <rect x="206" y="1012" width="14" height="13" rx="2" fill="#2c4a6e"/>
+  <text x="226" y="1023" class="legend">BUILT, in routine use (navy or steel)</text>
+  <rect x="440" y="1012" width="14" height="13" rx="2" fill="#b08a4a"/>
+  <text x="460" y="1023" class="legend">RULED but unbuilt, unproven or held: drafts, slug names, how-to</text>
+  <rect x="816" y="1012" width="14" height="13" rx="2" fill="#9c2b2b"/>
+  <text x="836" y="1023" class="legend">KNOWN BROKEN: history links</text>
+  <rect x="1022" y="1012" width="14" height="13" rx="2" fill="#9aa7b3"/>
+  <text x="1042" y="1023" class="legend">grey = retired, kept as a tombstone</text>
+
+  <text x="40" y="1052" class="caption">Unmarked labels are measured in the v1.102.0 box. Labels marked crew Studio are measured at crew commit 7567d1b81 and do not ship.</text>
+  <text x="1240" y="1052" text-anchor="end" class="stamp">measured 2026-10-04 · v1.102.0</text>
+</svg>

@@ -1,0 +1,15 @@
+---
+uid: 'a0a0a006'
+name: bare
+type: capsule-definition
+extends: core
+version: '1.0'
+template_enforced_from: '2026-01-01'
+mint_mode: human
+mint_template: vault/capsules/templates/bare.template.md
+mint_template_version: '1.0'
+mint_template_sha256: 81ece9ffc84a7c6a20654ee460a518383916ffdab160d349730f7530ec26d55a
+mint_output_home: vault/files
+---
+
+# bare capsule (declares no status at all, and a human binding)

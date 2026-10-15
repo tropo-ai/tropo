@@ -852,7 +852,7 @@ class ContentClassTests(unittest.TestCase):
                 "2026-09-01T00:00:00Z",
                 "a" * 64,
                 "sha256",
-                "/outside/source.docx",
+                "/outside/source.docx", owner="test-owner",
             )
             return str(yaml.safe_load(rendered.split("---", 2)[1])["content_class"])
 
