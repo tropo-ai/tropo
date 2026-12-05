@@ -840,10 +840,14 @@ def scenario_own_content_only():
             return [f"the close did not commit once: {r}"]
         c = commits[0]
         files = s.committed_files(c)
-        want = {LINEAGE_REL, LETTER_REL, RECEIPTS_REL, JOURNAL_REL, MEMO_REL, LOG_REL, ENTRY_REL, STREAM_REL}
+        # f015357f9b6c (R2, A218 evt_b51c083be28ac6fe_00003496): the crew brief the close rendered rides in its commit, so
+        # it is the close's own path now, not a neighbour's. This reverses the locked spec's table row for `crew_brief`
+        # ("Idempotent render; not delivered", f0154b0493ed); the row is the spec owner's to amend, and is named in the
+        # gate request. Nothing else in this scenario changed.
+        want = {LINEAGE_REL, LETTER_REL, RECEIPTS_REL, JOURNAL_REL, MEMO_REL, LOG_REL, ENTRY_REL, STREAM_REL, BRIEF_REL}
         if not want <= files:
             v.append(f"the close commit lacks its own paths: {sorted(want - files)}")
-        foreign = files & {NEIGHBOUR_STREAM_REL, NEIGHBOUR_ENTRY_REL, "neighbour-staged.txt", BRIEF_REL}
+        foreign = files & {NEIGHBOUR_STREAM_REL, NEIGHBOUR_ENTRY_REL, "neighbour-staged.txt"}
         if foreign:
             v.append(f"the close commit carries a neighbour's path: {sorted(foreign)}")
         extra = {f for f in files - want if not f.startswith(f"agents/{AGENT}/.tropo-capsule/scratch/")}

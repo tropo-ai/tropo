@@ -33,6 +33,7 @@ RELATION_PREDICATES: Final[tuple[str, ...]] = (
     "completion_record",
     "cites_evidence",
     "blocked_by",
+    "revises",
 )
 RELATION_PREDICATE_SET: Final[frozenset[str]] = frozenset(
     RELATION_PREDICATES

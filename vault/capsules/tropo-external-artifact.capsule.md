@@ -2,13 +2,16 @@
 uid: eedd7034
 type: capsule-definition
 name: external-artifact
-title: external-artifact — Capsule Definition v1.4
+title: external-artifact — Capsule Definition v1.7
 description: Sidecar truth for adopted files; availability gates mounted body and edge derivation from authoritative mount paths.
 extends: core
-version: '1.4'
+version: '1.7'
 template_enforced_from: '2026-07-13'
 template_enforced_from_note: 'ADDED 2026-07-31 per core.capsule v1.9 §Governance Rule 11 (OPTIONAL `template_enforced_from`). Value is the date THIS capsule''s §Template leg was authored, derived from the first commit introducing the ## §Template heading in this file and cross-checked against this capsule''s own changelog/amendment note. Declares the mint-time contract''s start so instances predating the scaffold are not judged against it. One-line enforcement-scope metadata; no schema/enum/state-machine/template change, so no version bump (the extraction_scope sweep precedent).'
-supersedes_version: '1.3'
+supersedes_version: '1.6'
+v1_7_amendment_note: 'Returned revision decisions (f015d52162cf): optional revision_state candidate/chosen/declined; version_role version preserves earlier working bytes, frozen separately from presented milestones.'
+v1_6_amendment_note: 'Additive optional version_role (value milestone) and milestone_label under locked dev-spec f015d8ac0dc6, 2026-12-01. A milestone is an explicit, byte-exact governed copy of one project file, derived_from its working file; an ordinary working file carries neither field and renders unchanged.'
+v1_5_amendment_note: 'Additive optional content_sha256 under locked dev-spec f0152da71fdf, commissioned by metis-g157, 2026-12-01. Plain source-byte SHA-256 is separate from source_hash identity; creation and source refresh record it without migrating untouched legacy pairs.'
 v1_4_amendment_note: 'Additive mounted-content Phase 2, 2026-08-02, implementing corrected brief 811cf6d2: only availability: available text sources behind a verified derived external-artifact projection, adopted mount, and exactly one UID/path-consistent authoritative sidecar populate FTS; all other mounted bodies are empty. Mount-scoped Obsidian wikilinks, including UID-shaped targets, produce mentions edges only from provenance-verified, entries-backed same-mount candidates, with deterministic missing/ambiguous observations. Exact no-follow source bytes and the folder-mount registry are transaction-bound derivation inputs compared with the trusted pre-transaction manifest. Alias additions, changes, and removals atomically rederive all same-mount dependents. Template/body-shape exemption shares the index sidecar-binding decision for available projections or, while offline, requires the adopted registry''s owned UID/hash plus a verified derived tombstone.'
 v1_3_amendment_note: 'Additive mounted-content Phase 1 foundation, 2026-08-02: derived projections carry availability {available, unavailable, ambiguous} plus projection_authority: derived-only. Temporary source loss retains the UID/link target but removes source-derived paths, outgoing edges, and body links. No self-describing Markdown, folder notes, wikilinks, source-body FTS, or mount/import semantic changes.'
 v1_3_user_lock_provenance: 'Mike explicitly agreed to the mounted-content Phase 1 behavior in the canonical conversation event evt_4927862819e98650_00000003 on 2026-08-02. This records provenance for the v1.3 amendment only; it does not replace or reinterpret historical locked_by: argus-a62 or v1_0_locked_by: argus-a60.'
@@ -33,9 +36,9 @@ extraction_scope: ship
 author: argus
 owner: argus
 created: 2026-05-13
-modified: "2026-09-10"
+modified: "2026-12-01"
 created_by: argus-a60
-modified_by: "argus-a177"
+modified_by: "talos-t122"
 governed_by: 222873b9
 aligned_with:
   - 2b49ba79
@@ -110,6 +113,10 @@ This capsule operationalizes the brief's locked structural rule (*"sidecar is ca
 | `description` | string | One-line description; placeholder at import time; populated by sa.\* refined pass at promotion or on user request |
 | `relations` | typed-edge array | Cross-references; empty at import; populated as any agent creates a cross-reference touching this entry |
 | `tags` | string array | Free-form tags |
+| `content_sha256` | hex string | Plain SHA-256 of the source bytes, distinct from the identity `source_hash`. Set on creation and source refresh; legacy pairs acquire it on their first refresh. |
+| `version_role` | enum | `milestone` or `version`. A milestone is a person's explicit exact copy, named `<stem> — <label><ext>`, verified by `tropo-project.py verify`. A version is the earlier working copy preserved by `current`, frozen separately from milestones. Both have their own uid, a `derived_from` field and relation naming the working uid, and the preserved `content_sha256`. Absent on ordinary working files. |
+| `milestone_label` | string | With `version_role: milestone`: the label the person gave, trimmed, 1 to 80 characters, no path separator or control character. |
+| `revision_state` | enum | Optional `candidate`, `chosen`, or `declined`. A candidate relates to its working file with `revises`; only an explicit decision changes the working bytes. |
 | `created_by`, `modified_by` | string | Tool or agent identifier. Convention: `<tool-name>-v<version>` for tool writes; `<agent-id>` for agent writes |
 | `original_styles` | structured object | **v1.1 NEW (per arch-spec [5a89297a v0.5](../../vault/files/5a89297a.md) §3.5.5 Amendment 2).** Style metadata extracted from the source binary at import time. Schema mirrors `docx-template.extracted_styles:` structure declared in arch-spec §3.4 (keys: `page`, `default_font`, `theme`, `named_styles`, `headers_footers`, `sections_count`, `special_features`). Populated by `import-walker.py create-sidecar` via the shared library function `extract_office_styles()` at `.tropo/scripts/office_styles.py` (v1.28.0 NEW). `.docx` only for v1.28.0; other Office types (`.xlsx`, `.pptx`) defer to their own future cycles per arch-spec §5.6. Naming asymmetry with `docx-template.extracted_styles:` is intentional, semantics-driven: `original_styles:` records *"what the source binary had at import time"* (preservation context — feeds export §3.7 P2 fallback); `extracted_styles:` records *"what we extracted for template/format use"* (template context). Field is OPTIONAL — pre-v1.28.0 projections + non-Office binaries permanently lack it; `tropo-backfill-styles.py` (v1.28.0 NEW per arch-spec §3.13) backfills pre-existing `.docx` projections. |
 

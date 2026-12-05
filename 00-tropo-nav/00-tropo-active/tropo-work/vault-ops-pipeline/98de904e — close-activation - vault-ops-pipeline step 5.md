@@ -26,7 +26,7 @@ verification_command: python3 -c "import sys,yaml; text=open('vault/files/{activ
 depends_on_steps:
   - 8cc1b5ea
 exit_criteria:
-  - DISPATCH or COMPLETE bulletin posted to channels/ops.md (bottom-append per CAPSULE v1.21.0.1; mandatory visibility per fleet-ops.playbook Step 5 + Mike-V54 owner-doesn't-get-to-hide pin)
+  - DISPATCH or COMPLETE bulletin emitted as a crew broadcast (tropo.broadcast.crew, category ops; the channel files were retired at v1.61; mandatory visibility per fleet-ops.playbook Step 5 + Mike-V54 owner-doesn't-get-to-hide pin)
   - vault-ops-spec.closed_at populated with ISO 8601 timestamp
   - 'vault-ops-spec.acceptance_evidence populated with: sa.* activation-log UIDs (scheduled) OR substrate_touch evidence UIDs (on-demand) + run.jsonl event UIDs + post-condition substrate state UIDs'
   - 'vault-ops-spec stage flipped: draft -> active was at activation lock; active -> done at this step'
@@ -53,14 +53,14 @@ tags:
 **📍 Vault Path:** [tropo-work](b8e5f3a2.md) → [vault-ops-pipeline](9dab87a0.md) → **close-activation - vault-ops-pipeline step 5**
 <!-- nav-block:end -->
 
-*Terminal step. Writes back to vault-ops-spec, posts observability bulletin to ops.md, retires pipeline-run activation.*
+*Terminal step. Writes back to vault-ops-spec, emits the observability bulletin as a crew broadcast, retires pipeline-run activation.*
 
 **What it does:**
 1. Composes DISPATCH bulletin (for scheduled run_type) or COMPLETE bulletin (for on-demand run_type) summarizing:
    - Run type + spec UID + activation UID
    - For scheduled: agents dispatched, agents skipped, alerts count, headline findings
    - For on-demand: substrate touches applied, evidence captured, headline findings
-   - Bottom-appends to [channels/ops.md](../../channels/ops.md) per CAPSULE v1.21.0.1 write-order
+   - Emits the bulletin as a `tropo.broadcast.crew` event, category `ops` (the channel files `channels/ops.md` and `channels/alerts.md` were retired at v1.61)
 2. Writes back to vault-ops-spec entry:
    - `closed_at`: ISO 8601 timestamp
    - `acceptance_evidence`: list of UIDs (sa.* activation-log records + run.jsonl event UIDs + post-condition substrate state)
@@ -71,11 +71,11 @@ tags:
    - `retired_at`, `retired_by: vela-v<N>`
 4. If this activation was triggered by upstream (future composition - e.g., dev-pipeline triggers vault-ops-pipeline at some point): signals back upstream per coupling contract
 
-**Observability is mandatory:** No silent close. Per the V48 dormancy lesson + Mike-V54 owner-doesn't-get-to-hide directive: every vault-ops-pipeline activation leaves at least one bulletin in ops.md. Silent success is failure of the doctrine.
+**Observability is mandatory:** No silent close. Per the V48 dormancy lesson + Mike-V54 owner-doesn't-get-to-hide directive: every vault-ops-pipeline activation leaves at least one crew broadcast (category ops). Silent success is failure of the doctrine.
 
 **Failure modes:**
-- ops.md write fails (filesystem error) - step retries; on second failure posts FLASH to alerts.md + manual surface to executive
+- the broadcast emit fails (filesystem error) - step retries; on second failure raises a flash-severity event + manual surface to executive
 - vault-ops-spec write-back fails - retry; on failure logs to run.jsonl with explicit close_failed event for manual cleanup
 - pipeline-run activation entry write-back fails - same shape
 
-**Pipeline-run terminal state.** When this step exits clean, the pipeline-run activation is retired; the vault-ops-spec is closed; the bulletin is on ops.md. Next activation starts fresh with a new vault-ops-spec.
+**Pipeline-run terminal state.** When this step exits clean, the pipeline-run activation is retired; the vault-ops-spec is closed; the bulletin is on the bus as a crew broadcast. Next activation starts fresh with a new vault-ops-spec.

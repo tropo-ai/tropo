@@ -289,7 +289,8 @@ class AnImportWritesThatOwnerOnEverySurface(unittest.TestCase):
 
     def test_reconcile_with_no_executive_names_the_principal_not_its_run_label(self):
         """`reconcile --apply` runs under the label 'cli-standalone' when no --executive is given: a label for the journal, not an owner."""
-        args = types.SimpleNamespace(apply=True, write_journal=False, run_uid=None, executive=None, owner=None)
+        args = types.SimpleNamespace(apply=True, write_journal=False, run_uid=None, executive=None, owner=None,
+                                     scope='full-studio')
         self.quietly(WALKER.cmd_reconcile, args, self.root)
         self.assertEqual(HUMAN, str(_front(self.folder / ".tropo-studio" / "note.md.tropo.md")["owner"]))
 

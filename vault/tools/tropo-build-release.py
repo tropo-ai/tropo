@@ -2128,6 +2128,11 @@ def step_3e_copy_vault_updates(build_dir, source_tree=None):
             if rel == 'updates-manifest.json':
                 skipped_manifest_copy = True
                 continue
+            # The folder ships; this Studio's own apply receipts never do.
+            if (rel.replace(os.sep, '/').startswith('receipts/')
+                    and package_state_exclusions.is_studio_state(
+                        'vault/updates/' + rel.replace(os.sep, '/'))):
+                continue
             dst_file = os.path.join(dst_updates, rel)
             copy_file(src_file, dst_file, DRY_RUN, source_tree=source_tree)
             copied += 1

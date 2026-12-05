@@ -66,7 +66,8 @@ def main() -> int:
                     help="the scheduled item this row is about (roster.json name)")
     ap.add_argument("--event", required=True,
                     help="run_complete | held | dispatched | stale_broadcast | ...")
-    ap.add_argument("--result", default="", help="one line of what happened")
+    ap.add_argument("--result", default="",
+                    help="one line of what happened; for a held row, why it is held (stored as the row's `reason`)")
     ap.add_argument("--at", default=None,
                     help="ISO-8601 UTC; defaults to now. Pass a real timestamp, never "
                          "a guess: overdue math reads this field.")
@@ -104,12 +105,15 @@ def main() -> int:
                   f"reported, not skipped silently", file=sys.stderr)
         return 0
 
+    # A hold's text is its `reason`: that is the key the status report reads for a held row (f015fc44d51b). Every other
+    # event keeps `result`, which the report reads for a failed run.
+    text_key = "reason" if args.event == "held" else "result"
     row = {
         "at": args.at or _now(),
         "precision": args.precision,
         "runner": args.runner,
         "event": args.event,
-        "result": str(args.result)[:400],
+        text_key: str(args.result)[:400],
         "by": {"actor": args.by_actor, "id": args.by_id},
     }
     shard = ops_log.append_row(STUDIO, row)

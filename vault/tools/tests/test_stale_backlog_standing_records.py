@@ -58,6 +58,42 @@ class StandingRecordsAreNotBacklog(unittest.TestCase):
         _findings, checked, stale = validate.check_undispositioned_backlog(self.root)
         self.assertEqual((1, 1), (checked, stale))
 
+    # f015000b1cb8 (argus-a220, 2026-11-30): the denylist missed `board-definition` exactly as it had missed
+    # `loop` and `memory`, and three shipped board definitions turned the v1.103 box red on the calendar alone.
+    # The check now ages only the declared work types (lib/work_item_types.BOARD_TYPES).
+
+    def test_an_old_board_definition_is_not_counted(self):
+        _record(self.files, "f015aaaa0004", "board-definition", self.old)
+        _findings, checked, stale = validate.check_undispositioned_backlog(self.root)
+        self.assertEqual((0, 0), (checked, stale))
+
+    def test_a_type_nobody_classified_is_not_aged_as_work(self):
+        # The next definition type someone adds must not need a denylist entry to keep boxes green.
+        _record(self.files, "f015aaaa0005", "widget-definition", self.old)
+        _findings, checked, stale = validate.check_undispositioned_backlog(self.root)
+        self.assertEqual((0, 0), (checked, stale))
+
+    def test_every_declared_work_type_still_counts(self):
+        # The pair control: someone narrowing the allowlist must turn this red.
+        from lib import work_item_types
+        for n, rtype in enumerate(sorted(work_item_types.BOARD_TYPES)):
+            _record(self.files, f"f015bbbb{n:04d}", rtype, self.old)
+        _findings, checked, stale = validate.check_undispositioned_backlog(self.root)
+        expected = len(work_item_types.BOARD_TYPES)
+        self.assertEqual((expected, expected), (checked, stale))
+
+    def test_the_eight_declared_work_types_are_named_here_not_read_from_the_library(self):
+        # Non-author control (vela-v88, f015000b1cb8). The test above builds its expected set from the very
+        # list the check reads, so narrowing that list shrinks the test with it and it stays green. Measured:
+        # dropping 'test-spec' from BOARD_TYPES left it green while a harness with its own list failed.
+        # This one names the types, so removing one from the library turns it red.
+        declared = ["arch-spec", "decision", "design-brief", "design-spec",
+                    "dev-spec", "release-plan", "task", "test-spec"]
+        for n, rtype in enumerate(declared):
+            _record(self.files, f"f015cccc{n:04d}", rtype, self.old)
+        _findings, checked, stale = validate.check_undispositioned_backlog(self.root)
+        self.assertEqual((8, 8), (checked, stale))
+
 
 if __name__ == "__main__":
     unittest.main()

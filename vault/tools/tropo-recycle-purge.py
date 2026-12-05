@@ -119,7 +119,7 @@ def main():
                     pass
         with open(os.path.join(args.vault_root, PURGE_LOG), 'a') as f:
             f.write('%s purged %d item(s) (%d file(s)) older than %d, git-backed only; kept %d unbacked, %d in-window\n'
-                    % (dt.datetime.now().strftime('%Y-%m-%dT%H:%M:%SZ'), len(purged), removed,
+                    % (dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'), len(purged), removed,
                        args.days, len(kept_unbacked), len(kept_recent)))
         print('  purge.log appended; %d file(s) removed' % removed)
     return 0

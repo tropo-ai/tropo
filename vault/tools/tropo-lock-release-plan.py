@@ -1429,11 +1429,13 @@ def _mint_uid(files_dir: Path, exclude: Optional[set] = None) -> str:
                 "composite identities against it; re-issue per 3d430852")
         while True:
             candidate = _gp.composite_uid(prefix)
-            if candidate not in taken and UID_RE.match(candidate):
+            if (candidate not in taken and UID_RE.match(candidate)
+                    and not _gp.loads_as_number(candidate)):
                 return candidate
     while True:
         candidate = uuid.uuid4().hex[:8]
-        if candidate not in taken and UID_RE.match(candidate):
+        if (candidate not in taken and UID_RE.match(candidate)
+                    and not _gp.loads_as_number(candidate)):
             return candidate
 
 

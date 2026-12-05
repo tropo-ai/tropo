@@ -87,6 +87,124 @@ class FindReaders(unittest.TestCase):
         self.assertIn("alpha_thing.py", census_mod.names_of("vault/tools/lib/alpha_thing.py"))
 
 
+class EvidencePaths(unittest.TestCase):
+    """f015251568b4: a crew evidence file's bare basename (report.md, control.log, result.json, README.md) is a common word,
+    so a suite that mentioned one read as a reader of every landing that carried one. At the cutover's V gate that was 76 of
+    123 reruns, most of an hour of both heavy slots. No test reads those paths: only the WHOLE path of one is still a name."""
+
+    EVIDENCE = (
+        "agents/talos/.tropo-capsule/workspace/t117/job26/report.md",
+        "agents/argus/transfers/A216.md",
+        "boards/releases/f015a51c6467.json",
+        "playbook-runs/agent-activation-talos-T117-2026-10-11/run.jsonl",
+        "vault/events/streams/b51c083be28ac6fe.jsonl",
+        ".tropo-studio/tool-log/7ccc1735fd34dba3/claude-x.jsonl",
+    )
+    NOT_EVIDENCE = (
+        "agents/talos/lineage.jsonl",
+        "vault/pipeline-runs/f015a51c6467-run.md",
+        "agents/talos/.tropo-capsule/memory/agent-memory.md",
+        "boardsmith/report.md",                                   # a folder that only starts like boards
+        "vault/eventsource/report.md",
+        "agents/talos/.tropo-capsule/workspace_notes/report.md",
+    )
+
+    def naming(self, *names):
+        return {"test_reads_{}.py".format(i): "x = {!r}".format(name) for i, name in enumerate(names)}
+
+    def test_an_evidence_path_is_a_name_only_as_a_whole(self):
+        for path in self.EVIDENCE:
+            self.assertEqual(census_mod.names_of(path), {path}, path)
+
+    def test_a_landing_that_changes_only_crew_evidence_has_no_readers(self):
+        for path in self.EVIDENCE:
+            base = path.rsplit("/", 1)[1]
+            tests = self.naming(base, base.rsplit(".", 1)[0], "the common word report.md")
+            suites, harnesses, zero = census_mod.find_readers([path], tests)
+            self.assertEqual((suites, harnesses, zero), ([], [], [path]), path)
+
+    def test_a_test_that_names_the_whole_evidence_path_is_still_a_reader(self):
+        for path in self.EVIDENCE:
+            suites, _h, zero = census_mod.find_readers([path], self.naming(path))
+            self.assertEqual((suites, zero), (["test_reads_0"], []), path)
+
+    def test_a_product_file_keeps_its_readers(self):
+        suites, _h, zero = census_mod.find_readers(
+            ["vault/tools/tropo-validate.py"], self.naming("tropo-validate.py", "import tropo_validate", "nothing"))
+        self.assertEqual((suites, zero), (["test_reads_0", "test_reads_1"], []))
+
+    def test_paths_that_only_look_like_evidence_keep_their_basenames(self):
+        for path in self.NOT_EVIDENCE:
+            self.assertGreater(len(census_mod.names_of(path)), 1, path)
+            base = path.rsplit("/", 1)[1]
+            suites, _h, _z = census_mod.find_readers([path], self.naming(base))
+            self.assertEqual(suites, ["test_reads_0"], path)
+
+    def test_a_changed_file_with_no_name_of_six_characters_is_read_by_nobody(self):
+        """An empty name set used to compile to an empty pattern, which matches every test: such a file read as read by all."""
+        self.assertEqual(census_mod.names_of("a.md"), set())
+        suites, _h, zero = census_mod.find_readers(["a.md"], self.naming("anything at all"))
+        self.assertEqual((suites, zero), ([], ["a.md"]))
+
+
+def regex_find_readers(changed, tests):
+    """The reader finder as it stood before f015251568b4 (one alternation regex per changed file), kept here as the oracle for
+    the substring search that replaced it. The names still come from census_mod.names_of, so only the matching differs."""
+    readers, per = {}, {}
+    for path in changed:
+        if path.startswith(census_mod.TESTS + "/"):
+            continue
+        pattern = re.compile("|".join(r"(?<![\w-])" + re.escape(n) + r"(?![\w-])"
+                                      for n in sorted(census_mod.names_of(path), key=len, reverse=True)))
+        hits = [name for name, text in tests.items() if pattern.search(text)]
+        per[path] = len(hits)
+        for name in hits:
+            readers.setdefault(Path(name).stem, set()).add(path)
+    suites = sorted(stem for stem in readers if stem.startswith("test_"))
+    harnesses = sorted(stem for stem in readers if not stem.startswith("test_"))
+    return suites, harnesses, sorted(path for path, n in per.items() if n == 0)
+
+
+class SubstringSearchEqualsTheRegex(unittest.TestCase):
+    """The per-file alternation regex did not finish in an hour over 559 changed files; the same names under the same
+    boundary rule by str.find took 2.7 s (Argus A216). The rule: no word character (Unicode) or hyphen either side."""
+
+    PIECES = ["alpha_thing.py", "alpha_thing", "vault/tools/lib/alpha_thing.py", "beta-name.md", "beta_name", "gamma.json",
+              "-", "_", " ", "\n", "/", ".", "'", "a", "Z", "7", "é", "٣", "Ⅰ", "²", "—", "x" * 3]
+    # No file with an empty name set: the regex form matched EVERY test for one (EvidencePaths cures that on purpose).
+    CHANGED = ["vault/tools/lib/alpha_thing.py", "docs/beta-name.md", "agents/talos/lineage.jsonl",
+               "vault/tools/tests/test_inner.py", "agents/talos/.tropo-capsule/workspace/t/gamma.json"]
+
+    def corpus(self, rng):
+        names = ["test_a.py", "test_b.py", "mutate_c.py", "check_d.py", "test_e.py", "acceptance_control_f.py"]
+        return {name: "".join(rng.choice(self.PIECES) for _ in range(rng.randint(1, 14))) for name in names}
+
+    def test_the_two_agree_on_four_hundred_random_corpora(self):
+        import random
+        rng = random.Random(20261011)
+        hit_somewhere = 0
+        for _ in range(400):
+            tests = self.corpus(rng)
+            changed = rng.sample(self.CHANGED, rng.randint(1, len(self.CHANGED)))
+            want = regex_find_readers(changed, tests)
+            self.assertEqual(census_mod.find_readers(changed, tests), want, (changed, tests))
+            hit_somewhere += bool(want[0] or want[1])
+        self.assertGreater(hit_somewhere, 40, "the corpora rarely produced a reader: the comparison proved little")
+
+    def test_a_boundary_decides_each_neighbour_class(self):
+        # The stem is the name under test (the file's other names, the path and `alpha_thing.py`, are absent from every text).
+        for text, expected in (("alpha_thing", True), (" alpha_thing ", True), ("(alpha_thing)", True), ("'alpha_thing'", True),
+                               ("xalpha_thing", False), ("alpha_thingx", False), ("-alpha_thing", False),
+                               ("alpha_thing-", False), ("_alpha_thing", False), ("alpha_thing_", False),
+                               ("alpha_thing7", False), ("éalpha_thing", False), ("٣alpha_thing", False),
+                               ("alpha_thingⅠ", False), ("—alpha_thing—", True),
+                               ("alpha_thingalpha_thing", False), ("alpha_thingalpha_thing alpha_thing", True)):
+            got = census_mod.find_readers(["vault/tools/lib/alpha_thing.py"], {"test_t.py": text})[0] == ["test_t"]
+            self.assertEqual(got, expected, repr(text))
+            self.assertEqual(census_mod.find_readers(["vault/tools/lib/alpha_thing.py"], {"test_t.py": text}),
+                             regex_find_readers(["vault/tools/lib/alpha_thing.py"], {"test_t.py": text}), repr(text))
+
+
 class FailingTests(unittest.TestCase):
     def test_every_failure_is_collected_not_the_first(self):
         output = ("ERROR: test_a (m.C)\n----\nTraceback\nFAIL: test_b (m.D)\nFAIL: test_b (m.D)\nOK-ish line\n")

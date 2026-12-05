@@ -2752,6 +2752,7 @@ def _reconcile_sidecars(root: Path, folder: Path, mount_uid: str, actor: str) ->
     """
     patterns = walker.parse_tropoignore(root)
     events: list = []
+    refresh_view = walker._source_refresh_view(root)
     walker._detect_deltas_in_ungoverned_folders(
         root, patterns, events, scan_root=folder,
         mount_uid=mount_uid, mount_root=folder,
@@ -2760,6 +2761,7 @@ def _reconcile_sidecars(root: Path, folder: Path, mount_uid: str, actor: str) ->
         walker._detect_deltas_in_folder(
             governed.parent.parent, root, patterns, events,
             mount_uid=mount_uid, mount_root=folder,
+            refresh_view=refresh_view,
         )
 
     created = updated = 0

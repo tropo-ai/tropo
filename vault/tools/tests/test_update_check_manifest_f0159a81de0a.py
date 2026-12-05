@@ -229,7 +229,46 @@ class UpdateCheckFetches(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertIn("offline or unreachable", proc.stdout)
         self.assertNotIn("[WARN]", proc.stdout)
-        self.assertIn("no studio update pending", proc.stdout)
+        # f015b3629eed: still quiet (no warning, exit 0, nothing for the startup signal), but it no longer claims "no update
+        # pending" about a manifest it never read. This line used to pin the old sentence.
+        self.assertIn("nothing for the startup signal", proc.stdout)
+        self.assertNotIn("no studio update pending", proc.stdout)
+
+    def test_16_a_check_that_read_no_manifest_says_so_and_does_not_say_nothing_is_pending(self) -> None:
+        """f015b3629eed, V88's measurement: with no update address the check printed "no studio update pending" while its own ops
+        row said "manifest not read". "Zero pending after a read" and "nothing was read" are two facts."""
+        proc = self.check()                                                # no address: nothing can be read
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        last = [line for line in proc.stdout.splitlines() if line.strip()][-1]
+        self.assertIn("update status unknown", last)
+        self.assertIn("no manifest was read", last)
+        self.assertIn("nothing for the startup signal", last, "the startup signal still has nothing to say")
+        self.assertNotIn("no studio update pending", proc.stdout)
+        # the other half: after a real read of an empty channel the plain sentence is still printed, and the two differ
+        self.server.manifest = {"current": "1.99.0", "updates": []}
+        self.point_at_the_server()
+        for flag in (self.root / ".tropo" / "flags").glob("update-check-*.flag"):     # a new first-of-day: the tool's date is UTC
+            flag.unlink()
+        read = self.check()
+        read_last = [line for line in read.stdout.splitlines() if line.strip()][-1]
+        self.assertIn("no studio update pending", read_last)
+        self.assertNotEqual(last, read_last)
+
+    def test_17_a_failed_read_that_falls_back_to_an_earlier_days_cache_says_so(self) -> None:
+        """The manifest on hand was written on an earlier day; today's read failed. The check must not report that old answer as
+        today's, and the ops row must say the check was blind today."""
+        cache = self.root / ".tropo" / "cache" / "update-manifest.json"
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        cache.write_text(json.dumps({"current": "1.99.0", "updates": []}), encoding="utf-8")
+        self.point_update_source_at("http://127.0.0.1:9/storage/v1/object/public/releases/updates-manifest.json")
+        proc = self.check()
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        last = [line for line in proc.stdout.splitlines() if line.strip()][-1]
+        self.assertIn("today's read failed", last)
+        self.assertIn("earlier manifest", last)
+        rows = [r for r in self.ops_rows() if r.get("runner") == "update-discovery"]
+        self.assertEqual(len(rows), 1)
+        self.assertIn("manifest not read", rows[0]["result"], "the ops row said nothing when today's read failed and a cache stood in")
 
     def test_7_a_body_that_is_not_json_is_named(self) -> None:
         self.server.manifest = None                                # served as the JSON text `null`
@@ -261,6 +300,13 @@ class UpdateCheckFetches(unittest.TestCase):
         self.point_at_the_server()
         proc = self.check()
         self.assertIn("no studio update pending", proc.stdout)
+        # after a REAL read, exactly the plain sentence (not the earlier-cache one, which contains the same words), and a row that
+        # does not call the read blind: a mutant that never counted today's read as a read passed the substring above
+        last = [line for line in proc.stdout.splitlines() if line.strip()][-1]
+        self.assertEqual("no studio update pending — nothing for the startup signal", last)
+        rows = [r for r in self.ops_rows() if r.get("runner") == "update-discovery"]
+        self.assertEqual(1, len(rows))
+        self.assertNotIn("manifest not read", rows[0]["result"], "a check that read the manifest called itself blind")
 
     def test_11_a_studio_ahead_of_the_channel_is_not_told_an_update_is_waiting(self) -> None:
         """As strings, '1.99.0' > '1.102.0'. The Studio is on 1.102.0 and the channel on 1.99.0."""

@@ -346,6 +346,19 @@ def _normalise(relative_path: str) -> str:
     return "/".join(parts)
 
 
+#: What an apply writes about itself (vault/updates/AGENTS.md). The folder's
+#: .gitkeep ships; a receipt is the Studio's own record and never does.
+RECEIPTS_PREFIX = "vault/updates/receipts/"
+RECEIPTS_REASON = (
+    "per-studio state: a record of this Studio's own upgrade; ours would tell "
+    "another Studio it applied what it never did, and an apply must not "
+    "replace or delete theirs")
+
+
+def _is_receipt(normalised: str) -> bool:
+    return normalised.startswith(RECEIPTS_PREFIX) and not normalised.endswith("/.gitkeep")
+
+
 def is_studio_state(relative_path: str) -> bool:
     """True when `relative_path` is this studio's state rather than the OS.
 
@@ -353,7 +366,7 @@ def is_studio_state(relative_path: str) -> bool:
     both the box builder and the update packager address files.
     """
     normalised = _normalise(relative_path)
-    if normalised in STATE_FILES:
+    if normalised in STATE_FILES or _is_receipt(normalised):
         return True
     if any(normalised.startswith(prefix) for prefix in STATE_DIR_PREFIXES):
         return True
@@ -376,6 +389,8 @@ def why_excluded(relative_path: str) -> str:
     f7 = F7_STATE_REASONS.get(normalised)
     if f7:
         return "customer state (F7, vela-v73 verified against shipped bytes): %s" % f7
+    if _is_receipt(normalised):
+        return RECEIPTS_REASON
     for prefix, reason in STATE_DIR_REASONS.items():
         if normalised.startswith(prefix):
             return "per-studio state: %s" % reason

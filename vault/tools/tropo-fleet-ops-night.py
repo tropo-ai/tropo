@@ -8,15 +8,24 @@ session is live (which is most of the day, by design). This runner is the quiet-
 half of the fix: a headless, stdlib-only, $0 launchd job that runs at ~04:00 local
 when no agent session is live.
 
-What it runs (deliberately narrow — the TOOL-class, report-only legs):
-  1. disk-census      — tropo-disk-census.py against the primary studio (removes nothing)
-  2. git-commit-backstop — tropo-vault-git-commit.py (consent_mode: auto since 2026-07-11;
-                        skipped entirely if any agent session is live — its contract)
-  3. commit+push      — its own outputs only (vault/studio-ops/log.jsonl), by pathspec,
-                        fetch-rebase-retry, never force, refuse-on-conflict
+What it runs (deliberately narrow — the TOOL-class legs):
+  0. settle           — in the job's OWN clone only (<studios>/.crew/fleet-ops-night): fast-forward to
+                        origin/main, and replay a commit an earlier night left unpushed. A shared
+                        primary is never moved (f015b3316723)
+  1. disk-census      — tropo-disk-census.py against the Studio it runs in (report-only)
+  1b. disk-rule sweep — the same census with --remove-candidates: removes clean+merged retired or idle
+                        copies under the Mike-ratified disk rule (2026-09-16), and nothing dirty,
+                        unmerged or unknown
+  2. git-commit-backstop — tropo-vault-git-commit.py, every night: its gate is file quiescence inside
+                        the tool (it sweeps only files untouched >= 6h), not session absence
+                        (Mike-ruled 2026-09-19)
+  3. commit+push      — its own outputs only (vault/studio-ops/logs), by pathspec, never force. A shared
+                        primary pushes directly and leaves the commit local if origin raced. The job's
+                        own clone fetches, replays its own commits on origin/main and pushes once more;
+                        a conflict is aborted and named.
 
-What it NEVER runs: anything needing a model, anything that writes governed content,
-anything that acts (repair/gardener/removal). Those stay word-gated forever.
+What it NEVER runs: anything needing a model, anything that writes governed content, anything that
+acts beyond the ratified disk rule (repair, gardener). Those stay word-gated forever.
 
 Safety: single-lock (no overlap), per-leg timeouts, session check before commit legs,
 every refusal named in the log line instead of silently skipped. Disable:
@@ -92,6 +101,121 @@ def land_bookkeeping(studio, live):
     if not done.ok:
         print('commit: %s — %s' % (done.status, done.detail[:160]))
     return done
+
+
+#: The folder the installer gives this job's own clone, under the Studios' `.crew/` (f01540e9c045). The installed job names no
+#: marker, so the tool knows its own clone the way the disk census knows a standing home: by where it lives.
+OWN_CLONE = ('.crew', 'fleet-ops-night')
+
+#: What a commit THIS job makes begins with (land_bookkeeping's message; the backstop's subject). The replay below touches commits
+#: that begin with one of these and refuses any other, so a person's commit in the clone is never rebased away from its base.
+OWN_COMMIT_PREFIXES = ('fleet-ops-night: ', 'tropo: vault-maintenance commit backstop')
+
+
+def is_own_clone(studio):
+    """True when `studio` is the job's dedicated clone, `<studios>/.crew/fleet-ops-night`. Nobody works in it, so bringing it level
+    with origin is safe there. It is false for the shared primary (argo-os/): a live session leaves that dirty, which is why it
+    pushes directly and is never moved (the measured defect of 2026-09-17/18, kept below)."""
+    return tuple(os.path.abspath(studio).split(os.sep)[-2:]) == OWN_CLONE
+
+
+def _git(studio, *args, timeout=60):
+    """(returncode, stdout, stderr), apart: git prints gc warnings on stderr, and a commit count read from the joined text is a lie."""
+    try:
+        r = subprocess.run(['git', '-C', studio] + list(args), capture_output=True, text=True, timeout=timeout)
+        return r.returncode, r.stdout.strip(), r.stderr.strip()
+    except Exception as exc:  # noqa: BLE001 — named by the caller, never fatal to the sweep
+        return 1, '', '%s: %s' % (type(exc).__name__, exc)
+
+
+def _one_line(text, limit=100):
+    """Git's stderr is several lines, and stamp() keeps only the first 400 characters of the whole record: a note that is long or
+    spans lines would crowd the census and backstop results out of the night's one row."""
+    return ' '.join(str(text).split())[:limit]
+
+
+def _mid_rebase(studio):
+    for name in ('rebase-merge', 'rebase-apply'):
+        rc, path, _ = _git(studio, 'rev-parse', '--git-path', name)
+        if rc == 0 and os.path.isdir(os.path.join(studio, path)):
+            return True
+    return False
+
+
+def rebase_own_commits(studio):
+    """Fetch, then replay this tree's unpushed commits on origin/main. Returns (ok, detail, count).
+
+    It acts only when EVERY unpushed commit is one this job made (OWN_COMMIT_PREFIXES). It never forces, resets or stashes, and a
+    rebase that stops (a conflict) is aborted, so the commits stay exactly as the run left them. `ok` False always means nothing
+    changed, and `detail` says why in a sentence that goes into the log line (f015b3316723)."""
+    rc, _, err = _git(studio, 'fetch', 'origin', timeout=120)
+    if rc != 0:
+        return False, 'fetch failed (%s)' % _one_line(err), 0
+    rc, listed, err = _git(studio, 'log', '--reverse', '--format=%s', 'origin/main..HEAD')
+    if rc != 0:
+        return False, 'could not list the unpushed commits (%s)' % _one_line(err), 0
+    subjects = [s for s in listed.splitlines() if s.strip()]
+    if not subjects:
+        return True, 'no commit of its own to replay', 0
+    foreign = [s for s in subjects if not s.startswith(OWN_COMMIT_PREFIXES)]
+    if foreign:
+        return False, 'a commit here is one the job did not make (%r), so nothing was rebased' % foreign[0][:60], 0
+    rc, _, err = _git(studio, 'rebase', 'origin/main', timeout=120)
+    if rc == 0:
+        return True, '', len(subjects)
+    if _mid_rebase(studio):
+        _git(studio, 'rebase', '--abort')
+        if _mid_rebase(studio):
+            return False, 'rebase stopped on a conflict and could NOT be aborted: this clone is mid-rebase and needs a person', 0
+        return False, 'rebase stopped on a conflict (aborted; the commits are as the run left them)', 0
+    return False, 'rebase refused (%s)' % _one_line((err.splitlines() or ['no reason given'])[0]), 0
+
+
+def settle_own_clone(studio):
+    """Leg 0: in the job's own clone, start the run level with origin. Returns notes for the log line; none for a primary.
+
+    Fast-forwards when the clone is behind (scoped_commit.integrate_before_commit, the same read tropo-commit does), and replays a
+    commit an earlier night left unpushed when origin has also moved. Without this, one lost race froze the clone: the clone sync
+    refuses a clone holding an unpushed commit, and no session ever opens it (f015b3316723). It does not re-exec: the legs that
+    matter run as subprocesses from the tree it has just brought level."""
+    if not is_own_clone(studio):
+        return []
+    from lib import scoped_commit
+    state = scoped_commit.integrate_before_commit(studio)
+    notes = [_one_line(n, 120) for n in state.notes]
+    if not state.ok:
+        notes.append('cannot fast-forward: %s' % _one_line(state.detail, 120))
+    elif state.ahead and state.behind:
+        ok, detail, count = rebase_own_commits(studio)
+        notes.append('rebased %d stranded commit(s) onto origin/main' % count if ok and count
+                     else 'stranded commit(s) NOT rebased: %s' % detail)
+    elif state.ahead:
+        notes.append('%d unpushed commit(s) from an earlier night ride along with tonight\'s push' % state.ahead)
+    return ['clone: ' + n for n in notes]
+
+
+def push_bookkeeping(studio):
+    """Leg 3's push. Returns the line main() prints.
+
+    A shared primary: a direct push only — NO rebase, NO autostash. Measured defect this keeps cured (2026-09-17/18): rebase on the
+    shared primary refused both nights because live sessions leave it dirty, so the stamps reached main only by riding other
+    sessions' pushes. A 4AM push lands almost always (quiet window); when origin raced us anyway, the local commit stays for the
+    morning session to carry, named here, never forced.
+
+    The job's own clone has no morning session and no co-resident: it fetches, replays its own commits on origin/main and pushes
+    ONCE more, so one lost race no longer freezes it (f015b3316723)."""
+    rcp, outp = sh(['git', 'push', 'origin', 'HEAD:main'], cwd=studio)
+    if rcp == 0:
+        return 'pushed'
+    if not is_own_clone(studio):
+        return 'push: origin raced (left local for the morning session, named here): %s' % outp.strip()[:100]
+    ok, detail, count = rebase_own_commits(studio)
+    if not ok:
+        return 'push: refused, not retried (%s); left local, named here' % detail
+    rcp, outp = sh(['git', 'push', 'origin', 'HEAD:main'], cwd=studio)
+    if rcp == 0:
+        return 'pushed (after rebasing %d commit(s) onto origin/main)' % count
+    return 'push: refused twice (left local, named here): %s' % _one_line(outp)
 
 
 def stamp(result):
@@ -219,6 +343,9 @@ def main():
     try:
         notes = []
 
+        # Leg 0a — settle: in the job's own clone, start level with origin (f015b3316723). Nothing for a shared primary.
+        notes.extend(settle_own_clone(STUDIO))
+
         # Leg 0 — the low-disk alarm (maintenance plan 2026-09-25, Mike-ratified
         # "I agree. proceed"): the 09-25 incident had a crash and no alarm; now the
         # disk phones home BEFORE it fails a session. Free GB parsed from df; a crew
@@ -295,18 +422,9 @@ def main():
         # Leg 3 — land this run's bookkeeping on main (these paths only, never force)
         done = land_bookkeeping(STUDIO, live)
         if done is not None and done.status == 'committed':
-            # Direct push only — NO rebase, NO autostash. Measured defect this cures
-            # (2026-09-17/18): rebase on the shared primary refused both nights
-            # because live sessions leave it dirty, so the stamps reached main only
-            # by riding other sessions' pushes. A 4AM push lands almost always
-            # (quiet window); when origin raced us anyway, the local commit stays
-            # for the morning session to carry — named here, never forced.
-            rcp, outp = sh(['git', 'push', 'origin', 'HEAD:main'])
-            if rcp == 0:
-                print('pushed')
-            else:
-                print('push: origin raced (left local for the morning session, named here): %s'
-                      % outp.strip()[:100])
+            # A shared primary pushes directly and never rebases; the job's own clone recovers a lost race.
+            # Both rules, and why, are in push_bookkeeping.
+            print(push_bookkeeping(STUDIO))
         else:
             print('commit: nothing to land (clean or refused)')
 

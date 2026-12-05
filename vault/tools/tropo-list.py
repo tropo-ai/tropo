@@ -17,7 +17,7 @@ governance_category: work-management
 created: 2026-09-20
 created_by: talos-t87
 governed_by: 8dd772a0
-trigger_description: Reach for this to keep your working list current - take over its unfinished rows at boot (show), then add, set, rank, done or drop a row as work is taken, changes, waits or finishes - and to make or work any other governed list of ordered rows.
+trigger_description: Reach for this to keep your working list and any other shared rows the graph cannot hold: a queue, a ledger, a checklist. At boot take over your working list's unfinished rows (show), then add, set, rank, done or drop a row as work is taken, changes, waits or finishes.
 belt: true
 belt_moment: create and change records
 ---
@@ -730,7 +730,7 @@ def _emit_warnings(row, header, uid) -> None:
         print(line, file=sys.stderr)
 
 
-def _apply_fields(row, pairs):
+def _apply_fields(row, pairs, header=None):
     """Apply `--field name=value` pairs, refusing the tool-written names.
 
     THE CHECK IS ON WHAT THE CALLER SUPPLIED, not on the merged row — and that
@@ -755,8 +755,10 @@ def _apply_fields(row, pairs):
 
     row.update(supplied)
     # The merged row is checked for SHAPE only — its tool-written fields are the
-    # tool's own, so `caller_supplied=False`.
-    list_rows.validate_row(row, caller_supplied=False)
+    # tool's own, so `caller_supplied=False`. The header goes with it: without it a
+    # name the list declares in `list_custom_fields` was refused as undeclared, so no
+    # custom field could ever be written (metis-g156, 2026-10-16).
+    list_rows.validate_row(row, list_header=header, caller_supplied=False)
     return row
 
 
@@ -779,7 +781,7 @@ def action_add(args) -> int:
         row["item_text"] = args.text
     if args.record:
         row["item_record"] = args.record
-    _apply_fields(row, args.field)
+    _apply_fields(row, args.field, header)
     # Tool-written, AFTER validation so a caller can never smuggle them in.
     row["item_added_date"] = _utc_date()
     row["item_added_by"] = _resolve_actor(args, header)[0] or "unknown"
@@ -801,7 +803,7 @@ def action_set(args) -> int:
     _w, header, data_path, rows = _load_list(args.list_uid)
     row = _find(rows, args.item_id)
     before = dict(row)
-    _apply_fields(row, args.field)
+    _apply_fields(row, args.field, header)
     passed = getattr(args, "basis", None)
     if passed is not None and list_rows.parse_basis(passed)[0] is None:
         raise SystemExit(f"ERROR: --basis {passed!r} is not a basis token; pass the item_basis "
@@ -865,6 +867,50 @@ def _fmt(value):
     return "" if value is None else str(value)
 
 
+def _show_stale(list_uid: str, open_rows: list) -> int:
+    """`show --stale`: the open rows whose record is already done, closed or archived, one per row with why and who closed it.
+
+    READ-ONLY, and it closes nothing: a row done never closes its record and a record closing never touches the rows that point at it,
+    so rows outlive their records; but a done record does not always mean a row's own remaining work is done (a handoff row can name a
+    record in passing), so the owner reads each row and closes the finished ones with `done`. A row whose record cannot be read is not
+    called stale, only counted: "I cannot see" is never "it is finished"."""
+    from lib.open_work import is_closed
+    stale, missing = [], []
+    for row in open_rows:
+        joined = list_rows.join_row(STUDIO, row)
+        if not joined["record_uid"]:
+            continue
+        if joined["record_missing"]:
+            missing.append(row)
+        elif is_closed({"status": joined["record"].get("status", ""), "state": joined["record"].get("state", "")}):
+            stale.append((row, joined["record_uid"], joined["record"]))
+    print(f"{list_uid} — {len(stale)} open row(s) point at a record that is already done or closed (of {len(open_rows)} open); "
+          f"read-only, nothing was changed")
+    if not stale:
+        print("no open row points at a record that is already done or closed")
+    for row, uid, facts in stale:
+        bits = [f"status {facts.get('status', '?')}"]
+        if str(facts.get("state", "")).strip().casefold() == "archived":
+            bits.append("archived")
+        if facts.get("resolution"):
+            bits.append(f"resolution {facts['resolution']}")
+        if facts.get("closed_by"):
+            bits.append(f"closed by {facts['closed_by']}")
+        if facts.get("closed_at"):
+            bits.append(f"closed {str(facts['closed_at'])[:10]}")
+        print(f"  {row.get('item_id')}  {facts.get('title') or uid}  ({facts.get('type', '?')})  [record {uid}: {', '.join(bits)}]")
+        text = " ".join(str(row.get("item_text") or "").split())
+        if text:
+            print(f"      row's words: {text[:200]}{'…' if len(text) > 200 else ''}")
+    if missing:
+        print(f"{len(missing)} open row(s) point at a record that was not found; not called stale: "
+              f"{', '.join(str(r.get('item_id')) for r in missing)}")
+    if stale:
+        print(f"Close one you have read: python3 vault/tools/tropo-list.py done {list_uid} <row> --as <you> --reason \"...\"  "
+              f"(never closed for you: a done record does not always mean the row's own work is done)")
+    return 0
+
+
 def action_show(args) -> int:
     """AC4 — print each row joined LIVE to the record it points at.
 
@@ -879,7 +925,17 @@ def action_show(args) -> int:
         print(f"{args.list_uid}: no rows")
         return 0
 
-    print(f"{args.list_uid} — {len(ordered)} row(s), order {header.get('list_order', 'added')}")
+    # --open hides the finished rows (f01595b068c6); --stale lists the open rows whose record is already done or closed
+    # (f015858c2ab1) and implies --open. Both read the rows through the reader above; neither writes anything.
+    only_stale = bool(getattr(args, "stale", False))
+    only_open = bool(getattr(args, "open", False)) or only_stale
+    if only_open:
+        ordered = [r for r in ordered if str(r.get("item_status") or "") not in list_rows.FINISHED_STATUSES]
+    if only_stale:
+        return _show_stale(args.list_uid, ordered)
+
+    word = "open row(s)" if only_open else "row(s)"
+    print(f"{args.list_uid} — {len(ordered)} {word}, order {header.get('list_order', 'added')}")
     required = list_rows.as_list(header.get("list_required_fields"))
     for row in ordered:
         joined = list_rows.join_row(STUDIO, row)
@@ -1024,6 +1080,11 @@ def build_parser() -> argparse.ArgumentParser:
         sp = sub.add_parser(name, help=helptext)
         sp.add_argument("list_uid")
         sp.add_argument("--as", dest="as_agent", default="unknown")
+        if name == "show":
+            sp.add_argument("--open", action="store_true", help="hide the finished (done, dropped) rows")
+            sp.add_argument("--stale", action="store_true",
+                            help="read-only: the open rows whose record is already done, closed or archived "
+                                 "(implies --open); closes nothing, so you read each and close the finished ones")
     return parser
 
 

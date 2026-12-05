@@ -1,0 +1,14 @@
+{
+ "captured_from": "d6b6fd9ccc (git archive of vault/tools, .tropo, vault/capsules), its own fixture and tropo-boot-run.py, by capture_pin.py in the builder's scratch folder",
+ "first": [
+  "  project inbox: projects/spring workshop: filed 1, already governed 0, refreshed 0",
+  "  Filed locally (uncommitted): projects/spring workshop/01-inbox/Guest speaker.pptx",
+  "  Project board (uncommitted): projects/spring workshop/spring workshop-board.md, 00-tropo-nav/00-tropo-active/spring-workshop/board.md, vault/files/aaaa00000041.md"
+ ],
+ "second": [
+  "  project inbox: projects/spring workshop: filed 1, already governed 1, refreshed 0",
+  "  Filed locally (uncommitted): projects/spring workshop/01-inbox/invented notes/outline.txt",
+  "  Moved locally (uncommitted): projects/spring workshop/01-inbox/Guest speaker.pptx -> projects/spring workshop/Guest speaker.pptx ({uid})",
+  "  Project board (uncommitted): projects/spring workshop/spring workshop-board.md"
+ ]
+}

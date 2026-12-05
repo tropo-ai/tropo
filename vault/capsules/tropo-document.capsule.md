@@ -5,7 +5,7 @@ ship_scope_lock_break: 'extraction_scope: ship ADDED 2026-07-02 per Mike verbati
 name: document
 type: capsule-definition
 extends: core
-version: 3.3
+version: 3.4
 mint_mode: human
 mint_template: vault/capsules/templates/document.template.md
 mint_template_version: '1.0'
@@ -14,13 +14,14 @@ mint_output_home: vault/files
 mint_binding_lock_break: 'mint_mode + the four binding fields ADDED 2026-09-07 by vela-v80 per Mike verbatim ("yes, you shouldn''t even need to ask me. it''s in your mandate"), closing task f0156b507f7f. This capsule never declared mint_mode, so template_leg.py:420 applied its `disabled` DEFAULT and the registry read as a ruling that nobody made — the ambiguity between "not allowed" and "not finished" that cost 68 hand-named files. No schema, enum, state-machine, validation-check or §Template change; the §Template leg at §Template is unchanged and remains the authored source. The companion at vault/capsules/templates/document.template.md is that leg extracted, plus the two additions the generator mechanically requires and the leg lacked: `created_by_activation_uid: <<MINT:activation_uid>>` (MINT_TOKEN_NAMES requires all five tokens exactly; verbatim extraction raises TemplateLegError) and `<<MINT:title>>` (tropo-mint-id.py:1502 raises ValueError on --title for a template without the token, which the task''s own acceptance command passes). `uid:` is quoted to match the six shipped companions and the studio''s quoted-UID rule. Deviations disclosed rather than silent: the task said "DO NOT REDESIGN THE SCAFFOLDS", and verbatim extraction is mechanically impossible.'
 template_enforced_from: '2026-07-13'
 template_enforced_from_note: 'ADDED 2026-07-31 per core.capsule v1.9 §Governance Rule 11 (OPTIONAL `template_enforced_from`). Value is the date THIS capsule''s §Template leg was authored, derived from the first commit introducing the ## §Template heading in this file and cross-checked against this capsule''s own changelog/amendment note. Declares the mint-time contract''s start so instances predating the scaffold are not judged against it. One-line enforcement-scope metadata; no schema/enum/state-machine/template change, so no version bump (the extraction_scope sweep precedent).'
-supersedes_version: '3.1'
+supersedes_version: '3.3'
+v3_4_amendment_note: 'Optional source_url added under locked dev-spec f015183c35de for project-linked web references. Stored exactly, never fetched by the link gesture; no lifecycle or template change.'
 v3_2_amendment_note: 'v3.1 → v3.2 amendment 2026-07-13 by talos-t29 per Mike-locked Governed Autonomy S2 dev-spec bba40cd7 (activation 0d9f89bc; committed substrate "Template legs for the top-10 types"). Additive + non-breaking: NEW §Template section (the mint-stamped scaffold) per the Template-Leg Contract v1.0 (b933eafb). No schema, enum, or state-machine change.'
 tier: os
 author: tropo
 created: 2026-04-10
-modified: 2026-07-15
-modified_by: argus-a132
+modified: 2026-12-01
+modified_by: sa.repair-agent
 status: locked
 enforced_enums:
   status:
@@ -90,6 +91,7 @@ If a document is doing the work of a more specific type (e.g., it's actually a d
 |-------|------|---------|
 | `audience` | string | Who this document is for (e.g., "agents", "users", "operators") |
 | `category` | string | Free-form classification (e.g., "kb", "guide", "reference") |
+| `source_url` | string | Optional original http or https source address, stored exactly as supplied; never fetched by project linking. |
 | `published_by` | string | Who marked the document published |
 | `published_at` | ISO 8601 date | When the document was published |
 | `refs` | array of UIDs | related entries |

@@ -904,12 +904,57 @@ def _flip_release_entry_to_shipped(version: str) -> None:
         _freshen_index_row(uid)
 
 
+def _discard_typed_ahead():
+    """Throw away terminal input that arrived before the question was asked. Returns True when a complete line was waiting and was
+    discarded, False when the flush was made and no complete line was seen, and None when the flush could not be made at all.
+
+    f0158d7f062c: on 15 October the founder's one public act was refused by a keystroke he never meant as an answer. `promote`'s
+    silent preflight ran for 35 minutes, he pressed Enter to see whether it was alive (or pasted a trailing newline), and `input()`
+    read that as an empty answer, which is No. Input typed before the question appears is therefore flushed just before it. (A key
+    still in transit, or pressed in the instant between the flush and the question, can still arrive after it, and counts as the
+    answer as it always did. The default-No rule is unchanged: an empty answer given AFTER the question is still No.)
+
+    True means a COMPLETE line was waiting: a terminal in line mode shows `select` nothing until Enter, though the flush also drops a
+    half-typed line, so False does not mean nothing was discarded. None means the flush did not happen, so the person must not be told
+    that typing ahead is ignored. _prepare_question says the true thing in each case.
+
+    Only a terminal is flushed (the callers have already refused anything else). The flush is best effort and must never stop the
+    question from being asked: with no termios (Windows), a stdin that has no usable file descriptor (a test double, a closed or
+    replaced stdin) or any error from the terminal, nothing is discarded and the caller asks as before."""
+    try:
+        import select
+        import termios
+        fd = sys.stdin.fileno()
+        pending = bool(select.select([fd], [], [], 0)[0])
+        termios.tcflush(fd, termios.TCIFLUSH)
+    except Exception:  # noqa: BLE001 — best effort by contract: a failed flush is an unflushed question, never a crash
+        return None
+    return pending
+
+
+def _prepare_question() -> None:
+    """Called just before a question is asked of the person: discard what was typed ahead, and say in one line what happened, then leave
+    one blank line, so the question stands apart from the long lines before it. The line is printed every time, because a half-typed
+    line is discarded too and cannot be detected: the person who typed `y` early and still sees it on screen must be told it does not
+    count. When the flush itself could not be made the line says that instead, because then typing ahead may still be read."""
+    flushed = _discard_typed_ahead()
+    if flushed is None:
+        print("  (could not clear earlier keystrokes: anything typed before this question may be read as its answer)", flush=True)
+    elif flushed:
+        print("  (earlier keystrokes discarded)", flush=True)
+    else:
+        print("  (anything typed before this question is ignored)", flush=True)
+    print(flush=True)
+
+
 def _confirm_tty(prompt: str) -> bool:
     """TTY-only, default-NO. EOF / KeyboardInterrupt / empty answer -> False.
-    The house EOF-defaults-YES pattern is explicitly rejected here (AC-3)."""
+    The house EOF-defaults-YES pattern is explicitly rejected here (AC-3).
+    Input typed before the question appeared is discarded first (f0158d7f062c)."""
     if not sys.stdin.isatty():
         print(f"  ✗ {prompt} refused — not a TTY (default NO; no silent auto-confirm).", file=sys.stderr)
         return False
+    _prepare_question()
     try:
         answer = input(f"{prompt} [y/N]: ").strip().lower()
     except (EOFError, KeyboardInterrupt):
@@ -2034,6 +2079,7 @@ def _ask_suite_reason():
     if not sys.stdin.isatty():
         print(f"  ✗ {prompt} refused — not a TTY (default NO).", file=sys.stderr)
         return None
+    _prepare_question()
     try:
         answer = input(f"{prompt} ").strip()
     except (EOFError, KeyboardInterrupt):
@@ -2645,6 +2691,50 @@ def _gate_verifier(gates, gate_id: str, check):
     return verifier
 
 
+#: Seconds between the lines a long silent check prints while it runs (f0158d7f062c).
+HEARTBEAT_SECONDS = 60
+
+
+def _say(text: str) -> None:
+    """A progress line on stdout. A stdout that has gone away must not kill the check it reports on."""
+    try:
+        print(text, flush=True)
+    except (OSError, ValueError):
+        pass
+
+
+def _elapsed_text(seconds: float) -> str:
+    whole = int(seconds)
+    if whole < 60:
+        return f"{whole}s"
+    return f"{whole // 60} min" + (f" {whole % 60:02d}s" if whole % 60 else "")
+
+
+def _run_with_heartbeat(cmd, *, label: str, timeout: float, interval=None, **run_kwargs) -> subprocess.CompletedProcess:
+    """`subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, **run_kwargs)` with a line on stdout saying what is running,
+    and another every `interval` seconds (HEARTBEAT_SECONDS) with the time elapsed, until it finishes (f0158d7f062c).
+
+    The one call that runs the child is still subprocess.run, looked up at call time, so its timeout, its kill-and-reap, its capture,
+    and the tests that patch it as the seam for the proof gate all behave exactly as before. The heartbeat is a daemon thread that
+    only prints; it is stopped, and joined, before this returns or raises."""
+    interval = HEARTBEAT_SECONDS if interval is None else interval
+    started = time.monotonic()
+    stop = threading.Event()
+
+    def beat():
+        while not stop.wait(interval):
+            _say(f"  … {label}: still running, {_elapsed_text(time.monotonic() - started)} elapsed.")
+
+    _say(f"  … {label}: started; this can take a long time, and a line follows every {_elapsed_text(interval)}.")
+    heart = threading.Thread(target=beat, name="heartbeat", daemon=True)
+    heart.start()
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, **run_kwargs)
+    finally:
+        stop.set()
+        heart.join(timeout=5)
+
+
 def _pre_outward_fire_verifiers(gates) -> dict:
     """S3 AC1 (176a8995): one verifier per PRE_OUTWARD_FIRE_ROSTER row — each is
     the fire's own check, run before anyone is asked. Module globals are looked
@@ -2675,9 +2765,11 @@ def _pre_outward_fire_verifiers(gates) -> dict:
         """fire-proof (f01509d2252a AC9): --verify re-exports release_commit, re-runs every
         check on the folder's zip and matches the proof, before anyone is asked."""
         folder = Path(ctx["frozen_package"]).parent
-        result = subprocess.run(
+        # f0158d7f062c: this check captures its output and can run for over half an hour, so it says what it is doing, then once
+        # a minute, instead of leaving the founder to guess whether the tool is alive.
+        result = _run_with_heartbeat(
             [sys.executable, str(RELEASE_FOLDER_TOOL), "--verify", str(folder)],
-            capture_output=True, text=True, timeout=1800, stdin=subprocess.DEVNULL)
+            label="tropo-release-folder.py --verify, the release folder's proof", timeout=1800, stdin=subprocess.DEVNULL)
         if result.returncode != 0:
             said = (result.stderr or result.stdout).strip().splitlines()[-3:]
             raise PublishError(f"tropo-release-folder.py --verify {folder} refused: "

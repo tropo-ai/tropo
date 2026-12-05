@@ -107,10 +107,16 @@ NEW_SOURCE = "vault/capsules/*.capsule.md frontmatter"
 #: still equals the baseline. A capsule unchanged since the baseline is not excused: its row stays
 #: byte-identical. (e) is allowed and never required (a tree with no amended capsule shows none), so
 #: the two sets the tests compare exactly leave it out.
-ALLOWED_DELTAS = frozenset("abcde")
+#: (f) a template amended after the baseline (Argus A221's ruling on f0157a7fe3de,
+#: 1 December 2026): only `mint_template_sha256` and its referencing `capsule_sha256`
+#: may move. Both hashes must match the actual files, and the owning capsule must
+#: declare that same template path and checksum. Every other row key stays equal.
+#: Like (e), (f) is optional; the historical baseline is never re-measured.
+ALLOWED_DELTAS = frozenset("abcdef")
 OBSERVED_AT_THIS_STEP = frozenset("abd")
-AMENDED_SINCE_BASELINE = frozenset("e")
+AMENDED_SINCE_BASELINE = frozenset("ef")
 AMENDMENT_KEYS = ("capsule_sha256", "capsule_version")
+TEMPLATE_AMENDMENT_KEYS = ("mint_template_sha256", "capsule_sha256")
 
 ENFORCED_FROM = "2026-01-01"
 CREATED = "2026-10-01"
@@ -402,8 +408,27 @@ def _capsule_amended_since_baseline(old: dict, new: dict, root: Path) -> bool:
         {k: v for k, v in new.items() if k not in AMENDMENT_KEYS}
 
 
+def _template_amended_since_baseline(old: dict, new: dict, root: Path) -> bool:
+    """AC1 (f): excuse only a changed template and its correctly referencing capsule."""
+    if {k: v for k, v in old.items() if k not in TEMPLATE_AMENDMENT_KEYS} != \
+            {k: v for k, v in new.items() if k not in TEMPLATE_AMENDMENT_KEYS}:
+        return False
+    template = root / str(old.get("mint_template", ""))
+    capsule = root / str(old.get("capsule_path", ""))
+    if not template.is_file() or not capsule.is_file():
+        return False
+    actual_template = hashlib.sha256(template.read_bytes()).hexdigest()
+    if old.get("mint_template_sha256") == actual_template or new.get("mint_template_sha256") != actual_template:
+        return False
+    if new.get("capsule_sha256") != hashlib.sha256(capsule.read_bytes()).hexdigest():
+        return False
+    fm = _capsule_frontmatter(root, str(old["capsule_path"]))
+    return (isinstance(fm, dict) and fm.get("mint_template") == old.get("mint_template")
+            and fm.get("mint_template_sha256") == actual_template)
+
+
 def classify_registry_delta(baseline: dict, current: dict, root: Path) -> tuple[set, list]:
-    """Sort every difference between two registries into AC1's (a)..(e), or name it.
+    """Sort every difference between two registries into AC1's (a)..(f), or name it.
 
     Returns (observed letters, problems). A problem is a difference AC1 does not
     allow: a changed existing row, a vanished row, a new Tropo row, a changed
@@ -440,6 +465,9 @@ def classify_registry_delta(baseline: dict, current: dict, root: Path) -> tuple[
             continue
         if _capsule_amended_since_baseline(old, new, root):
             observed.add("e")
+            continue
+        if _template_amended_since_baseline(old, new, root):
+            observed.add("f")
             continue
         if "mint_blocked" in new:
             core = {k: v for k, v in new.items() if k != "mint_blocked"}
@@ -3745,6 +3773,64 @@ class AmendedCapsuleRowsAreExcusedOnlyInTheirIdentity(unittest.TestCase):
                 observed, problems = self.classify(self.old, new)
                 self.assertTrue(problems, f"a row whose capsule_version is not the capsule file's own was excused: {wrong!r}")
                 self.assertNotIn("e", observed)
+
+
+class AmendedTemplateRowsAreExcusedOnlyInTheirHashes(unittest.TestCase):
+    """AC1 (f): exercise the real amended project against the unchanged historical row."""
+
+    def setUp(self):
+        self.studio = Studio("template-amendment", real_capsules=True)
+        self.addCleanup(self.studio.close)
+        self.old = registry_rows(load_baseline(self))["project"]
+        done = self.studio.generate()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.new = registry_rows(self.studio.registry())["project"]
+
+    def classify(self, old=None, new=None):
+        return classify_registry_delta({"types": [self.old if old is None else old]},
+                                       {"types": [self.new if new is None else new]}, self.studio.root)
+
+    def test_real_project_template_amendment_is_the_optional_f_allowance(self):
+        self.assertNotEqual(self.old["mint_template_sha256"], self.new["mint_template_sha256"])
+        self.assertFalse(_capsule_amended_since_baseline(self.old, self.new, self.studio.root),
+                         "the old (e) allowance unexpectedly accepts the template amendment")
+        self.assertEqual(self.classify(), ({"f"}, []))
+
+    def test_wrong_template_hash_is_not_excused(self):
+        observed, problems = self.classify(new=dict(self.new, mint_template_sha256="0" * 64))
+        self.assertTrue(problems, "a wrong template hash was excused")
+        self.assertNotIn("f", observed)
+
+    def test_no_unrelated_field_may_drift(self):
+        # Test every other existing key, a removed key, and an added key.
+        for key in set(self.new) - set(TEMPLATE_AMENDMENT_KEYS):
+            with self.subTest(key=key):
+                wrong = "vault/capsules/tropo-other.capsule.md" if key == "capsule_path" else "unrelated-drift"
+                observed, problems = self.classify(new=dict(self.new, **{key: wrong}))
+                self.assertTrue(problems, f"unrelated field drift was excused: {key}")
+                self.assertNotIn("f", observed)
+        for new in (dict(self.new, unexpected="drift"),
+                    {k: v for k, v in self.new.items() if k != "mint_template_version"}):
+            self.assertTrue(self.classify(new=new)[1], "an added or removed field was excused")
+
+    def test_unchanged_template_cannot_claim_f(self):
+        old = dict(self.old, mint_template_sha256=self.new["mint_template_sha256"])
+        self.assertNotIn("f", self.classify(old=old)[0])
+
+    def test_wrong_capsule_hash_is_not_excused(self):
+        self.assertTrue(self.classify(new=dict(self.new, capsule_sha256="0" * 64))[1])
+
+    def test_capsule_must_reference_the_actual_template_and_hash(self):
+        capsule = self.studio.root / self.old["capsule_path"]
+        original = capsule.read_text(encoding="utf-8")
+        for key, wrong in (("mint_template", "vault/capsules/templates/other.template.md"),
+                           ("mint_template_sha256", "0" * 64)):
+            with self.subTest(key=key):
+                changed, count = re.subn(rf"^{key}:.*$", f"{key}: {wrong}", original, flags=re.MULTILINE)
+                self.assertEqual(count, 1)
+                capsule.write_text(changed, encoding="utf-8")
+                new = dict(self.new, capsule_sha256=hashlib.sha256(capsule.read_bytes()).hexdigest())
+                self.assertTrue(self.classify(new=new)[1], f"wrong capsule {key} was excused")
 
 
 # ============================================================ controls =========

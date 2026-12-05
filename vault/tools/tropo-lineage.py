@@ -537,11 +537,19 @@ def cmd_born(args):
     if (not getattr(args, "no_commit", False) and args.by != "studio-genesis"
             and on_main(root)):
         entry = resolve_entry(root, args.agent)
+        # f015357f9b6c (R2, A218 evt 3496): the crew brief is a function of the lineage, so the birth that changes the
+        # lineage renders it and commits it in the same commit. Rendered AFTER the line, the card sync and the
+        # broadcast, so it names the newborn; and only when this birth will commit, so a --no-commit, genesis or
+        # side-branch birth leaves the brief exactly as it was. Any failure is a note, never a refused birth.
+        brief = rerender_crew_brief(root, timeout=30)
+        if brief["status"] == "failed":
+            notes.append(f"crew brief not rendered: {brief['detail']}")
         step = commit_and_push(
             root,
             [f"agents/{args.agent}/lineage.jsonl",
              *([str(entry.relative_to(root))] if entry else []),
-             *wrote],
+             *wrote,
+             *(["00-crew-brief.md"] if brief["status"] == "rendered" else [])],
             f"{args.agent} {gen} born {record['at']}",
             carry_tool_log=False, timeout=30, refuse_ahead=True)
         if step["status"] in COMMIT_TROUBLE:
@@ -938,11 +946,15 @@ def receipts_at_close(root, agent, gen):
                    f"{dest.relative_to(root)} — {len(specs)} locked spec(s): {summary}"), dest
 
 
-def rerender_crew_brief(root):
+def rerender_crew_brief(root, timeout=120):
     """Step 6b. ABSENT IS NOT A FAILURE — a shipped Studio carries no brief.
 
     AC7's whole reason: a required step that could not pass in the shipped
     product made every customer's first retirement read OPEN forever.
+
+    Called by the close (step 6b) and, since f015357f9b6c, by a birth that is about to commit: both then COMMIT the
+    brief with their lineage line (the close through `owned_at`, the birth through its pathspec), so it is never left
+    dirty for whichever commit comes next. `timeout` is the birth's to shorten: a boot must not wait on a renderer.
     """
     import subprocess  # deliberately local: unreachable until after the append
     brief = root / "00-crew-brief.md"
@@ -953,7 +965,7 @@ def rerender_crew_brief(root):
         return _report("crew-brief", "absent", "renderer not present")
     try:
         done = subprocess.run([sys.executable, str(renderer)], cwd=str(root),
-                              capture_output=True, text=True, timeout=120)
+                              capture_output=True, text=True, timeout=timeout)
         if done.returncode != 0:
             return _report("crew-brief", "failed", (done.stderr or "")[-160:].strip())
         return _report("crew-brief", "rendered", (done.stdout or "").strip()[:120])
@@ -1774,6 +1786,13 @@ def cmd_retire(args):
             if (root / rel).is_file() and rel not in owned:
                 owned[rel] = close_effects.own_whole(root, rel, head)
         decided = {e: journal.decision(e) or {} for e in close_effects.EFFECTS}
+        # f015357f9b6c (R2, A218 evt 3496): the brief this close rendered rides in the close's one commit, whole, as the
+        # transfer files do. The journal's record is the evidence, not this run's memory, so a close finished in two
+        # runs and a `--redo crew_brief` deliver it too; an absent renderer or a failed render recorded nothing.
+        brief_rel = "00-crew-brief.md"
+        if (decided["crew_brief"].get("state") == "confirmed" and brief_rel in (decided["crew_brief"].get("paths") or ())
+                and (root / brief_rel).is_file() and brief_rel not in owned):
+            owned[brief_rel] = close_effects.own_whole(root, brief_rel, head)
 
         def required(effect):
             row = decided[effect]

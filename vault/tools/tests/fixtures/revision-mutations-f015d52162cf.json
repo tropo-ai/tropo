@@ -1,0 +1,96 @@
+[
+  {
+    "id": "a", "slip": "Class an edited identity match as a copy.",
+    "path": "lib/pair_move.py",
+    "edits": [["    return 'revision-candidate', matches\n", "    return 'copy', matches\n"]],
+    "test": "RevisionClassification::test_candidate_genuine_return_files_once_during_ordinary_activation"
+  },
+  {
+    "id": "b", "slip": "Replace the working UID with the candidate UID.",
+    "path": "lib/project_revisions.py",
+    "edits": [["    _fault('swap')\n", "    _fault('swap')\n    import_pair.patch_location(companion, {'uid': candidate_uid})\n"]],
+    "test": "PublicRevisionCLI::test_current_installed_genuine_drop_chooses_under_working_uid"
+  },
+  {
+    "id": "c", "slip": "Swap bytes before preserving the earlier working version.",
+    "path": "lib/project_revisions.py",
+    "edits": [["    version_companion = version.parent / '.tropo-studio' / (version.name + '.tropo.md')\n", "    source.write_bytes(returned_source.read_bytes())\n    version_companion = version.parent / '.tropo-studio' / (version.name + '.tropo.md')\n"]],
+    "test": "PublicRevisionCLI::test_current_installed_genuine_drop_chooses_under_working_uid"
+  },
+  {
+    "id": "d", "slip": "Drop the audience disclosure check.",
+    "path": "lib/project_revisions.py",
+    "edits": [["    if _narrower(root, working, candidate) and not confirm_audience:\n", "    if False:\n"]],
+    "test": "PublicRevisionCLI::test_audience_cli_requires_and_honors_disclosure_confirmation"
+  },
+  {
+    "id": "e", "slip": "Copy bytes over the working file instead of replacing atomically.",
+    "path": "lib/project_revisions.py",
+    "edits": [["        os.replace(staged_swap, source)\n", "        source.write_bytes(staged_swap.read_bytes())\n"]],
+    "test": "Decisions::test_fault_current_uses_one_complete_atomic_replace"
+  },
+  {
+    "id": "f", "slip": "Treat confirmation of disclosure as permission to write.",
+    "path": "lib/project_revisions.py",
+    "edits": [["    prepared = _check(root, uid, actor, slug, index, cli)\n    _, source", "    if confirm_audience:\n        cli.require_writable = lambda *args, **kwargs: None\n    prepared = _check(root, uid, actor, slug, index, cli)\n    _, source"]],
+    "test": "PublicRevisionCLI::test_audience_cli_flag_does_not_grant_write_authority"
+  },
+  {
+    "id": "g", "slip": "Reuse the first version name instead of selecting a free name.",
+    "path": "lib/project_revisions.py",
+    "edits": [["        if path not in reserved and not os.path.lexists(path) and not os.path.lexists(companion):\n", "        if True:\n"]],
+    "test": "Decisions::test_same_day_second_return_preserves_both_versions"
+  },
+  {
+    "id": "h", "slip": "Count a milestone or version as a working match.",
+    "path": "lib/pair_move.py",
+    "edits": [["or work not in memberships(meta) or meta.get('version_role')", "or work not in memberships(meta) or False"]],
+    "test": "RevisionClassification::test_candidate_ignores_milestone_version_and_chosen_candidate"
+  },
+  {
+    "id": "i", "slip": "Leave the chosen candidate in its inbox position.",
+    "path": "lib/project_revisions.py",
+    "edits": [["    _move(root, returned_source, returned_companion, returned, candidate_uid, project, folder_uid,\n          operation, walker, cli)\n", "    pass  # omitted chosen-pair move\n"]],
+    "test": "PublicRevisionCLI::test_current_installed_genuine_drop_chooses_under_working_uid"
+  },
+  {
+    "id": "j", "slip": "Let refresh rewrite a changed preserved version.",
+    "path": "lib/import_apply.py",
+    "edits": [["return front.get(\"version_role\") in (MILESTONE, \"version\") and digest != front.get(\"content_sha256\")", "return front.get(\"version_role\") == MILESTONE and digest != front.get(\"content_sha256\")"]],
+    "test": "Decisions::test_frozen_version_refuses_refresh"
+  },
+  {
+    "id": "k", "slip": "Leave named bring on its old separate identity verdict.",
+    "path": "lib/project_inbox.py",
+    "edits": [["    if revision_kind in {\"revision-candidate\", \"revision-ambiguous\"}:\n", "    if False:\n"]],
+    "test": "NamedRevisionCLI::test_bring_named_stable_id_return_is_a_candidate"
+  },
+  {
+    "id": "l", "slip": "Let a named bring classify the whole home.",
+    "path": "lib/project_inbox.py",
+    "edits": [["writable_homes=[project], only=set(allowed), excluded=excluded)", "writable_homes=[project], only=None, excluded=excluded)"]],
+    "test": "NamedRevisionCLI::test_bring_authorized_subset_leaves_loose_return_and_finder_pair_untouched"
+  },
+  {
+    "id": "m", "slip": "Keep versions beside an inbox-resident working file.",
+    "path": "lib/project_revisions.py",
+    "edits": [["        keeping = home if source.is_relative_to(home / '01-inbox') else source.parent\n", "        keeping = source.parent\n"]],
+    "test": "PublicRevisionCLI::test_current_installed_genuine_drop_chooses_under_working_uid"
+  },
+  {
+    "id": "n", "slip": "Refuse the chosen candidate before resuming its journal.",
+    "path": "lib/project_revisions.py",
+    "edits": [["    if returned_front.get('revision_state') != 'candidate' and not (\n            operation and returned_front.get('revision_state') == 'chosen'):\n", "    if returned_front.get('revision_state') != 'candidate':\n"]],
+    "test": "RevisionHeldPathCLI::test_fault_p8_activation_between_move_link_and_record_then_public_retry"
+  },
+  {
+    "id": "o", "slip": "Overwrite a third digest without checking the journaled old bytes.",
+    "path": "lib/project_revisions.py",
+    "edits": [
+      ["        if _digest(source) not in (operation['source_sha256'], operation['candidate_sha256']):\n            raise _working_changed(root, source, journal)\n", ""],
+      ["    if current_digest == operation['source_sha256']:\n", "    if current_digest != operation['candidate_sha256']:\n"],
+      ["        if _digest(source) != operation['source_sha256']:\n            import_pair._discard([staged_swap])\n            raise _working_changed(root, source, journal)\n", ""]
+    ],
+    "test": "PublicRevisionCLI::test_fault_cli_third_digest_keeps_open_journal_and_person_bytes"
+  }
+]

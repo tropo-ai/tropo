@@ -168,6 +168,15 @@ class StudioFixture:
              else current).append(record)
         self._write("00-index.jsonl", current)
         self._write("00-archive-index.jsonl", archive)
+        # Viewer-scoped reads use the same current graph authorization as the CLI.
+        import sqlite3
+        with sqlite3.connect(self.root / 'vault/00-index.sqlite') as conn:
+            conn.execute('CREATE TABLE entries(uid TEXT, extraction_scope TEXT, status TEXT, state TEXT, fm_json TEXT)')
+            conn.execute('CREATE TABLE edges(src_uid TEXT, rel TEXT, dst_uid TEXT)')
+            conn.executemany('INSERT INTO entries VALUES (?,?,?,?,?)',
+                [(r['uid'], r.get('extraction_scope'), r.get('status'), r.get('state'), json.dumps(r))
+                 for r in current + archive])
+        (self.root / 'vault/tools').symlink_to(TOOLS, target_is_directory=True)
 
     def _write(self, name: str, rows: list) -> None:
         (self.root / "vault" / name).write_text(

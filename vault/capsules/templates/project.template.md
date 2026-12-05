@@ -1,8 +1,8 @@
 ---
 uid: <<MINT:uid>>
 type: project
-title: "<!-- REQUIRED: problem-first title, ≤120 chars -->"
-description: "<!-- REQUIRED: one-line summary, ≤120 chars -->"
+title: "<<MINT:title>>"
+description: "<<MINT:title>>"
 owner: <<MINT:author>>
 status: active
 state: active
@@ -18,6 +18,6 @@ capsule_version: '<<MINT:capsule_version>>'
 governed_by: 8dd772a0
 ---
 
-# <!-- REQUIRED: title (mirror frontmatter) -->
+# <<MINT:title>>
 
-<!-- REQUIRED: what this project is for and what belongs under it -->
+Project home for <<MINT:title>>.

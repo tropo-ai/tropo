@@ -131,7 +131,7 @@ if str(_TOOLS) not in sys.path:
 
 from lib import roadmap as R  # noqa: E402
 from lib.governed_path import (  # noqa: E402
-    AmbiguousGovernedPath, UnsafeGovernedPath, resolve_governed_path,
+    AmbiguousGovernedPath, UnsafeGovernedPath, identifiers_as_text, resolve_governed_path,
 )
 
 
@@ -189,11 +189,13 @@ def _principals(studio_root: Path) -> list[dict]:
         if "type: principal" not in head:
             continue
         try:
-            fm = R._split_frontmatter(path.read_text(encoding="utf-8", errors="replace"))
+            front = R.frontmatter_slice(path.read_text(encoding="utf-8", errors="replace"))
+            fm = R.parse_frontmatter_slice(front)
         except R.UnreadableRoadmap:
             continue
         if str(fm.get("type", "")).strip() != "principal":
             continue
+        identifiers_as_text(fm, front)
         fm["__path"] = path
         out.append(fm)
     return out
@@ -378,13 +380,10 @@ def _context_patch_text(text: str, before: dict, after: dict) -> str:
         raise JudgmentFailure(str(exc)) from exc
 
 
-def _prepare_context(studio_root: Path, record_text: str, record_path: Path, args):
+def _prepare_context(studio_root: Path, record_text: str, record_path: Path, args, *, prepared=False):
     from lib.pruning_contract import parse_markdown_bytes
-    from lib.work_graph import plan_work_context, WorkContextError
+    from lib.work_graph import plan_work_context, WorkContextError, require_editable_work_source
     from lib.work_item_types import WORK_ITEM_TYPES
-    from lib.segment import derive_segment
-    from lib.cross_vault_member_of import classify_additional_edge, default_two_segment_lattice
-    from lib import audience_gate
     from lib.group_contract import GroupContractError
 
     captured = {}
@@ -414,8 +413,10 @@ def _prepare_context(studio_root: Path, record_text: str, record_path: Path, arg
     source = parse_markdown_bytes(record_text.encode('utf-8'), record_path).frontmatter
     uid = str(source['uid'])
     cache[uid] = source
-    if source.get('type') not in WORK_ITEM_TYPES or source.get('state') == 'archived' or source.get('status') == 'locked' or source.get('mount_uid'):
-        raise JudgmentFailure('Context request not applied: work must be an editable local active source.')
+    try:
+        require_editable_work_source(source, record_path, studio_root, prepared=prepared)
+    except WorkContextError as exc:
+        raise JudgmentFailure(f'Context request not applied: {exc}') from exc
     home = getattr(args, 'home', None)
     dependencies = getattr(args, 'depends_on', None) or []
     inboxes = set()
@@ -426,13 +427,7 @@ def _prepare_context(studio_root: Path, record_text: str, record_path: Path, arg
                 raise WorkContextError('--home must name a distinct live local project or pipeline')
             # Derive current segment authority through the same boundary reader
             # and lattice classifier used by existing D7/index consumers.
-            segments = {uid: derive_segment({**source, 'path': str(record_path.relative_to(studio_root))}, studio_root),
-                        home: derive_segment({**target, 'path': str(paths[home].relative_to(studio_root))}, studio_root)}
-            lattice = default_two_segment_lattice()
-            if audience_gate.cutover_active(studio_root):
-                lattice = audience_gate.B4aLattice(audience_gate.load_policy(studio_root))
-            if not classify_additional_edge(uid, home, segments, lattice).legal:
-                raise WorkContextError('--home crosses an inadmissible audience boundary')
+            require_editable_work_source(source, record_path, studio_root, prepared=prepared, home=target)
             parents = source.get('member_of') or []
             if isinstance(parents, str):
                 parents = [parents]
@@ -839,7 +834,7 @@ def _place(studio_root: Path, args, actor_uid: str) -> int:
         created = prepared
         text = set_label(prepared.text, R.normalize_release(args.release)[0])
         if context_requested:
-            text, verify_sources = _prepare_context(studio_root, text, prepared.path, args)
+            text, verify_sources = _prepare_context(studio_root, text, prepared.path, args, prepared=True)
         staged[prepared.path] = text.encode("utf-8")
         require_absent.append(prepared.path)
         uids.append(prepared.uid)

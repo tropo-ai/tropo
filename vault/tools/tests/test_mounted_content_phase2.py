@@ -1705,22 +1705,34 @@ class MountScopedWikilinkTests(unittest.TestCase):
                 )
 
     def test_unavailable_source_removes_body_edges_and_observations(self) -> None:
+        # CHANGED DELIBERATELY by B5 (f015b9d7b01d, Implementation Contract 3, Argus A220's ruling 2026-11-29). This test used to
+        # pin "an unavailable source leaves NO edges", with a record that carried no member_of, so it could not tell an edge the
+        # SOURCE produced (mentions, wikilinks) from a membership edge. The rule is narrower, and is what the gate always meant:
+        # an unavailable source cannot retain any edge DERIVED FROM IT, its body stays empty and its observations go; but the
+        # record's own front-matter member_of is a governed fact the importer set, not derived from the file's bytes, so a record
+        # with the retained proof (an adopted mount, a same-mount parent-folder mirror, the importer's provenance) keeps that one
+        # edge. The source below now carries that proof, and every assertion pins one half of the rule. Nothing here was deleted.
         self._source(self.a, "source.md", "[[target]] [[missing]]\n")
         self._source(self.a, "target.md", "# Target\n")
+        root_mirror = self.fx.add_record(
+            "a2000001", "f2000001", "", title="mount root", record_type="project"
+        )
         source = self.fx.add_record(
             "a2000010", "f2000001", "source.md", title="Source"
         )
+        source["member_of"] = [root_mirror["uid"]]     # the importer's rule: the parent folder's mirror
+        source["source_hash"] = "ab" * 32              # the importer's provenance
         target = self.fx.add_record(
             "a2000011", "f2000001", "target.md", title="Target"
         )
         self.fx.build()
         with sqlite3.connect(self.fx.root / "vault/00-index.sqlite") as connection:
             self.assertEqual(
-                connection.execute(
+                sorted(connection.execute(
                     "SELECT rel, dst_uid FROM edges WHERE src_uid=?",
                     (source["uid"],),
-                ).fetchall(),
-                [("mentions", target["uid"])],
+                ).fetchall()),
+                [("member_of", root_mirror["uid"]), ("mentions", target["uid"])],
             )
             self.assertEqual(
                 connection.execute(
@@ -1741,11 +1753,12 @@ class MountScopedWikilinkTests(unittest.TestCase):
                 ).fetchone()[0],
                 "",
             )
+            # B5: the source-derived edge (mentions) is still gone; the record's own membership, proven from retained records, stays.
             self.assertEqual(
                 connection.execute(
                     "SELECT * FROM edges WHERE src_uid=?", (source["uid"],)
                 ).fetchall(),
-                [],
+                [(source["uid"], "member_of", root_mirror["uid"])],
             )
             self.assertEqual(
                 connection.execute(
@@ -1761,11 +1774,11 @@ class MountScopedWikilinkTests(unittest.TestCase):
         self.fx.build()
         with sqlite3.connect(self.fx.root / "vault/00-index.sqlite") as connection:
             self.assertEqual(
-                connection.execute(
+                sorted(connection.execute(
                     "SELECT rel, dst_uid FROM edges WHERE src_uid=?",
                     (source["uid"],),
-                ).fetchall(),
-                [("mentions", target["uid"])],
+                ).fetchall()),
+                [("member_of", root_mirror["uid"]), ("mentions", target["uid"])],
             )
             self.assertEqual(
                 connection.execute(

@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[3]
 TOOLS = ROOT / 'vault/tools'
 sys.path[:0] = [str(ROOT), str(TOOLS)]
 from vault.tools.tests import test_distiller as legacy
+from vault.tools.tests import tsx_runtime
 from lib import orient_context as oc, orient_stage_c as stage, normalized_body_hash as hashes
 from lib import distiller_query as dq
 
@@ -70,6 +71,11 @@ class RecallFixture(unittest.TestCase):
                 conn.execute('INSERT INTO edges VALUES (?,?,?)',(src,rel,dst))
         conn.commit()
         conn.close()
+        # Scoped imported readers require the complete current ownership index and its parser.
+        (self.root / 'vault/00-index.jsonl').write_text(''.join(json.dumps(r)+'\n' for r in self.records))
+        tools = self.root / 'vault/tools'
+        if not tools.exists():
+            tools.symlink_to(TOOLS, target_is_directory=True)
         self.projection = self.fx.projection()
 
     def packet(self, **kwargs):
@@ -1635,6 +1641,12 @@ class ComposedPath(unittest.TestCase):
         self.assertEqual(refused['status'],'unavailable')
         self.assertEqual(self.usage.submit_feedback(self.root,**feedback)['status'],'recorded')
 
+    def require_cockpit_runner(self):
+        """f0152a0e62ae: skip, naming why, when `node --import tsx` cannot run here (a clone or a capture without tropo-app/node_modules).
+        Called after every assertion that needs no runner, so those still run; with the runner present nothing changes."""
+        reason=tsx_runtime.unavailable_reason(TOOLS.parents[1]/'tropo-app')
+        if reason: self.skipTest(reason)
+
     def test_actual_external_packet_is_not_silently_omitted_by_cockpit(self):
         self.install_export()
         reached=self.command('--task','abcd0001','--terms','cobalt','--packet',
@@ -1643,6 +1655,7 @@ class ComposedPath(unittest.TestCase):
         self.assertIn('continuity desk',reached['evidence']['external_blocks'][0]['text'])
         reached_path=self.scratch/'reached.json';reached_path.write_text(json.dumps(reached))
         boot_path=self.scratch/'boot.json';boot_path.write_text(json.dumps(self.f.boot()))
+        self.require_cockpit_runner()
         import subprocess,os
         result=subprocess.run(['node','--import','tsx','tests/a180-composed-schema.tsx'],cwd=TOOLS.parents[1]/'tropo-app',
             env={**os.environ,'ORIENT_FIXTURE_ROOT':str(self.root),'ORIENT_BOOT_PACKET':str(boot_path),
@@ -1664,6 +1677,7 @@ class ComposedPath(unittest.TestCase):
         self.assertEqual(missing['orient_delivery']['status'],'unavailable')
         self.assertEqual(report()['orient_delivery']['status'],'delivered')
         boot_path=self.scratch/'boot.json';boot_path.write_text(json.dumps(boot))
+        self.require_cockpit_runner()
         import subprocess,os
         result=subprocess.run(['node','--import','tsx','tests/a180-composed-schema.tsx'],cwd=TOOLS.parents[1]/'tropo-app',
             env={**os.environ,'ORIENT_FIXTURE_ROOT':str(self.root),'ORIENT_BOOT_PACKET':str(boot_path)},capture_output=True,text=True,timeout=40)

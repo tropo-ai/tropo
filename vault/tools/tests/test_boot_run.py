@@ -360,7 +360,11 @@ class UpdateCheckIsOneCallAndOneExitCriterion(BootRunCase):
         (self.root / "vault" / "updates" / "pending" / ".gitkeep").write_text("")
         proc = self.check()
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-        self.assertIn("no studio update pending", proc.stdout)
+        # f015b3629eed: this fixture has no manifest to read, so the honest closing sentence is "update status unknown ... nothing
+        # for the startup signal"; it used to be "no studio update pending", a claim about a manifest nobody read. What this test is
+        # FOR is the next line: a dotfile is never a pending update, and no update line is printed.
+        self.assertIn("nothing for the startup signal", proc.stdout)
+        self.assertIn("pending: 0 real file(s) (dotfiles ignored)", proc.stdout, "the dotfile was not counted")
         self.assertNotIn(UPDATE_LINE_TEXT, proc.stdout)
 
     def test_a_real_file_is_a_pending_update_and_prints_exactly_one_line(self) -> None:

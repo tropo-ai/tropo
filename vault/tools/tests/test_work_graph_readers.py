@@ -37,8 +37,25 @@ class VocabularyParity(unittest.TestCase):
             'aligned_with', 'calls', 'subsystem_hub', 'depends_on', 'derived_from', 'supersedes',
             'related_to'), registry.RELATION_PREDICATES[:12])
         self.assertEqual(('implements', 'implemented_by', 'completion_record', 'cites_evidence',
-            'blocked_by'), registry.RELATION_PREDICATES[12:])
+            'blocked_by'), registry.RELATION_PREDICATES[12:17])
         self.assertIs(c0.RELATION_PREDICATES, registry.RELATION_PREDICATES)
+
+    def test_revises_is_appended_and_points_from_candidate_to_working(self):
+        # f015d52162cf appends one predicate; neither original ordered block changes.
+        self.assertEqual(('revises',), registry.RELATION_PREDICATES[17:])
+        mapping = deepcopy(self.mapping)
+        mapping['relations'].append({'predicate': 'revises', 'target_uid': self.other})
+        mapping['relations'].sort(key=lambda edge: (edge['predicate'], edge['target_uid']))
+        raw = c0.canonical_record_bytes(mapping, registered_payload_types={'document'})
+        record = c0.parse_record(raw, registered_payload_types={'document'})
+        self.assertEqual(raw, c0.canonical_record_bytes(record))
+        edge = next(edge for edge in graph.c0_relations(record).relations if edge.predicate == 'revises')
+        self.assertEqual((self.uid, 'revises', self.other, 'outgoing'),
+                         (edge.source_uid, edge.predicate, edge.target_uid, edge.direction))
+        reverse = graph.reverse_relation(edge)
+        self.assertEqual((self.other, 'revises', self.uid, 'incoming'),
+                         (reverse.source_uid, reverse.predicate, reverse.target_uid, reverse.direction))
+        self.assertIsNone(registry.inverse_predicate('revises'))
 
     def test_frozen_old_c0_bytes_roundtrip_through_real_codec(self):
         record = c0.parse_record(self.raw, registered_payload_types={'document'})

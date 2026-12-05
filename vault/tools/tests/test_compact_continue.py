@@ -780,6 +780,9 @@ class PacketContractTests(ContinueCase):
         "working_position",
         "wrote",
         "pointers",
+        # Added by the compaction-recovery lane (f0153bb9806c layer 1, Argus A219, 24 Oct 2026): the post-compaction check-in, drafted
+        # from the position and the open conversations. Recorded here, as above, rather than the assertion loosened.
+        "checkin",
     }
 
     def test_packet_schema_and_headline_fields(self):

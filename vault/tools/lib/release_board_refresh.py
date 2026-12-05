@@ -404,7 +404,12 @@ def publication_audience(studio_root, definition, *, mount_bindings=()) -> Audie
     def refused(mode, reason):
         return Audience(mode, mode, marker, reason, root)
 
-    projection = vp.ViewerProjection.from_repo_root(root)
+    # The audience asks the record FILES whether a record exists and what its scope is wherever the Studio can find
+    # one without the index (f01540e9c045, R1(a)): a record the index had not caught up with read "unindexed" and
+    # was withheld, so two clones at one commit rendered different bytes for one board. The per-machine index still
+    # answers for the homes only a full rebuild reaches (tools, capsules, docs; see SourceGraphSource, THE LIMIT).
+    graph = vp.SourceGraphSource(root, fallback=vp.SqliteGraphSource(root / "vault" / "00-index.sqlite", root))
+    projection = vp.ViewerProjection.from_repo_root(root, graph=graph)
     if projection._standalone_root is not None:
         return Audience("studio", "studio", marker, None, root,
                         _projection=projection, _graph=projection._graph)

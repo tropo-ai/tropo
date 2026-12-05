@@ -1161,7 +1161,69 @@ def provenance(row: Mapping, changes: dict) -> dict:
     return result
 
 
-def open_position(vault_root: Path, agent: str, cap: int | None = None) -> dict:
+_STAMP = re.compile(r"^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?)?\s*(Z|[+-]\d{2}:?\d{2})?$")
+
+
+def parse_stamp(text):
+    """A list or lineage stamp read as a time (UTC), or None when it is not one: a full ISO stamp with or without fractional seconds
+    and a Z or an offset, or a bare date (the start of that day). Read as a time, never compared as text: "10:00:00.5Z" is later than
+    "10:00:00Z" but sorts before it as text. Python 3.9's `fromisoformat` takes neither a Z nor a fraction of other than 3 or 6 digits,
+    so this does not use it."""
+    from datetime import datetime, timedelta, timezone
+    m = _STAMP.match(str(text or "").strip())
+    if not m:
+        return None
+    year, month, day, hour, minute, second, fraction, zone = m.groups()
+    try:
+        value = datetime(int(year), int(month), int(day), int(hour or 0), int(minute or 0), int(second or 0),
+                         int((fraction or "0")[:6].ljust(6, "0")), tzinfo=timezone.utc)
+        if zone and zone != "Z":
+            digits = zone[1:].replace(":", "")
+            offset = timedelta(hours=int(digits[:2]), minutes=int(digits[2:]))
+            value = value - offset if zone[0] == "+" else value + offset
+    except (ValueError, OverflowError):
+        # An out-of-range stamp (year 1 with an offset, year 9999 with one) is "not a time", never an exception: this runs on
+        # every boot and every recovery, and one odd row must not cost the whole working position.
+        return None
+    return value
+
+
+def recent_window_start(vault_root: Path, agent: str):
+    """Where "recent" begins for an agent's position: the `at` of its PREDECESSOR's `born` line in `agents/<agent>/lineage.jsonl` (this
+    generation and the one before it), or this generation's own when it has no predecessor, or None when the lineage cannot say. Only
+    `born` lines count; a retire line, a baseline line or a torn line is not a birth. Never raises: a position that cannot find its
+    window is read in rank order, as it always was (f0155821f22d, Argus A219 24 Oct 2026)."""
+    firsts = {}          # generation -> the stamp of its FIRST birth line (a generation can be born twice in a row)
+    try:
+        text = (Path(vault_root) / "agents" / str(agent) / "lineage.jsonl").read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        return None
+    for line in text.splitlines():
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(entry, dict) and entry.get("t") == "born" and parse_stamp(entry.get("at")) is not None:
+            firsts.setdefault(str(entry.get("gen") or ""), str(entry["at"]))
+    if not firsts:
+        return None
+    # The previous DISTINCT generation's first birth, else this generation's own. A second birth line for the generation that is
+    # already live (the re-birth of a generation) must not make the window start at it and drop the predecessor's rows.
+    stamps = list(firsts.values())
+    return stamps[-2] if len(stamps) >= 2 else stamps[-1]
+
+
+def _row_changed_at(row: Mapping):
+    """When a row was last written: its change stamp, else the date it was added, else None."""
+    return parse_stamp(row.get("item_changed_at")) or parse_stamp(row.get("item_added_date"))
+
+
+def _id_number(row: Mapping) -> int:
+    digits = re.sub(r"\D", "", str(row.get("item_id") or ""))
+    return int(digits) if digits else 0
+
+
+def open_position(vault_root: Path, agent: str, cap: int | None = None, recent_since: str | None = None) -> dict:
     """An agent's unfinished working-list rows, in list order, each joined live.
 
     `{"outcome": found|absent|unreadable, "uid", "rows": [...], "open_count": n,
@@ -1170,6 +1232,12 @@ def open_position(vault_root: Path, agent: str, cap: int | None = None) -> dict:
     is not finished by its record closing — Metis 791), `basis_state` with what
     changed, and `provenance`. A row with no `item_status` is open (the capsule makes
     status optional, and `add` stamps none).
+
+    `recent_since` (f0155821f22d): a stamp. Rows written at or after it come FIRST, newest first, and the rest follow in rank order;
+    the cap applies to the whole sequence. Without it, or with a value that is not a time, the order is rank order exactly as before.
+    The facts about the window are on the RESULT (`recent_since`, `recent_count` of all open rows, `recent_ids` of the shown ones),
+    never on a row entry, whose shape boot and the roadmap pin. On a long-lived list the ranked rows are the oldest ones: a position
+    that is read to recover "what was I doing" must not cut this generation's own rows behind them.
     """
     root = Path(vault_root)
     found = working_list(root, agent)
@@ -1182,9 +1250,21 @@ def open_position(vault_root: Path, agent: str, cap: int | None = None) -> dict:
     open_rows = order_rows([r for r in found["rows"]
                             if str(r.get("item_status") or "") not in FINISHED_STATUSES],
                            "item_rank")
+    window = parse_stamp(recent_since)
+    recent_rows = []
+    if window is not None:
+        recent_rows = sorted((r for r in open_rows if _row_changed_at(r) is not None and _row_changed_at(r) >= window),
+                             key=lambda r: (_row_changed_at(r), _id_number(r)), reverse=True)
+        recent_keys = {id(r) for r in recent_rows}
+        open_rows = recent_rows + [r for r in open_rows if id(r) not in recent_keys]
+        result["recent_since"] = str(recent_since)
+        result["recent_count"] = len(recent_rows)
     result["open_count"] = len(open_rows)
     shown = open_rows if cap is None else open_rows[:max(cap, 0)]
     result["omitted"] = len(open_rows) - len(shown)
+    if window is not None:
+        shown_keys = {id(r) for r in shown}
+        result["recent_ids"] = [r.get("item_id") for r in recent_rows if id(r) in shown_keys]
     records = _Records(root)
     inbox = inbox_project_uid(root)
     loaded = load_judgments(root)

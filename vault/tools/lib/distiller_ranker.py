@@ -530,6 +530,22 @@ TILT_STATE = "state"
 TILT_LAYER = "layer"
 TILT_NONE = "none"
 
+# B5 (f015b9d7b01d, Implementation Contract 2): the PROJECT member tier. A project is opened to find its own material, so for
+# a project target every visible member (relation ``member_of-child``, `task_circle.REL_MEMBER_CHILD`) ranks above every
+# candidate that is not one. A weight delta cannot promise that (a non-member with a deliberate reference scores as high on the
+# relation feature), so this is a TIER in the ranker's own order, not a weight: scores, breakdowns and effective weights are
+# exactly what they would have been, ``breakdown . weights == score`` still holds, and inside each tier the order is the
+# existing score-descending, uid-ascending one. Any other target type is untouched. No post-sort lives outside the ranker
+# (4883fa94 AC1).
+#
+# The tier is audited twice: in :meth:`ProjectRankedCircle.canonical` under ``member_tier``, and, since Argus's B5 verdict
+# (finding 2), by the circle's ``tilt`` label, which names the tier for a project target (it said ``none``, which reads as "nothing
+# was applied"). The label moves no weight: the target's effective weights are still the defaults.
+PROJECT_TIER_TASK_TYPES = frozenset({"project"})
+PROJECT_MEMBER_RELATION = "member_of-child"      # == task_circle.REL_MEMBER_CHILD, pinned equal by a test
+PROJECT_MEMBER_TIER = "project-members-first"    # the name the audit surface gives the rule
+TILT_PROJECT_MEMBERS = PROJECT_MEMBER_TIER       # the project target's ``tilt`` label: the tier is what was applied
+
 
 def _norm(value: Optional[str]) -> str:
     """Lower/trim a raw enum-ish field; ``None``/non-str -> ``""``."""
@@ -539,15 +555,26 @@ def _norm(value: Optional[str]) -> str:
     return value.strip().lower()
 
 
+def is_project_target(task_type: Optional[str]) -> bool:
+    """The one answer to "is this a project target", by the same normalization as every other task type. The ``tilt`` label
+    and the member tier both ask it (Argus A222's gate of fb3ac71f9, should-fix): a spelling the label and the tier read
+    differently would print the tier's name on a ranking that never applied it, or the reverse."""
+
+    return _norm(task_type) in PROJECT_TIER_TASK_TYPES
+
+
 def task_tilt_kind(task_type: Optional[str]) -> str:
     """The tilt label for a task ``type`` — one of :data:`TILT_STATE`,
-    :data:`TILT_LAYER`, or :data:`TILT_NONE`. Pure, deterministic, no model."""
+    :data:`TILT_LAYER`, :data:`TILT_PROJECT_MEMBERS` (a project target: its members rank first, by a tier, with no weight
+    change) or :data:`TILT_NONE`. Pure, deterministic, no model."""
 
     normalized = _norm(task_type)
     if normalized in STATE_TILT_TASK_TYPES:
         return TILT_STATE
     if normalized in LAYER_TILT_TASK_TYPES:
         return TILT_LAYER
+    if is_project_target(task_type):
+        return TILT_PROJECT_MEMBERS
     return TILT_NONE
 
 
@@ -852,6 +879,37 @@ class CurrentRankedCircle(RankedCircle):
         return json.dumps(payload, ensure_ascii=False, allow_nan=False, separators=(",", ":"), sort_keys=True)
 
 
+def _with_member_tier(canonical_json: str, member_first: tuple) -> str:
+    """The audit surface of a PROJECT target's ranking: the base surface plus the member tier it applied (the rule's name,
+    the relation that qualifies, and the members in the order they were placed first). Pure; adds one key."""
+    import json
+
+    payload = json.loads(canonical_json)
+    payload["member_tier"] = {
+        "rule": PROJECT_MEMBER_TIER, "relation": PROJECT_MEMBER_RELATION, "members": list(member_first),
+    }
+    return json.dumps(payload, ensure_ascii=False, allow_nan=False, separators=(",", ":"), sort_keys=True)
+
+
+@dataclass(frozen=True)
+class ProjectRankedCircle(RankedCircle):
+    """A project target's ranking (B5, see ``PROJECT_MEMBER_TIER``): identical to :class:`RankedCircle` in weights, scores and
+    breakdowns, with the members-first order applied and ``member_first`` carrying the tier for the audit surface."""
+
+    member_first: tuple
+
+    def canonical(self) -> str:
+        return _with_member_tier(super().canonical(), self.member_first)
+
+
+@dataclass(frozen=True)
+class ProjectCurrentRankedCircle(CurrentRankedCircle):
+    member_first: tuple
+
+    def canonical(self) -> str:
+        return _with_member_tier(super().canonical(), self.member_first)
+
+
 # --------------------------------------------------------------------------- #
 # rank_circle — the deterministic weighted ordering.                           #
 # --------------------------------------------------------------------------- #
@@ -964,12 +1022,21 @@ def rank_circle(
             )
         )
 
-    ranked.sort(key=lambda r: r._sort_key())
+    project_tier = is_project_target(task_type)
+    member_uids = {m.uid for m in members if getattr(m, "relation", None) == PROJECT_MEMBER_RELATION} if project_tier else set()
+    if project_tier:
+        # The project member tier: members first, then everything else, each tier in the ranker's own order.
+        ranked.sort(key=lambda r: (0 if r.uid in member_uids else 1,) + r._sort_key())
+    else:
+        ranked.sort(key=lambda r: r._sort_key())
+    current = ranking_context is not None
+    circle_class = ((ProjectCurrentRankedCircle if current else ProjectRankedCircle) if project_tier
+                    else (CurrentRankedCircle if current else RankedCircle))
     return Result.success(
-        (CurrentRankedCircle if ranking_context is not None else RankedCircle)(
+        circle_class(
             task_uid=task_uid, weights=effective, tilt=tilt, members=tuple(ranked),
-            **({"reference_time":ranking_context.reference_time, "index_as_of":ranking_context.index_as_of}
-               if ranking_context is not None else {})
+            **({"reference_time":ranking_context.reference_time, "index_as_of":ranking_context.index_as_of} if current else {}),
+            **({"member_first": tuple(r.uid for r in ranked if r.uid in member_uids)} if project_tier else {}),
         )
     )
 
@@ -998,6 +1065,13 @@ __all__ = [
     "TILT_STATE",
     "TILT_LAYER",
     "TILT_NONE",
+    "TILT_PROJECT_MEMBERS",
+    "PROJECT_TIER_TASK_TYPES",
+    "PROJECT_MEMBER_RELATION",
+    "PROJECT_MEMBER_TIER",
+    "ProjectRankedCircle",
+    "ProjectCurrentRankedCircle",
+    "is_project_target",
     "task_tilt_kind",
     "apply_task_tilt",
     "RankIndex",

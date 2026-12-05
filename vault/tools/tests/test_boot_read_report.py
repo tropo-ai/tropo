@@ -867,6 +867,32 @@ class TheReportDoesNotHandTheAgentTheWholePacket(Scratch):
         self.assertIn(reason, line)
         self.assertNotIn('delivered', line, 'a failure line carries a success word')
 
+    def raised(self, agent, *extra):
+        """The report's own `except` branch: ensure_boot_delivery RAISES, so the rerun below is the report's own text,
+        not the delivery result's (f015bc4f4260: this branch's command was guarded by no test; the cutover moved it from
+        the retired `--packet --bounded` to `--view` and a revert turned nothing red)."""
+        from lib import orient_boot_current
+        with patch.object(orient_boot_current, 'ensure_boot_delivery', side_effect=RuntimeError('no delivery here')), \
+                patch('sys.argv', ['report', '--vault-root', str(self.root), '--agent', agent, '--harness', 'codex', *extra]), \
+                redirect_stdout(io.StringIO()) as out:
+            br.report_main(self.root)
+        lines = [line for line in out.getvalue().splitlines() if line.startswith('Orient delivery: ')]
+        self.assertEqual(len(lines), 1, out.getvalue())
+        return json.loads(lines[0][len('Orient delivery: '):])
+
+    def test_a_delivery_that_raises_prints_the_unavailable_row_with_the_view_command(self):
+        for agent in ('talos', 'argus'):          # two agents: a command that names a fixed one is not the caller's
+            row = self.raised(agent, '--generation', 'T9')
+            self.assertEqual((row['status'], row['reason']), ('unavailable', 'no delivery here'))
+            self.assertEqual(row['rerun'], 'python3 vault/tools/tropo-orient.py --boot --as {} --generation T9 --view'.format(agent))
+            self.assertEqual((row['recovery_attempted'], row['observed_reads'], row['use']), (False, False, None))
+
+    def test_the_raised_row_names_the_generation_placeholder_when_none_was_given(self):
+        row = self.raised('talos')
+        self.assertEqual(row['rerun'], 'python3 vault/tools/tropo-orient.py --boot --as talos --generation <generation> --view')
+        self.assertNotIn('--packet', row['rerun'])
+        self.assertNotIn('--bounded', row['rerun'])
+
 
 class HarnessNames(Scratch):
     """f015ab311beb — a misspelled harness is not an unobservable harness.

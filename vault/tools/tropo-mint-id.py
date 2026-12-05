@@ -701,7 +701,7 @@ def mint(count: int = 1, prefix: str = "", kind: str = "file",
                 # never a local literal (AC2's chokepoint checker scopes this,
                 # the canonical minter's own site).
                 candidate = secrets.token_hex(gp.MINT_HEX_LEN // 2)
-            if candidate not in existing:
+            if candidate not in existing and not gp.loads_as_number(candidate):
                 existing.add(candidate)
                 out.append(f"{effective_prefix}-{candidate}" if effective_prefix else candidate)
                 break
@@ -2251,7 +2251,7 @@ def main() -> int:
                    help="human-readable title; required and non-blank for design-brief and roadmap "
                         "(fills the template's "
                         "title token where the type carries one; a type whose template has "
-                        "no such token (note, project, and any other of that shape) refuses "
+                        "no such token (note, and any other of that shape) refuses "
                         "--title with a clear error -- "
                         "3d430852 step 6 plumbing, the leg's optional token)")
     p.add_argument("--activation-uid", default="",

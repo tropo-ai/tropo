@@ -22,6 +22,8 @@ Places (task 'Scope widened' table):
   1. /private/tmp            depth-1 copies and registered worktrees
   2. ~/.codex/worktrees      Codex task worktrees
   3. <studio>/.claude/worktrees   Workflow sub-agent worktrees inside the tree
+     (and, with --also-worktrees-of STUDIO, that Studio's too: for a census run from a
+     .crew clone whose worktrees belong to the primary; same rules, f01540e9c045)
   4. <parent>/.crew          per-agent clones: standing homes vs task artifacts
   5. --scratch-dir           the desktop app's per-session scratch (opt-in;
                             unconfigured is NAMED, never silently skipped)
@@ -41,7 +43,9 @@ import tempfile
 import time
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
-STANDING_HOMES = ('argus', 'cosmo', 'metis', 'orpheus', 'talos', 'vela')
+#: Folders under `.crew/` the sweep keeps whichever copy runs it. The crew's slugs, and the night job's own clone (f015b3316723): its
+#: top-level folder mtime is not touched by a nightly run, so from any other copy it reads as an idle, clean, merged copy of unknown make.
+STANDING_HOMES = ('argus', 'cosmo', 'metis', 'orpheus', 'talos', 'vela', 'fleet-ops-night')
 IDLE_DAYS_DEFAULT = 7
 ABSENT = 'KEEP: absent on this machine (named, not skipped)'
 
@@ -307,6 +311,14 @@ def main():
                          '(2026-09-25 incident class).')
     ap.add_argument('--cache-threshold-gb', type=float, default=2.0,
                     help='removal threshold for regenerable cache places (default 2.0 GB)')
+    ap.add_argument('--also-worktrees-of', action='append', default=None, metavar='STUDIO',
+                    help='also scan STUDIO/.claude/worktrees, classified by the rules below and judged against '
+                         "STUDIO's own worktree list (repeatable; or TROPO_CENSUS_ALSO_WORKTREES_OF, paths joined by "
+                         'the OS path separator). For a census run from a .crew clone whose worktrees belong to '
+                         'the primary (f01540e9c045). Only where it looks: no rule changes.')
+    ap.add_argument('--tmp-dir', default='/private/tmp', metavar='PATH',
+                    help='the depth-1 temp place (default /private/tmp); a test seam, so a test can point the '
+                         'removal run at an empty folder instead of the machine\'s')
     args = ap.parse_args()
 
     studio = os.path.abspath(args.studio)
@@ -321,13 +333,27 @@ def main():
     registered = set(l.split(' ', 1)[1] for l in wt_out.splitlines() if l.startswith('worktree ')) if wt_out else set()
     live = live_generations(studio)
 
+    # Other Studios whose worktrees this run also sweeps (f01540e9c045). A worktree belongs to the repository that
+    # made it, so each is judged against THAT Studio's own `git worktree list`: classed `registered-worktree`, it is
+    # removed with `git worktree remove` (which refuses a dirty tree) and never with rm -rf. The Studio being run
+    # from is never listed twice.
+    extras = []
+    for raw in (args.also_worktrees_of or []) + os.environ.get('TROPO_CENSUS_ALSO_WORKTREES_OF', '').split(os.pathsep):
+        other = os.path.abspath(raw) if raw else ''
+        if other and other != studio and other not in extras:
+            extras.append(other)
+    for other in extras:
+        _, other_wt = git(other, 'worktree', 'list', '--porcelain')
+        if other_wt:
+            registered |= set(l.split(' ', 1)[1] for l in other_wt.splitlines() if l.startswith('worktree '))
+
     places = [
-        ('/private/tmp', '/private/tmp'),
+        ('/private/tmp', args.tmp_dir),
         ('codex worktrees', os.path.expanduser('~/.codex/worktrees')),
         ('claude workflow worktrees', os.path.join(studio, '.claude', 'worktrees')),
         (' .crew clones', crew_dir),
         ('app session scratch', args.scratch_dir),
-    ]
+    ] + [('worktrees of %s' % other, os.path.join(other, '.claude', 'worktrees')) for other in extras]
     all_rows, all_notes = [], []
     for name, root in places:
         note = None

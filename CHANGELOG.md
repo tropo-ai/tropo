@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.104.0] - 2026-12-05
+
+### Studio upgrades
+- The index rebuild skips local scratch copies in `.tropo/flags/`. An upgrade saves its apply receipt in the Studio and records the release version in that receipt.
+- Valid digit-only identifiers from older Studios remain readable. New identifiers avoid number-shaped values that YAML can interpret as numbers.
+
+### Added
+- Keep a project's working files, sources and current direction together on its local board. Project starts save confirmed responsibilities, deliverables and dates under “Where things stand”; a proposed helper or reminder is not recorded as active work.
+- Bring explicitly named files into a project and file them in the same call. Found files, descriptions and folders are previewed and move only after confirmation of the exact set.
+- Review returned files as revision candidates through the normal project workflow. Explicit decisions retain identity and provenance; an uncertain match or interrupted operation remains visible instead of silently replacing work.
+- Look up local evidence through one viewer-checked route: search, title and path lookup, numbered reads, visible graph neighbours and citations rechecked against their sources.
+
+### Fixed
+- File-movement recovery distinguishes a recorded move from a current registration. Inferred completion requires the reserved destination still to be the journaled file; legitimate in-place edits do not erase that proof. Genuinely unknowable attempts can be closed as unresolved only at the person's explicit direction, without moving or deleting their files.
+- Current registration requires current content evidence. Stale fingerprints name the existing activation or repair route; observations elsewhere do not silently become the file that was brought.
+
 ## [1.103.0] - 2026-10-15
 
 ### Added
@@ -960,7 +976,8 @@ live dashboard: boards/v1.91-release-dashboard.html).
 
 Versions prior to 1.69.0 shipped before Tropo's public release; their detailed history is preserved in the project's internal records.
 
-[Unreleased]: https://github.com/tropo-ai/tropo/compare/v1.103.0...HEAD
+[Unreleased]: https://github.com/tropo-ai/tropo/compare/v1.104.0...HEAD
+[1.104.0]: https://github.com/tropo-ai/tropo/compare/v1.103.0...v1.104.0
 [1.103.0]: https://github.com/tropo-ai/tropo/compare/v1.102.0...v1.103.0
 [1.102.0]: https://github.com/tropo-ai/tropo/compare/v1.101.0...v1.102.0
 [1.101.0]: https://github.com/tropo-ai/tropo/compare/v1.100.1...v1.101.0

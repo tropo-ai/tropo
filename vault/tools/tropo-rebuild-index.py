@@ -479,6 +479,11 @@ def _tropo_kernel_sources(vault_root: Path) -> "tuple[list[Path], list[Path]]":
     for path in sorted(root.rglob('*.md')):
         if not path.is_file():
             continue
+        # .tropo/flags/ is this machine's own state and scratch: git-ignored and
+        # left out of every package. Test walks leave whole Studio copies there.
+        # Their records are not this Studio's, so none is read or counted.
+        if path.relative_to(root).parts[0] == 'flags':
+            continue
         # .tropo/seed/ is bootstrap payload for a DIFFERENT Studio -- copies of
         # vault entries shipped so a new Studio can be created. They carry the
         # same UIDs as the originals by design, so indexing them collides with
@@ -2201,6 +2206,42 @@ def _report_dead_links(
     )
 
 
+def _report_membership(catalog: Any) -> None:
+    """Name and count what a full rebuild decided about the membership of mounted records it could not check against their
+    source (B5, f015b9d7b01d Implementation Contract 3). Warn-safe, like the dead-link summary: nothing here refuses a build,
+    and nothing is hidden. The records that KEEP an edge are counted (naming 95 would drown the run); every record that gets
+    NO edge is named, because that is the case a person has to act on.
+
+    * offline with retained proof: counted. The originals are not on this machine; no body is read.
+    * offline WITHOUT the proof: named, with the condition it failed. No edge.
+    * untrusted source: named. No edge at all, member_of included; the provenance observation is kept.
+    """
+    state = getattr(catalog, 'membership', None) or {}
+    kept, unverified, untrusted = (state.get(k) or {} for k in ('kept', 'unverified', 'untrusted'))
+    if not (kept or unverified or untrusted):
+        return
+    sys.stdout.flush()
+    if kept:
+        print(
+            f"  [INFO] offline membership: {len(kept)} record(s) keep their member_of edge from retained records "
+            "(adopted mount, same-mount parent folder, importer provenance); their originals are not on this machine, "
+            "no body is read and no source-derived edge is kept",
+            file=sys.stderr,
+        )
+    for uid in sorted(unverified):
+        for target, failed in unverified[uid]:
+            print(f"  [WARN] offline membership UNVERIFIED, no edge: {uid} -> {target}: {'; '.join(failed)}", file=sys.stderr)
+    if unverified:
+        print(f"  [WARN] offline membership: {len(unverified)} record(s) named above have no member_of edge until the "
+              "proof holds (informational; the index is correct)", file=sys.stderr)
+    if untrusted:
+        print(
+            f"  [WARN] untrusted mounted source: {len(untrusted)} record(s) get no edge at all, member_of included "
+            f"(provenance not verified): {', '.join(sorted(untrusted))}",
+            file=sys.stderr,
+        )
+
+
 def _get_mentions(
     body: str,
     src_uid: str,
@@ -3803,6 +3844,19 @@ def _fts_body_for_out_of_tree_entry(rec: dict, body: str, files_dir: Path) -> st
 
 
 _FOLDER_MOUNTS_REL = Path('.tropo-studio/folder-mounts.json')
+
+
+def _mount_relpath_norm(value: Any) -> str:
+    """A mount-relative path in one comparable form: forward slashes, no './' or trailing '/', and '.' for the mount's root
+    (the empty string and '.' are the same place). Used only to compare two paths, never to open one."""
+    parts = [p for p in str(value or '').replace('\\', '/').strip().split('/') if p and p != '.']
+    return '/'.join(parts) or '.'
+
+
+def _mount_relpath_parent(relpath: Any) -> str:
+    """The parent directory of a mount-relative path, in the same comparable form ('.' for a file at the mount's root)."""
+    parts = [p for p in str(relpath or '').replace('\\', '/').strip().split('/') if p and p != '.']
+    return '/'.join(parts[:-1]) or '.'
 _WIKILINK_RE = re.compile(r'(?<!!)\[\[([^\[\]\n]+)\]\]')
 
 
@@ -3992,6 +4046,10 @@ class _MountedSourceCatalog:
                 for uid, raw in raw_mounts.items()
                 if isinstance(raw, dict)
             }
+        # B5 (f015b9d7b01d, Implementation Contract 3): what the rebuild decided about membership, by record, so the run can
+        # NAME and COUNT it. Keyed by uid, so a record derived twice in one run is reported once.
+        self._records_by_uid: Optional[dict[str, dict]] = None
+        self.membership: dict[str, dict] = {'kept': {}, 'unverified': {}, 'untrusted': {}}
         self._build_aliases()
 
     def _mount_root(self, mount_uid: str) -> Optional[Path]:
@@ -4036,6 +4094,54 @@ class _MountedSourceCatalog:
         except (OSError, ValueError):
             return None
         return root if stat.S_ISDIR(root_stat.st_mode) else None
+
+    def _record_by_uid(self, uid: str) -> Optional[dict]:
+        if self._records_by_uid is None:
+            self._records_by_uid = {
+                str(r.get('uid')): r for r in self.records if r.get('uid')
+            }
+        return self._records_by_uid.get(uid)
+
+    def membership_proof(self, record: dict, target_uid: str) -> tuple[bool, tuple[str, ...]]:
+        """May an OFFLINE record keep its ``member_of`` edge to ``target_uid``? Returns ``(ok, failed_conditions)``.
+
+        A record's ``member_of`` in its front matter is a governed fact, set when the importer made the record (from the
+        folder's governed marker). It is not derived from the source file's bytes, so the file being off this machine does not
+        make it false. But ``_MountedSourceCatalog.source`` says ``unavailable`` BEFORE it checks the registry or the companion
+        binding (the record not declaring itself available, or the mount folder missing), so the label alone proves nothing
+        about membership. The proof is therefore evaluated here, explicitly, from files the Studio itself holds (Argus A220's
+        ruling, f015b9d7b01d Implementation Contract 3):
+
+        (i)   the record's ``mount_uid`` names a mount registered ``state: adopted`` in ``.tropo-studio/folder-mounts.json``;
+        (ii)  the target is a ``type: project`` folder mirror with the SAME ``mount_uid`` whose ``mount_relpath`` is exactly the
+              parent directory of the record's ``mount_relpath`` (the importer's own rule for setting ``member_of``);
+        (iii) the record carries the importer's provenance: ``source_hash``, ``mount_relpath`` and
+              ``projection_authority: derived-only``.
+
+        Reads records and the registry only; never the source file, never the network.
+        """
+        failed: list[str] = []
+        mount_uid = str(record.get('mount_uid') or '')
+        mount = self.mounts.get(mount_uid) if mount_uid else None
+        if not (isinstance(mount, dict) and mount.get('state') == 'adopted'):
+            failed.append('(i) its mount is not registered as adopted in .tropo-studio/folder-mounts.json')
+        relpath = str(record.get('mount_relpath') or '')
+        target = self._record_by_uid(target_uid)
+        if not (
+            mount_uid
+            and isinstance(target, dict)
+            and str(target.get('type') or '') == 'project'
+            and str(target.get('mount_uid') or '') == mount_uid
+            and _mount_relpath_norm(target.get('mount_relpath')) == _mount_relpath_parent(relpath)
+        ):
+            failed.append("(ii) the target is not the same-mount project folder mirror of the record's parent directory")
+        if not (
+            record.get('source_hash')
+            and relpath
+            and str(record.get('projection_authority') or '') == 'derived-only'
+        ):
+            failed.append("(iii) the record lacks the importer's provenance (source_hash, mount_relpath, projection_authority: derived-only)")
+        return (not failed, tuple(failed))
 
     def _sidecars_for_mount(
         self,
@@ -4877,12 +4983,36 @@ def _record_to_derived_rows(
     source = catalog.source(rec)
     status = source.get('status')
     if status == 'unavailable':
-        # Availability is a hard derivation gate. Even if a stale projection
-        # still carries relations, an unreadable/missing/orphaned source cannot
-        # retain any outgoing edge derived from that source.
-        return entry_row, [], (uid, fts_row[1], ''), []
+        # Availability is a hard derivation gate for everything the SOURCE produced. Even if a stale projection still carries
+        # relations, an unreadable/missing/orphaned source cannot retain any outgoing edge derived from that source, and its
+        # body stays empty: no body is ever recovered from an unavailable source.
+        #
+        # B5 (f015b9d7b01d, Implementation Contract 3) narrows that to what it was always about. A record's own `member_of`
+        # is a governed fact set when the importer made the record; it is not derived from the source file's bytes. Dropping it
+        # with the source-derived edges made 96 imported files, every one of whose originals sat on another machine, invisible
+        # to orient as members of their own project (measured 2026-11-29, record f0152dc594e5). So an offline record KEEPS one
+        # member_of edge per target for which the retained proof holds (`catalog.membership_proof`), and only those. The label
+        # `unavailable` alone proves nothing: it is returned before the registry or the companion binding is checked. A target
+        # that fails the proof gets no edge and is reported, naming the condition it failed. Every other relation stays dropped.
+        kept: list[tuple] = []
+        unverified: list[tuple] = []
+        for row in edge_rows:
+            if row[1] != 'member_of':
+                continue
+            ok, failed = catalog.membership_proof(rec, row[2])
+            if ok:
+                kept.append(row)
+            else:
+                unverified.append((row[2], failed))
+        for bucket, value in (('kept', [r[2] for r in kept]), ('unverified', unverified)):
+            if value:
+                catalog.membership[bucket][uid] = value
+            else:
+                catalog.membership[bucket].pop(uid, None)
+        return entry_row, sorted(set(kept)), (uid, fts_row[1], ''), []
     if status == 'untrusted':
         reason = str(source.get('trust_reason') or 'unknown')
+        catalog.membership['untrusted'][uid] = reason
         observation = (
             uid,
             'mounted-source-provenance-invalid',
@@ -6335,7 +6465,8 @@ def _freshen_one_locked(uid: str, vault_root: Path) -> int:
               f'the canonical One-Home folders, both memory entry homes '
               f'(.tropo-studio/memory/entries, agents/*/.tropo-capsule/memory/entries) '
               f'and the capsule home (vault/capsules/*.capsule.md, by frontmatter uid); '
-              f'a full rebuild reconciles deletions', file=sys.stderr)
+              f'check the uid; if the file was deleted on purpose, '
+              f'tropo-rebuild-index.py --remove {uid} removes its index rows', file=sys.stderr)
         return 1
     try:
         provenance_schema = index_surfaces.trusted_index_provenance_schema(
@@ -7563,6 +7694,7 @@ def build_sqlite_index(
             fts_rows.append(fts_row)
             observation_rows.extend(rec_observations)
         _report_dead_links(dead_links, list_all=list_dead_links)
+        _report_membership(catalog)
 
         _assert_mounted_fts_body_transitions(
             records,

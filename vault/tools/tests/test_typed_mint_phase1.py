@@ -1706,7 +1706,7 @@ class TitleHelpStatesTheRefusalRuleTests(unittest.TestCase):
         self.assertIsNotNone(match, help_text)
         assert match is not None
         named = [name.strip() for name in match.group(1).split(",") if name.strip()]
-        self.assertEqual(named, ["note", "project"])
+        self.assertEqual(named, ["note"])
         for type_name in named:
             with self.subTest(type_name=type_name):
                 self.assertFalse(
@@ -1718,7 +1718,7 @@ class TitleHelpStatesTheRefusalRuleTests(unittest.TestCase):
         self.assertTrue(template_leg.declares_title(template_leg.load_mint_template(ROOT, "task")))
         self.assertNotIn("task", named)
 
-    def test_the_cli_refuses_title_on_project_as_the_help_now_says(self):
+    def test_the_cli_accepts_title_on_project(self):
         fixtures = _load("title_help_canonical_fixture", TOOLS / "tests/test_identity_layer_v194.py")
         fixture = fixtures._FlagFixture()
         self.addCleanup(fixture.close)
@@ -1736,11 +1736,8 @@ class TitleHelpStatesTheRefusalRuleTests(unittest.TestCase):
             [sys.executable, str(root / "vault/tools/tropo-mint-id.py"),
              "--type", "project", "--author", "fixture-agent", "--title", "Darin's Project"],
             cwd=root, text=True, capture_output=True, check=False, timeout=300)
-        self.assertNotEqual(result.returncode, 0, result.stdout)
-        self.assertIn("no <<MINT:title>> token", result.stderr)
-        self.assertIn("--title is not accepted for this type", result.stderr)
-        self.assertEqual(result.stdout.strip(), "")
-        self.assertEqual(sorted(p.name for p in (root / "vault/files").glob("*.md")), before)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(len(list((root / "vault/files").glob("*.md"))), len(before) + 1)
 
 
 class AMintTokenHeadingIsNeverARequiredSectionTests(unittest.TestCase):

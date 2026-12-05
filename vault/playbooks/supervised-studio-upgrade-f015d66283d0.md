@@ -77,7 +77,7 @@ that day: "having an outside agent watching this is so helpful."
   principal. It re-runs the counts itself. It does not relay them.
 - **No other agent boots in the Studio until every change is committed AND pushed to its remote,
   and the primary, every clone and origin share one tip.** Before endorsing any boot, the supervisor
-  MUST check `.tropo/flags/resident.json` (who holds the primary) and where the next agent will
+  MUST check `.tropo/flags/resident.json` (every live entry: who holds the primary) and where the next agent will
   land. A co-resident agent boots in a `.crew/<slug>` clone built from committed state only, so
   anything uncommitted is invisible to it. *(Learned 2026-09-13: Cosmo C16 booted from a clone at
   `d906446` while the founder record, the filled `STUDIO.md` and the Cal and Darin companions sat

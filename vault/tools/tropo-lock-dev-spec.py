@@ -1271,11 +1271,11 @@ def _mint_uid(files_dir: Path, exclude=frozenset()) -> str:
                 "activation identities against it; re-issue per 3d430852")
         while True:
             candidate = _gp.composite_uid(prefix)
-            if candidate not in taken:
+            if candidate not in taken and not _gp.loads_as_number(candidate):
                 return candidate
     while True:
         candidate = uuid.uuid4().hex[:8]
-        if candidate not in taken:
+        if candidate not in taken and not _gp.loads_as_number(candidate):
             return candidate
 
 

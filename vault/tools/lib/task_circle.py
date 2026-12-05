@@ -81,6 +81,11 @@ from lib.viewer_projection import (  # noqa: E402
 REL_GOVERNED_BY = "governed_by-of-task"
 REL_REF = "ref-of-task"
 REL_MEMBER_PARENT = "member_of-parent"
+# B5 (f015b9d7b01d, Implementation Contract 1): a direct visible neighbour whose OWN member_of names the task. The ranker
+# already scored this label (distiller_ranker.RELATION_SCORES) and orient already had words for it ("sits inside it"), but no
+# producer emitted it: declared and not wired. It is a fact about the graph, so it applies to every target type; only the
+# ranking effect (distiller_ranker.TILT_PROJECT) is scoped to a project target.
+REL_MEMBER_CHILD = "member_of-child"
 REL_MEMBER_ANCESTOR = "member_of-ancestor"
 REL_TYPE_SIBLING = "type-sibling"
 REL_NEIGHBOR = "neighbor-of-task"
@@ -90,16 +95,19 @@ REL_QUERY_SEED = "query-seed"
 REFERENCE_MISSING_INDEX_ENTRY = "missing-index-entry"
 REFERENCE_NON_UID_OR_INVALID = "non-uid-external-or-invalid-shape"
 
-# Relation priority (lower == preferred when two relations tie on distance).
+# Relation priority (lower == preferred when two relations tie on distance). Only the ORDER is read, never the numbers.
+# Among the direct relations the precedence is governed_by > ref > member_of-parent > member_of-child > neighbor, so a
+# record that is both a ref and a member keeps its stronger label.
 _REL_PRIORITY = {
     REL_GOVERNED_BY: 0,
     REL_REF: 1,
     REL_MEMBER_PARENT: 2,
-    REL_MEMBER_ANCESTOR: 3,
-    REL_TYPE_SIBLING: 4,
-    REL_NEIGHBOR: 5,
-    REL_WALK_HOP: 6,
-    REL_QUERY_SEED: 7,
+    REL_MEMBER_CHILD: 3,
+    REL_MEMBER_ANCESTOR: 4,
+    REL_TYPE_SIBLING: 5,
+    REL_NEIGHBOR: 6,
+    REL_WALK_HOP: 7,
+    REL_QUERY_SEED: 8,
 }
 
 
@@ -436,10 +444,15 @@ class SqliteStructuralIndex(StructuralIndex):
 # --------------------------------------------------------------------------- #
 # Seed derivation (deterministic, structural, viewer-safe).                    #
 # --------------------------------------------------------------------------- #
-def _classify_direct(neighbor: str, struct: dict) -> tuple:
+def _classify_direct(neighbor: str, struct: dict, task_uid: Optional[str] = None,
+                     neighbor_struct: Optional[dict] = None) -> tuple:
     """Return ``(relation, distance)`` for a visible DIRECT neighbour of the task
     given the task's own structure. Fixed precedence: governed_by > ref >
-    member_of-parent > (untyped) neighbor."""
+    member_of-parent > member_of-child > (untyped) neighbor.
+
+    ``member_of-child`` needs the NEIGHBOUR's own structure (does its ``member_of``
+    name the task?), so the caller passes it; without it (older callers) the
+    neighbour falls through to ``neighbor-of-task`` exactly as before."""
 
     if neighbor in struct["governed_by"]:
         return REL_GOVERNED_BY, 1
@@ -447,6 +460,8 @@ def _classify_direct(neighbor: str, struct: dict) -> tuple:
         return REL_REF, 1
     if neighbor in struct["member_of"]:
         return REL_MEMBER_PARENT, 1
+    if task_uid and neighbor_struct and task_uid in (neighbor_struct.get("member_of") or ()):
+        return REL_MEMBER_CHILD, 1
     return REL_NEIGHBOR, 1
 
 
@@ -514,8 +529,9 @@ def derive_seeds(
 
     # --- direct structural seeds (distance 1) ---
     for neighbor in sorted(visible_direct):
-        relation, distance = _classify_direct(neighbor, struct)
-        if index.structure(neighbor) is None:
+        neighbor_struct = index.structure(neighbor)
+        relation, distance = _classify_direct(neighbor, struct, task_uid, neighbor_struct)
+        if neighbor_struct is None:
             observe(neighbor, distance, relation, task_uid)
             continue
         offer(neighbor, distance, relation, task_uid)
@@ -791,6 +807,7 @@ __all__ = [
     "REL_GOVERNED_BY",
     "REL_REF",
     "REL_MEMBER_PARENT",
+    "REL_MEMBER_CHILD",
     "REL_MEMBER_ANCESTOR",
     "REL_TYPE_SIBLING",
     "REL_NEIGHBOR",

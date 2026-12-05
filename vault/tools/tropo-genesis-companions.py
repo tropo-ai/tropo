@@ -50,7 +50,7 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from lib import memory_surfaces  # noqa: E402  — Phase 2 (f0153a6df07f)
+from lib import governed_path, memory_surfaces  # noqa: E402  — Phase 2 (f0153a6df07f)
 
 import yaml
 
@@ -123,7 +123,7 @@ def _frontmatter(text: str, path: Path) -> dict[str, Any]:
         raise CompanionGenesisError(f"{path} has invalid YAML: {exc}") from exc
     if not isinstance(value, dict):
         raise CompanionGenesisError(f"{path} frontmatter is not a mapping")
-    return value
+    return governed_path.identifiers_as_text(value, text[4:end])
 
 
 def _atomic_write(path: Path, data: bytes) -> None:
@@ -385,7 +385,7 @@ def _principal_record(
     spec: dict[str, str], identity: dict[str, str], today: str, owner: str
 ) -> bytes:
     text = f"""---
-uid: {identity['party_uid']}
+uid: '{identity['party_uid']}'
 type: principal
 title: "{spec['display_name']} — Companion Principal"
 name: principal-{spec['slug']}
@@ -394,7 +394,7 @@ principal_class: agent-companion
 role: "{spec['role']}"
 status: active
 state: active
-owner: {owner}
+owner: '{owner}'
 created: {today}
 created_by: studio-genesis
 modified: {today}
@@ -414,7 +414,7 @@ def _agent_root_record(
     spec: dict[str, str], identity: dict[str, str], today: str, owner: str
 ) -> bytes:
     text = f"""---
-uid: {identity['agent_root_uid']}
+uid: '{identity['agent_root_uid']}'
 type: project
 name: agent-root-{spec['slug']}
 title: "{spec['display_name']} — Agent Root Project"
@@ -425,7 +425,7 @@ agent_slug: {spec['slug']}
 agent_class: executive
 role: "{spec['role']}"
 generation_prefix: {spec['generation_prefix']}
-owner: {owner}
+owner: '{owner}'
 author: studio-genesis
 created: {today}
 created_by: studio-genesis

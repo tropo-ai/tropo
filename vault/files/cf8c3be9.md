@@ -7,11 +7,11 @@ description: 'Canonical Tier 2 (Studio) boot extension substrate. Migrated from 
 layer: vault
 status: published
 state: active
-version: '2.6'
+version: '2.7'
 history_companion: 83590936
-modified: 2026-08-09
-modified_by: argus-a147
-supersedes_version: '2.5'
+modified: 2026-12-03
+modified_by: vela-v89
+supersedes_version: '2.6'
 owner: vela
 schema_version: 2
 extraction_scope: ship
@@ -89,7 +89,7 @@ The generated [.tropo/tool-catalog.md](../.tropo/tool-catalog.md), [.tropo/skill
 - Read the auto-rendered crew table + Crew Directory. (The brief's priorities/announcements sections were trimmed at v1.47.0; priorities live in their canonical homes now, and the living transfer covers forward-looking content.)
 
 **Fleet-ops — structurally triggered for the chief-of-staff (v1.61 Lane F; see §Fleet-Ops Schedule Protocol below):**
-- As of v1.61, fleet-ops is no longer a boot-time memory-discipline ("consult the registry, run if nobody ran today, post a bulletin"). It is **structurally triggered** per the agent's Tier 3 `fleet_ops_schedule:` declaration — the harness fires a `ScheduleWakeup` when a daily/weekly dispatch is overdue (activation-registry last-fired check). See §Fleet-Ops Schedule Protocol for the mechanism. This closes the V44-V53 dormancy class where boot-mandatory drifted to STATUS-skip-with-reason.
+- The agent whose Tier 3 declares `fleet_ops_schedule:` runs the studio-ops loops; which are overdue comes from `tropo-studio-status.py`. No harness wake is wired. See §Fleet-Ops Schedule Protocol.
 - **Observability via event emission (v1.61; ops.md retired Lane D'1 per Rule 13).** Whether a dispatch fires or is skipped (already-run-today), emit an event — a fleet-ops dispatch event OR `tropo.broadcast.crew` `category: ops` — so the run/skip is substrate-visible. The retired ops.md `DISPATCH`/`STATUS` bulletin requirement is replaced by event emission; observability is now structural (the event log IS the record) rather than a manual-post discipline. Silent pass-through is still not acceptable, but the substrate now enforces it.
 - Must not block activation. Boot proceeds regardless of fleet-ops outcome.
 
@@ -205,60 +205,22 @@ That is the whole semantic. No type filter. No substrate-modified inclusion. No 
 
 ---
 
-## Fleet-Ops Schedule Protocol (v1.61.0 Lane F — closes the V44-V53 dormancy class structurally)
+## Fleet-Ops Schedule Protocol
 
-*Session/activation behavior declared at Tier 2 so the chief-of-staff (and any future scheduled-ops agent class) inherits structurally-triggered fleet-ops. Sibling to §Continuous-Listen Polling Protocol — that one fires on event triggers (cross-lane work); this one fires on schedule (daily/weekly ops).*
-
-**Why this exists.** Fleet-ops was declared boot-mandatory for the chief-of-staff in Tier 3 (5 daily sa.* + 2 weekly sa.*), but the discipline lived in memory + boot-extension prose. Across V44→V53 (5+ generations) it drifted to STATUS-skip-with-reason under context pressure; the gap was structurally invisible (the scheduled-agents catalog only re-renders on rebuild; the activation registry only records on-demand commissionings). V54 manually resurrected it (7 SAs dispatched; ~7,756 lines of value reclaimed). Per Mike-V49 binding directive 3 — *substrate-discipline structurally enforced, not memory-resident* — the fix moves the trigger from the agent's memory into the harness. Per V55 brief [cb7d713a](../../vault/files/cb7d713a.md) §2 Candidate A (Argus A88 selected; explicit declaration over reused continuous-listen payload).
-
-**The declaration: `fleet_ops_schedule:` (Tier 3, per agent class).**
-
-The agent's Tier 3 boot extension declares the schedule explicitly — mirroring the canonical Tier 3 §3 fleet-ops dispatch list, so the substrate is honest about what's scheduled:
+**The declaration (Tier 3).** The agent that runs the studio-ops loops (normally the chief of staff, and no one else) says so in its frontmatter. The declaration names where the schedule is kept and copies none of it:
 
 ```yaml
 fleet_ops_schedule:
-  daily:
-    - sa.daily-vault-health
-    - sa.vault-janitor
-    - sa.freshness-monitor
-    - sa.channel-health-monitor
-    - sa.repair-agent
-  weekly_monday:
-    - sa.vault-integrity-auditor
-    - sa.governance-validator
+  source: vault/studio-ops/roster.json
 ```
 
-`daily:` fires once per local-vault day; `weekly_<weekday>:` fires once per week on the named weekday. Additional cadences (`weekly_<weekday>`, future `monthly_<n>`) extend the same shape.
+**The schedule.** The loops, and how often each is due, live in the studio-ops roster. `vault/tools/tropo-studio-status.py` reads it and says what is overdue. A Studio that has not set up studio-ops has no roster, and the status report says so. Do not write the loop list or a cadence anywhere else: a second copy drifts.
 
-**The mechanism (harness-triggered; Talos lane).**
+**The mechanism.** Nothing wakes an agent for an overdue loop. Overdue loops reach it through the status report, and canonical activation Step 3.4 says what it may do about them at boot. Record each run, and each deliberate hold with its reason, with `vault/tools/tropo-ops-log.py`.
 
-1. At agent activation, the harness reads the agent's Tier 3 `fleet_ops_schedule:`.
-2. For each cadence bucket, it checks the **activation registry** (`vault/00-index.jsonl` `type:activation` `agent_class:sa`) for the last-fired timestamp of those sa.* dispatches.
-3. If a bucket is **overdue** (daily: nothing fired since 00:00 local-vault; weekly: nothing fired since the cadence weekday), the harness fires `ScheduleWakeup` with payload `dispatch_fleet_ops_daily` (or `dispatch_fleet_ops_weekly`).
-4. The agent receives the wake, runs the fleet-ops dispatch (commissions the listed sa.* per the sa.* commissioning protocol), and each dispatch **emits an event** (so the registry captures the dispatch even when invoked through fleet-ops — closes the substrate-underreports gap V54 + A87 event 75 surfaced).
-5. Observability is structural: the dispatch events ARE the record. No manual bulletin (ops.md retired v1.61 Lane D'1; Rule 13).
+**The check.** The validator warns when a chief-of-staff agent declares no `fleet_ops_schedule:`.
 
-**Activation-registry capture (Talos lane).** `vault/00-index.jsonl type:activation agent_class:sa` must record sa.* dispatches invoked through the fleet-ops protocol, not only on-demand commissionings. Same fix resolves the sa.board-agent substrate-underreport pattern (0 activations in registry vs every-Vela-boot dispatch).
-
-**Per-class default.**
-
-| Class | fleet_ops_schedule | Rationale |
-|---|---|---|
-| chief-of-staff (Vela) | daily (5 sa.*) + weekly_monday (2 sa.*) | Owns vault operational health; the canonical fleet-ops owner. Declared in Vela Tier 3 [62d5ccaf](../../vault/files/62d5ccaf.md) (V55 authors / Argus proposes per v1.61 Lane F). |
-| other executives | (none) | Fleet-ops is the chief-of-staff lane; other executives don't schedule ops dispatches. |
-| concierge / sa.* | (none) | Not operational-health roles. |
-
-**Validator enforcement (Talos lane).** `check_fleet_ops_schedule_declared_if_executive_class` — verifies the chief-of-staff Tier 3 declares `fleet_ops_schedule:`. **WARN at v1.61 ship → ERROR ratchet at v1.62** (Argus A88 selected the WARN-then-ratchet timing per V55 §5 Q3, mirroring the v1.59→v1.60 introduce-WARN-then-ratchet-ERROR-after-adoption rhythm). The ratchet gives V55 a cycle to land the Tier 3 declaration + Talos a cycle to land the harness wire before the check becomes blocking.
-
-**Fallback (per V55 §3 + dev-spec R5).** If the harness `ScheduleWakeup` wire is deferred to v1.61.1, the `fleet_ops_schedule:` declaration is still substrate-honest + the validator check still fires — the declaration documents what's canonical even before the harness reads it. The Tier 2 amendment + Tier 3 declaration land regardless; the harness wire is the structural-close completion.
-
-**Composes with:**
-- §Continuous-Listen Polling Protocol (sibling session-discipline; both fire `ScheduleWakeup`, one on event-trigger, one on schedule)
-- [events.capsule v1.3 (72ef5ffe)](72ef5ffe.md) — dispatch events + `tropo.broadcast.crew` `category: ops` observability
-- [V55 fleet-ops trigger-wire brief (cb7d713a)](../../vault/files/cb7d713a.md) — Lane F source + Candidate A
-- [Vela Tier 3 (62d5ccaf)](../../vault/files/62d5ccaf.md) — paired per-agent `fleet_ops_schedule:` declaration
-- Mike-V49 binding directive 3 (substrate-discipline structurally enforced, not memory-resident)
-- v1.60 Lane S-prune lock ([c6f2ff1e](../../vault/files/c6f2ff1e.md)) — fleet-ops sa.* cluster KEPT on the reasoning that dormancy is a trigger-wire problem, not a usefulness problem; this protocol is that trigger-wire fix.
+*Earlier text and why it changed: [history companion](83590936.md).*
 
 ---
 

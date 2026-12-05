@@ -714,7 +714,7 @@ class ReviewBucketTests(unittest.TestCase):
     def test_the_rollup_declares_review(self) -> None:
         capsule = (ROOT / "vault/capsules/tropo-document.capsule.md").read_text()
         self.assertIn("- review", capsule)
-        self.assertIn("version: 3.3", capsule)
+        self.assertIn("version: 3.4", capsule)
 
 
 class PreflightCallerTests(unittest.TestCase):

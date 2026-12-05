@@ -19,6 +19,7 @@ from lib import audience_gate, capture_segment, pruning_contract as pc, segment
 from lib import viewer_projection as vp
 from lib.distiller_edge import source_bound_chunks
 from lib.orient_stage_c import StudioBodyReader
+from lib.original_access import for_viewer
 
 _ISSUER = object()
 _IDENTITY_READER = None
@@ -176,7 +177,8 @@ def resolve_chunk_mapping(packet, chunk_ids=None, *, viewer, projection=None,
         except pc.PruningContractError:
             origin_studio = None
         current_blocks = []
-        reader = StudioBodyReader(root, root/'vault/files', records)
+        reader = StudioBodyReader(root, root/'vault/files', records,
+                                 original_access=for_viewer(root, projection, viewer))
         source_chunks, audiences, raw_segments, revalidate = {}, {}, {}, {}
         for uid in source_uids:
             pointer = reader.source_path(uid)

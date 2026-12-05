@@ -18,6 +18,7 @@ from lib import orient_context as oc, viewer_projection as vp, orient_usage
 from lib import open_work  # the one answer to "is this open work?" (f0154d5d9753); no private status set here
 from lib import work_item_types as wit  # the one answer to "what counts as board work?" (f0158e31abd9)
 from lib.orient_stage_c import StudioBodyReader
+from lib.original_access import for_viewer
 from lib import pruning_contract as pc, segment, work_graph
 from lib import leaked_plants  # one rule for "a leaked test plant", read by the rebuild too (f015c532bd56)
 
@@ -442,7 +443,8 @@ def _capture_inventory_locked(root, agent, principal, *, include_uids=(), projec
     permitted = projection.visible_segments(viewer)
     if not permitted.ok:
         raise ValueError('current authority unavailable')
-    reader = StudioBodyReader(root, root/'vault/files', records)
+    reader = StudioBodyReader(root, root/'vault/files', records,
+                             original_access=for_viewer(root, projection, viewer))
     inventory, captures, skipped = {}, {}, set()
     for uid, row in records.items():
         try:
@@ -590,8 +592,13 @@ def compare_endpoints(root, agent, predecessor, letter, current, projection, vie
         before = {uid: row for uid, row in before.items() if uid in admitted}
         with sqlite3.connect(f"file:{root/'vault/00-index.sqlite'}?mode=ro", uri=True) as connection:
             rows = oc._records(connection, frozenset(before))
-        reader = StudioBodyReader(root, root/'vault/files', rows)
+        original_access = for_viewer(root, projection, viewer)
+        reader = StudioBodyReader(root, root/'vault/files', rows, original_access=original_access)
         for uid in tuple(before):
+            if original_access.withheld(uid, rows[uid]):
+                before.pop(uid)
+                after.pop(uid, None)
+                continue
             pointer = reader.source_path(uid)
             _, source_raw = _read(root, pointer)
             source_fm = pc.parse_markdown_bytes(source_raw).frontmatter
@@ -825,7 +832,9 @@ def _working_position(root, agent):
     reader failure is an `unavailable` block that says why."""
     try:
         from lib import list_rows
-        position = list_rows.open_position(Path(root), agent, cap=WORKING_POSITION_CAP)
+        # f0155821f22d: the rows this generation and its predecessor wrote come first, so a long list's cap cannot cut them.
+        position = list_rows.open_position(Path(root), agent, cap=WORKING_POSITION_CAP,
+                                           recent_since=list_rows.recent_window_start(Path(root), agent))
     except Exception as error:  # noqa: BLE001 — boot must not fail on this block
         return dict(outcome='unavailable', rows=[], reason=f'{type(error).__name__}: {error}'[:300])
     if position.get('omitted'):

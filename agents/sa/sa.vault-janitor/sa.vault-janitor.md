@@ -74,7 +74,7 @@ Check every ceiling-governed file against its hard limit. Archive proactively wh
 |-----------|---------|---------|-------|
 | Topic channel | 150 lines | 112 lines | `channels/releases.md`, `channels/tropo.md` |
 | Crew brief | 250 lines | 200 lines | `00-crew-brief.md` |
-| Agent status card | 60 lines | 48 lines | `agents/[name]/[name]-status.md` |
+| Agent status card | 60 lines | 48 lines | `agents/[name]/[name]-status.md` and `agents/operations/[name]/[name]-status.md` |
 
 *(Working-pair-channel tier — `channels/[a]-[b].md` — removed from this table 2026-09-03. That tier was fully retired at Rule 13 / v1.61 (2026-05-29): pair channels were archived away and none exist on disk. Not "currently empty" — the tier itself no longer exists. See `channels/CAPSULE.md` v2.0 for the canonical current inventory.)*
 
@@ -109,7 +109,7 @@ Check every ceiling-governed file against its hard limit. Archive proactively wh
 - Any other `*-historian.md` channels (long-term lineage memory)
 - *(None of these currently exist on disk — checked 2026-09-03. The rule stands as a standing constraint in case one is ever created; it is not describing current inventory.)*
 
-**Other skip-class:** `channels/README.md`, `channels/pm.md`, `channels/d.writing-curator.md` (explicitly preserved-dormant per CAPSULE.md v2.0 — never archive, never treat as active).
+**Other skip-class:** `channels/README.md`, `channels/d.writing-curator.md` (explicitly preserved-dormant per CAPSULE.md v2.0 — never archive, never treat as active).
 
 **Special case — `channels/crew-standup.md`:** if it exists, clear any standup entries older than 24h (between the format block and end of file). **Never archive.** Standup content is intentionally ephemeral — no monthly archive, no rolling window, just clear. *(Does not currently exist on disk — checked 2026-09-03.)*
 
@@ -196,3 +196,4 @@ Recycle: [N] items (report only)
 *Dispatched on Mike's word per studio-ops v2.0 read-and-warn (fleet-ops.playbook.md retired 2026-08-29; see .tropo/WAKE-DISCIPLINE.md + tropo-studio-status.py).*
 *"Keep the channels clean. That's the whole job."*
 *v1.1 2026-09-03 vela-v77 — retired the working-pair-channel tier from Task 1 + Task 2 (it described a system Rule 13 fully retired 2026-05-29; no such files have existed for months). Flagged twice in two consecutive dispatches (012, 2026-09-01 and 2026-09-03) by the agent's own honest self-report before anyone fixed the doc. Also closed a real gap: `d.writing-curator.md` is a genuinely still-live, CAPSULE-protected file that had no skip-class entry here at all. Content behavior is unchanged — every dispatch on record already correctly found zero working channels and acted accordingly; this just makes the doc match what the agent has been doing.*
+*v1.2 2026-11-28 vela-v88 — cured two defects this agent's own reports carried ten times (records 056 to 065) without anyone editing this file: the status-card ceiling row now names `agents/operations/[name]/[name]-status.md` (four real cards the literal glob missed, so the pass counted 5 ceiling files when 9 exist), and `channels/pm.md` is gone from the skip-class (no such file was ever committed, `git log --all -- channels/pm.md` is empty). Root cause: a report that names a defect in its own class definition has no path to the file's owner except the next spawner reading it; the spawner (this file's owner) did not edit for ten dispatches. The third carried defect (purge log stamped local time as Z) was a tool bug, cured the same day with a timezone-controlled test: `vault/tools/tests/test_recycle_purge_log_clock.py`.*

@@ -329,7 +329,62 @@ class DenyFloor(BoxCase):
             f'its absence in the armed box proved nothing.')
 
 
-# ─── AC2 ────────────────────────────────────────────────────────────────────
+class FrozenTierStaysOut(BoxCase):
+    """f015093c1119 (Argus A219, 24 Oct 2026): the frozen copy of the studio-memory tier is 45 full private pins, and
+    vault/tools/ ships wholesale. The ship manifest rules the folder DENY; a built box must carry none of it.
+
+    The folder is committed in the source tree, so the fixture studio (a `git archive HEAD`) holds it and the wholesale copy
+    reaches it. The tests below read that, the box, and the census; the manifest row itself is proven file by file in
+    test_frozen_tier_not_shipped_f015093c1119.py, which also has the control that takes the row out.
+    """
+
+    FOLDER = 'vault/tools/tests/fixtures/frozen_tier_f015093c1119'
+
+    @classmethod
+    def source_files(cls):
+        folder = _Box.studio / cls.FOLDER
+        return sorted(p.relative_to(_Box.studio).as_posix() for p in folder.rglob('*') if p.is_file())
+
+    def test_premise_the_wholesale_copy_reaches_the_fixtures_and_the_folder_is_in_the_source(self):
+        files = self.source_files()
+        self.assertGreaterEqual(len(files), 46, 'the frozen tier is not in the source tree the box was built from; '
+                                                'the absence below would prove nothing')
+        sibling = 'vault/tools/tests/fixtures/tier_membership_f015dcf61b39.json'
+        self.assertTrue((_Box.studio / sibling).exists(), 'premise: the sibling fixture is not in the source')
+        self.assertTrue(self.in_box(sibling), 'the wholesale copy did not reach tests/fixtures/: the absence of the '
+                                              'frozen folder would be an accident of where the copy stops')
+
+    def test_the_box_carries_none_of_the_frozen_tier(self):
+        present = [rel for rel in self.source_files() if self.in_box(rel)]
+        self.assertEqual([], present[:5],
+                         f'{len(present)} of the frozen files reached the box: private pins would ship to customers')
+        self.assertFalse(self.box(self.FOLDER).exists(), 'the frozen folder itself reached the box')
+
+    def test_the_census_names_every_withheld_frozen_file_as_ruled_not_unruled(self):
+        ruled_out = {d.path for d in _Box.census.denied() if not d.is_unruled}
+        unnamed = [rel for rel in self.source_files() if rel not in ruled_out]
+        self.assertEqual([], unnamed[:5],
+                         f'{len(unnamed)} frozen file(s) are absent from the box without a ruled DENY in the census: '
+                         f'nothing may drop unseen')
+
+    def test_control_a_frozen_file_put_into_the_box_trips_the_absence_assertion(self):
+        """CONTROL. Put one frozen file in the box: the absence test must go red and name the count; take it out: green again."""
+        victim = self.source_files()[0]
+        victim_path = _Box.build_dir / victim
+        folder_in_box = _Box.build_dir / self.FOLDER
+        self.assertFalse(folder_in_box.exists(), 'fixture sanity: the folder is already in the box')
+        victim_path.parent.mkdir(parents=True, exist_ok=True)
+        victim_path.write_bytes((_Box.studio / victim).read_bytes())
+        try:
+            with self.assertRaisesRegex(AssertionError, r'frozen files reached the box'):
+                self.test_the_box_carries_none_of_the_frozen_tier()
+        finally:
+            shutil.rmtree(folder_in_box, ignore_errors=True)
+        self.assertFalse(folder_in_box.exists(), 'the control left the folder in the box')
+        self.test_the_box_carries_none_of_the_frozen_tier()
+
+
+# ─── AC2────────────────────────────────────────────────────────────────────
 
 class ShadowSubstitution(BoxCase):
     """AC2 — the real designated pair: twin in the box, source not."""
@@ -653,6 +708,11 @@ class PositiveCensus(BoxCase):
                     continue  # the build's own FILE exclusions
                 if 'vault/tools/' + rel in _Box.plants.values():
                     continue  # only the fixture's explicitly DENY-ruled plants
+                if _Box.builder.SHIP_RESOLVER.resolve('vault/tools/' + rel.replace(os.sep, '/')).verdict == DENY:
+                    # A path the ship manifest rules DENY does not ship, by the build's own rule and not by a second list kept here:
+                    # f015093c1119's frozen tier (45 private pins) is one. FrozenTierStaysOut and the file beside it hold the rule
+                    # itself to account, so this skip cannot hide a wrongly-widened row.
+                    continue
                 out.append(rel)
         return sorted(out)
 

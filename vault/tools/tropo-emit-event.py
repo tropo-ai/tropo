@@ -184,9 +184,13 @@ _DIRECTED_MESSAGE_TYPES = {"tropo.message.sent", "tropo.message.replied",
 
 
 def _registered_party_uids() -> set[str] | None:
-    """Party UIDs (messaging axis) from the unified agent entries at vault/agents/.
-    Returns None if the directory is unreadable or empty — the guard then FAILS OPEN.
-    Stdlib-only regex parse (no frontmatter/yaml dependency)."""
+    """Party UIDs (messaging axis): the unified agent entries at vault/agents/, plus one id per row of the portable
+    agent registry. A row contributes the id its `party_uid:` names, or its KEY when it names none (a dormant agent has
+    no other id; Mike's badge and party uid coincide). The KEY of a row that names a different party_uid is the agent's
+    BADGE, which the registry calls "administrative only": it is NOT an address, and is not collected (f0153fc140fd:
+    the union of every key let a message to Orpheus's, Metis's, Argus's or Talos's badge through, 25 of them, and no
+    drain reads a badge). Returns None if nothing can be read, and any failure reading the registry is an unreadable
+    registry, never a crash — the guards then FAIL OPEN."""
     uids = set()
     for p in AGENTS_DIR.glob("*.md") if AGENTS_DIR.is_dir() else []:
         try:
@@ -203,12 +207,15 @@ def _registered_party_uids() -> set[str] | None:
         registry = fast_yaml.safe_load(AGENT_REGISTRY.read_text()) or {}
         for section in ("user_agents", "agents"):
             rows = registry.get(section) or {}
-            if isinstance(rows, dict):
-                uids.update(
-                    str(uid) for uid in rows
-                    if re.fullmatch(r"[0-9a-f]{8}(?:[0-9a-f]{4})?", str(uid))  # accepts-both
-                )
-    except (OSError, ValueError, TypeError):
+            if not isinstance(rows, dict):
+                continue
+            for key, row in rows.items():
+                key = str(key)
+                if not is_governed_uid_shape(key):  # the shared admission predicate, never a local hex-length literal
+                    continue
+                party = str((row or {}).get("party_uid") or "") if isinstance(row, dict) else ""
+                uids.add(party if is_governed_uid_shape(party) else key)
+    except Exception:  # noqa: BLE001 — a registry that cannot be parsed is unreadable, and the guards never block on an infra error
         pass
     return uids if uids else None
 
@@ -259,7 +266,7 @@ def _resolve_identity_by_name(agent_name: str) -> str:
                     or ""
                 ).lower()
                 if name == name_lower or f"/{name_lower}/" in path:
-                    if re.fullmatch(r"[0-9a-f]{8}(?:[0-9a-f]{4})?", str(uid)):  # accepts-both
+                    if is_governed_uid_shape(str(uid)):  # the shared admission predicate, never a local hex-length literal
                         return str(uid)
     except (OSError, ValueError, TypeError):
         pass

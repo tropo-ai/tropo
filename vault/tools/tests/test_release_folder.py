@@ -686,6 +686,240 @@ def test_the_build_day_check_stops_on_a_day_clock(folder, tmp_path, capsys):
     assert "check: generated-carries-no-build-date" in capsys.readouterr().err
 
 
+# ── f015a0339345: a date inside a committed path is not the build's clock ──────
+# A build at local 2 December, UTC 3 December, of a commit made on 2 December stopped at
+# generated-carries-no-build-date on MANIFEST.md. Its only 3 December was the row listing a
+# committed test fixture whose FILENAME carries that date, and tropo-image-manifest.json
+# lists the same path and was next in line. The check read both inventories as text, so a
+# committed name read as the build day. Everything here is invented; the real row is
+# verified outside this file, because vault/tools ships and its suite runs in Studios that
+# hold no such commit.
+#
+# THE BAR IS NARROW. Inside those two inventories only, a row is excused when its path
+# carries the day AND the commit holds that very path with the very bytes the zip carries
+# and the row states. Everything else that carries the day still stops: a Generated header,
+# a path nothing backs, a changed row, and the day in any other GENERATED member.
+
+COMMIT_DAY, BUILD_DAY = "2026-12-02", "2026-12-03"
+DAY_CHECK = "generated-carries-no-build-date"
+DATED = "vault/tools/tests/fixtures/invented/2026-12-03-standup-with-an-invented-person-0000000000aa.md"
+DATED_TEXT = ("---\ntitle: Standup with an invented person\ndate: 2026-12-03\n---\n\n"
+              "Notes nobody wrote, about a meeting that did not happen.\n")
+UNDATED_SOURCE = "vault/templates/invented/standup.md"
+INVENTORIES = ("MANIFEST.md", "tropo-image-manifest.json")
+
+#: Each control makes ONE change to the release dated_release() builds, and names the file
+#: the stop must name. Grouped by the three the task names, plus the members it does not.
+DAY_CONTROLS = {
+    # an injected Generated date header
+    "generated-header-in-MANIFEST.md": "MANIFEST.md",
+    "generated_utc-in-the-image-manifest": "tropo-image-manifest.json",
+    # a date-bearing path that nothing backs
+    "a-member-the-build-named-with-the-day": "MANIFEST.md",
+    "a-dated-copy-of-an-undated-source": "MANIFEST.md",
+    "a-row-for-a-path-the-zip-does-not-hold": "MANIFEST.md",
+    "the-commit-does-not-hold-the-path": "MANIFEST.md",
+    # a changed row
+    "the-row-size-changed": "MANIFEST.md",
+    "the-row-sha256-changed": "MANIFEST.md",
+    "a-field-appended-to-the-row": "MANIFEST.md",
+    "the-row-listed-twice": "MANIFEST.md",
+    "the-build-rewrote-the-committed-file": "MANIFEST.md",
+    "the-build-rewrote-the-committed-file-to-the-same-length": "MANIFEST.md",
+    "the-packing-list-names-another-blob": "MANIFEST.md",
+    "the-image-manifest-entry-sha256-changed": "tropo-image-manifest.json",
+    "a-field-added-to-the-image-manifest-entry": "tropo-image-manifest.json",
+    "a-duplicate-key-in-the-image-manifest": "tropo-image-manifest.json",
+    # any other GENERATED member, even one carrying a backed row in MANIFEST.md's own form
+    "another-generated-member-carries-the-row": "00-tropo-nav/inventory.md",
+}
+
+#: The step-5 checks this fixture does not build for. None of them reads a build day; the
+#: packing-list check stays live, so the fixture's rows must agree with its zip.
+STEP_5_STUBBED = ("check_no_absolute_paths", "check_version_everywhere", "check_python_floor",
+                  "check_forward_targets", "check_shipped_tests_collect", "check_harness_agrees")
+
+
+@pytest.fixture(scope="module")
+def inventory_writers():
+    """The build's own two inventory generators, so the fixture's manifests are in the
+    shape that ships rather than a shape this file chose."""
+    return _load("_rf_inventory_writers", "tropo-build-release.py")
+
+
+def pin_the_split_clock(monkeypatch, folder):
+    """Local 2 December 22:30, UTC 3 December 03:30: the hours the real stop ran in, when
+    one clock the check reads is the commit's day and the other is not."""
+    from datetime import datetime, timezone
+
+    class _SplitClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            utc = datetime(2026, 12, 3, 3, 30, tzinfo=timezone.utc)
+            return datetime(2026, 12, 2, 22, 30) if tz is None else utc.astimezone(tz)
+
+    monkeypatch.setattr(folder, "datetime", _SplitClock)
+    assert folder.datetime.now().strftime("%Y-%m-%d") == COMMIT_DAY
+    assert folder.datetime.now(timezone.utc).strftime("%Y-%m-%d") == BUILD_DAY
+
+
+def dated_release(tmp_path, folder, writers, control=None) -> dict:
+    """Steps 2 to 4 in miniature: a real commit, its export by the program's own route, a
+    box copied from it, both inventories written by the build's generators, the packing
+    list from the box and the zip. `control` makes the one change it names, at the point
+    a real build would make it."""
+    import hashlib
+    import json
+    studio = tmp_path / "studio"
+    write(studio, "README.md", "An invented studio.\n")
+    write(studio, DATED, DATED_TEXT)
+    write(studio, UNDATED_SOURCE, "Standup notes, undated.\n")
+    init_repo(studio)
+    git_run("add", "-A", cwd=studio)
+    git_run("commit", "-m", "an invented release commit", cwd=studio)
+    commit = git_run("rev-parse", "HEAD", cwd=studio).stdout.strip()
+    commit_rows = _load("_rf_commit_rows_for_dates", "lib/commit_rows.py")
+    export = commit_rows.export_commit(studio / ".git", commit, tmp_path / "export")
+    blobs = {line.split("\t", 1)[1]: line.split()[2]
+             for line in git_run("ls-tree", "-r", commit, cwd=studio).stdout.splitlines()}
+
+    box, ledger = tmp_path / "box", {}
+
+    def copy(source: str, to: str) -> None:
+        member = box / to
+        member.parent.mkdir(parents=True, exist_ok=True)
+        member.write_bytes((export / source).read_bytes())
+        ledger[str(member)] = (source, "SHIP-AS-IS", None)
+
+    ship_rows = [{"from": "README.md", "to": "README.md", "verdict": "SHIP-AS-IS",
+                  "git": blobs["README.md"]}]
+    (box / "README.md").parent.mkdir(parents=True, exist_ok=True)
+    (box / "README.md").write_bytes((export / "README.md").read_bytes())
+    copy(DATED, DATED)
+    if control == "a-member-the-build-named-with-the-day":
+        write(box, "notes/2026-12-03-build-notes.md", "Written by the build.\n")
+    if control == "a-dated-copy-of-an-undated-source":
+        copy(UNDATED_SOURCE, "notes/2026-12-03-standup.md")
+    if control == "the-build-rewrote-the-committed-file":
+        (box / DATED).write_text(DATED_TEXT + "A line the build added.\n", encoding="utf-8")
+    if control == "the-build-rewrote-the-committed-file-to-the-same-length":
+        # Every size still agrees, so only comparing the bytes themselves can see this one.
+        rewritten = DATED_TEXT.replace("Standup", "Sitdown")
+        assert rewritten != DATED_TEXT and len(rewritten.encode()) == len(DATED_TEXT.encode())
+        (box / DATED).write_text(rewritten, encoding="utf-8")
+
+    writers.step_9_generate_manifest(str(box), "1.99.0")
+    manifest = box / "MANIFEST.md"
+    dated_row = next(line for line in manifest.read_text(encoding="utf-8").split("\n")
+                     if DATED in line)
+    if control == "another-generated-member-carries-the-row":
+        # Written before the inventories are, as a build step would, so both list it.
+        write(box, "00-tropo-nav/inventory.md", f"| Path | Size | SHA-256 |\n{dated_row}\n")
+        writers.step_9_generate_manifest(str(box), "1.99.0")
+    text = manifest.read_text(encoding="utf-8")
+    other_sha = hashlib.sha256(b"other bytes").hexdigest()
+    if control == "generated-header-in-MANIFEST.md":
+        heading, rest = text.split("\n", 1)
+        text = f"{heading}\n**Generated:** {BUILD_DAY} 03:30 UTC\n{rest}"
+    if control == "a-row-for-a-path-the-zip-does-not-hold":
+        text += f"| vault/tools/tests/fixtures/invented/2026-12-03-ghost.md | 11 | `{other_sha}` |\n"
+    if control == "the-row-size-changed":
+        size = len(DATED_TEXT.encode())
+        text = text.replace(dated_row, dated_row.replace(f" | {size:,} | ", f" | {size + 1:,} | "))
+    if control == "the-row-sha256-changed":
+        text = text.replace(dated_row, re.sub(r"`[0-9a-f]{64}`", f"`{other_sha}`", dated_row))
+    if control == "a-field-appended-to-the-row":
+        text = text.replace(dated_row, f"{dated_row} {BUILD_DAY} |")
+    if control == "the-row-listed-twice":
+        text = text.replace(dated_row, f"{dated_row}\n{dated_row}")
+    manifest.write_text(text, encoding="utf-8")
+
+    writers.step_9d_emit_image_manifest(str(box), "1.99.0")
+    image_path = box / "tropo-image-manifest.json"
+    image = json.loads(image_path.read_text(encoding="utf-8"))
+    if control == "generated_utc-in-the-image-manifest":
+        image["generated_utc"] = f"{BUILD_DAY}T03:30:00Z"
+    if control == "the-image-manifest-entry-sha256-changed":
+        image["files"][DATED]["sha256"] = other_sha
+    if control == "a-field-added-to-the-image-manifest-entry":
+        image["files"][DATED]["generated"] = BUILD_DAY
+    image_text = json.dumps(image, indent=1, sort_keys=True) + "\n"
+    if control == "a-duplicate-key-in-the-image-manifest":
+        # json.loads keeps the LAST of two equal keys, so the parsed manifest no longer
+        # shows the day the bytes carry.
+        image_text = image_text.replace("{\n", f'{{\n "schema": "{BUILD_DAY}",\n', 1)
+    image_path.write_text(image_text, encoding="utf-8")
+
+    rows = folder.packing_list_from_box(box, export, ship_rows, ledger, blobs)
+    content = folder.digest_rows(box, rows)
+    zip_path = tmp_path / "release" / "tropo-os-v1.99.0.zip"
+    zip_path.parent.mkdir()
+    folder.write_zip(box, rows, zip_path, {})
+    if control == "the-commit-does-not-hold-the-path":
+        (export / DATED).unlink()
+    if control == "the-packing-list-names-another-blob":
+        next(row for row in rows if row["to"] == DATED)["git"] = "0" * 40
+    return {"zip": zip_path, "export": export, "rows": rows, "content": content,
+            "commit": commit, "box": box}
+
+
+def day_check(folder, built, tmp_path, monkeypatch, capsys) -> dict:
+    """Step 5 as the build and --verify run it, on a copy unzipped from the zip, with the
+    day check and the packing-list check live; the day check's entry, or the stop."""
+    for name in STEP_5_STUBBED:
+        monkeypatch.setattr(folder, name, lambda *args, **kwargs: "not built by this fixture")
+    monkeypatch.setattr(folder, "check_candidate_gates", lambda *args, **kwargs: [])
+    pin_the_split_clock(monkeypatch, folder)
+    capsys.readouterr()
+    try:
+        checks = folder.run_checks(built["zip"], tmp_path / "check" / "tropo-os-v1.99.0",
+                                   built["export"], built["rows"], built["content"], "1.99.0",
+                                   built["commit"], COMMIT_DAY)
+    except SystemExit:
+        return {"verdict": "stop", "detail": capsys.readouterr().err}
+    return next(check for check in checks if check["id"] == DAY_CHECK)
+
+
+def test_a_committed_filename_carrying_the_build_day_is_not_a_clock(
+        folder, inventory_writers, tmp_path, monkeypatch, capsys):
+    """The stopped build, reproduced: the build day is in both inventories only as the
+    committed fixture's path, so the day check passes and names the row it excused."""
+    built = dated_release(tmp_path, folder, inventory_writers)
+    for inventory in INVENTORIES:   # the premise, so a pass cannot be a fixture that lost it
+        text = (built["box"] / inventory).read_text(encoding="utf-8")
+        assert text.count(BUILD_DAY) == 1 and text.count(DATED) == 1, inventory
+    outcome = day_check(folder, built, tmp_path, monkeypatch, capsys)
+    assert outcome["verdict"] == "pass", (
+        f"a committed path carrying {BUILD_DAY} stopped the build as if it were the build's "
+        f"clock:\n{outcome['detail']}")
+    assert DATED in outcome["detail"], "the proof names the inventory row it excused"
+
+
+@pytest.mark.parametrize("control", sorted(DAY_CONTROLS))
+def test_the_build_day_still_stops_wherever_the_commit_does_not_back_it(
+        control, folder, inventory_writers, tmp_path, monkeypatch, capsys):
+    """Every control stops, and on the file its one change touched: a stop that lands on an
+    earlier file stopped for some other reason, which is not this control's evidence."""
+    built = dated_release(tmp_path, folder, inventory_writers, control)
+    outcome = day_check(folder, built, tmp_path, monkeypatch, capsys)
+    assert outcome["verdict"] == "stop", f"{control} passed: {outcome['detail']}"
+    assert f"check: {DAY_CHECK}\nfile: {DAY_CONTROLS[control]}\n" in outcome["detail"], (
+        f"{control} stopped, but not on {DAY_CONTROLS[control]}:\n{outcome['detail']}")
+    assert f"it carries the build day {BUILD_DAY}" in outcome["detail"]
+
+
+def test_without_the_commit_no_inventory_row_is_excused(
+        folder, inventory_writers, tmp_path, monkeypatch, capsys):
+    """The backing is read from the commit the caller names, or not at all: the same
+    backed release, checked with no export, stops exactly as it did before f015a0339345."""
+    built = dated_release(tmp_path, folder, inventory_writers)
+    unzipped = unzip_as(built["zip"], tmp_path / "check" / "tropo-os-v1.99.0")
+    pin_the_split_clock(monkeypatch, folder)
+    with pytest.raises(SystemExit):
+        folder.check_generated_carries_no_build_date(unzipped, built["rows"], COMMIT_DAY)
+    assert f"check: {DAY_CHECK}\nfile: MANIFEST.md\n" in capsys.readouterr().err
+
+
 def test_verify_refuses_a_zip_the_proof_was_not_written_for(folder, tmp_path, capsys):
     import hashlib
     import json

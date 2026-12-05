@@ -73,6 +73,9 @@ INDEX_RELPATH = f"vault/{index_surfaces.CURRENT_INDEX_NAME}"
 #: relations, scope, hashes and parent); the rest are the handles and stamps each file carries.
 PAIR_KEYS = (
     "uid", "title", "owner", "description", "tags", "relations", "scope", "source_hash", "hash_function", "parent",
+    "work_project", "content_sha256",
+    "derived_from", "version_role", "milestone_label", "revision_state",
+    "declared_audience",    # a milestone's: the audience fields (extraction_scope, segment*, access*) its source's sidecar DECLARES, copied as written; none renders nothing
     "source_filename", "source_size_bytes", "source_mtime",
     "sidecar_source_path",  # the source, relative to the sidecar (`../<name>`): what the sidecar's source_path holds
     "source_path",          # the source as the Studio stores it (studio-relative, or absolute under a mount)
@@ -107,6 +110,81 @@ _NO_RELATIONS = "relations: []\n"
 
 class PairWriteError(OSError):
     """The entry could not be placed and the sidecar could not be rolled back: a half pair is on disk, named here."""
+
+
+def patch_location(path, updates, *, link=None):
+    """Replace location fields while preserving every other field and the body."""
+    raw = path.read_bytes()
+    rendered = location_bytes(raw, updates, link=link)
+    if rendered != raw:
+        _place(_stage(path, rendered), path)
+
+
+def location_bytes(raw, updates, *, link=None):
+    """Pure relocation render, also used to pin replay's accepted byte states."""
+    import yaml
+    from lib.pruning_contract import parse_markdown_bytes
+    parsed = parse_markdown_bytes(raw)
+    metadata = dict(parsed.frontmatter)
+    for key, value in updates.items():
+        if value is None:
+            metadata.pop(key, None)
+        else:
+            metadata[key] = value
+    if metadata == parsed.frontmatter:
+        return raw
+    body = parsed.body.decode()
+    # These are generated source handles, not user-authored prose. Keep them
+    # consistent with the fields so clicking a moved record opens its original.
+    for field, label in (('source_path', 'Source'), ('source_sidecar', 'Sidecar')):
+        if field in updates and field in parsed.frontmatter and link:
+            value = updates[field]
+            body = re.sub(rf'^\*\*{label}:\*\* .*$',
+                          lambda _m: f'**{label}:** [{value}]({link(value)})', body, flags=re.MULTILINE)
+    if 'source_path' in updates and 'Governs `' in body:
+        body = re.sub(r'^Governs `.*?` in folder-project `.*?`\.$',
+                      lambda _m: f"Governs `{updates['source_path']}` in folder-project `{metadata['member_of'][0]}`.",
+                      body, flags=re.MULTILINE)
+    if 'folder_marker_path' in updates and parsed.frontmatter.get('folder_marker_path'):
+        body = body.replace('`' + parsed.frontmatter['folder_marker_path'] + '`',
+                            '`' + updates['folder_marker_path'] + '`')
+    # Preserve untouched fields byte for byte. Existing import readers consume
+    # one-line quoted scalars and indented lists, not PyYAML's folded/default
+    # layout. Only changed top-level fields are rendered in that same grammar.
+    class LocationDumper(yaml.SafeDumper):
+        def increase_indent(self, flow=False, indentless=False):
+            return super().increase_indent(flow, False)
+    LocationDumper.add_representer(str, lambda dumper, value: dumper.represent_scalar(
+        'tag:yaml.org,2002:str', value, style='"'))
+    LocationDumper.add_representer(dict, lambda dumper, value: yaml.nodes.MappingNode(
+        'tag:yaml.org,2002:map', [(yaml.nodes.ScalarNode('tag:yaml.org,2002:str', str(key)),
+                                dumper.represent_data(item)) for key, item in value.items()], flow_style=False))
+    header = parsed.frontmatter_text
+    nodes = yaml.compose(header).value
+    spans = {key.value: (key.start_mark.index, nodes[i + 1][0].start_mark.index if i + 1 < len(nodes) else len(header))
+             for i, (key, _value) in enumerate(nodes)}
+    edits, additions = [], []
+    for key in updates:
+        if parsed.frontmatter.get(key) == metadata.get(key):
+            continue
+        # Keys are plain tokens; values use the quoted/indented import grammar.
+        rendered_field = '' if key not in metadata else key + ':' + yaml.dump(
+            {key: metadata[key]}, Dumper=LocationDumper, sort_keys=False,
+            allow_unicode=True, width=10**9).split(':', 1)[1].rstrip('\n')
+        if key in spans:
+            start, end = spans[key]
+            suffix = '\n' if header[start:end].endswith('\n') and rendered_field else ''
+            edits.append((start, end, rendered_field + suffix))
+        elif rendered_field:
+            additions.append(rendered_field)
+    for start, end, replacement in sorted(edits, reverse=True):
+        header = header[:start] + replacement + header[end:]
+    if additions:
+        header = header.rstrip('\n') + '\n' + '\n'.join(additions)
+    rendered = ('---\n' + header.rstrip('\n') + '\n---\n' + body).encode()
+    if parse_markdown_bytes(rendered).frontmatter != metadata:
+        raise ValueError('relocation metadata did not round-trip; nothing written')
+    return rendered
 
 
 def pair_metadata(**values) -> dict:
@@ -213,6 +291,52 @@ def _styles_block(meta: dict, helpers: RenderHelpers) -> str:
     return helpers.styles_yaml(meta["original_styles"]) + "\n" if meta["original_styles"] else ""
 
 
+def _memberships(meta):
+    parents = [meta["parent"]]
+    if meta.get("work_project") and meta["work_project"] not in parents:
+        parents.append(meta["work_project"])
+    return parents
+
+
+def _membership_lines(meta, quote):
+    return "\n".join("  - " + quote(uid) for uid in _memberships(meta))
+
+
+def _content_line(meta):
+    return f"content_sha256: {meta['content_sha256']}\n" if meta.get("content_sha256") else ""
+
+
+#: The optional version fields, in the order they render.
+VERSION_KEYS = ("derived_from", "version_role", "milestone_label", "revision_state")
+
+
+def _version_lines(meta, quote):
+    lines = ""
+    if meta.get("derived_from"):
+        lines += f"derived_from: {quote(meta['derived_from'])}\n"
+    if meta.get("version_role"):
+        lines += f"version_role: {_bare_or_quoted(meta['version_role'], quote)}\n"
+    if meta.get("milestone_label"):
+        lines += f"milestone_label: {quote(meta['milestone_label'])}\n"
+    if meta.get("revision_state"):
+        lines += f"revision_state: {_bare_or_quoted(meta['revision_state'], quote)}\n"
+    return lines
+
+
+def _audience_lines(meta, quote):
+    """The audience fields a milestone's source sidecar declares, in the order it declared them (none: nothing, so an
+    ordinary pair's sidecar is byte for byte what it was). A list is written one quoted item per line."""
+    lines = ""
+    for key, value in (meta.get("declared_audience") or {}).items():
+        if isinstance(value, (list, tuple)) and value:
+            lines += f"{key}:\n" + "".join(f"  - {quote(str(item))}\n" for item in value)
+        elif isinstance(value, (list, tuple)):
+            lines += f"{key}: []\n"
+        else:
+            lines += f"{key}: {_bare_or_quoted(value, quote)}\n"
+    return lines
+
+
 def render_sidecar(meta: dict, helpers: RenderHelpers) -> str:
     """The sidecar, `<folder>/.tropo-studio/<file>.tropo.md`: the authority for the record."""
     _refuse_unrenderable(meta)
@@ -237,8 +361,8 @@ source_size_bytes: {meta['source_size_bytes']}
 source_mtime: {meta['source_mtime']}
 source_hash: {meta['source_hash']}
 hash_function: {meta['hash_function']}
-member_of:
-  - {quote(meta['parent'])}
+{_content_line(meta)}{_version_lines(meta, quote)}{_audience_lines(meta, quote)}member_of:
+{_membership_lines(meta, quote)}
 governance: {meta['governance']}
 description: {quote(meta['description'])}
 {_tag_lines(meta, quote)}{_relation_lines(meta['relations'], quote)}{_styles_block(meta, helpers)}created: {meta['created']}
@@ -288,9 +412,9 @@ source_size_bytes: {meta['source_size_bytes']}
 source_mtime: {meta['source_mtime']}
 source_hash: {meta['source_hash']}
 hash_function: {meta['hash_function']}
-description: {quote(meta['description'])}
+{_content_line(meta)}{_version_lines(meta, quote)}description: {quote(meta['description'])}
 member_of:
-  - {quote(meta['parent'])}
+{_membership_lines(meta, quote)}
 governance: {meta['governance']}
 {_tag_lines(meta, quote)}{_relation_lines(meta['relations'], quote) or _NO_RELATIONS}extraction_scope: {_bare_or_quoted(meta['scope'], quote)}
 availability: available
@@ -330,7 +454,7 @@ def entry_index_row(meta: dict, helpers: RenderHelpers) -> dict:
         "source_filename": meta["source_filename"],
         "source_path": meta["source_path"],
         "original_path": meta["original_path"],
-        "member_of": [meta["parent"]],
+        "member_of": _memberships(meta),
         "created": meta["created"],
         "modified": meta["modified"],
         "created_by": meta["created_by"],
@@ -341,6 +465,12 @@ def entry_index_row(meta: dict, helpers: RenderHelpers) -> dict:
         "projection_authority": "derived-only",
         "file_ext": "md",
     }
+    if meta.get("content_sha256"):
+        for key in ("source_hash", "hash_function", "content_sha256", "source_size_bytes", "source_mtime"):
+            row[key] = meta[key]
+    for key in VERSION_KEYS:
+        if meta.get(key):
+            row[key] = meta[key]
     if meta["mount_uid"]:
         row["mount_uid"] = meta["mount_uid"]
         if meta["mount_relpath"] is not None:

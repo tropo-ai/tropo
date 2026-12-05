@@ -127,6 +127,27 @@ class OnlyRegistersMemoryEntries(unittest.TestCase):
         self.assertIn("both memory entry homes", err)
         self.assertIsNone(_indexed(fixture, "abcd1235"))
 
+    def test_the_refusal_for_a_deleted_file_names_the_call_that_removes_its_rows_and_that_call_works(self):
+        """r120, A207's close note: the refusal ended "a full rebuild reconciles deletions", which sent an agent who
+        had not deleted anything toward a rebuild. A file deleted on purpose leaves a stale index row; the call that
+        removes it is `--remove <uid>` (the deletion counterpart of `--only`, the one recycle uses). The message must
+        name that call, and the call it names must do what the message says."""
+        fixture = _studio(self.tmp)
+        path = _plant(fixture, AGENT_HOME, "abcd1234.md", "abcd1234")
+        rc, err = _freshen(fixture, "abcd1234")
+        self.assertEqual(0, rc, err)
+        self.assertIsNotNone(_indexed(fixture, "abcd1234"), "premise: the entry is indexed before it is deleted")
+        path.unlink()
+        rc, err = _freshen(fixture, "abcd1234")
+        self.assertEqual(1, rc, "premise: the incremental freshen refuses a file that is gone")
+        self.assertIn("--remove abcd1234", err, "the refusal does not name the call that removes a deleted file's rows")
+        self.assertNotIn("reconciles deletions", err, "the old sentence sends a reader to a rebuild")
+        self.assertIsNotNone(_indexed(fixture, "abcd1234"), "premise: the stale row is still there when --only refuses")
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            removed = rebuild.remove_one("abcd1234", fixture.root)
+        self.assertEqual(0, removed, "the call the message names failed")
+        self.assertIsNone(_indexed(fixture, "abcd1234"), "the call the message names did not remove the stale row")
+
     def test_an_entry_in_another_agents_home_is_found_too(self):
         fixture = _studio(self.tmp)
         _plant(fixture, "agents/bob/.tropo-capsule/memory/entries", "cdef3456.md", "cdef3456")

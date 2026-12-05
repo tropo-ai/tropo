@@ -528,6 +528,38 @@ def _frontmatter_uid(path: Path) -> str | None:
     return match.group(1) if match else None
 
 
+def loads_as_number(uid: str) -> bool:
+    """True for hex that some YAML reader takes for a number when it is bare.
+
+    All digits (Python reads it in base 8 when it starts with 0 and uses only
+    0 to 7), `0b` then 0s and 1s, and digits-e-digits (a number to the web app's
+    reader). Not issued: many tools write an identifier without quotes.
+    """
+    return re.fullmatch(r"[0-9]+(?:e[0-9]+)?|0b[01]+", uid) is not None
+
+
+#: Front-matter keys whose value is an identifier, never a quantity.
+IDENTIFIER_KEYS = ("uid", "owner", "party_uid", "agent_uid", "agent_root_uid")
+
+
+def identifiers_as_text(mapping: dict, block: str) -> dict:
+    """Give back, as written, an identifier that YAML read as a number.
+
+    An identifier made only of digits and written without quotes loads as an
+    integer, and one starting with 0 loads as a base-8 integer, so str() of it
+    has different digits. Only a value that loaded as a number, on a line
+    holding one governed-uid shaped word, is replaced.
+    """
+    for key in IDENTIFIER_KEYS:
+        if not isinstance(mapping.get(key), int):
+            continue
+        written = re.findall(
+            rf"(?m)^{key}:[ \t]*([0-9a-f]+)[ \t]*(?:#[^\n]*)?\r?$", block)
+        if len(written) == 1 and is_governed_uid_shape(written[0]):
+            mapping[key] = written[0]
+    return mapping
+
+
 def _canonical(path: Path) -> Path | None:
     try:
         return path.resolve(strict=True)

@@ -17,7 +17,7 @@ governance_category: lifecycle
 created: 2026-09-20
 created_by: talos-t87
 governed_by: 8dd772a0
-trigger_description: Reach for this at every boot for the run's bookkeeping - open after born, sync at Group 2 (it runs tropo-sync and journals each attempt), one milestone per group, close at Agent Active - and for the daily update check. It writes only the run journal and never refuses a boot.
+trigger_description: Reach for this at every boot for the run's bookkeeping - open after born, sync at Group 2 (it runs tropo-sync and journals each attempt), one milestone per group, close at Agent Active - and for the daily update check. Opening a project-bound agent's run also files drops in its governed project inbox.
 belt: true
 belt_moment: boot and recover
 ---
@@ -194,6 +194,19 @@ def resolve_run(studio: Path, agent: str, generation: str,
 # The three gestures                                                            #
 # --------------------------------------------------------------------------- #
 
+def file_project_inbox(studio, agent, run_uid, *, synced=False):
+    if (studio / "projects").is_dir():
+        try:
+            from lib.project_inbox import file_drops
+            receipt = file_drops(studio, agent, run_uid, synced=synced)
+            if receipt:
+                print(f"  project inbox: {receipt}")
+        except (Exception, SystemExit) as exc:
+            # The journal is already open. A missing importer, a bad binding or
+            # a refused refresh leaves a visible warning and can retry on open.
+            print(f"[WARN] project inbox: {exc}", file=sys.stderr)
+
+
 def action_open(args) -> int:
     studio = Path(args.studio or STUDIO).resolve()
     date = args.date or utc_date()
@@ -209,6 +222,7 @@ def action_open(args) -> int:
             print(f"  opened:  {event.get('timestamp')}")
             print("  nothing minted — a second run_created would be a second "
                   "identity for one boot")
+            file_project_inbox(studio, args.agent, event.get("run_uid"))
             return 0
 
     folder.mkdir(parents=True, exist_ok=True)
@@ -236,6 +250,7 @@ def action_open(args) -> int:
     print(f"  run_uid: {run_uid}")
     print(f"  opened:  {stamp}")
     print(f"  events:  run_created, activation_entry_opened")
+    file_project_inbox(studio, args.agent, run_uid)
     return 0
 
 
@@ -303,6 +318,10 @@ def action_sync(args) -> int:
     append_event(run_jsonl, row)
     print(f"[DONE] sync attempt {attempt}: {row['outcome']} (exit {code}); "
           f"journaled in {run_jsonl.relative_to(studio)}")
+    if code == 0 and row["outcome"] in ("current", "fast-forwarded"):
+        opener = next((e for e in read_events(run_jsonl) if e.get("event") == "run_created"), {})
+        if opener.get("agent") == args.agent and opener.get("generation") == args.generation:
+            file_project_inbox(studio, args.agent, opener.get("run_uid"), synced=True)
     return code
 
 
@@ -560,10 +579,14 @@ def action_update_check(args) -> int:
     first_of_day = not flag.exists()
     lines: list[str] = []
 
-    manifest, why = (None, "not first of day — using the cache")
+    manifest, why = (None, "not first of day — using the cache" if not first_of_day else "offline by request")
     cache = studio / CACHE_REL
     if first_of_day and not args.offline:
         manifest, why = fetch_manifest(studio)
+    # A manifest READ today, as against one found in the cache. Up to here only the fetch above can have set `manifest`, so
+    # this is true exactly when today's fetch returned one; the cache fallback below must stay AFTER this line (test_17 turns
+    # red when it is moved before it).
+    fetched = manifest is not None
 
     if manifest is not None:
         cache.parent.mkdir(parents=True, exist_ok=True)
@@ -577,8 +600,9 @@ def action_update_check(args) -> int:
     if first_of_day:
         result = (f"boot-inline free check ran (flag {flag.relative_to(studio)} "
                   f"written); {len(pending)} pending updates")
-        if manifest is None and not args.offline:
-            result += f"; manifest not read: {why.replace(WARN, '')}"   # the row says when the check was blind
+        if not fetched and not args.offline:
+            # the row says when the check was blind: no manifest read today, whether or not an earlier day's cache stood in
+            result += f"; manifest not read: {why.replace(WARN, '')}"
         try:
             shard = append_ops_row(studio, {
                 "at": date,
@@ -632,6 +656,13 @@ def action_update_check(args) -> int:
     print()
     if pending or newer:
         print(UPDATE_LINE)
+    elif manifest is None:
+        # f015b3629eed: "zero pending after a read" and "nothing was read" are two facts. This line used to say "no studio update
+        # pending" for both, a sentence about a manifest the check never saw. Still quiet: nothing for the startup signal.
+        print(f"update status unknown — no manifest was read ({why.replace(WARN, '')}); nothing for the startup signal")
+    elif first_of_day and not fetched:
+        print(f"no studio update pending in the earlier manifest on hand — today's read failed ({why.replace(WARN, '')}); "
+              f"nothing for the startup signal")
     else:
         print("no studio update pending — nothing for the startup signal")
     return 0

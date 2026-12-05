@@ -33,6 +33,7 @@ right.
 from __future__ import annotations
 
 import importlib.util
+import json
 import re
 import sys
 import tempfile
@@ -519,10 +520,39 @@ class AC3TaskTilt(_RankCase):
 
     def test_neutral_task_type_leaves_default_profile(self) -> None:
         fx, a, b = self._fixture()
-        task = fx.set_task("proj0001", "project")  # neither tilt set
+        # B5 (Argus's verdict, finding 2): this used a ``project`` as its neutral example; a project target now carries its own label
+        # (see the next test), so the neutral case is a type that has none (``note``).
+        task = fx.set_task("note0001", "note")  # neither tilt set
         ranked = self.ranked(fx, fx.circle(task, a, b), task)
         self.assertEqual(ranked.tilt, dr.TILT_NONE)
         self.assertEqual(ranked.weights, DEFAULT_WEIGHTS)
+
+    def test_a_project_target_names_its_member_tier_as_its_tilt(self) -> None:
+        """B5 (f015b9d7b01d, Argus's verdict finding 2): a project target's members rank first by a separate sort key, and the label the
+        audit surface prints says so (it said ``none``, which reads as "nothing was applied"). The label moves no weight."""
+        fx, a, b = self._fixture()
+        task = fx.set_task("proj0001", "project")
+        ranked = self.ranked(fx, fx.circle(task, a, b), task)
+        self.assertEqual(ranked.tilt, dr.PROJECT_MEMBER_TIER)
+        self.assertEqual(ranked.weights, DEFAULT_WEIGHTS)
+        self.assertEqual(json.loads(ranked.canonical())["tilt"], dr.PROJECT_MEMBER_TIER)
+
+    def test_the_label_and_the_tier_agree_on_every_spelling_of_a_project_target(self) -> None:
+        """A222's should-fix on the B5 label (gate of fb3ac71f9): the ``tilt`` label and the member tier both ask ``is_project_target``.
+        A spelling they read differently would print the tier's name on a ranking that never applied it, or the reverse."""
+        for spelling in ("project", " Project ", "PROJECT"):
+            with self.subTest(spelling=spelling):
+                fx, a, b = self._fixture()
+                task = fx.set_task("proj0001", spelling)
+                ranked = self.ranked(fx, fx.circle(task, a, b), task)
+                self.assertIsInstance(ranked, dr.ProjectRankedCircle, "the tier was applied")
+                self.assertEqual(ranked.tilt, dr.PROJECT_MEMBER_TIER, "and the label says so")
+                self.assertTrue(dr.is_project_target(spelling))
+                self.assertEqual(dr.task_tilt_kind(spelling), dr.TILT_PROJECT_MEMBERS)
+        for other in ("task", "projects", "", None):
+            with self.subTest(other=other):
+                self.assertFalse(dr.is_project_target(other))
+                self.assertNotEqual(dr.task_tilt_kind(other), dr.TILT_PROJECT_MEMBERS)
 
 
 # =========================================================================== #

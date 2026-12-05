@@ -225,6 +225,18 @@ def last_monday(now):
     return m.replace(hour=0, minute=0, second=0, microsecond=0)
 
 
+def held_reason(ev):
+    """The words a held row gives for the hold (f015fc44d51b). The documented writer, tropo-ops-log.py, stores them
+    under `reason` for a held row; V88's hand-written rows carry `reason`; rows the writer wrote before it learned that
+    carry them under `result`, and stay readable. `reason` wins when a row has both. A blank value, or one that is not
+    text, is no text: the report says so rather than printing a blank or failing."""
+    for key in ('reason', 'result'):
+        text = ev.get(key)
+        if isinstance(text, str) and text.strip():
+            return text.rstrip()
+    return 'no reason recorded'
+
+
 def bucket_for(item, last, now):
     """F2/F6/F8: completion is run_complete ONLY. run_failed = failing (attention).
     dispatched-without-completion = in-flight. held and never-run enter the
@@ -235,7 +247,7 @@ def bucket_for(item, last, now):
     _, t, ev, prec = last[runner]
     kind = ev.get('event')
     if kind == 'held':
-        return 'held', 'held: %s (%s)' % (ev.get('reason', 'no reason recorded), ').rstrip(', )'), since(t, now))
+        return 'held', 'held: %s (%s)' % (held_reason(ev), since(t, now))
     if kind == 'run_failed':
         return 'failing', 'last run FAILED %s: %s' % (since(t, now), str(ev.get('result', ''))[:60])
     if kind == 'dispatched':
@@ -326,13 +338,23 @@ def section_ops(roster, rows, bad_lines):
     # the ops log. A behind-tree boot (measured: metis's clone 2 days stale reported
     # loops overdue that had already run) must name its own horizon, or every stale
     # verdict masquerades as current studio truth.
-    runs_at = [parse_at(e.get('at'))[0] for e in rows
-               if e.get('event') == 'run_complete' and parse_at(e.get('at'))[0] is not None]
+    runs_at = [(t, kind) for e in rows if e.get('event') == 'run_complete'
+               for t, kind in [parse_at(e.get('at'))] if t is not None]
     if runs_at:
-        newest = max(runs_at)
+        newest, kind = max(runs_at, key=lambda tk: tk[0])
         age_h = (NOW - newest).total_seconds() / 3600
+        # f015b3629eed: the line never prints a time that has not come. parse_at puts a date-only stamp at the END of its day
+        # (a ruled convention for the schedule buckets, which is why age_h above still reads the same instant), so the line shows
+        # such a row as its DATE, and a row stamped after now is clamped to now and says so. Measured by V88 on 28 Nov 2026:
+        # the report printed 2026-11-29T00:00:00Z at 01:59 on the 28th.
+        if kind == 'date':
+            shown = '%s (date only)' % (newest - dt.timedelta(hours=24)).strftime('%Y-%m-%d')
+        elif newest > NOW:
+            shown = '%s (a row stamped after now, clamped to now)' % NOW.strftime('%Y-%m-%dT%H:%M:%SZ')
+        else:
+            shown = newest.strftime('%Y-%m-%dT%H:%M:%SZ')
         lines.append('  ops-log horizon: newest run_complete %s%s'
-                     % (newest.strftime('%Y-%m-%dT%H:%M:%SZ'),
+                     % (shown,
                         ('  (STALE VIEW — this tree has not seen runs newer than %.0fh; fetch before trusting any overdue verdict above)'
                          % age_h if age_h > 24 else '')))
     return ('last status check: %s' % hdr), lines, attention, last
@@ -407,6 +429,67 @@ def section_crew():
     return 'crew on deck (lineage truth, generation-resolved)', lines
 
 
+def primary_checkout():
+    """(lines, attention): the state of the Studio's PRIMARY checkout, the folder Mike looks at (f01594d2970e step 1, argus A220).
+
+    On 28 Nov 2026 `argo-os/` sat 93 commits behind origin for a month: two unpushed crew commits made every SessionStart fast-forward
+    refuse, every crew clone was current, and this report, run from a `.crew/` clone, read ITS OWN clone (0 ahead, 0 behind) and said
+    nothing of the primary. Run from a `.crew/<slug>` clone this reads the sibling primary (`<parent of .crew>/<repo name>`, the same
+    origin URL or it is not the primary); run from any other checkout it reads that checkout. Read-only, from the checkout's own refs
+    (the primary's last fetch; the report says so), never raises: a primary that cannot be read is reported as not read.
+
+    A primary that holds local-only commits AND is behind origin cannot fast-forward: that is loud, names the blocking commits, and
+    enters the attention set the crew broadcast keys on. Behind alone fast-forwards at its next session start: plain, no attention."""
+    try:
+        root = pathlib.Path(ROOT)
+
+        def at(path, *a):
+            done = subprocess.run(['git', '-C', str(path)] + list(a), capture_output=True, text=True, timeout=10)
+            return done.returncode, done.stdout.strip()
+        rc, url = at(root, 'config', '--get', 'remote.origin.url')
+        name = url.rstrip('/').rsplit('/', 1)[-1].rsplit(':', 1)[-1]
+        name = name[:-4] if name.endswith('.git') else name
+        if rc != 0 or not name:
+            return [], []
+        own = root.parent.name != '.crew'
+        target = root if own else root.parent.parent / name
+        if not (target / '.git').exists():
+            return [], []
+        rc, target_url = at(target, 'config', '--get', 'remote.origin.url')
+        if rc != 0 or target_url != url:
+            return [], []                                  # a folder of that name that is not this Studio's primary
+        rc_a, ahead_raw = at(target, 'rev-list', '--count', 'origin/main..HEAD')
+        rc_b, behind_raw = at(target, 'rev-list', '--count', 'HEAD..origin/main')
+        label = 'this folder' if own else 'primary %s' % name
+        if rc_a != 0 or rc_b != 0:
+            return ['  %s: state NOT READ (no origin/main ref there yet)' % label], []
+        ahead, behind = int(ahead_raw or 0), int(behind_raw or 0)
+        _, head = at(target, 'rev-parse', '--short', 'HEAD')
+        if ahead and behind:
+            _, rows = at(target, 'log', '--format=%h|%cI|%s', 'origin/main..HEAD')
+            commits = [r.split('|', 2) for r in rows.splitlines() if r.count('|') >= 2]
+            times = [parse_at(c[1])[0] for c in commits]
+            times = [t for t in times if t is not None]
+            if times:
+                age_h = (NOW - min(times)).total_seconds() / 3600
+                age = '%d day(s)' % (age_h // 24) if age_h >= 24 else '%d hour(s)' % max(age_h, 0)
+            else:
+                age = 'an unknown time'
+            blocking = ' | '.join('%s %s' % (c[0], c[2][:70]) for c in commits[:5])
+            lines = ['  !! %s CANNOT FAST-FORWARD: %d local-only commit(s), behind %d (its own last fetch); the oldest local-only commit is %s old.'
+                     % (label, ahead, behind, age),
+                     '     blocking: %s%s' % (blocking, ' | ...' if len(commits) > 5 else ''),
+                     '     cure: "sync argo" (studio memory f0152e1c50f1): carry what is not on origin, keep a backup branch, tell any agent working '
+                     'there, never reset under a live agent.']
+            return lines, [('primary-checkout', 'diverged')]
+        if own:
+            return [], []                                  # the generic line already states this folder's counts
+        note = ' (behind alone: it fast-forwards at its next session start)' if behind and not ahead else ''
+        return ['  %s: HEAD %s | ahead %d / behind %d (its own last fetch)%s' % (label, head or '?', ahead, behind, note)], []
+    except Exception as exc:  # noqa: BLE001 -- never raises, but never silent: a check that cannot look must say so (A220's should-fix)
+        return ['  primary checkout: state NOT READ (%s: %s)' % (type(exc).__name__, str(exc)[:80])], []
+
+
 def section_git():
     def g(*a):
         return subprocess.run(['git', '-C', ROOT] + list(a), capture_output=True, text=True).stdout.strip()
@@ -419,6 +502,7 @@ def section_git():
         '  HEAD %s | origin/main %s | ahead %s / behind %s (as of last fetch — core makes no network calls)' % (head, origin, ahead, behind),
         '  last commit: %s' % subj,
     ]
+    lines += primary_checkout()[0]
     return 'git state (local vs origin at last fetch)', lines
 
 
@@ -851,6 +935,52 @@ def section_meta():
     return 'studio metadata', lines
 
 
+# f0159658133f. Steps of .github/workflows/candidate.yml that run BEFORE the lane looks at the commit's code: the runner and
+# its toolchain. A red here says something about the lane's environment, never about HEAD. Matched by prefix; a test pins every
+# name here to a real step of the workflow, so a rename cannot leave this reading as "not setup" forever.
+CANDIDATE_SETUP_STEPS = ('Check out', 'Python at the studio', 'Install declared', 'Preflight')
+CANDIDATE_BUILD_STEP = 'Build the candidate box from HEAD'
+
+
+def candidate_run_steps(run_id):
+    """The lane's steps for one run, in order, as ([{'name', 'conclusion'}], '') or (None, why). Never raises."""
+    import subprocess as _sp
+    if not run_id:
+        return None, 'no run id'
+    try:
+        out = _sp.run(['gh', 'run', 'view', str(run_id), '--json', 'jobs'],
+                      cwd=ROOT, capture_output=True, text=True, timeout=8)
+        if out.returncode != 0:
+            why = (out.stderr or out.stdout or 'gh run view failed').strip().splitlines()
+            return None, (why[-1] if why else 'gh run view failed')[:60]
+        steps = []
+        for job in (json.loads(out.stdout or '{}').get('jobs') or []):
+            for step in (job.get('steps') or []):
+                steps.append({'name': str(step.get('name') or ''), 'conclusion': str(step.get('conclusion') or '')})
+        return steps, ''
+    except Exception as _e:
+        return None, type(_e).__name__
+
+
+def candidate_red_sentence(steps, why, url):
+    """The one sentence under a red nightly: where the run died, never more than that tells.
+
+    The old sentence, "the box did not build clean from HEAD", was printed for every red run, including 15 in a row that died at
+    the Python setup step in 45 seconds and never looked at the code. A death before the code was read is the lane's
+    environment; a death at the gates or the build is a verdict on the commit; steps that cannot be read claim neither."""
+    if steps is None:
+        return ('     the lane failed; which step failed could not be read (%s), so this is not yet a verdict on the commit. %s'
+                % (why or 'unknown', url)).rstrip()
+    failed = [s for s in steps if s.get('conclusion') == 'failure']
+    if not failed:
+        return '     no step is recorded as failed, so this is not a verdict on the commit. %s' % url
+    name = failed[0]['name']
+    if name.startswith(CANDIDATE_SETUP_STEPS):
+        return ('     the lane stopped at its setup step "%s" before it looked at the code: the runner or its toolchain, '
+                'not a verdict on this commit. %s' % (name, url)).rstrip()
+    return '     the box did not build clean from HEAD: step "%s" failed. %s' % (name, url)
+
+
 def read_rehearsal_report(run_id, head_sha, run=None):
     """The trigger's report the candidate lane kept for one run, or (None, why).
 
@@ -1001,7 +1131,9 @@ def section_nightly():
                 # then warn me loudly."
                 lines.append('  candidate lane: !! %s %s on commit %s'
                              % (str(concl).upper(), when, sha))
-                lines.append('     the box did not build clean from HEAD. %s' % (r.get('url') or ''))
+                # f0159658133f: say where the run died, not that the box "did not build clean" when the build never ran.
+                _steps, _why = candidate_run_steps(r.get('databaseId'))
+                lines.append(candidate_red_sentence(_steps, _why, r.get('url') or ''))
             # F1 step 12: the trigger's answer for this run, from the artifact the
             # lane kept. Read after the build line so a red build still says what
             # the rehearsal's state is; a missing report is NOT REPORTED, never ok.
@@ -1376,6 +1508,8 @@ def main():
         # crew flash through the existing machinery, not a second emitter.
         _disk_title, _disk_lines, _disk_attention = section_disk()
         attention = attention + _disk_attention
+        # f01594d2970e: a primary that cannot fast-forward enters the same set, so it reaches the crew broadcast and not only a git line
+        attention = attention + primary_checkout()[1]
         sections = [
             ('studio-ops schedule state', ops_lines),
             section_crew(), section_git(), (_disk_title, _disk_lines), section_work(args.as_agent, args.board), section_meta(),
@@ -1449,6 +1583,9 @@ def main():
                 if r in ('disk-free', 'worktree-count'):
                     print('  - %s [%s]: see the disk state section — f015055e68c7;'
                           ' census names keeps/removes; REMOVAL IS MIKE-WORD-GATED' % (r, b))
+                elif r == 'primary-checkout':
+                    print('  - %s [%s]: see the git state section — f01594d2970e; the cure is "sync argo" (studio memory f0152e1c50f1),'
+                          ' with the folder\'s agents told first' % (r, b))
                 else:
                     print('  - %s [%s]: run on Mike word, or route if owned elsewhere (roster note)' % (r, b))
 

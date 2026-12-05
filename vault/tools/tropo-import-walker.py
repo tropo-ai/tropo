@@ -71,7 +71,7 @@ subsystem_hub:
 """
 from __future__ import annotations  # py3.9 floor: PEP-604 unions in annotations (metis-g107 2026-08-12, gate-1 walk on Mike's Mac)
 
-"""import-walker.py — Deep recursive walker for the Tropo import primitive.
+"""tropo-import-walker.py — Deep recursive walker for the Tropo import primitive.
 
 The primary substrate-mutation tool for the import primitive. Performs:
     - Enumeration of sidecars + source files + vault projections
@@ -83,7 +83,7 @@ The primary substrate-mutation tool for the import primitive. Performs:
 Commands (v1.0):
     scan              Enumerate substrate; output UID-to-state map (no writes)
     create-sidecar    Author a sidecar (+ folder marker + projection) for a single source file
-    reconcile         Full reconciliation pass; categorize events; apply routine + pattern-matched
+    reconcile         Preview reconciliation; --apply (with --scope) applies routine + pattern-matched events
     apply             Apply a single categorized event (JSON via --event or stdin)
 
 Phase 2 stubs (v1.26.0+; raise SystemExit):
@@ -91,11 +91,20 @@ Phase 2 stubs (v1.26.0+; raise SystemExit):
     extract           Three extraction modes (ungoverned / tier-1-sidecar / stay)
 
 Usage:
-    python3 .tropo/scripts/import-walker.py scan
-    python3 .tropo/scripts/import-walker.py create-sidecar --source <path>
-    python3 .tropo/scripts/import-walker.py reconcile --dry-run
-    python3 .tropo/scripts/import-walker.py reconcile --apply --write-journal
-    python3 .tropo/scripts/import-walker.py apply --event '{"action": "create_sidecar", ...}'
+    python3 vault/tools/tropo-import-walker.py scan --scope folder:04-external-work/alpha
+    python3 vault/tools/tropo-import-walker.py reconcile --scope folder:04-external-work/alpha
+    python3 vault/tools/tropo-import-walker.py apply --scope folder:04-external-work/alpha --event '<approved-event-json>'
+    python3 vault/tools/tropo-import-walker.py apply --scope folder:04-external-work/alpha < approved-event.json
+    python3 vault/tools/tropo-import-walker.py create-sidecar --source <path>
+
+Keep the same --scope on preview and each individually approved event. Judgment
+and blocking events remain deferred. To authorize every routine + pattern-matched
+event in that folder instead, use reconcile --scope folder:<path> --apply.
+reconcile --apply writes only where it is told: without --scope it is refused and
+nothing is written. --scope full-studio is the deliberate whole-Studio choice.
+Otherwise, omitting --scope is exactly --scope full-studio: scan enumerates the whole
+Studio and reconcile previews the historical root/governed/external-work passes. Unscoped apply applies its supplied
+event without a folder restriction. None of these commands infers a selected folder.
 
 No third-party dependencies. Targets Python 3.8+. Per spec [vault/files/2b49ba79.md].
 
@@ -155,6 +164,9 @@ from lib import import_pair  # noqa: E402
 # The retained-copy home's one name (importer v2 AC14, as amended): history, never live state. The walker governs and
 # lists nothing under <folder>/<legacy_home.LEGACY_SIDECARS>/, and spells the name nowhere.
 from lib import legacy_home  # noqa: E402
+# A path an open operation holds (a milestone mark interrupted before its retry) is never filed: every create path
+# below asks lib/held_paths first (f015d8ac0dc6 AC10 as amended).
+from lib import held_paths  # noqa: E402
 
 _OS_PATH = Path(__file__).parent / 'tropo-office-styles.py'
 if not _OS_PATH.exists():
@@ -315,9 +327,9 @@ def parse_tropoignore(studio_root):
     return patterns
 
 
-def matches_ignore(entry_name, is_dir, patterns):
+def matches_ignore(entry_name, is_dir, patterns, *, kernel=True):
     """Match against .tropoignore + kernel never-ingest."""
-    if entry_name in KERNEL_INGEST_NEVER:
+    if kernel and entry_name in KERNEL_INGEST_NEVER:
         return True
     for pattern in patterns:
         dir_only = pattern.endswith('/')
@@ -473,21 +485,26 @@ def _parse_scalar(value):
 # Hash function: three-step fallback chain
 # ==========================================================================
 
-def compute_hash(file_path):
+def compute_hash(file_path, *, filename=None, hash_function=None):
     """Returns (hash_hex, hash_function_name)."""
     ext = file_path.suffix.lower()
+    filename = filename or file_path.name
+    if hash_function == 'sha256':
+        return _plain_sha256(file_path), 'sha256'
+    if hash_function == 'content-aware':
+        return _content_aware_hash_office(file_path), 'content-aware'
 
     # Step 1: stable-identifier for Office files
     if ext in OFFICE_EXTENSIONS:
         sid = _extract_office_stable_id(file_path)
         if sid:
-            return _hash_string(f"{sid}:{file_path.name}"), 'stable-id'
+            return _hash_string(f"{sid}:{filename}"), 'stable-id'
 
     # Step 1b: stable-identifier for PDFs
     if ext in PDF_EXTENSIONS:
         pid = _extract_pdf_id(file_path)
         if pid:
-            return _hash_string(f"{pid}:{file_path.name}"), 'stable-id'
+            return _hash_string(f"{pid}:{filename}"), 'stable-id'
 
     # Step 2: content-aware hash for Office files
     if ext in OFFICE_EXTENSIONS:
@@ -630,7 +647,16 @@ class ReconcilerLock:
     def __enter__(self):
         if self.lock_path.exists():
             age = time.time() - self.lock_path.stat().st_mtime
-            if age > LOCK_STALE_SECONDS:
+            owner = re.search(r'locked by pid (\d+)', self.lock_path.read_text())
+            dead_owner = False
+            if owner:
+                try:
+                    os.kill(int(owner.group(1)), 0)
+                except ProcessLookupError:
+                    dead_owner = True
+                except PermissionError:
+                    pass
+            if age > LOCK_STALE_SECONDS or dead_owner:
                 print(f"WARN: stale lock at {self.lock_path} (age {int(age)}s); overriding", file=sys.stderr)
                 self.lock_path.unlink(missing_ok=True)
         try:
@@ -1207,7 +1233,7 @@ def rebuild_folder_mirror(studio_root, folder_uid, folder_name, original_path,
 
     The mirror's frontmatter is preserved; only the ## Members section is regenerated.
     """
-    mirror_path = studio_root / 'vault' / 'files' / f'{folder_uid}.md'
+    mirror_path = import_pair.entry_path(studio_root, folder_uid)
     if not mirror_path.exists():
         # Retro-fill path: mirror doesn't exist; caller should invoke write_folder_mirror.
         return False
@@ -1631,7 +1657,114 @@ def categorize_by_confidence(confidence):
 # Walk helpers
 # ==========================================================================
 
-def find_governed_folders(studio_root, patterns):
+class FolderScope:
+    """A validated local subtree. None retains the historical whole-Studio walk."""
+
+    def __init__(self, studio_root, folder, mounts=()):
+        self.studio_root = studio_root
+        self.folder = folder
+        self.mounts = tuple(Path(m.path).resolve() for m in mounts if m.path)
+
+    def contains(self, path):
+        from lib.pair_move import inside
+        path = self.studio_root / path
+        if not inside(path, (self.folder,)):
+            return False
+        if any(path == mount or mount in path.parents for mount in self.mounts):
+            return False
+        return not any((p / '.tropo-studio/.tropo-mount.json').exists()
+                       for p in (path, *path.parents)
+                       if p == self.folder or self.folder in p.parents)
+
+    def check_event(self, event):
+        # Check actual write destinations too: an innocent source path does not
+        # authorize a linked metadata directory or a reused unrelated mirror UID.
+        paths = [event[k] for k in ('path', 'folder_path', 'sidecar_path') if event.get(k)]
+        if not paths or event.get('mount_uid') or event.get('mount_root'):
+            raise ValueError('scope refuses event outside the selected local folder')
+        source = self.studio_root / event['path'] if event.get('path') else None
+        if source:
+            paths += [source.parent / '.tropo-studio',
+                      source.parent / '.tropo-studio' / (source.name + '.tropo.md'),
+                      source.parent / '.tropo-studio/.tropo-folder.md']
+        if not all(self.contains(p) for p in paths):
+            raise ValueError('scope refuses event outside the selected physical folder')
+        from lib.pair_move import inside
+        if not inside(self.studio_root / 'vault/files', (self.studio_root,)):
+            raise ValueError('scope refuses linked central record directory')
+        for p in paths:
+            absolute = self.studio_root / p
+            if absolute.name == '.tropo-folder.md' and absolute.exists():
+                fm = parse_frontmatter(absolute)
+                origin = fm.get('original_path')
+                if origin and self.studio_root / origin != source.parent:
+                    raise ValueError('scope refuses folder marker with unrelated origin')
+                uid = fm.get('uid')
+                if uid:
+                    self.check_record(uid, source.parent)
+        if event.get('uid') and source:
+            self.check_record(event['uid'], source)
+
+    def check_record(self, uid, origin):
+        record = import_pair.entry_path(self.studio_root, uid)
+        from lib.pair_move import inside
+        if not inside(record, (self.studio_root / 'vault/files',)):
+            raise ValueError('scope refuses linked central record')
+        if record.exists():
+            fm = parse_frontmatter(record)
+            recorded = fm.get('original_path')
+            if not recorded or self.studio_root / recorded != origin:
+                raise ValueError('scope refuses central record with unrelated origin')
+            for field in ('source_sidecar', 'folder_marker_path'):
+                if fm.get(field) and not self.contains(fm[field]):
+                    raise ValueError('scope refuses central record with unrelated authority')
+
+
+def parse_walk_scope(value, studio_root):
+    if value == 'full-studio':
+        return None
+    if not value.startswith('folder:'):
+        raise SystemExit('Unsupported scope; use full-studio or folder:<studio-relative path>')
+    relative = Path(value[len('folder:'):])
+    if relative.is_absolute() or '..' in relative.parts:
+        raise SystemExit('scope folder is outside the Studio or is not studio-relative')
+    folder = studio_root / relative
+    if folder == studio_root:
+        raise SystemExit('scope folder cannot be the Studio root')
+    if '.tropo-studio' in relative.parts:
+        raise SystemExit('scope folder cannot be inside Studio metadata')
+    # Compare physical and lexical paths, including symlinks that lead back inside.
+    if folder != folder.resolve() or any(p.is_symlink() for p in (folder, *folder.parents) if p != studio_root and studio_root in p.parents):
+        raise SystemExit('scope folder passes through a symlink')
+    if not folder.is_dir():
+        raise SystemExit('scope folder is missing or is not a directory')
+    refusal = legacy_home.refusal(folder, studio_root)
+    if refusal:
+        raise SystemExit(refusal)
+    patterns = parse_tropoignore(studio_root)
+    if any(matches_ignore(p, True, patterns) for p in relative.parts):
+        raise SystemExit('scope folder is excluded by the Studio ignore rules')
+    # Reuse the mount owner's read-only registry API; never recover or adopt here.
+    spec = _importlib_util.spec_from_file_location('_scope_folder_mounts', Path(__file__).with_name('tropo-folder.py'))
+    module = _importlib_util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    try:
+        mounts = module.mounts(studio_root)
+    except module.FolderMountError as exc:
+        raise SystemExit(f'scope mount registry refused: {exc}')
+    for parent in (folder, *folder.parents):
+        if parent == studio_root:
+            break
+        if (parent / module.MOUNT_ANCHOR_REL).exists():
+            raise SystemExit('scope folder is inside a mount; use tropo-folder')
+    for mount in mounts:
+        if mount.path and (folder == Path(mount.path).resolve() or Path(mount.path).resolve() in folder.parents):
+            raise SystemExit('scope folder is inside a registered mount; use tropo-folder')
+    return FolderScope(studio_root, folder, mounts)
+
+
+def find_governed_folders(studio_root, patterns, scope=None):
     """Yield (folder_path, marker_path) tuples for governed folders Studio-wide.
 
     v1.0.1 fix (sa.skeptic round-2 P0-A5): uses rglob over all .tropo-folder.md
@@ -1643,7 +1776,7 @@ def find_governed_folders(studio_root, patterns):
     enforced separately by check_external_artifact_typing / orphan-folder reporting,
     not by silent reconciler omission."""
     # Skip the Studio root's own .tropo-studio (institutional metadata, not folder-project)
-    for marker in sorted(studio_root.rglob('.tropo-folder.md')):
+    for marker in sorted((scope.folder if scope else studio_root).rglob('.tropo-folder.md')):
         folder = marker.parent.parent  # marker is at <folder>/.tropo-studio/.tropo-folder.md
         # Skip if any ancestor path component matches an ignore pattern (kernel folders, etc.)
         skip = False
@@ -1693,6 +1826,7 @@ def _find_working_copies(studio_root):
 def cmd_scan(args, studio_root):
     """Enumerate substrate; output UID-to-state map."""
     patterns = parse_tropoignore(studio_root)
+    scope = parse_walk_scope(getattr(args, 'scope', 'full-studio'), studio_root)
 
     sidecars = []
     orphan_sources = []
@@ -1706,7 +1840,15 @@ def cmd_scan(args, studio_root):
             source_name = s.name[:-len('.tropo.md')]
             root_sidecars[source_name] = s
 
-    for entry in sorted(studio_root.iterdir()):
+    if scope:
+        _enumerate_governed_folder(scope.folder, studio_root, patterns, sidecars, orphan_sources, orphan_sidecars)
+        for row in sidecars:
+            scope.check_event({'path': row['source_path'], 'sidecar_path': row['sidecar_path']})
+        if not all(scope.contains(p.rstrip('/')) for p in orphan_sources):
+            raise SystemExit('scope refuses linked source')
+        if not all(scope.contains(row['sidecar_path']) for row in orphan_sidecars):
+            raise SystemExit('scope refuses linked companion')
+    for entry in ([] if scope else sorted(studio_root.iterdir())):
         if matches_ignore(entry.name, entry.is_dir(), patterns):
             continue
         if entry.name == legacy_home.LEGACY_SIDECARS:
@@ -1889,7 +2031,7 @@ def _ensure_import_folder(studio_root, parent_folder, mount_uid=None, mount_root
         # Marker exists. Resolve UID + handle retro-fill or members-refresh.
         fm = parse_frontmatter(marker_path)
         folder_uid = fm.get('uid', generate_uid())
-        mirror_path = studio_root / 'vault' / 'files' / f'{folder_uid}.md'
+        mirror_path = import_pair.entry_path(studio_root, folder_uid)
 
         if not mirror_path.exists():
             # Retro-fill: marker exists but no vault mirror (pre-v0.4 import OR
@@ -1968,7 +2110,7 @@ _ImportedPair = namedtuple(
 
 def _create_import_pair(studio_root, source_path, sidecar_path, folder_uid, folder_mirror_action,
                         mount_uid=None, mount_root=None, run_uid='cli-standalone',
-                        executive='cli-user', *, owner):
+                        executive='cli-user', *, owner, work_project=None, uid=None, relations=None, revision_state=None):
     """The one create of a source file's governed pair, for every create path (importer v2 f0150d693472, AC2).
 
     create-sidecar (and ingest, which creates through it) and the reconcile path's create branch
@@ -1986,7 +2128,7 @@ def _create_import_pair(studio_root, source_path, sidecar_path, folder_uid, fold
     source_hash, hash_function = compute_hash(source_path)
     stat = source_path.stat()
     mtime_iso = datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
-    uid = generate_uid()
+    uid = uid or generate_uid()
 
     # Auto-extract description from Office-binary core.xml (dc:description → dc:subject).
     description = _extract_office_description(source_path) or ''
@@ -1996,8 +2138,9 @@ def _create_import_pair(studio_root, source_path, sidecar_path, folder_uid, fold
     today = now_date()
     meta = import_pair.pair_metadata(
         uid=uid, title=source_path.name, owner=owner, description=description,
-        tags=[], relations=[], scope=import_scope(mount_uid),
-        source_hash=source_hash, hash_function=hash_function, parent=folder_uid,
+        tags=[], relations=relations or [], scope=import_scope(mount_uid), revision_state=revision_state,
+        source_hash=source_hash, hash_function=hash_function, parent=folder_uid, work_project=work_project,
+        content_sha256=_plain_sha256(source_path),
         source_filename=source_path.name, source_size_bytes=stat.st_size, source_mtime=mtime_iso,
         sidecar_source_path=f'../{source_path.name}', source_path=source_rel_to_root,
         original_path=source_rel_to_root,
@@ -2082,10 +2225,18 @@ def cmd_create_sidecar(args, studio_root):
       do NOT fail create-sidecar.
     """
     source_path = Path(args.source).resolve()
+    if is_project_board(source_path, studio_root):
+        raise SystemExit("generated project boards are not user material")
     if not source_path.exists():
         raise SystemExit(f"Source file not found: {source_path}")
     if not source_path.is_file():
         raise SystemExit(f"Source is not a regular file: {source_path}")
+    try:
+        held_rel, held_reason = held_paths.Holds(studio_root, getattr(args, 'executive', None)).of(source_path)
+    except held_paths.Unreadable as exc:
+        raise SystemExit(str(exc))
+    if held_reason:
+        raise SystemExit(f"held {held_rel}: {held_reason}; nothing filed")
 
     # Mount context, when the caller has one. Absent (every pre-mount caller), every
     # anchor_source_path call below is the studio-relative string it always was, and
@@ -2131,6 +2282,7 @@ def cmd_create_sidecar(args, studio_root):
         studio_root, source_path, sidecar_path, folder_uid, folder_mirror_action,
         mount_uid=mount_uid, mount_root=mount_root,
         run_uid=args.run_uid or 'cli-standalone', executive=args.executive or 'cli-user', owner=owner,
+        work_project=getattr(args, 'work_project', None),
     )
     source_rel_to_root = str(rel_to_root)
 
@@ -2205,6 +2357,8 @@ def _detect_deltas_in_ungoverned_folders(studio_root, patterns, events,
             if matches_ignore(fn, False, patterns):
                 continue
             fpath = folder / fn
+            if is_project_board(fpath, studio_root):
+                continue
             sidecar = folder / '.tropo-studio' / f'{fn}.tropo.md'
             if sidecar.exists():
                 continue
@@ -2230,36 +2384,65 @@ def cmd_reconcile(args, studio_root):
     """Full reconciliation pass."""
     apply_writes = args.apply
     write_journal = args.write_journal or args.apply
+    requested = getattr(args, 'scope', None)
+    if apply_writes and requested is None:
+        # A whole-Studio write is a choice somebody makes, never what happens when nobody said (owner pilot,
+        # 2026-12-04: an unscoped apply filed unrelated loose files across the Studio). Nothing precedes this.
+        raise SystemExit('reconcile --apply needs an explicit --scope; nothing was written.\n'
+                         '  One folder:        --scope folder:<studio-relative path>\n'
+                         '  The whole Studio:  --scope full-studio\n'
+                         '  To bring files into a project, use vault/tools/tropo-project.py bring instead.')
+    # only an absent scope means full-studio; an empty one (an unset shell variable) is refused as unsupported
+    scope = parse_walk_scope('full-studio' if requested is None else requested, studio_root)
 
     if apply_writes:
         owner = _import_owner(args, studio_root)       # before the lock and before any write: a refusal leaves the Studio untouched (L4)
-        with ReconcilerLock(studio_root):
+        from contextlib import nullcontext
+        # A mutating retry must first finish native index recovery. Selection
+        # validation above still precedes every lock/recovery write.
+        indexed = (studio_root / 'vault/00-index.jsonl').is_file()
+        with (index_surfaces.index_write_lock(studio_root) if scope or indexed else nullcontext()), ReconcilerLock(studio_root):
             _do_reconcile(studio_root, apply_writes=True, write_journal=write_journal,
                           run_uid=args.run_uid or generate_uid(),
-                          executive=args.executive or 'cli-standalone', owner=owner)
+                          executive=args.executive or 'cli-standalone', owner=owner, scope=scope)
     else:
         _do_reconcile(studio_root, apply_writes=False, write_journal=False,
-                      run_uid='dry-run', executive='cli-standalone')
+                      run_uid='dry-run', executive='cli-standalone', scope=scope)
 
 
-def _do_reconcile(studio_root, apply_writes, write_journal, run_uid, executive, owner=None):
+def _do_reconcile(studio_root, apply_writes, write_journal, run_uid, executive, owner=None, scope=None):
     """Core reconcile logic."""
     started_at = time.time()
     patterns = parse_tropoignore(studio_root)
 
     wc_map = _find_working_copies(studio_root)
     events = []
+    refresh_view = _source_refresh_view(studio_root)
 
     # Pass 1: root-level files (Studio root isn't itself a folder-project;
     # sidecars for root-level files live at <root>/.tropo-studio/<filename>.tropo.md)
-    _detect_deltas_at_root(studio_root, patterns, events, wc_map)
+    if scope is None:
+        _detect_deltas_at_root(studio_root, patterns, events, wc_map, refresh_view=refresh_view)
 
     # Pass 2: governed folders (recursive)
-    for folder, marker in find_governed_folders(studio_root, patterns):
-        _detect_deltas_in_folder(folder, studio_root, patterns, events, wc_map)
+    for folder, marker in find_governed_folders(studio_root, patterns, scope=scope):
+        _detect_deltas_in_folder(folder, studio_root, patterns, events, wc_map, refresh_view=refresh_view)
 
     # Pass 3: ungoverned folders under 04-external-work/ (fa026415)
-    _detect_deltas_in_ungoverned_folders(studio_root, patterns, events)
+    external = studio_root / '04-external-work'
+    if scope is None:
+        _detect_deltas_in_ungoverned_folders(studio_root, patterns, events)
+    elif scope.folder == external or external in scope.folder.parents:
+        _detect_deltas_in_ungoverned_folders(studio_root, patterns, events, scan_root=scope.folder)
+
+    # Validate the entire proposal before the first source mutation. Do not print
+    # rejected event paths (including evidence strings) outside the selection.
+    if scope:
+        try:
+            for event in events:
+                scope.check_event(event)
+        except ValueError as exc:
+            raise SystemExit(str(exc))
 
     # Categorize + assign confidence per arch-spec §C.5 Rule 6
     # Application happens for routine + pattern-matched events
@@ -2271,7 +2454,7 @@ def _do_reconcile(studio_root, apply_writes, write_journal, run_uid, executive, 
         event['category'] = category
 
         if apply_writes and category in ('routine', 'pattern-matched'):
-            success, err = _apply_event(studio_root, event, run_uid, executive, owner=owner)
+            success, err = _apply_event(studio_root, event, run_uid, executive, owner=owner, scope=scope)
             event['applied'] = success
             event['applied_at'] = now_iso() if success else None
             event['deferred_reason'] = err
@@ -2310,7 +2493,43 @@ def _do_reconcile(studio_root, apply_writes, write_journal, run_uid, executive, 
     print(json.dumps(summary, indent=2))
 
 
-def _detect_deltas_at_root(studio_root, patterns, events, wc_map=None):
+def _source_refresh_api():
+    # Some supported callers load this file without registering its module.
+    from types import SimpleNamespace
+    return SimpleNamespace(_plain_sha256=_plain_sha256, compute_hash=compute_hash,
+                           OFFICE_EXTENSIONS=OFFICE_EXTENSIONS, PDF_EXTENSIONS=PDF_EXTENSIONS,
+                           now_date=now_date)
+
+
+def _source_refresh_view(studio_root):
+    from lib.import_apply import source_refresh_view
+    try:
+        return source_refresh_view(studio_root)
+    except (OSError, ValueError, RuntimeError) as exc:
+        return exc  # report an unavailable comparison per event, before writing
+
+
+def _source_refresh_assessment(studio_root, source, front, current_hash, view):
+    from lib.import_apply import source_refresh_needed
+    recorded = front.get('content_sha256')
+    if not recorded and front.get('hash_function') == 'sha256':
+        recorded = front.get('source_hash')
+    if recorded and _plain_sha256(source) != recorded:
+        return 'content-change', None
+    if not recorded:
+        # A stable identifier proves identity, not earlier bytes. Establish an
+        # explicit one-time baseline without claiming an edit or re-extracting.
+        kind = 'content-change' if current_hash != front.get('source_hash') else 'source-baseline'
+        return kind, None
+    try:
+        if source_refresh_needed(studio_root, source, _source_refresh_api(), view=view):
+            return 'source-repair', None
+    except (OSError, ValueError, RuntimeError) as exc:
+        return 'source-repair', str(exc)
+    return None, None
+
+
+def _detect_deltas_at_root(studio_root, patterns, events, wc_map=None, *, refresh_view=None):
     """Detect deltas for root-level files. Root isn't a folder-project;
     sidecars live at <root>/.tropo-studio/<filename>.tropo.md."""
     wc_map = wc_map or {}
@@ -2363,14 +2582,15 @@ def _detect_deltas_at_root(studio_root, patterns, events, wc_map=None):
             if not recorded_hash:
                 continue
             current_hash, current_fn = compute_hash(fp)
-            if current_hash != recorded_hash:
+            event_type, refresh_error = _source_refresh_assessment(studio_root, fp, fm, current_hash, refresh_view)
+            if event_type:
                 uid = fm.get('uid', '')
                 wc_path = wc_map.get(uid)
                 action = 'update_sidecar_metadata'
                 confidence = 0.96
-                evidence = f'Hash drift on root-level {name}.'
+                evidence = f'{event_type} on root-level {name}.'
 
-                if wc_path and fp.suffix.lower() == '.docx':
+                if event_type == 'content-change' and wc_path and fp.suffix.lower() == '.docx':
                     wc_fm = parse_frontmatter(wc_path)
                     # Heuristic for agent edits: modified > created
                     if wc_fm.get('modified') != wc_fm.get('created'):
@@ -2383,7 +2603,8 @@ def _detect_deltas_at_root(studio_root, patterns, events, wc_map=None):
                         evidence = f'Word edit detected on {name}; auto-reversioning vault working-copy.'
 
                 events.append({
-                    'type': 'content-change',
+                    'type': event_type,
+                    'refresh_error': refresh_error,
                     'path': str(fp.relative_to(studio_root)),
                     'sidecar_path': str(existing_sidecars[name].relative_to(studio_root)),
                     'uid': uid,
@@ -2398,7 +2619,7 @@ def _detect_deltas_at_root(studio_root, patterns, events, wc_map=None):
 
 
 def _detect_deltas_in_folder(folder_path, studio_root, patterns, events, wc_map=None,
-                             mount_uid=None, mount_root=None):
+                             mount_uid=None, mount_root=None, *, refresh_view=None):
     """Detect substrate deltas in a governed folder.
 
     The optional mount context names paths in the emitted events relative to a mount
@@ -2417,6 +2638,8 @@ def _detect_deltas_in_folder(folder_path, studio_root, patterns, events, wc_map=
     actual_files = {}
     for entry in folder_path.iterdir():
         if entry.name == '.tropo-studio':
+            continue
+        if is_project_board(entry, studio_root):
             continue
         if entry.is_file() and not matches_ignore(entry.name, entry.is_dir(), patterns):
             actual_files[entry.name] = entry
@@ -2462,14 +2685,15 @@ def _detect_deltas_in_folder(folder_path, studio_root, patterns, events, wc_map=
             if not recorded_hash:
                 continue
             current_hash, current_fn = compute_hash(fp)
-            if current_hash != recorded_hash:
+            event_type, refresh_error = _source_refresh_assessment(studio_root, fp, fm, current_hash, refresh_view)
+            if event_type:
                 uid = fm.get('uid', '')
                 wc_path = wc_map.get(uid)
                 action = 'update_sidecar_metadata'
                 confidence = 0.96
-                evidence = f'Hash drift on {fp.name}: {recorded_fn}/{recorded_hash[:12]}... → {current_fn}/{current_hash[:12]}...'
+                evidence = f'{event_type} on {fp.name}.'
 
-                if wc_path and fp.suffix.lower() == '.docx':
+                if event_type == 'content-change' and wc_path and fp.suffix.lower() == '.docx':
                     wc_fm = parse_frontmatter(wc_path)
                     if wc_fm.get('modified') != wc_fm.get('created'):
                         action = 'judgment'
@@ -2481,7 +2705,8 @@ def _detect_deltas_in_folder(folder_path, studio_root, patterns, events, wc_map=
                         evidence = f'Word edit detected on {fp.name}; auto-reversioning vault working-copy.'
 
                 events.append({
-                    'type': 'content-change',
+                    'type': event_type,
+                    'refresh_error': refresh_error,
                     'path': anchor_source_path(studio_root, fp, mount_uid, mount_root),
                     'sidecar_path': anchor_source_path(
                         studio_root, existing_sidecars[name], mount_uid, mount_root),
@@ -2498,7 +2723,7 @@ def _detect_deltas_in_folder(folder_path, studio_root, patterns, events, wc_map=
                 })
 
 
-def _apply_event(studio_root, event, run_uid, executive, owner=None):
+def _apply_event(studio_root, event, run_uid, executive, owner=None, scope=None):
     """Apply a single event. Returns (success_bool, error_message_or_None).
 
     `owner` is the resolved owner a create writes (L4): callers that know it pass it (reconcile resolves it once, up front); a caller that passes
@@ -2506,6 +2731,8 @@ def _apply_event(studio_root, event, run_uid, executive, owner=None):
     action = event.get('action')
 
     try:
+        if scope:
+            scope.check_event(event)
         if action == 'create_sidecar':
             if owner is None:
                 try:
@@ -2521,6 +2748,12 @@ def _apply_event(studio_root, event, run_uid, executive, owner=None):
             source_path = studio_root / source_relpath
             if not source_path.exists():
                 return False, f"Source not found: {source_path}"
+            try:
+                held_rel, held_reason = held_paths.Holds(studio_root, executive).of(source_path)
+            except held_paths.Unreadable as exc:
+                return False, str(exc)
+            if held_reason:
+                return False, f"held {held_rel}: {held_reason}"
 
             parent_folder = source_path.parent
             tropo_studio = parent_folder / '.tropo-studio'
@@ -2612,12 +2845,12 @@ def _apply_event(studio_root, event, run_uid, executive, owner=None):
         else:
             return False, f"Action '{action}' not implemented in v1.0"
 
-    except (OSError, ValueError, KeyError) as e:
+    except (OSError, ValueError, KeyError, RuntimeError) as e:
         return False, f"Apply error: {e}"
 
 
 def _apply_update_sidecar_metadata(studio_root, event):
-    """Helper to update a sidecar's recorded hash + modified fields."""
+    """Refresh the pair and indexes through the activation/CLI shared writer."""
     sidecar_relpath = event.get('sidecar_path')
     new_hash = event.get('new_hash')
     new_fn = event.get('new_hash_function', 'sha256')
@@ -2626,16 +2859,24 @@ def _apply_update_sidecar_metadata(studio_root, event):
     sidecar_path = studio_root / sidecar_relpath
     if not sidecar_path.exists():
         return False, f"Sidecar not found: {sidecar_path}"
-    text = sidecar_path.read_text()
-    # Replace source_hash, hash_function, source_mtime, modified, modified_by
-    new_mtime = now_iso()
-    new_modified = now_date()
-    # v1.0.1 fix (sa.skeptic round-2 P0-A3): anchor to line-start + use \S+ safely.
-    text = re.sub(r'^source_hash: \S+', f'source_hash: {new_hash}', text, flags=re.MULTILINE)
-    text = re.sub(r'^hash_function: \S+', f'hash_function: {new_fn}', text, flags=re.MULTILINE)
-    text = re.sub(r'^modified: \d{4}-\d{2}-\d{2}', f'modified: {new_modified}', text, flags=re.MULTILINE)
-    text = re.sub(r'^modified_by: \S+', f'modified_by: {TOOL_NAME}-v{TOOL_VERSION}', text, flags=re.MULTILINE)
-    sidecar_path.write_text(text)
+    from lib.import_apply import refresh_source
+    from lib.project_inbox import _tool
+    source = sidecar_path.parent.parent / sidecar_path.name[:-len('.tropo.md')]
+    try:
+        if event.get('refresh_error'):
+            return False, event['refresh_error']
+        mount_root = None
+        if event.get('mount_uid'):
+            mounts = _tool('tropo-folder').mounts(studio_root)
+            owned = [m for m in mounts if m.mount_uid == event['mount_uid'] and m.state == 'adopted']
+            if len(owned) != 1 or Path(owned[0].path).resolve() != Path(event.get('mount_root') or '').resolve():
+                return False, 'source refresh requires its registered adopted mount'
+            mount_root = Path(owned[0].path).resolve()
+        refresh_source(studio_root, source, _source_refresh_api(),
+                       _tool('tropo-rebuild-index').freshen_many, actor=f'{TOOL_NAME}-v{TOOL_VERSION}',
+                       mount_root=mount_root)
+    except (OSError, ValueError, KeyError, RuntimeError) as exc:
+        return False, f'Apply error: {exc}'
     return True, None
 
 
@@ -2662,16 +2903,33 @@ def _event_to_journal_row(event, run_uid, executive):
 
 def cmd_apply(args, studio_root):
     """Apply a single categorized event from JSON (--event or stdin)."""
+    scope = parse_walk_scope(getattr(args, 'scope', 'full-studio'), studio_root)
     if args.event:
         event = json.loads(args.event)
     else:
         event = json.load(sys.stdin)
+    if scope:
+        try:
+            scope.check_event(event)
+        except ValueError as exc:
+            raise SystemExit(str(exc))
+        category = event.get('category')
+        confidence = event.get('confidence')
+        if (category in ('judgment', 'blocking') or
+                (isinstance(confidence, (int, float)) and
+                 categorize_by_confidence(confidence) in ('judgment', 'blocking'))):
+            raise SystemExit('Scoped apply defers judgment and blocking events to the executive')
     owner = _import_owner(args, studio_root) if event.get('action') == 'create_sidecar' else None
-    success, err = _apply_event(studio_root, event,
+    with contextlib.ExitStack() as locks:
+        if scope:
+            locks.enter_context(index_surfaces.index_write_lock(studio_root, recover=False))
+            locks.enter_context(ReconcilerLock(studio_root))
+        success, err = _apply_event(studio_root, event,
                                 run_uid=args.run_uid or 'apply-single',
-                                executive=args.executive or 'cli-user', owner=owner)
+                                executive=args.executive or 'cli-user', owner=owner, scope=scope)
+        if success:
+            append_journal(studio_root, _event_to_journal_row({**event, 'applied': True}, args.run_uid or 'apply-single', args.executive or 'cli-user'))
     if success:
-        append_journal(studio_root, _event_to_journal_row({**event, 'applied': True}, args.run_uid or 'apply-single', args.executive or 'cli-user'))
         print(json.dumps({'applied': True, 'event': event}, indent=2))
     else:
         print(json.dumps({'applied': False, 'error': err, 'event': event}, indent=2))
@@ -2690,7 +2948,24 @@ def cmd_extract(args, studio_root):
 # CLI
 # ==========================================================================
 
-def cmd_ingest(args, studio_root):
+def is_project_board(path, studio_root):
+    """Reserved generated files only at a project's root; board.md is user work."""
+    try:
+        relative = Path(path).relative_to(studio_root)
+    except ValueError:
+        return False
+    return (len(relative.parts) == 3 and relative.parts[0] == 'projects'
+            and relative.name in {relative.parts[1] + '-board.md', relative.parts[1] + '-board.html'})
+
+
+#: What `ingest_files` left alone because an open operation holds the path, as (path, reason), and the warning of each
+#: project whose hold record it could not read (that project files nothing this time): appended by `ingest_files`,
+#: reported by `cmd_ingest` (lib/held_paths, f015d8ac0dc6 AC10 as amended).
+_HELD_FILES = []
+_HOLD_WARNINGS = []
+
+
+def ingest_files(args, studio_root, *, check_folder=None):
     """One gesture: recursively scan a source root (default 04-external-work/) and
     create a sidecar + vault projection for every NEW file. The user names no
     files — this finds everything ungoverned. Idempotent: files already governed
@@ -2724,14 +2999,26 @@ def cmd_ingest(args, studio_root):
     home_refusal = legacy_home.refusal(scan_root, mount_root or studio_root)
     if home_refusal:
         print(f"WARN: {home_refusal}", file=sys.stderr)
-    walk = [] if home_refusal else os.walk(scan_root)
+    def raise_walk_error(error):
+        raise error
+
+    walk = [] if home_refusal else os.walk(scan_root, onerror=raise_walk_error if check_folder else None)
 
     created, already, ignored, failed = [], [], [], []
     # Index rows the sealed writer refused, each attributed to the file whose import
     # wrote it (L1 f015e7123ab1, MindBridge's side-finding (a)).
     unwritten = []
+    holds, warned = held_paths.Holds(studio_root, getattr(args, 'executive', None)), set()
 
     for dirpath, dirnames, filenames in walk:
+        selected = getattr(args, 'intake_files', None)
+        if selected is not None:
+            dirnames[:] = [d for d in dirnames if any(Path(dirpath) / d in p.parents for p in selected)]
+            filenames = [fn for fn in filenames if Path(dirpath) / fn in selected]
+            if not filenames and not dirnames:
+                continue
+        if check_folder:
+            check_folder(Path(dirpath))
         # Prune ignored / hidden / kernel dirs in place (don't descend into
         # .tropo-studio sidecar dirs, .obsidian, .git, etc.).
         # The retained home is history, never ingested (AC14, as amended): named as a STATED REDUNDANCY, the generic
@@ -2739,9 +3026,12 @@ def cmd_ingest(args, studio_root):
         dirnames[:] = [d for d in dirnames
                        if not d.startswith('.')
                        and d != legacy_home.LEGACY_SIDECARS
-                       and d not in KERNEL_INGEST_NEVER
-                       and not matches_ignore(d, True, patterns)]
+                       and (selected is not None or d not in KERNEL_INGEST_NEVER)
+                       and not matches_ignore(d, True, patterns, kernel=selected is None)]
         for fn in sorted(filenames):
+            if is_project_board(Path(dirpath) / fn, studio_root):
+                ignored.append(fn)
+                continue
             # Skip hidden, our own sidecars, and editor lock/temp files. Office
             # writes a `~$<name>` lock file while a doc is open; those vanish when
             # the app closes, so a sidecar pointing at one is a guaranteed broken
@@ -2749,11 +3039,29 @@ def cmd_ingest(args, studio_root):
             if (fn.startswith('.') or fn.startswith('~$') or fn.startswith('~')
                     or fn.endswith('.tmp') or fn.endswith('.tropo.md')):
                 ignored.append(fn); continue
-            if matches_ignore(fn, False, patterns):
+            if matches_ignore(fn, False, patterns, kernel=selected is None):
                 ignored.append(fn); continue
             fpath = Path(dirpath) / fn
+            if check_folder and (fpath.is_symlink() or not fpath.is_file()):
+                ignored.append(fn)
+                continue
             rel = anchor_source_path(studio_root, fpath, mount_uid, mount_root)
+            # A held path is left alone and named, before the governed check: a half-made pair is not "already".
+            try:
+                _, held_reason = holds.of(fpath)
+            except held_paths.Unreadable as exc:  # this project files nothing this time; the others do
+                if str(exc) not in warned:
+                    warned.add(str(exc))
+                    _HOLD_WARNINGS.append(str(exc))
+                    print(f"WARN: {exc}", file=sys.stderr)
+                continue
+            if held_reason:
+                _HELD_FILES.append((rel, held_reason))
+                continue
             sidecar = fpath.parent / '.tropo-studio' / f'{fn}.tropo.md'
+            if check_folder and sidecar.is_symlink():
+                failed.append((rel, "linked sidecar"))
+                continue
             if sidecar.exists():
                 already.append(rel); continue
             if getattr(args, 'dry_run', False):
@@ -2766,6 +3074,7 @@ def cmd_ingest(args, studio_root):
                 owner=owner,
                 mount_uid=mount_uid,
                 mount_root=str(mount_root) if mount_root else None,
+                work_project=getattr(args, 'work_project', None),
             )
             buf = _io.StringIO()
             refusals_before = len(_INDEX_ROW_REFUSALS)
@@ -2794,6 +3103,14 @@ def cmd_ingest(args, studio_root):
                     'file': rel, 'reason': refusal.reason,
                 })
 
+    return created, already, ignored, failed, unwritten, home_refusal
+
+
+def cmd_ingest(args, studio_root):
+    root_rel = getattr(args, 'root', None) or '04-external-work'
+    held_from, warned_from = len(_HELD_FILES), len(_HOLD_WARNINGS)
+    created, already, ignored, failed, unwritten, home_refusal = ingest_files(args, studio_root)
+    held, warnings = _HELD_FILES[held_from:], _HOLD_WARNINGS[warned_from:]
     exit_code = INGEST_EXIT_INDEX_ROWS_UNWRITTEN if unwritten else 0
 
     if getattr(args, 'json', False):
@@ -2804,6 +3121,8 @@ def cmd_ingest(args, studio_root):
             'created_files': created, 'failed_files': failed,
             'index_rows_unwritten': unwritten,
             **({'retained_home': home_refusal} if home_refusal else {}),
+            **({'held_files': [{'file': rel, 'reason': reason} for rel, reason in held]} if held else {}),
+            **({'hold_warnings': warnings} if warnings else {}),
         }))
         return exit_code
 
@@ -2814,6 +3133,12 @@ def cmd_ingest(args, studio_root):
     print(f"  {len(ignored)} ignored (.tropoignore / kernel / hidden)")
     if home_refusal:
         print(f"  ! root refused: {home_refusal}")
+    if held:
+        print(f"  {len(held)} held (an open operation holds the path; not filed):")
+        for rel, reason in held:
+            print(f"    ~ {rel}: {reason}")
+    for warning in warnings:
+        print(f"  ! {warning}")
     if failed:
         print(f"  {len(failed)} FAILED:")
         for f, reason in failed:
@@ -2834,9 +3159,17 @@ def main():
     parser = argparse.ArgumentParser(description='Tropo import primitive walker.')
     parser.add_argument('--studio-root', default=None)
     subs = parser.add_subparsers(dest='command', required=True)
+    p_relink = subs.add_parser('relink', help='Resolve a held project file identity')
+    p_relink.add_argument('file')
+    choice = p_relink.add_mutually_exclusive_group(required=True)
+    choice.add_argument('--uid')
+    choice.add_argument('--as-new', action='store_true')
+    choice.add_argument('--abandon-move', metavar='OPERATION', help='Stop a conflicted journal retry without deleting original data')
+    p_relink.add_argument('--executive')
 
     p_scan = subs.add_parser('scan', help='Enumerate substrate; output JSON')
-    p_scan.add_argument('--scope', default='full-studio')
+    scope_help = 'folder:<studio-relative path> restricts this invocation; default full-studio retains the whole-Studio behavior (never infers a selected folder)'
+    p_scan.add_argument('--scope', default='full-studio', help=scope_help)
 
     p_create = subs.add_parser('create-sidecar', help='Create a sidecar for a single source file')
     p_create.add_argument('--source', required=True)
@@ -2849,8 +3182,8 @@ def main():
     p_create.add_argument('--mount-root', default=None,
                           help='Absolute path of the mounted folder --mount-uid names')
 
-    p_reconcile = subs.add_parser('reconcile', help='Full reconciliation pass')
-    p_reconcile.add_argument('--scope', default='full-studio')
+    p_reconcile = subs.add_parser('reconcile', help='Preview reconciliation; --apply writes routine + pattern-matched events')
+    p_reconcile.add_argument('--scope', default=None, help=scope_help + '; --apply requires it')
     p_reconcile.add_argument('--apply', action='store_true', help='Apply routine + pattern-matched events')
     p_reconcile.add_argument('--dry-run', action='store_true', help='Detect + categorize but do not apply')
     p_reconcile.add_argument('--write-journal', action='store_true', help='Append events to journal.jsonl')
@@ -2860,6 +3193,8 @@ def main():
                         help='the owner every record this writes carries (a slug or uid, at most 30 characters); default: --executive, then the Studio principal; never the tool')
 
     p_apply = subs.add_parser('apply', help='Apply a single event from JSON')
+    p_apply.add_argument('--scope', default='full-studio',
+                        help='folder:<studio-relative path> restricts the supplied event; default full-studio applies that one event without a folder restriction; never infers a prior preview selection')
     p_apply.add_argument('--event', default=None, help='JSON event string; if absent, reads from stdin')
     p_apply.add_argument('--run-uid', default=None)
     p_apply.add_argument('--executive', default=None)
@@ -2902,6 +3237,8 @@ def main():
         'extract': cmd_extract,
         'ingest': cmd_ingest,
     }
+    from lib.pair_move import relink
+    handlers['relink'] = relink
     # Only ingest returns a status (INGEST_EXIT_INDEX_ROWS_UNWRITTEN); every other
     # handler returns None and exits through SystemExit as it always has.
     status = handlers[args.command](args, studio_root)

@@ -227,6 +227,13 @@ def _next_work(root: Path, agent: str, generation: str, packet: dict, omitted: l
     out.append("### Working position\n")
     out.append("*{}: {}{}*\n".format(wp.get("uid") or "no working list", outcome,
                                        ": " + wp["reason"] if wp.get("reason") else ""))
+    if wp.get("recent_ids"):
+        # f0155821f22d: say why the order is not the rank order, or the list reads as if rank had put these rows first.
+        more = int(wp.get("recent_count") or 0) - len(wp["recent_ids"])
+        out.append("*The {} row(s) written since {} (this generation and its predecessor) come first, newest first; "
+                   "the rest follow in the list's own order.{}*\n".format(
+                       len(wp["recent_ids"]), wp.get("recent_since"),
+                       " {} MORE row(s) written since then are cut by the cap: read the whole list.".format(more) if more > 0 else ""))
     for row in wp.get("rows") or []:
         rec = row.get("record") if isinstance(row.get("record"), dict) else None
         tail = " (record {}: {}, {})".format(row.get("item_record"), rec.get("status"), rec.get("title")) \

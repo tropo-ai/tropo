@@ -231,6 +231,99 @@ class WorkContextError(ValueError):
     """An explicit source-context request needs correction before any write."""
 
 
+def agent_identity_roots(root):
+    from pathlib import Path
+    import yaml
+    from lib.governed_path import frontmatter_text
+    from lib.boot_identity import find_activation_file
+    root = Path(root)
+    def front(path):
+        block = frontmatter_text(path)
+        row = yaml.load(block, Loader=yaml.BaseLoader) if block else None
+        return row if isinstance(row, dict) else {}
+    roots = {row['agent_root_uid'] for path in (root / 'vault/agents').glob('*.md')
+             for row in [front(path)]
+             if row.get('type') == 'agent' and row.get('agent_root_uid')}
+    # _project_home also honors pointer-only legacy bindings; those roots are
+    # identity infrastructure even before an agent identity record is present.
+    for folder in (root / 'agents').glob('*'):
+        path = find_activation_file(root, folder.name) if folder.is_dir() else None
+        if path:
+            row = front(path)
+            if row.get('agent_root_uid'):
+                roots.add(row['agent_root_uid'])
+    return roots
+
+
+def work_segment_lattice(root):
+    from lib import audience_gate
+    from lib.cross_vault_member_of import default_two_segment_lattice
+    if audience_gate.cutover_active(root):
+        return audience_gate.B4aLattice(audience_gate.load_policy(root))
+    return default_two_segment_lattice()
+
+
+def membership_segment_allows(source, target, root, *, source_path=None, lattice=None):
+    """Same up-lattice classifier for membership writes and static disclosures.
+
+    For disclosure the caller passes the project as source and member as target:
+    the member must be at least as wide as the shared file's audience.
+    """
+    from pathlib import Path
+    from lib.segment import derive_segment
+    from lib.governed_path import resolve_governed_path
+    from lib.cross_vault_member_of import classify_additional_edge
+    segments = {}
+    for row in (source, target):
+        path = source_path if row is source and source_path is not None else resolve_governed_path(row['uid'], root)
+        if path is None:
+            raise WorkContextError('relationship source is unavailable')
+        segments[row['uid']] = derive_segment(dict(row, path=str(Path(path).relative_to(root))), root)
+    return classify_additional_edge(source['uid'], target['uid'], segments,
+                                    lattice or work_segment_lattice(root)).legal
+
+
+def require_editable_work_source(record: Mapping, path, root, *, prepared=False, home=None, imported=False):
+    """Shared roadmap/project-link mutation floor, separate from visibility.
+
+    Operational membership edits do not require ownership. Imported originals
+    pass only with the explicit imported flag after the caller has validated
+    the authoritative sidecar and its writable home.
+    """
+    from pathlib import Path
+    from lib.governed_path import resolve_governed_path, parse_anchored_uid
+    from lib.work_item_types import WORK_ITEM_TYPES
+    path, root = Path(path), Path(root).resolve()
+    uid = record.get('uid')
+    if (not uid or path.is_symlink()
+            or not path.resolve().is_relative_to(root / 'vault/files')):
+        raise WorkContextError('work must be its own readable governed local source')
+    if prepared:
+        # The roadmap composes a prepare_birth result before its atomic create.
+        # Only that explicit caller can pass an absent, minted source here.
+        named = parse_anchored_uid(path.name)
+        if path.exists() or not named or named[1] != uid:
+            raise WorkContextError('prepared work source must be a fresh minted path')
+    elif (not path.is_file() or resolve_governed_path(uid, root) != path
+          or not path.stat().st_mode & 0o444):
+        raise WorkContextError('work must be its own readable governed local source')
+    if record.get('mount_uid') or record.get('source_mount_uid'):
+        raise WorkContextError('mounted work is outside writable local scope')
+    if record.get('type') not in WORK_ITEM_TYPES and not (imported and record.get('type') == 'external-artifact'):
+        raise WorkContextError('record type is not editable work (imported artifacts require their sidecar)')
+    if record.get('state') == 'archived' or record.get('status') == 'archived':
+        raise WorkContextError('archived work is not editable')
+    if record.get('status') == 'locked':
+        raise WorkContextError('locked work is not editable')
+    if uid in agent_identity_roots(root):
+        raise WorkContextError('agent identity roots cannot be linked or rebound as work')
+    from lib.roadmap import is_protected
+    if not prepared and is_protected(uid, root):
+        raise WorkContextError('protected work must retain its source bytes')
+    if home is not None and not membership_segment_allows(record, home, root, source_path=path):
+        raise WorkContextError('membership crosses an inadmissible audience boundary')
+
+
 def dependency_reaches(start_uid: str, sought_uid: str, resolve, *,
                        predicate: str = 'depends_on', max_nodes: int = 256) -> bool:
     """Bounded outgoing source walk; missing/malformed closure is unavailable.
@@ -250,6 +343,8 @@ def dependency_reaches(start_uid: str, sought_uid: str, resolve, *,
             raise WorkContextError('relationship scope incomplete: traversal limit reached')
         seen.add(uid)
         record = resolve(uid)
+        if record is None:
+            raise WorkContextError('relationship ancestor is unavailable')
         found = source_relations(record, source_revision='source-preflight')
         if found.diagnostics:
             raise WorkContextError(f'relationship scope unavailable: malformed relations on {uid}')
@@ -341,6 +436,8 @@ def patch_context_text(text: str, before: dict, after: dict) -> str:
                 rendered = ''.join(' ' * node.start_mark.column + line if line.strip() else line
                                    for line in rendered.splitlines(keepends=True))
                 at = node.end_mark.index
+                if at and header[at - 1] != '\n':
+                    rendered = '\n' + rendered
                 edits.append((at, at, rendered))
         else:
             # Keep comments outside scalar token ranges; '#' inside a quoted

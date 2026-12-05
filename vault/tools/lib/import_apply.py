@@ -67,13 +67,16 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import io
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+from lib import held_paths
 from lib import import_manifest
 from lib import import_owner
 from lib import import_pair
@@ -253,6 +256,33 @@ def replace_current_refusals(context, confirm_replace_current: bool) -> list:
             for entry in context.entries if entry.replacing and entry.legacy.cls == import_manifest.CURRENT]
 
 
+def milestone_refusals(context) -> list:
+    """f015d8ac0dc6 Contract 4: an entry apply would write that keeps a milestone's identity while its bytes changed
+    since it was marked would refresh its fingerprint; each one is refused, by name, and nothing is written."""
+    return [Refusal(entry.label, "source", "milestone-changed", f"{frozen_message(entry.legacy.front)}; nothing was written")
+            for entry in context.entries
+            if entry.kind == "file" and entry.legacy is not None and not entry.replacing
+            and (entry.action != "unchanged" or entry.unrecorded)
+            and milestone_changed(entry.legacy.front, import_manifest.plain_sha256(context, entry))]
+
+
+def held_refusals(context) -> list:
+    """f015d8ac0dc6 AC10 as amended: a file whose path an open operation holds (lib/held_paths: an interrupted milestone
+    mark waiting for its retry) is never filed; each entry naming one is refused, by name, and nothing is written."""
+    holds, refusals = held_paths.Holds(context.studio_root, context.executive), []
+    for entry in context.entries:
+        if entry.kind != "file":
+            continue
+        try:
+            relative, reason = holds.of(entry.path)
+        except held_paths.Unreadable as exc:
+            refusals.append(Refusal(entry.label, "source", "held-unreadable", str(exc)))
+            continue
+        if reason:
+            refusals.append(Refusal(entry.label, "source", "held", f"held {relative}: {reason}; nothing was written"))
+    return refusals
+
+
 def nothing_to_do(context) -> bool:
     """Every entry finished and unchanged, and the baseline written: an exact repeat, which writes no byte."""
     return (context.receipt is not None and context.receipt.baseline_exists
@@ -329,7 +359,8 @@ class ApplyRun:
             return self.refused(refusals)
         import_manifest.resolve_actions(context)
         refusals = (confirm_refusals(context, self.confirm_public)
-                    + replace_current_refusals(context, self.confirm_replace_current))
+                    + replace_current_refusals(context, self.confirm_replace_current) + milestone_refusals(context)
+                    + held_refusals(context))
         if refusals:
             return self.refused(refusals)
         if nothing_to_do(context):
@@ -372,7 +403,8 @@ class ApplyRun:
             self.uids[rel] = self._fresh_uid(receipt, rel, legacy) if legacy is not None else self._mint()
         import_manifest.resolve_actions(context, uid_of=self.uids.__getitem__)
         refusals = (confirm_refusals(context, self.confirm_public)
-                    + replace_current_refusals(context, self.confirm_replace_current))
+                    + replace_current_refusals(context, self.confirm_replace_current) + milestone_refusals(context)
+                    + held_refusals(context))
         if refusals:
             return self.refused(refusals)
         started = _now_iso()
@@ -475,6 +507,7 @@ class ApplyRun:
             uid=uid, title=source.name, owner=metadata["owner"], description=metadata["description"],
             tags=metadata["tags"], relations=metadata["relations"], scope=metadata["scope"],
             source_hash=source_hash, hash_function=hash_function, parent=metadata["parent"],
+            content_sha256=self.walker._plain_sha256(source),
             source_filename=source.name, source_size_bytes=stat.st_size, source_mtime=mtime,
             sidecar_source_path=f"../{source.name}", source_path=entry.rel,
             original_path=metadata["original_path"], sidecar_ref=sidecar.relative_to(self.studio_root).as_posix(),
@@ -605,13 +638,15 @@ class ApplyRun:
             uid=uid, title=_text(front.get("title")) or source.name, owner=metadata["owner"],
             description=metadata["description"], tags=metadata["tags"], relations=metadata["relations"],
             scope=metadata["scope"], source_hash=source_hash, hash_function=hash_function, parent=metadata["parent"],
+            content_sha256=self.walker._plain_sha256(source) if front.get("content_sha256") else None,
             source_filename=_text(front.get("source_filename")) or source.name, source_size_bytes=stat.st_size,
             source_mtime=mtime, sidecar_source_path=_text(front.get("source_path")) or f"../{source.name}",
             source_path=entry.rel, original_path=metadata["original_path"],
             sidecar_ref=sidecar.relative_to(self.studio_root).as_posix(),
             entry_relpath=import_pair.entry_path(self.studio_root, uid).relative_to(self.studio_root).as_posix(),
             governance=_text(front.get("governance")) or "tier-1-sidecar", original_styles=front.get("original_styles"),
-            status=_text(front.get("status")) or "active", schema_version=front.get("schema_version") or 2, **stamps)
+            status=_text(front.get("status")) or "active", schema_version=front.get("schema_version") or 2, **stamps,
+            **milestone_fields(front))
 
     def _preserved_folder_meta(self, entry, uid, stamps) -> dict:
         """A preserved marker's folder record (AC14): the marker's own title, folder name, original path, governance,
@@ -861,7 +896,7 @@ def _cause(exc: BaseException) -> str:
 # --------------------------------------------------------------------------- #
 
 #: The index row a refresh holds against its entry: the row agrees when each of these is the entry's value.
-ROW_FIELDS = ("title", "description", "owner", "source_hash", "hash_function", "source_size_bytes",
+ROW_FIELDS = ("title", "description", "owner", "source_hash", "hash_function", "content_sha256", "source_size_bytes",
               "extraction_scope", "modified", "modified_by")
 
 
@@ -909,6 +944,170 @@ class RefreshTarget:
 UNHELD_RUN = "no-import-run"
 
 
+SOURCE_FACTS = ("source_hash", "hash_function", "content_sha256", "source_size_bytes", "source_mtime")
+
+#: A milestone (f015d8ac0dc6): an exact copy a person marked, whose bytes no writer refreshes.
+MILESTONE = "milestone"
+MILESTONE_CHANGED = ("the milestone changed since it was marked: it is not refreshed and keeps its marked fingerprint; "
+                     "tropo-project.py verify names both digests")
+VERSION_CHANGED = "the earlier version changed: it is not refreshed and keeps its preserved fingerprint"
+
+
+def frozen_message(front):
+    return VERSION_CHANGED if front.get('version_role') == 'version' else MILESTONE_CHANGED
+
+
+def milestone_changed(front, digest) -> bool:
+    """Contract 4 of f015d8ac0dc6: the pair is a milestone and `digest`, its bytes now, is not its marked
+    content_sha256. Every writer that would refresh it declines and reports it instead."""
+    return front.get("version_role") in (MILESTONE, "version") and digest != front.get("content_sha256")
+
+
+def milestone_fields(front) -> dict:
+    """What a full re-render keeps of a milestone (f015d8ac0dc6 Contract 3): its version fields and its direct
+    work-project membership beside its folder. Nothing for any other pair, whose re-render is as it was."""
+    if front.get("version_role") not in (MILESTONE, "version") and not front.get("revision_state"):
+        return {}
+    member_of = front.get("member_of") or []
+    return dict(derived_from=_text(front.get("derived_from")) or None, version_role=front.get("version_role"),
+                revision_state=front.get("revision_state"),
+                milestone_label=_text(front.get("milestone_label")) or None,
+                work_project=_text(member_of[1]) if len(member_of) > 1 else None)
+
+
+def source_refresh_view(studio, *, uids=None):
+    """One persisted index view for a locked intake, never a per-file scan."""
+    surface = Path(studio) / "vault/00-index.jsonl"
+    if not surface.is_file():
+        return None
+    rows = {}
+    selected = set(uids) if uids is not None else None
+    for row in index_surfaces.read_jsonl_strict(surface):
+        if selected is None or row.get("uid") in selected:
+            rows.setdefault(row.get("uid"), []).append(row)
+    sql = {}
+    db_path = Path(studio) / "vault/00-index.sqlite"
+    if db_path.is_file():
+        with sqlite3.connect(db_path.as_uri() + "?mode=ro", uri=True) as db:
+            if selected is None:
+                queried = db.execute("SELECT uid, fm_json FROM entries")
+                for uid, raw in queried:
+                    sql.setdefault(uid, []).append(json.loads(raw))
+            else:
+                ids = sorted(selected)
+                for start in range(0, len(ids), 900):
+                    chunk = ids[start:start + 900]
+                    for uid, raw in db.execute("SELECT uid, fm_json FROM entries WHERE uid IN ("
+                                               + ",".join("?" for _ in chunk) + ")", chunk):
+                        sql.setdefault(uid, []).append(json.loads(raw))
+    return rows, sql
+
+
+def source_refresh_needed(studio, source, walker, *, view=None):
+    """Read-only comparison; mtime is metadata, never proof of equal bytes."""
+    source = Path(source)
+    sidecar = source.parent / ".tropo-studio" / (source.name + ".tropo.md")
+    front = _frontmatter(sidecar)
+    digest = walker._plain_sha256(source)
+    recorded = front.get("content_sha256")
+    if not recorded and front.get("hash_function") == "sha256":
+        recorded = front.get("source_hash")
+    if digest != recorded:
+        return True
+    uid = str(front["uid"])
+    entry = import_pair.entry_path(studio, uid)
+    if not entry.is_file():
+        return True
+    surfaces = [_frontmatter(entry)]
+    view = source_refresh_view(studio) if view is None else view
+    if isinstance(view, Exception):
+        raise view
+    if view is not None:
+        for rows in view:
+            if len(rows.get(uid, [])) != 1:
+                return True
+            surfaces += rows[uid]
+    # Normalize the date/int representations used by the frontmatter readers.
+    def value(item, key):
+        return str(item.get(key, "")).replace("+00:00", "Z").replace(" ", "T")
+    return any(value(surface, key) != value(front, key)
+               for surface in surfaces for key in SOURCE_FACTS)
+
+
+def refresh_source(studio, source, walker, freshen, *, actor, view=None, mount_root=None):
+    """Refresh one authorized local pair under the caller's intake/reconcile lock."""
+    studio, source = Path(studio), Path(source)
+    sidecar = source.parent / ".tropo-studio" / (source.name + ".tropo.md")
+    front = _frontmatter(sidecar)
+    uid = str(front["uid"])
+    record = import_pair.entry_path(studio, uid)
+    source_home = Path(mount_root).resolve() if mount_root is not None else studio.resolve()
+    for path, home in ((source, source_home), (sidecar, source_home), (record, studio.resolve())):
+        if path != path.resolve() or not path.is_relative_to(home):
+            raise ValueError("source refresh requires an unlinked local pair")
+    relative = str(source) if mount_root is not None else source.relative_to(studio).as_posix()
+    if (front.get("original_path") != relative or not record.is_file()
+            or _frontmatter(record).get("original_path") != relative):
+        raise ValueError("source refresh requires matching pair origins")
+    if not source_refresh_needed(studio, source, walker, view=view):
+        return False
+    updates = source_facts(source, walker)
+    if front.get('version_role') == 'version' and milestone_changed(front, updates["content_sha256"]):
+        raise MilestoneChanged(VERSION_CHANGED)
+    if milestone_changed(front, updates["content_sha256"]):
+        raise MilestoneChanged(MILESTONE_CHANGED)  # before any write: the caller's receipt names the file
+    if front.get("content_sha256") == updates["content_sha256"]:
+        # Repair derivatives from their unchanged authority. In particular a
+        # corrupt mounted projection must never cause its sidecar to churn.
+        updates = {key: front[key] for key in (*SOURCE_FACTS, "modified", "modified_by") if key in front}
+    else:
+        updates.update(modified=walker.now_date(), modified_by=actor)
+
+    def indexer(target):
+        if mount_root is not None:
+            # tropo-folder stages the authoritative projection with its mount
+            # registry and index rows in one native sealed transaction.
+            return
+        if not (studio / "vault/00-index.jsonl").is_file():
+            return  # first full rebuild derives a Studio with no index yet
+        with contextlib.redirect_stdout(io.StringIO()):
+            status = freshen({target}, studio)
+        if status:
+            raise IndexRefused(f"source refresh index pending for {target}")
+
+    RefreshRun.write_pair_and_index(studio, sidecar, uid, indexer, updates=updates,
+                                   mounted=mount_root is not None)
+    return True
+
+
+class SourceChanged(ValueError):
+    """A source save interrupted observation; defer just this file."""
+
+
+class MilestoneChanged(SourceChanged):
+    """A milestone's bytes changed since it was marked (f015d8ac0dc6 Contract 4): it is not refreshed, and the warning
+    reaches the activation receipt as this file's deferral line, and a reconcile report as its event's reason."""
+
+
+def source_facts(source, walker):
+    """Observe one stable source version; a concurrent save defers the refresh."""
+    def signature(stat):
+        return stat.st_dev, stat.st_ino, stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size
+
+    before = source.stat()
+    digest = walker._plain_sha256(source)
+    if source.suffix.lower() not in walker.OFFICE_EXTENSIONS | walker.PDF_EXTENSIONS:
+        identity, function = digest, "sha256"
+    else:
+        identity, function = walker.compute_hash(source)
+    after = source.stat()
+    if signature(before) != signature(after) or source != source.resolve():
+        raise SourceChanged("source changed during refresh; deferred until the next activation")
+    return dict(source_hash=identity, hash_function=function, content_sha256=digest,
+                source_size_bytes=after.st_size,
+                source_mtime=datetime.fromtimestamp(after.st_mtime, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
+
+
 class RefreshRun(ApplyRun):
     """One `tropo-import-batch.py refresh` (AC6's third sentence, AC7's re-baseline).
 
@@ -937,6 +1136,22 @@ class RefreshRun(ApplyRun):
         self.by_manifest = manifest_path is not None
         self.rebaseline = rebaseline
         self.reason = reason
+
+    @staticmethod
+    def write_pair_and_index(studio, sidecar, uid, indexer, *, meta=None, helpers=None, updates=None, mounted=False):
+        """The refresh commit boundary: companion, record, targeted index.
+
+        CLI refresh keeps its full sidecar-authoritative rendering. Source-only
+        refresh patches just machine facts, retaining authored fields on each
+        surface. A retry derives pending work from all four persisted surfaces.
+        """
+        if updates is not None:
+            import_pair.patch_location(sidecar, updates)
+            if not mounted:
+                import_pair.patch_location(import_pair.entry_path(studio, uid), updates)
+        elif meta is not None:
+            import_pair.write_pair(studio, sidecar, meta, helpers)
+        indexer(uid)
 
     # -- what is to be done, read only ---------------------------------------- #
 
@@ -1058,22 +1273,21 @@ class RefreshRun(ApplyRun):
     def _sidecar_meta(self, target, front, scope, stamps) -> dict:
         """The pair's one dict FROM THE SIDECAR, the scope from the receipt, the source facts recomputed."""
         source = self.studio_root / target.path
-        source_hash, hash_function = self.walker.compute_hash(source)
-        stat = source.stat()
-        mtime = datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        facts = source_facts(source, self.walker)
         sidecar = source.parent / ".tropo-studio" / f"{source.name}.tropo.md"
         member_of = front.get("member_of") or [None]
         return import_pair.pair_metadata(
             uid=target.uid, title=_text(front.get("title")), owner=_text(front.get("owner")),
             description=_text(front.get("description")), tags=front.get("tags") or [],
-            relations=front.get("relations") or [], scope=scope, source_hash=source_hash,
-            hash_function=hash_function, parent=_text(member_of[0]), source_filename=_text(front.get("source_filename")),
-            source_size_bytes=stat.st_size, source_mtime=mtime, sidecar_source_path=_text(front.get("source_path")),
+            relations=front.get("relations") or [], scope=scope, **facts,
+            parent=_text(member_of[0]), source_filename=_text(front.get("source_filename")),
+            sidecar_source_path=_text(front.get("source_path")),
             source_path=target.path, original_path=_text(front.get("original_path")),
             sidecar_ref=sidecar.relative_to(self.studio_root).as_posix(),
             entry_relpath=import_pair.entry_path(self.studio_root, target.uid).relative_to(self.studio_root).as_posix(),
             governance=_text(front.get("governance")), original_styles=front.get("original_styles"),
-            status=_text(front.get("status")), schema_version=front.get("schema_version"), **stamps)
+            status=_text(front.get("status")), schema_version=front.get("schema_version"), **stamps,
+            **milestone_fields(front))
 
     def _row_agrees(self, uid: str, entry_file: Path) -> bool:
         index = self.studio_root / "vault" / index_surfaces.CURRENT_INDEX_NAME
@@ -1114,6 +1328,10 @@ class RefreshRun(ApplyRun):
                                             + (f"run {target.run}'s receipt records" if target.receipt is not None
                                                else "the entry and the index name")
                                             + f" {target.uid} for this source"))
+            return work
+        if milestone_changed(front, self.walker._plain_sha256(source)):
+            work["refusals"].append(Refusal(target.label, "source", "milestone-changed",
+                                            f"{frozen_message(front)}; nothing was written"))
             return work
         if target.receipt is None:
             metadata = {"scope": target.scope}  # a record no run holds: its entry's (else its row's) scope
@@ -1252,10 +1470,12 @@ class RefreshRun(ApplyRun):
         if not work["pair_agrees"]:
             meta = self._sidecar_meta(target, work["front"], work["metadata"].get("scope"),
                                       self._new_stamps(work["on_disk"]))
-            import_pair.write_pair(self.studio_root, work["sidecar"], meta, self.helpers)
+            self.write_pair_and_index(self.studio_root, work["sidecar"], target.uid,
+                                      self._refresh, meta=meta, helpers=self.helpers)
             self.changed = wrote = True
         if not work["row_agrees"]:
-            self._refresh(target.uid)
+            if not wrote:
+                self.write_pair_and_index(self.studio_root, work["sidecar"], target.uid, self._refresh)
             parent = _text((work["front"].get("member_of") or [None])[0])
             if parent and parent != self.walker.TROPO_WORK_L0_UID and import_pair.rebuild_members(
                     self.studio_root, parent, self.walker._build_mirror_members_section(self.studio_root, parent),

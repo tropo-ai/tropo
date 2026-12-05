@@ -60,8 +60,11 @@ go to stderr and stdout carries one object: outcome, exit, ahead, behind, overla
 origin_bus_for_agent, detail.
 
 ## 4. Governance
-The only write to the checkout is git merge --ff-only, which git refuses atomically when it would
-overwrite anything; --drain advances the agent's receipts as tropo-check-events does. The origin
+The writes to the checkout are git merge --ff-only, which git refuses atomically when it would
+overwrite anything, and one more: when that refuses ONLY over uncommitted files whose bytes
+already equal origin's (git's own comparison, so a filter-normalised file counts), exactly those
+paths are staged for ONE retry and nothing of ours stays staged either way (f015b5c18eb4). A
+file that differs is never staged. --drain advances the agent's receipts as tropo-check-events does. The origin
 view reads git objects through git archive into a temporary folder and writes nothing here. Beside
 that, this tool is wrapped in the tool-call log (dev-spec f0159d2e3913): each call appends its own
 entry under `.tropo-studio/tool-log/` (or under `$TROPO_TELEMETRY_ROOT/tool-log/` when that is set),
@@ -113,7 +116,11 @@ writes nothing into this tree but the call's own tool-log entry and, in a checko
 id yet, that id file (see Governance).
 
 OUTPUT. The three line families the hook printed, byte for byte, because the C5
-work-view suite asserts on them: `ff-pull: ...`, then `bus: ...`, then the refresh.
+work-view suite asserts on them: `ff-pull: ...`, then `bus: ...`, then the refresh. Three `ff-pull:`
+lines are new and only add to those: `fast-forwarded N commit(s) over K uncommitted file(s) already
+equal to origin: <paths>` on the retry's success; after a refusal, `these paths differ from origin:
+<paths>`, or, when every path was equal when checked and the retry was still refused, `these paths
+were equal to origin when checked, but the retry was refused (changed meanwhile?): <paths>`.
 
 EXIT. 0 = the fetch worked and the tree is current or was fast-forwarded; the `bus:`
 line says what it holds, or says it could not look (no agent named is a sentence, not
@@ -123,7 +130,9 @@ A hook wraps this and exits 0 regardless; an agent or a script can tell the diff
 
 WARN-SAFE. Nothing here raises past `main`. A step that cannot run prints one line
 saying why. Local edits are never written: the only mutation is `git merge --ff-only`,
-which git itself refuses atomically when it would overwrite anything, and the call's own
+which git itself refuses atomically when it would overwrite anything (plus, when every blocking
+file already equals origin's, the staging of exactly those files for one retry, undone on a
+refusal: f015b5c18eb4), and the call's own
 tool-log entry (and, once, the machine id file), which are written before `main` runs (so the
 log entry can be the modified file that blocks the fast-forward when the same log file also
 changed upstream).
@@ -134,6 +143,8 @@ import argparse
 import importlib.util
 import json
 import os
+import re
+import select
 import shutil
 import subprocess
 import sys
@@ -258,9 +269,16 @@ def step_integrate(root: Path) -> State:
     st.work_ready = WORK_BEHIND
     st.outcome = OUTCOME_BEHIND
     if st.ahead != 0:
+        # f01594d2970e (argus A220): this cue read "Run: git pull --rebase && git push" for every checkout, and on 28 Nov 2026 it was
+        # the only signal for a month that Mike's folder sat 93 commits behind: two crew commits from 24 Oct made every session refuse.
+        # A rebase is right for ONE agent's own clone and wrong for a folder other agents' records live in, which this line cannot tell
+        # apart, so it says both. The counts and the opening are the old line's, unchanged.
         st.say(
             "ff-pull: NOT fast-forwarded: %d unpushed local commit(s) and origin moved %d. "
-            "Run: git pull --rebase && git push" % (st.ahead, st.behind)
+            "In your own clone, when every unpushed commit is yours: git pull --rebase && git push. "
+            "In a folder other agents share (the primary argo-os): do not rebase or push over their records; carry what is not on origin, "
+            "keep a backup branch, tell any agent working there, then bring it to origin (\"sync argo\", studio memory f0152e1c50f1)."
+            % (st.ahead, st.behind)
         )
         return st
     # Behind and nothing ahead. Git's own refusal is the guard: it leaves the tree
@@ -272,14 +290,81 @@ def step_integrate(root: Path) -> State:
         st.say("ff-pull: fast-forwarded %d commit(s) to %s" % (st.behind, _short_head(root)))
         return st
     st.overlapping_paths = _overlapping_paths(root)
+    # f015b5c18eb4 (argus-a208): git refuses over an uncommitted file whose bytes ALREADY equal what origin
+    # now holds (written here, then published from another clone, or rendered the same on both). When
+    # every blocking path is such a file, stage exactly those paths and retry ONCE: git writes nothing to
+    # a path whose index entry already equals the target, so the retry cannot change them. Any path that
+    # differs, or a refused retry, leaves today's message below, plus the paths that differ.
+    equal, differ = _split_by_origin_equality(root, st.overlapping_paths)
+    retried = None
+    if st.overlapping_paths and not differ:
+        retried = _fast_forward_over_equal(root, equal)
+        if retried.returncode == 0:
+            st.overlapping_paths = []
+            st.work_ready = WORK_READY
+            st.outcome = OUTCOME_FAST_FORWARDED
+            st.say("ff-pull: fast-forwarded %d commit(s) over %d uncommitted file(s) already equal to origin: %s"
+                   % (st.behind, len(equal), ", ".join(equal)))
+            return st
+        merged = retried            # the refusal worth quoting is the retry's
     st.say(
         "ff-pull: NOT fast-forwarded (a locally modified tracked file is also changed upstream). "
-        "Run: git status, then git stash && git pull --ff-only && git stash pop"
+        "Run: git status. In your own clone: git stash && git pull --ff-only && git stash pop. "
+        "In a folder other agents share (the primary argo-os): never stash or reset; carry what is not on origin, keep a backup branch, "
+        "tell any agent working there, then bring it to origin (\"sync argo\", studio memory f0152e1c50f1)."
     )
     reason = (merged.stderr or merged.stdout).strip().splitlines()
     if reason:
         st.say("ff-pull: git said: %s" % reason[0][:200])
+    if differ:
+        st.say("ff-pull: these paths differ from origin: %s" % ", ".join(differ))
+    elif retried is not None:
+        st.say("ff-pull: these paths were equal to origin when checked, but the retry was refused "
+               "(changed meanwhile?): %s" % ", ".join(equal))
     return st
+
+
+def _split_by_origin_equality(root: Path, paths: List[str]) -> Tuple[List[str], List[str]]:
+    """(equal, differ): which of `paths` this checkout already holds exactly as origin/main does.
+    GIT does the comparing: `hash-object --path` runs the file through the same clean filters an add
+    would, so a CRLF working copy of an eol=lf file equals its blob, which raw bytes would not. A path
+    that is missing here or upstream, a symlink, a directory, or held with a different mode is `differ`:
+    it is left to today's message, never staged."""
+    ref = "%s/%s" % (REMOTE, BRANCH)
+    equal: List[str] = []
+    differ: List[str] = []
+    for rel in paths:
+        target = root / rel
+        listed = _git(root, "ls-tree", "-z", ref, "--", rel)
+        head, _, name = (listed.stdout.split("\0")[0] if listed.returncode == 0 else "").partition("\t")
+        fields = head.split()
+        if (len(fields) != 3 or name != rel or fields[1] != "blob"
+                or os.path.islink(target) or not os.path.isfile(target)):
+            differ.append(rel)
+            continue
+        mode, _kind, oid = fields
+        held_mode = "100755" if os.stat(target).st_mode & 0o111 else "100644"
+        hashed = _git(root, "hash-object", "--path=" + rel, "--", str(target))
+        if hashed.returncode == 0 and hashed.stdout.strip() == oid and mode == held_mode:
+            equal.append(rel)
+        else:
+            differ.append(rel)
+    return equal, differ
+
+
+def _fast_forward_over_equal(root: Path, paths: List[str]) -> subprocess.CompletedProcess:
+    """Stage exactly `paths` (each equal to origin's), retry the fast-forward ONCE, and leave nothing of
+    ours staged: after a success the index already equals HEAD for them, and after a refusal they are
+    unstaged again. Only paths that were NOT already staged are unstaged: a neighbour's staged file is
+    theirs. Never stages a path git did not name, never stashes."""
+    before = set(_git(root, "diff", "--cached", "--name-only", "-z").stdout.split("\0")) - {""}
+    ours = [rel for rel in paths if rel not in before]
+    staged = _git(root, "--literal-pathspecs", "add", "--", *paths)
+    merged = staged if staged.returncode != 0 else _git(
+        root, "merge", "-q", "--ff-only", "%s/%s" % (REMOTE, BRANCH))
+    if merged.returncode != 0 and ours:
+        _git(root, "--literal-pathspecs", "reset", "-q", "--", *ours)
+    return merged
 
 
 def _overlapping_paths(root: Path) -> List[str]:
@@ -316,18 +401,142 @@ def _short_head(root: Path) -> str:
 # ---------------------------------------------------------------------------
 
 
-def _resident_slug(root: Path) -> Tuple[Optional[str], str]:
-    """(slug, why-not). The hook's fallback: the resident marker names the agent."""
+def _marker_residents(root: Path) -> Tuple[List[dict], str]:
+    """(residents, why-none) from `.tropo/flags/resident.json`. Two shapes: the list `{"residents": [{"agent", "generation", "since"}]}`
+    and the legacy single record `{"agent", "generation", "since"}`. The marker is information, never a gate (WAKE-DISCIPLINE): a shared
+    tree can hold more than one live agent, which is why it became a list (f015a942a108)."""
     flag = root / ".tropo" / "flags" / "resident.json"
     if not flag.is_file():
-        return None, "no resident marker at .tropo/flags/resident.json"
+        return [], "no resident marker at .tropo/flags/resident.json"
     try:
-        agent = json.loads(flag.read_text(encoding="utf-8")).get("agent")
+        data = json.loads(flag.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        agent = None
-    if isinstance(agent, str) and agent:
-        return agent, ""
-    return None, "resident marker names no agent"
+        data = None
+    if isinstance(data, dict) and isinstance(data.get("residents"), list):
+        entries = [e for e in data["residents"] if isinstance(e, dict)]
+    elif isinstance(data, dict) and data.get("agent"):
+        entries = [data]
+    else:
+        entries = []
+    # The agent must LOOK like a slug: this name is printed in a bus line and handed to check-events, so a hostile or torn marker must not
+    # be able to forge a line (second review, finding 8).
+    residents = [dict(e, agent=e["agent"].strip().lower()) for e in entries
+                 if isinstance(e.get("agent"), str) and re.fullmatch(r"[a-z][a-z0-9_.-]*", e["agent"].strip().lower())]
+    if not residents:
+        return [], "resident marker names no agent"
+    return residents, ""
+
+
+def _is_live(root: Path, resident: dict) -> bool:
+    """Is the generation the marker names live: born in the agent's lineage and not retired? A marker naming a retired generation reads
+    as free (the 2026-09-20 case: it named A189, retired). Judged on the NAMED generation, never on the file's last line. What cannot be
+    checked (no generation named, no lineage, an unreadable one) reads as live, because this answer tells you who else is here and never
+    stops anyone."""
+    generation = resident.get("generation")
+    if not generation:
+        return True
+    try:
+        text = (root / "agents" / str(resident["agent"]) / "lineage.jsonl").read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        return True
+    # tropo-lineage.current()'s own definition: the live generation is the LAST one born, and it is retired only by a later `retired`
+    # line for that same generation. So a generation born, retired and born again is live; one a later generation replaced is not
+    # current whether or not it was retired; labels compare without case, as the slug does.
+    live, parsed = None, False
+    for line in text.split("\n"):
+        try:
+            entry = json.loads(line)
+        except (ValueError, RecursionError):
+            continue
+        if not isinstance(entry, dict):
+            continue
+        parsed = True
+        if entry.get("t") == "born":
+            live = {"gen": str(entry.get("gen") or ""), "retired": False}
+        elif entry.get("t") == "retired" and live and str(entry.get("gen") or "").casefold() == live["gen"].casefold():
+            live["retired"] = True
+    if not parsed:
+        return True
+    return bool(live) and not live["retired"] and live["gen"].casefold() == str(generation).casefold()
+
+
+def _hook_payload() -> dict:
+    """The SessionStart hook's own stdin JSON ({session_id, cwd, hook_event_name, source}), or {}. One bounded read: a caller that left
+    stdin open, a terminal, an empty pipe or a payload that is not JSON all read as no payload, never as a wait or an error."""
+    try:
+        if sys.stdin is None or sys.stdin.isatty():
+            return {}
+        import time
+        deadline, raw = time.monotonic() + 0.6, b""
+        while time.monotonic() < deadline and len(raw) < (1 << 20):
+            ready, _, _ = select.select([sys.stdin], [], [], max(deadline - time.monotonic(), 0))
+            if not ready:
+                break
+            chunk = os.read(sys.stdin.fileno(), 1 << 16)
+            if not chunk:
+                break                      # end of file
+            raw += chunk
+            try:
+                data = json.loads(raw.decode("utf-8", "replace"))
+            except ValueError:
+                continue                   # a payload in pieces: keep reading until it parses or the budget ends
+            return data if isinstance(data, dict) else {}
+        return {}
+    except Exception:  # noqa: BLE001 - the hook must never be the reason a session does not start
+        return {}
+
+
+def _bound_agent(root: Path, payload: dict) -> Tuple[Optional[str], str]:
+    session, cwd = payload.get("session_id"), payload.get("cwd")
+    if not isinstance(session, str) or not session:
+        return None, "no session in the hook payload"
+    sys.path.insert(0, str(TOOLS))
+    try:
+        from lib import boot_reads  # noqa: E402
+        # Where the observer wrote this session's journal: the hook's OWN root first (the observer writes under its install tree, and
+        # the hook is handed that root), then the observer's root from the environment, then the folder the session is in. Looking
+        # only under `cwd` missed the binding whenever the session had changed folder, and printed the marker's agent (second review).
+        homes = []
+        for candidate in (root, os.environ.get("TROPO_BOOT_READ_ROOT"), cwd):
+            if candidate and str(candidate) not in homes:
+                homes.append(str(candidate))
+        why = "no receipt journal"
+        for home in homes:
+            agent, why = boot_reads.bound_agent(Path(home), session)
+            if agent:
+                return agent, ""
+        return None, why
+    except Exception as exc:  # noqa: BLE001
+        return None, "the session binding could not be read (%s)" % type(exc).__name__
+
+
+def _name_the_line(line: str, who: str) -> str:
+    """A bus line that names nobody ("bus: quiet") gets its agent, so one line per resident never reads as the same agent twice."""
+    if not line.startswith("bus:") or re.search(r"(?<![\w.-])" + re.escape(who) + r"(?![\w.-])", line):
+        return line
+    return "bus: quiet for %s" % who if line.strip() == "bus: quiet" else "%s [%s]" % (line, who)
+
+
+def _agents_for(root: Path, explicit: Optional[str], payload: Optional[dict]) -> Tuple[List[str], str, str]:
+    """(agents, why-none, how): whose bus line this is. In order: `--as`; the agent this session is BOUND to; the live residents the
+    marker names (one bus line each when nothing binds). The marker used to be the only source, so a session opened on the primary
+    printed the number of whichever agent last wrote it, as if it were its own (talos T120 read "14 new for argus", 24 Oct 2026)."""
+    if explicit:
+        return [explicit], "", "named"
+    if payload:
+        agent, _why = _bound_agent(root, payload)
+        if agent:
+            return [agent], "", "session-binding"
+    residents, why = _marker_residents(root)
+    if not residents:
+        return [], why, "resident-marker"
+    live = []
+    for resident in residents:
+        if resident["agent"] not in live and _is_live(root, resident):
+            live.append(resident["agent"])
+    if not live:
+        return [], "every resident the marker names is retired or was never born", "resident-marker"
+    return live, "", "resident-marker"
 
 
 def _load_check_events():
@@ -542,15 +751,32 @@ def step_refresh(st: State) -> None:
 
 
 def run_sync(root: Path, slug: Optional[str] = None, drain: bool = False, refresh: bool = True,
-             collect: bool = False) -> Tuple[int, dict]:
+             collect: bool = False, payload: Optional[dict] = None) -> Tuple[int, dict]:
     """The sequence, as a function: (exit code, result dict). The printed lines are the
     tool's usual ones. `tropo-boot-run.py sync` calls this and journals the dict
     (f01592f200c8 step 4); it never reads the printed lines back."""
     st = State(root=root)
     try:
         st = step_integrate(root)
-        who, why = (slug, "") if slug else _resident_slug(root)
-        step_bus(st, who, why, drain, collect=collect)
+        agents, why, _how = _agents_for(root, slug, payload)
+        if len(agents) > 1:
+            # Nothing binds and the marker holds several live residents: one bus line each, each naming its agent (a quiet bus prints
+            # "bus: quiet", which names nobody). Never a drain: a marker names who is here, it does not say who is asking.
+            import contextlib
+            import io
+            for who in agents:
+                buffer = io.StringIO()
+                with contextlib.redirect_stdout(buffer):
+                    step_bus(st, who, why, False, collect=False)
+                for line in buffer.getvalue().splitlines():
+                    print(_name_the_line(line, who))
+            if drain:
+                print("bus: drain skipped: the resident marker names several agents (%s); name yours with --as to drain" % ", ".join(agents))
+            # step_bus records a count per call; with several agents none of them is THE count, so none is kept
+            st.bus_for_agent = None
+            st.bus_note = "several residents (%s); no single count" % ", ".join(agents)
+        else:
+            step_bus(st, agents[0] if agents else None, why, drain, collect=collect)
         if refresh:
             step_refresh(st)
         code = 0 if (st.work_ready == WORK_READY and st.fetched) else 1
@@ -565,7 +791,8 @@ def run_sync(root: Path, slug: Optional[str] = None, drain: bool = False, refres
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(description="tropo-sync: fetch, integrate by fast-forward only, read the bus, "
                                              "run the refreshes.")
-    ap.add_argument("--as", dest="slug", help="agent slug (else the resident marker names it)")
+    ap.add_argument("--as", dest="slug",
+                    help="agent slug (else the agent this session is bound to, else the live residents the marker names)")
     ap.add_argument("--root", help="studio root (default: the tree this tool sits in)")
     ap.add_argument("--drain", action="store_true", help="a real drain (advances receipts), not the one-line count")
     ap.add_argument("--no-refresh", action="store_true", help="skip the after-integrate refreshes")
@@ -574,19 +801,22 @@ def main(argv: Optional[List[str]] = None) -> int:
                     help="the result as one JSON object on stdout; the usual lines go to stderr")
     args = ap.parse_args(argv)
     root = Path(args.root).resolve() if args.root else TOOLS.parents[1]
+    payload = {} if args.slug else _hook_payload()
     if args.origin_bus:
         try:
             st = _fetch_only(root)
-            slug, why = (args.slug, "") if args.slug else _resident_slug(root)
-            return cmd_origin_bus(st, slug, why)
+            agents, why, _how = _agents_for(root, args.slug, payload)
+            if len(agents) > 1:
+                return max(cmd_origin_bus(st, who, "") for who in agents)
+            return cmd_origin_bus(st, agents[0] if agents else None, why)
         except Exception as exc:  # noqa: BLE001
             print("sync: stopped (%s: %s); tree left as is" % (type(exc).__name__, str(exc)[:160]))
             return 1
     if not args.json:
-        return run_sync(root, args.slug, args.drain, not args.no_refresh)[0]
+        return run_sync(root, args.slug, args.drain, not args.no_refresh, payload=payload)[0]
     import contextlib
     with contextlib.redirect_stdout(sys.stderr):
-        code, result = run_sync(root, args.slug, args.drain, not args.no_refresh, collect=True)
+        code, result = run_sync(root, args.slug, args.drain, not args.no_refresh, collect=True, payload=payload)
     print(json.dumps(result, sort_keys=True))
     return code
 

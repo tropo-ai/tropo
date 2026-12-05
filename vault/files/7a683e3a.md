@@ -28,7 +28,7 @@ exit_criteria:
   - 'For run_type = scheduled: fleet-ops.playbook v2.2 Step 3 + Step 3B + Step 3C invoked; all planned sa.* dispatches return with activation-log records carrying [DONE]; any failed dispatches logged with reason'
   - 'For run_type = on-demand: every substrate_touch in plan applied; each touch''s verification_method evidence captured in run.jsonl'
   - run.jsonl event written per substrate-touch / per dispatch (touch_executed / dispatch_completed); aggregate event written at step end
-  - Any FLASH posted to channels/alerts.md during execution surfaces immediately (step pauses for executive triage)
+  - Any flash-severity event raised during execution surfaces immediately (step pauses for executive triage; the alerts.md channel file was retired at v1.61)
 trust_level: auto-with-verification
 next_steps:
   - 8cc1b5ea
@@ -73,7 +73,7 @@ tags:
 
 **Failure modes:**
 - sa.* dispatch fails - logged with reason; next dispatch continues (per fleet-ops.playbook Failure Handling); aggregate captures partial-run state
-- FLASH posted to alerts.md mid-execution - step pauses; executive triages before proceeding
+- a flash-severity event raised mid-execution - step pauses; executive triages before proceeding
 - substrate touch FAIL with rollback trigger declared in plan - rollback applied; touch logged as FAILED-ROLLED-BACK
 - substrate touch FAIL without rollback - touch logged as FAILED; aggregate captures; step exits with partial-state for step 4 validation
 

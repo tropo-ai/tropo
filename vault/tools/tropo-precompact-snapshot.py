@@ -7,7 +7,7 @@ name: precompact-snapshot
 type: tool
 status: active
 owner: talos
-domain: "Write the machine-knowable half of a transfer the moment compaction is imminent, not after. Fired from the PreCompact hook wired in .claude/settings.json (talos, 2026-09-07, at Mike's direct word); this file is the standalone CLI the hook calls, resolving its own agent slug from .tropo/flags/resident.json since the hook command is written once and cannot know that ahead of time. Never births, retires, writes lineage, or touches the network."
+domain: "Write the machine-knowable half of a transfer the moment compaction is imminent, not after. Fired from the PreCompact hook wired in .claude/settings.json (talos, 2026-09-07, at Mike's direct word); this file is the standalone CLI the hook calls, resolving its own agent from the observed session binding since the hook command is written once and cannot know that ahead of time. Never births, retires, writes lineage, or touches the network."
 spawnable_by:
   - all-executives
 transport: cli
@@ -42,7 +42,7 @@ domain_tags:
   - re-anchor
   - lifecycle
   - same-session
-trigger_description: "Called by the PreCompact hook wired in .claude/settings.json, once per compaction, for both manual (/compact, /clear) and automatic (context-limit) triggers — verified against the Claude Code hooks docs directly (both before this tool was built and again before the hook was wired): PreCompact fires reliably in both cases, receives {session_id, transcript_path, cwd, hook_event_name, trigger: manual|auto, custom_instructions} on stdin (this tool reads it, bounded by select() so a manual run missing stdin can never hang), and its output cannot steer the compaction summary or reach the model at all, block or no block (a hard architectural boundary, not a gap in this tool) — hence writing beside the summary rather than attempting to ride into it. Also runnable by hand for a rehearsal or a manual pre-compact checkpoint, with --agent/--trigger overriding resident.json/stdin."
+trigger_description: "Called by the PreCompact hook wired in .claude/settings.json, once per compaction, for both manual (/compact, /clear) and automatic (context-limit) triggers — verified against the Claude Code hooks docs directly (both before this tool was built and again before the hook was wired): PreCompact fires reliably in both cases, receives {session_id, transcript_path, cwd, hook_event_name, trigger: manual|auto, custom_instructions} on stdin (this tool reads it, bounded by select() so a manual run missing stdin can never hang), and its output cannot steer the compaction summary or reach the model at all, block or no block (a hard architectural boundary, not a gap in this tool) — hence writing beside the summary rather than attempting to ride into it. Also runnable by hand for a rehearsal or a manual pre-compact checkpoint, with --agent/--trigger overriding the session binding/stdin."
 created: 2026-09-07
 created_by: talos-t64
 governed_by: d5e1b4a3
@@ -640,24 +640,6 @@ def render_human(snapshot: dict, target: Path) -> str:
     return "\n".join(lines)
 
 
-def _resolve_resident_agent(root: Path) -> str:
-    """The real PreCompact hook command is written once in settings.json and
-    fires unattended -- it cannot know ahead of time which agent slug is
-    resident in this clone (that changes across births/retirements). Read
-    the same marker the boot topology already maintains for exactly this
-    (WAKE-DISCIPLINE v1.2.0 one-agent-one-clone) rather than hardcode a slug
-    into the hook command, which would go silently wrong the day this clone's
-    resident agent changes. Raises on any failure -- caught by main()'s
-    existing degrade-and-exit-0 handling, same as every other setup failure.
-    """
-    flag_path = root / ".tropo" / "flags" / "resident.json"
-    data = json.loads(flag_path.read_text(encoding="utf-8"))
-    slug = data.get("agent")
-    if not slug or not isinstance(slug, str):
-        raise ValueError(f"{flag_path} names no usable 'agent' field")
-    return slug
-
-
 def _read_stdin_hook_payload() -> dict:
     """Best-effort read of the PreCompact hook's own stdin JSON contract:
     {session_id, transcript_path, cwd, hook_event_name, trigger,
@@ -694,10 +676,10 @@ def main(argv: Optional[list] = None) -> int:
     )
     parser.add_argument(
         "--agent", default=None,
-        help="agent slug. Optional -- defaults to the resident agent named "
-             "in .tropo/flags/resident.json. The real hook invocation never "
-             "passes this: the command is written once in settings.json and "
-             "has no way to know ahead of time which agent is resident.")
+        help="agent slug. Optional -- the agent comes from the observed session "
+             "binding. The real hook invocation never passes this: the command "
+             "is written once in settings.json and has no way to know ahead of "
+             "time which agent is resident (the resident marker is not read here).")
     parser.add_argument(
         "--trigger", default=None, choices=["manual", "auto", "unknown"],
         help="override the trigger instead of reading it from the hook's "

@@ -184,16 +184,36 @@ def _registered_party_uids(vault: Path) -> set[str]:
     )
     try:
         text = registry.read_text(encoding="utf-8")
-        uids.update(
-            # accepts-both (3d430852). This function has TWO sources and the sweep
-            # cured only the first: the crew-identity read three lines above got the
-            # composite shape, this portable-registry read did not. A 12-hex party uid
-            # registered here was therefore invisible to Check 22, which is an ERROR --
-            # so the first user-agent minted under the new shape would have had every
-            # message it ever emitted reported as not-using-its-party-uid. Latent today
-            # (the live registry is all 8-hex) and guaranteed to fire the day it isn't.
-            re.findall(r"^\s{2}([0-9a-f]{8}(?:[0-9a-f]{4})?):\s*$", text, re.MULTILINE)
-        )
+        # accepts-both (3d430852). This function has TWO sources and the sweep
+        # cured only the first: the crew-identity read three lines above got the
+        # composite shape, this portable-registry read did not. A 12-hex party uid
+        # registered here was therefore invisible to Check 22, which is an ERROR --
+        # so the first user-agent minted under the new shape would have had every
+        # message it ever emitted reported as not-using-its-party-uid. Latent today
+        # (the live registry is all 8-hex) and guaranteed to fire the day it isn't.
+        #
+        # ONE ID PER ROW (f0153fc140fd): the row's `party_uid:` when it names one, else its key. The
+        # key of a row that names a DIFFERENT party uid is the agent's badge, "administrative only"
+        # in the registry's own words, and no inbox drain reads it. This reader and the emit tool's
+        # `_registered_party_uids` must agree on that, or Check 22 and the address guard define
+        # "party uid" two ways. Text parse, as before (no yaml dependency): a 2-space key opens a
+        # row; a 4-space `party_uid:` line before the next key belongs to it.
+        shape = r"[0-9a-f]{8}(?:[0-9a-f]{4})?"
+        key = None
+        named = {}
+        for line in text.splitlines():
+            opened = re.match(r"^\s{2}(%s):\s*$" % shape, line)
+            if opened:
+                key = opened.group(1)
+                named[key] = None
+                continue
+            if key is not None and re.match(r"^\s{2}\S", line):
+                key = None                                  # another 2-space entry that is not a row of this shape
+                continue
+            party = re.match(r"^\s{4}party_uid:\s*(%s)(?=\s|#|$)" % shape, line)
+            if key is not None and party:
+                named[key] = party.group(1)
+        uids.update(party or key for key, party in named.items())
     except OSError:
         pass
     return uids

@@ -48,7 +48,11 @@ P5, P6, P7, P8 = (T + c + "." for c in ("BoundedPipelineClaims", "ReadListComple
                                         "UnknownIsUnknown", "OperationHandles"))
 CC, PS, OH = "tropo-compact-continue.py", "tropo-precompact-snapshot.py", "lib/operation_handles.py"
 
-_OPEN_POSITION = "        result = list_rows.open_position(Path(root), slug, cap=WORKING_POSITION_CAP)\n"
+#: Moved by f0155821f22d: the call now also passes the recent-first window (three lines, the first a comment). The mutants below replace the
+#: whole of it, so each still swaps the adapter for its regression.
+_OPEN_POSITION = ("        # f0155821f22d: the rows this generation and its predecessor wrote come first, so a long list's cap cannot cut them.\n"
+                  "        result = list_rows.open_position(Path(root), slug, cap=WORKING_POSITION_CAP,\n"
+                  "                                         recent_since=list_rows.recent_window_start(Path(root), slug))\n")
 _REBUILT = ('        (packet.working_position, packet.recent_commits, packet.git["commits"],\n'
             '         packet.snapshot_state, packet.pointers) = rebuilt\n')
 _BODY = "    return renderer(data)\n"   # event_text's renderer, loaded under a guard (sa.skeptic 227)
@@ -450,8 +454,8 @@ MUTATIONS: dict = {
         "")],
         P3 + "test_a_failed_continue_drain_is_not_known_at_attest", P3 + "test_attest_sources_read_differently"),
     "journal-drops-drain-error": ([(CC,
-        '            "state", "drain_status", "error", "new_events", "unanswered_reply_required", "debts")}\n',
-        '            "state", "drain_status", "new_events", "unanswered_reply_required", "debts")}\n')],
+        '            "state", "drain_status", "error", "new_events", "unanswered_reply_required", "debts", "debt_senders")}\n',
+        '            "state", "drain_status", "new_events", "unanswered_reply_required", "debts", "debt_senders")}\n')],
         P3 + "test_a_failed_continue_drain_is_not_known_at_attest", P3 + "test_attest_broadcast_carries_the_debts"),
     "torn-line-hides-the-rest": ([(CC,
         '            result["bad_lines"].append(f"{rel}:{number} does not parse ({exc})")\n            continue\n',
@@ -492,7 +496,8 @@ MUTATIONS: dict = {
         "                     f\"attested attest moves them to {WITHHELD_NAME} beside it); \"\n",
         "                     f\"{group['oldest']}, newest {group['newest']}; all in {group['spool']}; \"\n")],
         P3 + "test_the_attest_report_command_prints_what_it_named", P3 + "test_withheld_events_are_named"),
-    "print-drained-ignores-json": ([(CC, "    if as_json:\n", "    if False:\n")],
+    "print-drained-ignores-json": ([(CC, '    if as_json:\n        print(json.dumps({"class": name, "count": len(members), "why": withheld_why(name),\n',
+                                       '    if False:\n        print(json.dumps({"class": name, "count": len(members), "why": withheld_why(name),\n')],
         P3 + "test_print_drained_honours_json", P3 + "test_withheld_events_are_named"),
 
     # -- sa.skeptic 231 (argus-a204), ruling 3: each amended clause of AC3 with a control -----

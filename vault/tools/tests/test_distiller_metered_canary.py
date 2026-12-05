@@ -325,6 +325,11 @@ class CanaryFixture:
             "runner": policy.POLICY_RUNNER,
             "path": policy.POLICY_RELATIVE_PATH.as_posix(),
         }
+        # f0154e1b7b39: see test_distiller_model_policy.py. The real policy declares its C2 response format and schema hash (since 13 Sep,
+        # f2982250f); a hand-built row without them disagrees with the source and the policy will not resolve (80 failures here).
+        declared = policy._read_frontmatter(self.source)
+        self.policy_row["response_formats"] = declared.get("response_formats", [])
+        self.policy_row["response_format_schema_sha256"] = declared.get("response_format_schema_sha256")
         self.runner_row = {
             "uid": "6389dcd4",
             "type": "tool",

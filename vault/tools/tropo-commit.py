@@ -17,7 +17,7 @@ input:
   properties:
     paths: {type: array, items: {type: string}, description: "files or directories, relative to the current directory or absolute inside the repository"}
     message: {type: array, items: {type: string}, description: "one -m per paragraph, as with git"}
-    push: {type: boolean, description: "fast-forward push to origin/main after committing; never rebases, merges or forces"}
+    push: {type: boolean, description: "fetch and fast-forward from origin/main before committing (nothing is committed when it cannot), then fast-forward push to origin/main; when this tree is already ahead of origin the commit lands and the push is withheld, naming the earlier commits; never rebases, merges or forces"}
     dry_run: {type: boolean}
     landed_deletion: {type: array, items: {type: string}, description: "named paths whose deletion may already be committed (a recycle's printed step names its source): one whose most recent change on HEAD is its deletion is reported as already landed, not refused as a typo; every other path that matches nothing still refuses the whole call"}
   required: [paths]
@@ -53,6 +53,11 @@ the incident and the limits are in lib/scoped_commit.py; this file is the door.
     python3 vault/tools/tropo-commit.py -m "argus A193: ..." -m "Co-Authored-By: ..." -- path/a path/dir
     python3 vault/tools/tropo-commit.py --dry-run -- path/a        # what would be committed; touches nothing
     python3 vault/tools/tropo-commit.py --push -m "..." -- path/a   # then fast-forward push to origin/main
+
+`--push` learns where origin is BEFORE it commits (f015d2d0d7a7): it fetches, fast-forwards when origin
+moved (and commits NOTHING, naming the file in the way, when git cannot), and when this tree already
+holds commits origin lacks (a neighbour's unpushed work) it commits and withholds only the push,
+naming those commits. A dry run does neither. It never rebases, merges, resets or forces.
 
 Relative paths resolve against the current directory, as they do for git. The
 repository is the one containing the current directory unless --root says
@@ -178,7 +183,9 @@ def main(argv=None) -> int:
     parser.add_argument('-m', '--message', action='append', help='message paragraph; repeat as with git')
     parser.add_argument('-F', '--file', help='read the message from this file (before any -m paragraphs)')
     parser.add_argument('--push', action='store_true',
-                        help='fast-forward push to origin/main afterwards; never rebases, merges or forces')
+                        help='fetch and fast-forward from origin/main BEFORE committing (commits nothing when it '
+                             'cannot), then fast-forward push afterwards, except when this tree was already ahead '
+                             'of origin: then the commit lands and nothing is pushed; never rebases, merges or forces')
     parser.add_argument('--dry-run', action='store_true', help='print what would be committed; touch nothing')
     parser.add_argument('--root', help='repository root (default: the repository containing the current directory)')
     parser.add_argument('--lock-wait', type=float, default=sc.DEFAULT_LOCK_WAIT_S,
@@ -221,6 +228,26 @@ def main(argv=None) -> int:
             print(f'ON {where.upper() if state == "detached" else where} (not main): this commit lands there, '
                   'not on main.')
 
+    # INTEGRATE BEFORE COMMITTING (f015d2d0d7a7, the same class as the branch check above). `--push` used
+    # to commit, then fetch, then refuse because origin had moved: the commit already existed, so a shared
+    # tree was left ahead of origin and behind it at once (2026-10-04, twice). Now the tree learns where
+    # origin is first. BEHIND: fast-forward, or commit NOTHING and name the file in the way. AHEAD (a
+    # neighbour's unpushed commit): the commit is made and only the PUSH is withheld (A218, evt 3478), so
+    # offline work is not blocked after one commit. A dry run does neither, and says so.
+    integration = None
+    if args.push and state == 'branch' and branch == 'main':
+        if args.dry_run:
+            print('NOTE: --dry-run did not fetch or integrate; a real --push does, commits nothing when origin '
+                  'is ahead and this tree cannot fast-forward to it, and withholds the push when this tree is '
+                  'ahead of origin.')
+        else:
+            integration = sc.integrate_before_commit(root)
+            for note in integration.notes:
+                print(f'NOTE: {note}')
+            if not integration.ok:
+                print(f'REFUSED: {integration.detail}', file=sys.stderr)
+                return EXIT[sc.REFUSED]
+
     # The tool-call log travels with ordinary commits (f0159d2e3913): when at least
     # one named path is being committed, this machine's changed log files ride
     # along. With nothing named to commit, nothing is carried and NOTHING stands.
@@ -262,6 +289,10 @@ def main(argv=None) -> int:
         warn_tropo_governed(root, result.changes, dry_run=result.status == sc.PLANNED)
 
     if args.push and result.status == sc.COMMITTED:
+        if integration is not None and integration.ahead:
+            # Only a push publishes the earlier commits, so only the push is refused (A218, evt 3478).
+            print('NOT PUSHED: ' + sc.ahead_detail(root, integration), file=sys.stderr)
+            return EXIT_NOT_PUSHED
         pushed, detail = sc.push_fast_forward(root)
         print(('PUSHED: ' if pushed else 'NOT PUSHED: ') + detail, file=sys.stdout if pushed else sys.stderr)
         if not pushed:

@@ -55,6 +55,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sqlite3
 import sys
 from dataclasses import dataclass
@@ -81,6 +82,12 @@ from lib.decay_gate import is_live_authority_source  # noqa: E402
 
 # --- The ONLY segment source (R3): never a hand field. ---------------------- #
 from lib.segment import derive_segment  # noqa: E402
+
+# --- The ONE index-free uid resolver (dev-spec 74f85939): SourceGraphSource finds a record's file with it. ----- #
+from lib import governed_path as _governed_path  # noqa: E402
+
+# --- The ONE effective-scope rule the index build applies (lib.gardener S0): SourceGraphSource derives a record's scope with it. #
+from lib import gardener as _gardener  # noqa: E402
 
 
 # The reserved, always-readable top constant. Reused from the B4a audience
@@ -303,7 +310,9 @@ class SqliteGraphSource(GraphSource):
                     GraphErrorCode.GRAPH_UNAVAILABLE,
                     f"composed union index not found at {self._index_path}",
                 )
-            uri = f"file:{self._index_path}?mode=ro"
+            # Encode the path: a raw `#`, `?` or `%` in it is URI syntax to SQLite,
+            # which then opened a truncated name read-write and left a stray file.
+            uri = self._index_path.resolve().as_uri() + "?mode=ro"
             self._conn = sqlite3.connect(uri, uri=True)
         return self._conn
 
@@ -378,26 +387,268 @@ class SqliteGraphSource(GraphSource):
 
     def _resident_source(self, metadata: dict) -> bool:
         """Resident source proof for ADR-065, never a mount permission."""
-        path = metadata.get("path")
-        if (not isinstance(path, str) or not path
-                or metadata.get("mount_uid") or metadata.get("mount_relpath")):
-            return False
-        try:
-            root = self._repo_root.resolve()
-            source = (root / path).resolve(strict=True)
-            source.relative_to(root)
-            if not source.is_file():
-                return False
-            # Nested vault-node manifests preserve their own audience boundary.
-            for parent in source.parents:
-                if parent == root:
-                    return True
-                manifest = parent / ".tropo/vault-manifest.md"
-                if manifest.exists() or manifest.is_symlink():
-                    return False
-        except (OSError, ValueError):
-            pass
+        return _resident_source_proof(self._repo_root, metadata)
+
+    def vault_root(self, node_uid: str) -> Path:
+        return self._repo_root
+
+
+def _resident_source_proof(repo_root: Path, metadata: dict) -> bool:
+    """Resident source proof for ADR-065, never a mount permission. Shared by the two graph
+    sources, so what counts as a resident source cannot differ between them."""
+    path = metadata.get("path")
+    if (not isinstance(path, str) or not path
+            or metadata.get("mount_uid") or metadata.get("mount_relpath")):
         return False
+    try:
+        root = repo_root.resolve()
+        source = (root / path).resolve(strict=True)
+        source.relative_to(root)
+        if not source.is_file():
+            return False
+        # Nested vault-node manifests preserve their own audience boundary.
+        for parent in source.parents:
+            if parent == root:
+                return True
+            manifest = parent / ".tropo/vault-manifest.md"
+            if manifest.exists() or manifest.is_symlink():
+                return False
+    except (OSError, ValueError):
+        pass
+    return False
+
+
+class SourceGraphSource(GraphSource):
+    """The graph a release page's audience reads, answered from the committed RECORDS (f01540e9c045, R1(a)).
+
+    `SqliteGraphSource` answers from this machine's `vault/00-index.sqlite`, a per-machine product: a record
+    the index has not caught up with read "unindexed" and was withheld, so two clones at ONE commit rendered
+    different bytes for the same board, and the second could not fast-forward over the first. This graph asks
+    the record files themselves wherever the Studio can find a record by its uid WITHOUT the index: the governed
+    homes, through `lib.governed_path`'s own resolver, and the memory-entry homes. Those are exactly the homes the
+    indexer's incremental refresh (`tropo-rebuild-index.py --only <uid>`) can reach, so they are the ones that
+    change from day to day.
+
+    THE LIMIT, MEASURED. On the real corpus 388 of the 7,425 indexed records are ones no uid can place: tools (127),
+    capsules (90), skills named by slug (30), agent documents, actions, docs, root documents. The indexer reaches
+    them by walking, and finding a record there by uid would mean re-implementing its fifteen collectors. For a uid
+    the files cannot place, this graph asks `fallback` (the per-machine index), unchanged. So a clone whose index
+    has not yet absorbed a NEW record in one of those homes still renders differently, and so does one whose index
+    still holds a row for a record whose file is gone; a uid neither can place is `unindexed`, as before; and with
+    no index at all a uid that needs it still raises the typed GRAPH_UNAVAILABLE (the audience reads that as
+    `unindexed`), as before.
+
+    It answers exactly what the audience asks and nothing else: `has_node`, `record` and `vault_root`.
+    `neighbors` and `inbound_sources` need the edges table, an index product, so they REFUSE (typed) rather
+    than answer from nothing.
+
+    NOTHING ABOUT WHAT IS ADMITTED MAY CHANGE; only where the answer is read. Admission reads three things from a
+    record: `extraction_scope`, `path` and, in a standalone read, the resident-source proof. So `record` carries
+    those, with the values the index would hold, and nothing else: no `created_by` (`derive_segment`'s
+    `resolve_effective_scope` would take a different branch for a genesis record) and none of `status`, `state` or
+    `decay`, which the audience never reads and which cannot match anyway (the index derives `state` and a sweeper
+    writes `decay`; neither is in the file). The scope is what the index COLUMN holds (see `record`): the declared
+    one for a governed-home file, the gardener's derived one for a memory entry. The path in the record is the synthesized
+    `vault/files/<uid>.md` the index row reports, not the real one, for the same reason. The front matter's own
+    `uid` names a record; a file with none is named by its anchored file name (the indexer's rule, `process_file`).
+
+    FAIL CLOSED. A file found for a uid whose front matter does not parse to a mapping, that names another uid,
+    or that a second file also claims, is NOT a node and the index is not asked: it is withheld, never guessed
+    unscoped. Answers are memoised per instance, so one refresh reads each record once and a later refresh reads
+    the files again."""
+
+    _UNLOCATED = ("unlocated",)
+    _INVALID = ("invalid",)
+    #: the declared uid as text: the line `lib.governed_path`'s resolver reads (its `_frontmatter_uid`), minus a comment
+    _UID_LINE = re.compile(r"^uid[ \t]*:[ \t]*['\"]?([^'\"\s#]+)", re.MULTILINE)
+
+    @classmethod
+    def _declared_text(cls, block: str) -> Optional[str]:
+        found = cls._UID_LINE.search(block)
+        return found.group(1) if found else None
+
+    def __init__(self, repo_root: "os.PathLike | str", fallback: "Optional[GraphSource]" = None) -> None:
+        self._repo_root = Path(repo_root)
+        self._real_root = Path(os.path.realpath(self._repo_root))
+        self._fallback = fallback
+        self._governed = None
+        self._memory_homes: Optional[list] = None
+        self._located: dict = {}
+        self._principals = None
+        self._principals_read = False
+
+    # --- where a record's file is ------------------------------------------------------------------------------
+
+    def _governed_listing(self):
+        if self._governed is None:
+            self._governed = _governed_path.GovernedListing(self._repo_root)
+        return self._governed
+
+    def _memory_tables(self) -> list:
+        """[(folder, {uid: [file names]})] for the studio's and each agent's memory-entry folder, listed once.
+        The same folders `tropo-rebuild-index.py` scans (`_memory_entry_homes`), admitted by the same name rule."""
+        if self._memory_homes is None:
+            folders = [self._repo_root / ".tropo-studio" / "memory" / "entries"]
+            try:
+                agents = sorted(entry.name for entry in os.scandir(self._repo_root / "agents") if entry.is_dir())
+            except OSError:
+                agents = []
+            folders += [self._repo_root / "agents" / agent / ".tropo-capsule" / "memory" / "entries" for agent in agents]
+            tables = []
+            for folder in folders:
+                try:
+                    names = sorted(entry.name for entry in os.scandir(folder))
+                except OSError:
+                    continue
+                table: dict = {}
+                for name in names:
+                    parsed = _governed_path.parse_anchored_uid(name)
+                    if parsed is not None:
+                        table.setdefault(parsed[1], []).append(name)
+                tables.append((folder, table))
+            self._memory_homes = tables
+        return self._memory_homes
+
+    def _identify(self, uid: str, path: Path) -> Optional[tuple]:
+        """(front matter, path relative to the Studio) when the indexer would index `path` as `uid`, else None.
+
+        The front matter's own `uid` names the record; a file with none is named by its anchored file name.
+        Raises ValueError for a file whose front matter is unreadable or not a mapping."""
+        try:
+            real = Path(os.path.realpath(path))
+            relative = real.relative_to(self._real_root)
+        except ValueError:                      # a link that leaves the Studio is not this Studio's record
+            return None
+        if not real.is_file():
+            return None
+        block = _governed_path.frontmatter_text(real)
+        if block is None:
+            return None
+        from lib import fast_yaml
+        front = fast_yaml.safe_load(block)
+        if not isinstance(front, dict):
+            raise ValueError(f"{relative}: front matter is not a mapping")
+        declared = front.get("uid")
+        if declared not in (None, ""):
+            # YAML reads `uid: 12641852` as an integer (and `uid: 01234567` as an octal one): the uid is the TEXT.
+            # Eight real records on this Studio's corpus carry such a uid; the first version took them for absent.
+            named = declared if isinstance(declared, str) else self._declared_text(block)
+        else:
+            parsed = _governed_path.parse_anchored_uid(real.name)
+            named = parsed[1] if parsed else real.stem
+        return (front, str(relative)) if named == uid else None
+
+    def _principal_registry(self):
+        """The join ceremony's principal directory (`lib.gardener.load_principal_registry`), read once; None when absent."""
+        if not self._principals_read:
+            self._principals = _gardener.load_principal_registry(self._repo_root)
+            self._principals_read = True
+        return self._principals
+
+    def _locate(self, uid: str) -> tuple:
+        """("found", front, relative path) | _INVALID (found and unusable) | _UNLOCATED (the files cannot place it)."""
+        held = self._located.get(uid)
+        if held is None:
+            held = self._located[uid] = self._locate_fresh(uid)
+        return held
+
+    def _locate_fresh(self, uid: str) -> tuple:
+        gp = _governed_path
+        listing = self._governed_listing()
+        try:
+            resolved = gp.resolve_governed_path(uid, self._repo_root, listing=listing)
+        except gp.UnsafeGovernedPath:           # not a uid-shaped string: no file is named for it
+            return self._UNLOCATED
+        except (gp.AmbiguousGovernedPath, gp.FrontmatterTooLong):
+            return self._INVALID                # two files claim it, or its identity cannot be read
+        # (path, derived): a governed-home record's index column holds the scope its file DECLARES; a memory entry's
+        # holds the scope the gardener derived (see `record`).
+        candidates: list = []
+        if resolved is not None:
+            candidates.append((Path(resolved), False))
+        else:                                   # a record with no `uid:` line is indexed under its file name's uid
+            candidates += [(candidate, False) for _, home in listing.homes for candidate in listing.candidates(home, uid)]
+        candidates += [(folder / name, True) for folder, table in self._memory_tables() for name in table.get(uid, ())]
+        found: dict = {}
+        for candidate, derived in candidates:
+            try:
+                identified = self._identify(uid, candidate)
+            except Exception:  # noqa: BLE001 - an unreadable record is not a node: it is withheld, never guessed
+                return self._INVALID
+            if identified is not None:
+                found[identified[1]] = (identified[0], identified[1], derived)
+        if len(found) > 1:
+            return self._INVALID
+        if found:
+            front, relative, derived = next(iter(found.values()))
+            return ("found", front, relative, derived)
+        return self._UNLOCATED
+
+    # --- the graph interface --------------------------------------------------------------------------------------
+
+    def has_node(self, node_uid: object) -> bool:
+        if not isinstance(node_uid, str):
+            return False
+        located = self._locate(node_uid)
+        if located is self._INVALID:
+            return False
+        if located is self._UNLOCATED:
+            return self._fallback is not None and self._fallback.has_node(node_uid)
+        return True
+
+    def neighbors(self, node_uid: str) -> list:
+        raise GraphError(GraphErrorCode.GRAPH_UNAVAILABLE,
+                         "edges are a product of the per-machine index; the source graph does not answer them",
+                         node_uid=node_uid)
+
+    def inbound_sources(self, node_uid: str) -> list:
+        raise GraphError(GraphErrorCode.GRAPH_UNAVAILABLE,
+                         "edges are a product of the per-machine index; the source graph does not answer them",
+                         node_uid=node_uid)
+
+    def record(self, node_uid: str) -> Optional[dict]:
+        if not isinstance(node_uid, str):
+            return None
+        located = self._locate(node_uid)
+        if located is self._INVALID:
+            return None
+        if located is self._UNLOCATED:
+            if self._fallback is None:
+                return None
+            if getattr(self, "_standalone_read", False):
+                self._fallback._standalone_read = True      # the fallback proves resident source the same way
+            return self._fallback.record(node_uid)
+        _, front, relative, derived = located
+        declared = front.get("extraction_scope")
+        declared = str(declared) if declared not in (None, "") else None
+        # The scope the index COLUMN holds, which is two different things (measured on the real corpus, 7,429 uids):
+        #  * a governed-home record (`tropo-rebuild-index.py` reads its file back through `_governed_fp`): the scope
+        #    the file DECLARES, None when it declares none. admission then backfills from the synthesized path, so
+        #    an undeclared playbook is read as if it lived in vault/files. A QUIRK, kept: curing it would widen six
+        #    playbooks from `private` to `os`, and admission may not change in this cure.
+        #  * a memory entry (no governed file): the scope the gardener derived at index time (lib.gardener S0), the
+        #    declared one else the rule for its REAL path (`agents/` -> argo-private). 327 records the file alone does
+        #    not scope.
+        if derived:
+            scope, _ = _gardener.resolve_effective_scope({
+                "uid": node_uid,
+                "extraction_scope": declared,
+                "created_by": front.get("created_by"),
+                "owner": front.get("owner"),
+                "path": relative,
+            }, self._principal_registry())
+        else:
+            scope = declared
+        rec = {
+            "uid": node_uid,
+            "extraction_scope": scope or None,
+            "path": f"vault/files/{node_uid}.md",
+        }
+        if getattr(self, "_standalone_read", False):
+            rec["_resident_source"] = _resident_source_proof(
+                self._repo_root, {"path": relative, "mount_uid": front.get("mount_uid"),
+                                  "mount_relpath": front.get("mount_relpath")})
+        return rec
 
     def vault_root(self, node_uid: str) -> Path:
         return self._repo_root
@@ -505,18 +756,23 @@ class ViewerProjection:
         *,
         index_path: "Optional[os.PathLike | str]" = None,
         expected_revision: Optional[str] = None,
+        graph: "Optional[GraphSource]" = None,
     ) -> "ViewerProjection":
         """Load the production authority + composed index from disk, fail-closed.
 
         ADR-065 permits resident standalone reads without a trust ceremony.
         Installed/damaged authority and federation state still require B4a;
         absence of a pin must never turn either into standalone access.
+
+        `graph` replaces the default SQLite graph (f01540e9c045): the release page passes a
+        `SourceGraphSource`, so what it admits does not depend on this machine's index.
         """
 
         repo_root = Path(repo_root)
-        graph = SqliteGraphSource(
-            index_path or (repo_root / "vault" / "00-index.sqlite"), repo_root
-        )
+        if graph is None:
+            graph = SqliteGraphSource(
+                index_path or (repo_root / "vault" / "00-index.sqlite"), repo_root
+            )
         if not cutover_active(repo_root):
             # ADR-065 (Mike, 2026-08-01) supersedes the older no-authority
             # refusal for one-party Studios. Do not manufacture group/trust

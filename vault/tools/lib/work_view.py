@@ -220,7 +220,9 @@ def coverage_facts(root: Path, positions: dict, members, visible_fn=None) -> dic
 # ---------------------------------------------------------------------------
 
 def load_events(root: Path) -> dict:
-    """Every event on the committed bus (legacy + writer streams), read once.
+    """Every event on the bus AS IT IS IN THE WORKING TREE (legacy + writer streams), read once: committed
+    or not. The page is a function of the tree, byte-equal across checkouts when their trees are clean
+    (A218, evt_b51c083be28ac6fe_00003478: reading HEAD would make a page lag the write its caller just made).
 
     `{"status": "ok", "events": [...]}` or `{"status": "unavailable",
     "reason": ...}`. A line that does not parse makes the whole read

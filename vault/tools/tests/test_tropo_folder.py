@@ -2591,6 +2591,16 @@ class MountedAvailabilityTests(FolderCase):
         self.assertFalse(recycle_date.exists())
 
     def test_unavailable_preserves_stub_and_index_identity_without_stale_edges(self):
+        # CHANGED DELIBERATELY by B5 (f015b9d7b01d, Implementation Contract 3), in its comment only: every assertion below stands.
+        # "Without stale edges" used to be pinned in both places that drop edges for an offline mount, with the same sentence.
+        # The REBUILD (tropo-rebuild-index.py, `_record_to_derived_rows`) now says it more exactly: an unavailable source cannot
+        # retain an edge DERIVED FROM IT, but a record's own front-matter member_of, proven from retained records (adopted mount,
+        # same-mount parent-folder mirror, the importer's provenance), is kept; the rule is pinned in
+        # test_mounted_content_phase2.test_unavailable_source_removes_body_edges_and_observations and in test_orient_project_target_b5.
+        # THIS test pins the other mechanism: the tombstone the FOLDER TOOL writes when it cannot see its mount. That stub strips
+        # source_path, source_sidecar AND member_of from the projection, and the index row follows, so a stub carries no
+        # membership claim for the rebuild to keep, and none is asserted here. (If a stub should keep its member_of, that is a
+        # change to the folder tool and to this test together, not to the rebuild: raised with Argus A220 when B5 was built.)
         root, cloud, record = self.adopted()
         uid_by_sidecar = {
             p.name: frontmatter(p)["uid"] for p in self.sidecars_in(cloud)

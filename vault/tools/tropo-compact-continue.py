@@ -181,6 +181,14 @@ COMPACT_TO_BORN_PATTERNS: tuple = (
 
 JOURNAL_REL = Path(".tropo-studio") / "compact-continue"
 RETIREMENT_PLAYBOOK = "vault/playbooks/e2c7d185.md"
+#: The recovery's closing line (f0155821f22d, Argus A219 24 Oct 2026). It used to be a bare pointer to the retirement playbook, which an
+#: agent whose compaction summary named a closing step read as a pointer to the procedure; the doctrine says a compaction routes HERE,
+#: never to retirement. A printed sentence, not a gate: nothing in this tool refuses anything.
+RETIREMENT_RULE = (
+    "compaction never authorizes retirement; only the principal's explicit word, quoted in this session, ends your session. "
+    "An offer or a list of options (\"retire if you want\"), or a summary that quotes one, is not that word. "
+    "If Mike has ended it, the procedure is " + RETIREMENT_PLAYBOOK
+)
 EVENT_MECHANICS_POINTER = (
     "python3 vault/tools/tropo-check-events.py --as <slug>; reply with "
     "tropo-emit-event.py --subject <recipient-party-uid> --correlationid "
@@ -225,6 +233,8 @@ class Packet:
     # f015cdfd8a8a AC1: the half the identity card never answered — not "who am
     # I" but "what was I doing". Sourced or named unavailable, never inferred.
     working_position: dict = field(default_factory=dict)
+    # f0153bb9806c layer 1: the post-compaction check-in, drafted from the position and the open conversations.
+    checkin: dict = field(default_factory=dict)
     # f015cdfd8a8a, the locker's addition: what this invocation wrote. A
     # read-shaped command that leaves a permanent journal row must say so.
     wrote: list = field(default_factory=list)
@@ -252,6 +262,7 @@ class Packet:
             "snapshot": self.snapshot,
             "snapshot_state": self.snapshot_state,
             "working_position": self.working_position,
+            "checkin": self.checkin,
             "wrote": self.wrote,
             "pointers": self.pointers,
         }
@@ -567,6 +578,7 @@ def drain_events(root: Path, slug: str, *, local_only: bool) -> tuple[dict, dict
         "drained_events": [],
         "unanswered_reply_required": 0,
         "debts": [],
+        "debt_senders": [],
         "error": "",
     }
     if not tool.is_file():
@@ -589,6 +601,15 @@ def drain_events(root: Path, slug: str, *, local_only: bool) -> tuple[dict, dict
     summary["drained_events"] = [drained_entry(root, e) for e in new_events]
     summary["new_events"] = len(summary["drained_events"])
     summary["unanswered_reply_required"] = len(unanswered)
+    seen_senders = set()
+    for event in unanswered:
+        # EVERY sender, not the first 20 debts: the check-in goes to each agent waiting on an answer, a request with no `from` text
+        # still names its sender by `source_uid`, and one agent (vela) owes 25 (a reviewer's finding, 24 Oct 2026).
+        sender = event.get("source_uid") or (event.get("data") or {}).get("from") or ""
+        if sender and sender not in seen_senders:
+            seen_senders.add(sender)
+            summary["debt_senders"].append({"from": str((event.get("data") or {}).get("from") or ""),
+                                            "from_uid": str(event.get("source_uid") or "")})
     for event in unanswered[:20]:
         data = event.get("data") or {}
         summary["debts"].append(
@@ -2093,6 +2114,7 @@ def attest_events(root: Path, activation: dict, arrivals: dict, journal: dict, *
                                       else continued.get("unanswered_reply_required") or 0),
         "unanswered_source": "count-only (live)" if counted else "the continue drain (journal)",
         "debts": continued.get("debts") or [],
+        "debt_senders": continued.get("debt_senders") or [],
         "error": "",
     }
 
@@ -2740,7 +2762,9 @@ def working_todo(root: Path, slug: str = "") -> dict:
         from lib import list_rows, operation_handles  # noqa: PLC0415
         # C3 AC1: ONE cap, boot's own, imported by name (a read of that module, not an edit).
         from lib.orient_boot_current import WORKING_POSITION_CAP  # noqa: PLC0415
-        result = list_rows.open_position(Path(root), slug, cap=WORKING_POSITION_CAP)
+        # f0155821f22d: the rows this generation and its predecessor wrote come first, so a long list's cap cannot cut them.
+        result = list_rows.open_position(Path(root), slug, cap=WORKING_POSITION_CAP,
+                                         recent_since=list_rows.recent_window_start(Path(root), slug))
     except Exception as exc:  # noqa: BLE001 — see the docstring: never raise here
         return {"status": "unavailable", "items": [],
                 "why": f"the working-list reader could not be used "
@@ -2774,6 +2798,7 @@ def working_todo(root: Path, slug: str = "") -> dict:
     items = [with_handle_state(Path(root), row, operation_handles)
              for row in result.get("rows") or []]
     cut = int(result.get("omitted") or 0)
+    recent = {k: result[k] for k in ("recent_since", "recent_count", "recent_ids") if k in result}
     return {
         "status": "read" if items else "read-empty",
         "outcome": "found",
@@ -2782,6 +2807,7 @@ def working_todo(root: Path, slug: str = "") -> dict:
         "open_count": result.get("open_count", len(items)),
         "cap": WORKING_POSITION_CAP,
         "cut": cut,
+        **recent,
         "why": "" if items else
                f"{slug}'s working list {result.get('uid')} has no open row — the finished "
                f"ones are still there.",
@@ -2846,12 +2872,265 @@ def recovery_pointers(slug: str, generation: str, activation: dict) -> dict:
     """The pointers a recovery prints, built by one function for continue and attest."""
     return {
         "retirement_playbook": RETIREMENT_PLAYBOOK,
+        "retirement_rule": RETIREMENT_RULE,
         "event_mechanics": EVENT_MECHANICS_POINTER,
         "attest_command": (
             f"python3 vault/tools/tropo-compact-continue.py "
             f"--agent {slug} --generation {generation} --activation-run {shlex.quote(activation['path'])} --attest"
         ),
     }
+
+
+# --------------------------------------------------------------------------- #
+# The check-in (f0153bb9806c, layer 1; Mike's idea of 24 October 2026)            #
+# --------------------------------------------------------------------------- #
+
+def _checkin_lib(root: Path):
+    tools_dir = str(Path(root) / "vault" / "tools")
+    if tools_dir not in sys.path:
+        sys.path.insert(0, tools_dir)
+    from lib import compaction_checkin  # noqa: PLC0415
+    return compaction_checkin
+
+
+def _open_requests_sent(root: Path, party_uid: str, root_uid: str) -> list:
+    """This agent's own reply_required requests with no terminal reply yet: the other half of "open conversations". The same
+    scanner check-events uses for its sent view, so the two cannot disagree about whether a thread is closed."""
+    module = check_events_module(root)
+    return list(module.scan_unanswered_rr(party_uid, root_uid, vault_root=Path(root), sent=True) or [])
+
+
+def build_checkin(*args, **kwargs) -> dict:
+    """The check-in for this continuation (see `_build_checkin`), and it NEVER raises: a recovery may not fail to boot, so damage
+    anywhere in the packet it reads (a nested field of the wrong type, a count that is not a number) becomes an `unavailable` result
+    that says what happened, not a traceback (second review, finding 5)."""
+    try:
+        return _build_checkin(*args, **kwargs)
+    except Exception as exc:  # noqa: BLE001
+        return {"status": "unavailable", "why": f"the check-in could not be built ({type(exc).__name__}: {exc})"[:300]}
+
+
+def _build_checkin(root: Path, slug: str, generation: str, packet: "Packet", activation: dict,
+                   next_actions=None, *, now=None, at_send: bool = False) -> dict:
+    """The check-in for this continuation: who it goes to, the draft, the rule and the command that sends it.
+
+    A part it cannot read is named in `unavailable` and the draft is still made.
+    `state` is `send-after-attest` until the reads are attested, because telling the crew you are back before you have re-read your
+    state is the false signal the attest broadcast was moved to avoid (f015fcaf29b9 item 3)."""
+    try:
+        ck = _checkin_lib(root)
+    except Exception as exc:  # noqa: BLE001
+        return {"status": "unavailable", "why": f"lib/compaction_checkin.py could not be loaded ({type(exc).__name__}: {exc})"[:300]}
+    unavailable = []
+    identity = packet.identity or {}
+    directory = ck.crew_directory(root)
+    events_ = packet.events or {}
+    owed = [{"from": d.get("from"), "from_uid": d.get("from_uid")} for d in (events_.get("debt_senders") or events_.get("debts") or [])]
+    sent_open = []
+    try:
+        for request in _open_requests_sent(root, identity.get("party_uid") or "", identity.get("agent_root_uid") or ""):
+            sent_open.append({"subject": request.get("subject") or (request.get("event") or {}).get("subject")})
+    except Exception as exc:  # noqa: BLE001
+        unavailable.append(f"my own open requests could not be read ({type(exc).__name__}: {exc})"[:200])
+    people = ck.counterparts(owed, sent_open, directory, own_uid=str(identity.get("party_uid") or ""), roots=ck.crew_roots(root))
+    # The wait is 30 minutes from the SEND. A report printed earlier carries no time; the message that goes out carries the time it
+    # was sent plus the wait (a reviewer's finding: the continue, the attest and the message each had a different deadline).
+    until = ck.deadline(now) if at_send else None
+    todo = (packet.working_position or {}).get("working_todo") or {}
+    items = todo.get("items") or []
+    draft = ck.draft(slug, generation, next_actions, people, until)
+    run = shlex.quote(str((activation or {}).get("path") or ""))
+    return {
+        "status": "drafted",
+        "state": "ready" if not packet.reads_outstanding else "send-after-attest",
+        "continuation_uid": packet.continuation_uid,
+        "until": until,
+        "wait_minutes": ck.WAIT_MINUTES,
+        "to": people,
+        "draft": draft,
+        "candidates": ck.next_action_candidates(items, recent_ids=todo.get("recent_ids")),
+        "rule": ck.rule_lines(until),
+        "send_command": (f"python3 vault/tools/tropo-compact-continue.py --agent {slug} --generation {generation} "
+                         f"--activation-run {run} --check-in --next \"<action 1>\" --next \"<action 2>\" --send"),
+        "unavailable": unavailable,
+    }
+
+
+def checkin_sent_to(root: Path, continuation_uid: str) -> tuple:
+    """`(subjects, why)`: the subjects this continuation's check-in has already gone to (`*` for the broadcast), read from the event
+    union by the payload's own `check_in_for` field. Not `continuation_uid`: that key is the attest broadcast's dedupe, and a check-in
+    must neither satisfy it nor spoil it. FAILS CLOSED: if the union cannot be read, `why` says so and the caller sends nothing,
+    because "I cannot see what was sent" must never read as "nothing was sent" (it posted duplicates when it did)."""
+    sent = set()
+    try:
+        from lib import event_identity  # noqa: PLC0415
+        events = event_identity.load_event_union(Path(root))
+    except Exception as exc:  # noqa: BLE001
+        return set(), f"the event union could not be read ({type(exc).__name__}: {exc})"[:240]
+    for event in events:
+        data = event.get("data") if isinstance(event, dict) else None
+        if isinstance(data, dict) and data.get("check_in_for") == continuation_uid:
+            sent.add("*" if event.get("type") == "tropo.broadcast.crew" else str(event.get("subject") or ""))
+    return sent, ""
+
+
+def _emit(root: Path, slug: str, *, event_type: str, lifecycle: str, subject, payload: dict) -> tuple:
+    tool = _tool(root, "tropo-emit-event.py")
+    if not tool.is_file():
+        return False, f"{tool} not found"
+    args = [sys.executable, tool, "--type", event_type, "--source", f"/agents/{slug}", "--as", slug,
+            "--lifecycle", lifecycle, "--data", json.dumps(payload)]
+    if subject:
+        args += ["--subject", subject]
+    proc = run(args, root, timeout=120)
+    if proc.returncode != 0:
+        return False, (proc.stderr or proc.stdout).strip()[:300]
+    return True, (proc.stdout or "").strip().splitlines()[-1] if (proc.stdout or "").strip() else ""
+
+
+def send_checkin(root: Path, slug: str, generation: str, checkin: dict) -> dict:
+    """One direct message to each counterpart with a party uid, then one ordinary crew broadcast. `reply_required` is false:
+    answers are wanted, none is owed. Idempotent per continuation. Each emit's failure is reported, never fatal."""
+    uid = checkin["continuation_uid"]
+    already, why = checkin_sent_to(root, uid)
+    if why:
+        return {"status": "refused-bus-unreadable", "continuation_uid": uid, "results": [], "why": why, "commit_command": None}
+    draft = checkin["draft"]
+    results, streams = [], []
+    common = {"headline": draft["headline"], "body": draft["body"], "reply_required": False, "check_in_for": uid}
+    sender = f"{slug}-{generation.lower()}"
+    for person in checkin["to"]:
+        if not person.get("uid"):
+            results.append({"to": person["name"], "state": "not-sent", "why": "no party uid known; the broadcast covers them"})
+            continue
+        if person["uid"] in already:
+            results.append({"to": person["name"], "state": "already-sent"})
+            continue
+        ok, detail = _emit(root, slug, event_type="tropo.message.sent", lifecycle="evergreen", subject=person["uid"],
+                           payload={**common, "from": sender, "to": person["name"]})
+        results.append({"to": person["name"], "state": "sent" if ok else "failed", "detail": detail})
+    if "*" in already:
+        results.append({"to": "crew", "state": "already-sent"})
+    else:
+        ok, detail = _emit(root, slug, event_type="tropo.broadcast.crew", lifecycle="ephemeral", subject=None,
+                           payload={**common, "category": "crew-state", "t": "check-in", "agent": slug, "gen": generation,
+                                    "observed_at": _now()})
+        results.append({"to": "crew", "state": "sent" if ok else "failed", "detail": detail})
+    for item in results:
+        match = re.search(r"evt_([0-9a-f]+)_", item.get("detail") or "")
+        if match:
+            streams.append(f"vault/events/streams/{match.group(1)}.jsonl")
+    fresh = [r for r in results if r["state"] == "sent"]
+    failed = [r for r in results if r["state"] == "failed"]
+    status = "already-sent" if results and all(r["state"] in ("already-sent", "not-sent") for r in results) and not fresh else (
+        "sent-with-failures" if failed else "sent")
+    return {"status": status, "continuation_uid": uid, "results": results,
+            "commit_command": ("python3 vault/tools/tropo-commit.py -m \"" + slug + " " + generation + ": post-compaction check-in\" --push -- "
+                     + " ".join(sorted(set(streams)))) if streams else None}
+
+
+def checkin_mode(root: Path, slug: str, generation, activation_run, next_actions: list, send: bool, as_json: bool) -> int:
+    """`--check-in [--next ...] [--send]`: the draft from the last recovery packet, or the send. A light mode: it drains nothing and
+    writes nothing but the events a `--send` emits. It reads the packet the last continue or attest saved, because attest clears the
+    journal. Without `--send` it only prints."""
+    slug = slug.strip().lower()
+    identity = read_live_generation(root, slug, generation, activation_run)
+    generation = str(identity["gen"]).strip()
+    activation = identity["activation_run"]
+    saved_path = Path(root) / str(activation.get("path") or "") / "continuation" / RECOVERY_PACKET_NAME
+    try:
+        saved = json.loads(saved_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        print(f"REFUSED: there is no recovery packet at {saved_path}; run tropo-compact-continue.py --agent {slug} first, then --attest",
+              file=sys.stderr)
+        return 2
+    # Every field is checked for its TYPE: a saved packet that is `null`, a list, or carries "reads_outstanding": "two" is a damaged
+    # file, said as a sentence, never a traceback (a reviewer's finding, 24 Oct 2026).
+    try:
+        if not isinstance(saved, dict):
+            raise TypeError("the packet is not an object")
+        parts = {k: ({} if saved.get(k) is None else saved.get(k)) for k in ("identity", "events", "working_position")}
+        if not all(isinstance(v, dict) for v in parts.values()):
+            raise TypeError("identity, events or working_position is not an object")
+        packet = Packet(agent=slug, generation=generation, continuation_uid=str(saved.get("continuation_uid") or ""),
+                        identity=parts["identity"], events=parts["events"], working_position=parts["working_position"],
+                        reads_outstanding=int(saved.get("reads_outstanding") or 0))
+    except (TypeError, ValueError, OverflowError) as exc:
+        print(f"REFUSED: the saved recovery packet at {saved_path} is damaged ({type(exc).__name__}: {exc}); run "
+              f"tropo-compact-continue.py --agent {slug} again, then --attest", file=sys.stderr)
+        return 2
+    checkin = build_checkin(root, slug, generation, packet, activation, next_actions, at_send=send)
+    if send:
+        # The packet is the one the LAST recovery saved. If a compaction was captured since, this send would post "back after a
+        # compaction" under the old, already-attested continuation (and report `already-sent` for it): recover again first.
+        snapshot = saved_path.with_name("precompact-snapshot.json")
+        try:
+            newer = snapshot.is_file() and snapshot.stat().st_mtime > saved_path.stat().st_mtime
+        except OSError:
+            newer = False
+        if newer:
+            print("REFUSED: a compaction was captured after your last recovery (the snapshot is newer than the saved packet). Run "
+                  f"tropo-compact-continue.py --agent {slug} again, then --attest, then check in.", file=sys.stderr)
+            return 2
+        if checkin.get("status") != "drafted":
+            print(f"REFUSED: the check-in could not be drafted: {checkin.get('why')}", file=sys.stderr)
+            return 2
+        if packet.reads_outstanding:
+            print("REFUSED: attest first. The crew must not be told you are back before you have re-read your state "
+                  f"({packet.reads_outstanding} read(s) outstanding): "
+                  f"{(saved.get('pointers') if isinstance(saved.get('pointers'), dict) else {}).get('attest_command', '--attest')}",
+                  file=sys.stderr)
+            return 2
+        if not checkin["draft"]["actions_stated"]:
+            print('REFUSED: state your next actions with --next "..." (once per action). The machine drafts the frame; '
+                  "the actions are your judgment, and the message is only worth sending if they are yours.", file=sys.stderr)
+            return 2
+        outcome = send_checkin(root, slug, generation, checkin)
+        outcome["draft"] = checkin["draft"]
+        outcome["unavailable"] = checkin.get("unavailable") or []
+        if outcome["status"] == "refused-bus-unreadable":
+            print(f"REFUSED: nothing was sent. {outcome['why']}. Sending without knowing what already went out could post the check-in twice.",
+                  file=sys.stderr)
+            return 2
+        if as_json:
+            print(json.dumps(outcome, indent=2, sort_keys=True))
+        else:
+            print(f"Check-in {outcome['status']}:")
+            for item in outcome["results"]:
+                print(f"  {item['to']}: {item['state']}" + (f" ({item.get('why') or item.get('detail')})" if item.get("why") or item.get("detail") else ""))
+            for note in outcome["unavailable"]:
+                print(f"  NOT KNOWN: {note} (so a counterpart may be missing above)")
+            if outcome.get("commit_command"):
+                print(f"Push it (an event not pushed was not sent):\n  {outcome['commit_command']}")
+        return 0 if outcome["status"] != "sent-with-failures" else 1
+    if as_json:
+        print(json.dumps({"status": "drafted", "continuation_uid": packet.continuation_uid, "checkin": checkin}, indent=2, sort_keys=True))
+    else:
+        print("\n".join(render_checkin(checkin)))
+    return 0
+
+
+def render_checkin(checkin: dict) -> list:
+    """The block the report prints, and `--check-in` prints alone."""
+    if not checkin:
+        return []
+    if checkin.get("status") != "drafted":
+        return ["CHECK-IN — tell the crew you are back before you act: UNAVAILABLE — " + str(checkin.get("why"))]
+    names = ", ".join(f"{p['name']} (direct)" if p.get("uid") else f"{p['name']} (no party uid: via the broadcast)"
+                      for p in checkin.get("to") or [])
+    lines = ["CHECK-IN — tell the crew you are back, and what you are about to do, before you act "
+             "(Mike's idea, 24 Oct 2026; you correct the actions and send):"]
+    if checkin.get("state") == "send-after-attest":
+        lines.append("  (send it after --attest: the crew must not be told you are back before you have re-read your state)")
+    lines.append(f"  to:          {names + ', and ' if names else ''}one ordinary crew broadcast; nobody owes a reply")
+    lines.append(f"  draft:       {checkin['draft']['body']}")
+    for candidate in checkin.get("candidates") or []:
+        lines.append(f"  start from:  {candidate}")
+    lines.append(f"  send:        {checkin.get('send_command')}")
+    for note in checkin.get("unavailable") or []:
+        lines.append(f"  UNAVAILABLE: {note}")
+    lines += [f"  {line}" for line in checkin.get("rule") or []]
+    return lines
 
 
 def print_drained(drained: list, stream, bounded: dict | None = None) -> None:
@@ -2999,7 +3278,7 @@ def _continue_after_drain(root: Path, slug: str, generation: str, identity: dict
         # The spool (written before the locks) replaces the journal's events_raw, which
         # nothing read. The journal keeps the counts and debts attest reports beside it.
         journal["events_summary"] = {k: summary.get(k) for k in (
-            "state", "drain_status", "error", "new_events", "unanswered_reply_required", "debts")}
+            "state", "drain_status", "error", "new_events", "unanswered_reply_required", "debts", "debt_senders")}
         journal["phases"].append("events")
         save_journal(root, slug, generation, journal, activation)
         packet.events = summary
@@ -3250,8 +3529,16 @@ def render_todo(todo: dict) -> list:
         return [f"  working to-do: your list is present and has NO OPEN ROW — "
                 f"{todo.get('why')}"]
     if todo.get("status", "").startswith("read"):
-        lines = [f"  working to-do: {len(items)} open row(s), from the top in the list's own order "
-                 f"(item_rank) — YOUR OWN WORDS about your next move; cap {todo.get('cap')} "
+        order = "from the top in the list's own order (item_rank)"
+        if todo.get("recent_ids"):
+            # f0155821f22d: this generation's and its predecessor's rows lead, newest first; the rest follow in rank order.
+            order = (f"the {len(todo['recent_ids'])} row(s) written since {todo.get('recent_since')} first, newest first "
+                     f"(this generation and its predecessor), then the list's own order (item_rank)")
+            if int(todo.get("recent_count") or 0) > len(todo["recent_ids"]):
+                order += (f"; {int(todo['recent_count']) - len(todo['recent_ids'])} MORE row(s) written since that time are cut by the cap, "
+                          f"so read the whole list")
+        lines = [f"  working to-do: {len(items)} open row(s), {order} "
+                 f"— YOUR OWN WORDS about your next move; cap {todo.get('cap')} "
                  f"(boot's WORKING_POSITION_CAP), {todo.get('cut', 0)} of "
                  f"{todo.get('open_count')} open row(s) cut"]
         for item in items:
@@ -3487,7 +3774,11 @@ def render_human(packet: Packet) -> str:
     lines.append(f"Attest:        {packet.pointers.get('attest_command', '--attest')}")
     lines.append(f"Broadcast:     {packet.broadcast}")
     lines.append(f"Refresh:       {packet.refresh.get('status', 'absent')}")
-    lines.append(f"Retirement:    {packet.pointers.get('retirement_playbook', '')}")
+    if packet.checkin:
+        lines.append("")
+        lines += render_checkin(packet.checkin)
+        lines.append("")
+    lines.append(f"Retirement:    {packet.pointers.get('retirement_rule') or RETIREMENT_RULE}")
     lines.append(f"Events how-to: {packet.pointers.get('event_mechanics', '')}")
     lines.append("=" * 72)
     return "\n".join(lines)
@@ -3601,6 +3892,15 @@ def main(argv: Optional[list] = None) -> int:
         ),
     )
     parser.add_argument(
+        "--check-in",
+        action="store_true",
+        help=("the post-compaction check-in (f0153bb9806c): print the draft from the last recovery packet. With --next once per "
+              "action it carries your actions; with --send it also posts it (one direct message to each counterpart, one crew "
+              "broadcast, reply_required false), only after --attest, and only once per continuation."),
+    )
+    parser.add_argument("--next", action="append", default=[], help="a next action for --check-in (repeat for each)")
+    parser.add_argument("--send", action="store_true", help="with --check-in: post the check-in")
+    parser.add_argument(
         "--print-drained",
         choices=("history", "overflow"),
         help=("print, whole, one class of drained events the report named instead of printing "
@@ -3633,6 +3933,10 @@ def main(argv: Optional[list] = None) -> int:
         if args.print_drained:
             return print_withheld(root, args.agent, args.generation, args.activation_run,
                                   args.print_drained, as_json=args.json)
+        if args.check_in:
+            return checkin_mode(root, args.agent, args.generation, args.activation_run, args.next, args.send, args.json)
+        if args.send or args.next:
+            parser.error("--send and --next belong to --check-in")
         if args.bind_session:
             result = targets.bind(root, args.agent, args.generation, args.activation_run)
             # The durable half of the binding (f0159d2e3913): one session line in the
@@ -3692,6 +3996,13 @@ def main(argv: Optional[list] = None) -> int:
     # stale capture. The file on disk listed three artifacts while the agent's
     # own screen listed one — two readers of one fact with only one updated, in
     # the very tool that exists to tell an agent the truth about its own state.
+    # The check-in (f0153bb9806c) is built HERE, after the gesture let go of the lifecycle lock: it scans the whole event union (about
+    # 0.6 s on this Studio's real data) and the position is deliberately rebuilt outside that lock too.
+    try:
+        if getattr(packet, "identity", None) and not packet.checkin:
+            packet.checkin = build_checkin(root, packet.agent, packet.generation, packet, packet.activation_run)
+    except Exception as exc:  # noqa: BLE001 - a recovery may not fail to boot; the report names what is missing
+        packet.checkin = {"status": "unavailable", "why": f"{type(exc).__name__}: {exc}"[:240]}
     failures = save_recovery_packet(root, packet)
     if failures:
         packet.wrote = list(getattr(packet, "wrote", None) or []) + failures

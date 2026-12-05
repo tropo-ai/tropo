@@ -7078,6 +7078,43 @@ def check_duplicate_yaml_keys(vault: Path) -> tuple[list[str], int, int]:
 IDENTITY_PARTY_UID_REQUIRED = True   # ratcheted WARN→ERROR by Argus A94 2026-06-02: registry party_uid populated (Vela Step 3) + all live crew agents resolve coherent + retired/on-demand exempted; P0 #3 closed, identity arc complete
 
 
+def check_session_agent_paths(vault: Path) -> list[str]:
+    """Warn about stale active helper registrations; the customer owns the roster.
+
+    This also works after an upgrade already removed a retired framework file.
+    Retaining an obsolete executable or rewriting the protected roster would
+    not establish whether the owner still intends to use that helper.
+    """
+    rel = '.tropo-studio/registries/agent-registry.yaml'
+    try:
+        registry = fast_yaml.safe_load((vault / rel).read_text()) or {}
+    except (OSError, yaml.YAMLError):
+        return []  # Existing registry/identity diagnostics own parse failures.
+    if not isinstance(registry, dict):
+        return []
+    findings = []
+    for section in ('user_agents', 'agents'):
+        rows = registry.get(section) or {}
+        if not isinstance(rows, dict):
+            continue
+        for uid, row in rows.items():
+            if not isinstance(row, dict) or row.get('type') != 'session-agent' or row.get('status') != 'active':
+                continue
+            declared = row.get('path') or row.get('activation-file') or row.get('activation_file')
+            if not isinstance(declared, str) or not declared:
+                continue
+            target = (vault / declared).resolve()
+            if not target.is_relative_to(vault.resolve()):
+                continue  # Do not probe outside the Studio.
+            if not target.is_file():
+                findings.append(
+                    f'[WARN] {rel} {section}.{uid} ({row.get("name", uid)}) — active helper '
+                    f'activation file is missing: {declared}. Studio owner: review this registration; '
+                    'if the helper was retired, mark the row retired; otherwise correct the path '
+                    'or restore the intended helper. The registry has not been changed.')
+    return findings
+
+
 def check_agent_identity_coherence(vault: Path, all_uids: set[str]) -> tuple[list[str], int, int]:
     """Two-Axis Agent Identity coherence — party_uid is the single canonical
     messaging identity per agent (doctrine 15c70b96; dev-spec e85d2d2c; Mike-A91 walk).
@@ -10391,7 +10428,12 @@ def check_undispositioned_backlog(vault: Path, stale_days: int = 45) -> tuple[li
             continue
 
         entry_type = str(fm.get('type') or '')
-        if entry_type in _NONWORK_TYPES:
+        # f015000b1cb8 (argus-a220): age only the Studio's declared work types, from their one home
+        # (lib/work_item_types.BOARD_TYPES, which the status report already reads). The denylist this
+        # replaces missed each new definition type in turn (loop and memory on 2026-10-15, board-definition
+        # on 2026-11-30), and every miss turned a shipped box red by the calendar alone.
+        from lib import work_item_types as _wit_udb
+        if entry_type not in _wit_udb.BOARD_TYPES:
             continue
 
         status = str(fm.get('status') or '').lower()
@@ -15803,6 +15845,12 @@ def main() -> int:
         print(line)
     total_passes += passes
     total_fails += fails
+
+    # Registry paths remain useful diagnostics even before an index rebuild.
+    helper_findings = check_session_agent_paths(vault)
+    for finding in helper_findings:
+        print(finding)
+    total_warnings += len(helper_findings)
 
     # --- UID Cross-References (v1.33.0 Stream H §3.1; pattern-scan; supersedes legacy check_cross_refs) ---
     print('\n--- UID Cross-References (v1.33.0 Stream H §3.1; pattern-scan; supersedes legacy check_cross_refs) ---')

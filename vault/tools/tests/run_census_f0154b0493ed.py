@@ -6,7 +6,8 @@ usage: python3 -B vault/tools/tests/run_census_f0154b0493ed.py --tip <commit> --
            [--only <suite>[,<suite>...]] [--list]
 
 For the files the landing commit changed, find every test suite under vault/tools/tests that names one (by path,
-file name, stem or underscore stem: a record's readers by every name it goes by), run each at the TIP, and run every
+file name, stem or underscore stem: a record's readers by every name it goes by, except a crew evidence file, which a suite
+reads only by its whole path: report.md and control.log are common words, f015251568b4), run each at the TIP, and run every
 suite that is not green at the PARENT too. A suite passes the census when it is green at the tip, or when it is red in
 exactly the way it was red on the parent: complete direct-run evidence and the same failing tests, ignoring only minted
 projection filenames in subtest labels (retaining their multiplicity), read from the suite's own
@@ -107,10 +108,34 @@ def git(repo, *args, check=True):
     return proc
 
 
+#: Crew evidence: what the crew writes ABOUT its work (a workspace, a transfer letter, a board render, a run journal, the
+#: event streams, the tool-call log). No test reads these paths, and their bare basenames (report.md, control.log,
+#: result.json, README.md) are common words: a suite that mentioned one read as a reader of every landing that carried
+#: one (f015251568b4: 76 of the 123 reruns at the cutover's V gate, most of an hour of both heavy slots). Only the WHOLE
+#: path of such a file is a name, so a test that really names it still reads it.
+EVIDENCE = re.compile(r"^(?:agents/[^/]+/(?:\.tropo-capsule/workspace|transfers)/|boards/|playbook-runs/|vault/events/"
+                      r"|\.tropo-studio/tool-log/)")
+
+
 def names_of(path):
     p = Path(path)
-    found = {path, p.name, p.stem, p.stem.replace("-", "_")}
+    found = {path} if EVIDENCE.match(path) else {path, p.name, p.stem, p.stem.replace("-", "_")}
     return {n for n in found if len(n) >= MIN_NAME}
+
+
+def _names_word(text, name):
+    """True when `name` occurs in `text` with no word character (Unicode `\\w`: a letter, digit or underscore) or hyphen on
+    either side. The same rule the alternation regex `(?<![\\w-])name(?![\\w-])` applied, by str.find: that regex, one per
+    changed file over every test text, did not finish in an hour over 559 changed files (f015251568b4)."""
+    size, at = len(name), text.find(name)
+    while at != -1:
+        end = at + size
+        before = text[at - 1] if at else ""
+        after = text[end] if end < len(text) else ""
+        if not ((before and (before.isalnum() or before in "_-")) or (after and (after.isalnum() or after in "_-"))):
+            return True
+        at = text.find(name, at + 1)
+    return False
 
 
 def changed_files(repo, parent, tip):
@@ -121,13 +146,15 @@ def changed_files(repo, parent, tip):
 def find_readers(changed, tests):
     """tests: {file name: text}. Returns (suite stems that read a changed file, harness stems, changed files with no reader).
     A changed test is the change, not a reader of it."""
-    readers, per = {}, {}
+    readers, per, seen = {}, {}, {}
     for path in changed:
         if path.startswith(TESTS + "/"):
             continue
-        pattern = re.compile("|".join(r"(?<![\w-])" + re.escape(n) + r"(?![\w-])"
-                                      for n in sorted(names_of(path), key=len, reverse=True)))
-        hits = [name for name, text in tests.items() if pattern.search(text)]
+        hits = set()
+        for found in names_of(path):
+            if found not in seen:                    # one search per distinct name, whatever number of files share it
+                seen[found] = {name for name, text in tests.items() if _names_word(text, found)}
+            hits |= seen[found]
         per[path] = len(hits)
         for name in hits:
             readers.setdefault(Path(name).stem, set()).add(path)

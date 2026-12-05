@@ -140,7 +140,7 @@ class CockpitFreePathTests(unittest.TestCase):
             mock.patch.object(sys, "argv", argv),
             mock.patch.object(
                 orient,
-                "resolve_question_anchor",
+                "current_question_anchor",
                 return_value={
                     "uid": "abcd1234",
                     "terms": ("where",),
@@ -619,7 +619,7 @@ class RuledPairTests(unittest.TestCase):
             mock.patch.object(sys, "argv", argv),
             mock.patch.object(
                 orient,
-                "resolve_question_anchor",
+                "current_question_anchor",
                 return_value={"uid": "abcd1234", "terms": ("where",)},
             ),
             mock.patch.object(orient, "orient", side_effect=fake_orient),
@@ -654,7 +654,7 @@ class RuledPairTests(unittest.TestCase):
             mock.patch.object(sys, "argv", tampered_argv),
             mock.patch.object(
                 orient,
-                "resolve_question_anchor",
+                "current_question_anchor",
                 return_value={"uid": "abcd1234", "terms": ("where",)},
             ),
             mock.patch.object(orient, "orient", return_value=dict(answer)),

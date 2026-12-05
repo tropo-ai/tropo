@@ -443,10 +443,16 @@ class StudioBodyReader:
         studio_root: "Path | str",
         files_root: "Path | str",
         records: Mapping[str, Mapping[str, Any]],
+        *, original_access=None,
     ) -> None:
         self.studio_root = Path(studio_root)
         self.files_root = Path(files_root)
         self.records = records
+        self.original_access = original_access
+        self.source_disclosure = None
+        if original_access is not None:
+            from lib.source_disclosure import SourceDisclosure
+            self.source_disclosure = SourceDisclosure(self.studio_root, original_access.visible, original_access.rows)
         self._sources: dict[str, StageCBodySource] = {}
         # One reader resolves thousands of UIDs; it lists each governed home
         # once, not once per UID (task f015f142e521). The listing re-lists
@@ -569,9 +575,31 @@ class StudioBodyReader:
             revision_sha256=content_hash,
         )
 
+    def source_declined(self, uid: str) -> bool:
+        """Viewer-bound metadata policy, without returning a body or an unsafe locator."""
+        if self.source_disclosure is None:
+            return False
+        record = self.records.get(uid) or {}
+        paths = [self.source_path(uid)]
+        if record.get('type') == 'external-artifact' and not self.original_access.withheld(uid, record):
+            for key in ('source_path', 'original_path'):
+                value = record.get(key)
+                if isinstance(value, str) and value.strip():
+                    original = Path(value).expanduser()
+                    paths.append(original if original.is_absolute() else self.studio_root / original)
+                    break
+        return any(self.source_disclosure.declined(path) for path in paths)
+
     def source(self, uid: str) -> StageCBodySource:
         if not isinstance(uid, str) or not governed_path.is_governed_uid_shape(uid):
             raise ValueError(f"{uid!r} is not a governed UID")
+        # Authorize the original before either a raw read or an extracted/cache hit.
+        # Maintenance callers omit the explicit viewer binding as before.
+        if self.original_access is not None and self.original_access.withheld(uid, self.records.get(uid) or {}):
+            raise BodySourceError("ORIGINAL_WITHHELD", uid, "original cannot be shown to this viewer")
+        if self.source_declined(uid):
+            from lib.source_disclosure import DECLINED_MESSAGE
+            raise BodySourceError("SOURCE_DECLINED", uid, DECLINED_MESSAGE)
         cached = self._sources.get(uid)
         if cached is not None:
             return cached
@@ -613,10 +641,11 @@ def studio_body_reader(
     studio_root: "Path | str",
     files_root: "Path | str",
     records: Mapping[str, Mapping[str, Any]],
+    *, original_access=None,
 ) -> StudioBodyReader:
     """Build Stage C's composed governed-body/extracted-cache reader."""
 
-    return StudioBodyReader(studio_root, files_root, records)
+    return StudioBodyReader(studio_root, files_root, records, original_access=original_access)
 
 
 @dataclass(frozen=True)

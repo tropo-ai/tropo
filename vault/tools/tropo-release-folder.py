@@ -1082,28 +1082,137 @@ def shipped_test_collection_failures(unzipped: Path) -> tuple:
     return failures, probed
 
 
-def check_generated_carries_no_build_date(unzipped: Path, rows: list, commit_date: str):
+#: The two inventories the assembly writes from the box it ships, each read only in its
+#: generator's one form (tropo-build-release step_9_generate_manifest and
+#: step_9d_emit_image_manifest). Each lists every member by path, so a member whose
+#: COMMITTED path carries a date puts that date into a GENERATED file without any clock
+#: writing it (f015a0339345).
+INVENTORY_MANIFESTS = ("MANIFEST.md", "tropo-image-manifest.json")
+_MANIFEST_ROW = re.compile(
+    r"\| (?P<path>.+) \| (?P<size>\d{1,3}(?:,\d{3})*) \| `(?P<sha256>[0-9a-f]{64})` \|")
+
+
+def _row_is_backed(path: str, size: int, sha256: str, shipped: dict, unzipped: Path,
+                   commit_tree: Path) -> bool:
+    """True only when the commit holds `path` itself with exactly the bytes the zip carries
+    and the inventory row states.
+
+    Every leg is required: the packing list has a row for the path; the unzipped member at
+    the path has the row's size and sha256; the commit's export holds the same path with
+    the same bytes; and the packing list's `git` for the path is those bytes' blob id, so
+    the shipped inventory and the commit agree about what this file is.
+    """
+    row = shipped.get(path)   # first: a path the packing list does not name is never joined
+    if row is None:
+        return False
+    member, committed = unzipped / path, commit_tree / path
+    if not member.is_file() or not committed.is_file():
+        return False
+    data = member.read_bytes()
+    if len(data) != size or hashlib.sha256(data).hexdigest() != sha256:
+        return False
+    source = committed.read_bytes()
+    if source != data:
+        return False
+    recorded = str(row.get("git") or "")
+    framed = b"blob %d\0" % len(source) + source
+    return recorded == (hashlib.sha256 if len(recorded) == 64 else hashlib.sha1)(
+        framed).hexdigest()
+
+
+def _inventory_without_backed_rows(rel: str, data: bytes, day: str, shipped: dict,
+                                   unzipped: Path, commit_tree: Path) -> tuple:
+    """(bytes, excused paths): the inventory `rel` with each row removed whose path carries
+    `day` and is backed (`_row_is_backed`); every other byte is kept, so a day anywhere
+    else in it still stops.
+
+    Only the generator's exact form is read. A MANIFEST.md line is a row only when the
+    whole line is one, and a path is excused once, as the generator lists a member once.
+    tropo-image-manifest.json is read only when its bytes are exactly what the generator
+    writes for the payload they parse to, so nothing the parse drops (a repeated key) can
+    carry a day past this; an entry, only when it has exactly the generator's two fields.
+    Anything else comes back unchanged.
+    """
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return data, []
+    excused = []
+    if not rel.endswith(".json"):
+        kept = []
+        for line in text.split("\n"):
+            row = _MANIFEST_ROW.fullmatch(line) if day in line else None
+            if (row and day in row["path"] and row["path"] not in excused
+                    and _row_is_backed(row["path"], int(row["size"].replace(",", "")),
+                                       row["sha256"], shipped, unzipped, commit_tree)):
+                excused.append(row["path"])
+            else:
+                kept.append(line)
+        return "\n".join(kept).encode("utf-8"), excused
+    try:
+        payload = json.loads(text)
+    except ValueError:
+        return data, []
+    if (not isinstance(payload, dict) or not isinstance(payload.get("files"), dict)
+            or json.dumps(payload, indent=1, sort_keys=True) + "\n" != text):
+        return data, []
+    files = dict(payload["files"])
+    for path, entry in payload["files"].items():
+        if (day in path and isinstance(entry, dict) and sorted(entry) == ["bytes", "sha256"]
+                and type(entry["bytes"]) is int and isinstance(entry["sha256"], str)
+                and _row_is_backed(path, entry["bytes"], entry["sha256"], shipped, unzipped,
+                                   commit_tree)):
+            del files[path]
+            excused.append(path)
+    rest = json.dumps(dict(payload, files=files), indent=1, sort_keys=True) + "\n"
+    return rest.encode("utf-8"), excused
+
+
+def check_generated_carries_no_build_date(unzipped: Path, rows: list, commit_date: str,
+                                          export: Path | None = None):
     """Argus A182's class check: no GENERATED member carries the day it was built.
 
     BLIND WHEN THE BUILD DAY IS THE COMMIT DAY, and it says so rather than passing: a
     build on the commit's own date cannot tell a day clock from a pinned date. Run under
     another TZ or on another day to see one (T81's eleven clocks were found that way).
+
+    A COMMITTED PATH IS NOT A CLOCK, AND ONLY THAT IS EXCUSED (f015a0339345). The build
+    of 858262494 at local 2 December, UTC 3 December, stopped here on MANIFEST.md, whose
+    only 3 December was the row listing a committed 809-byte test fixture named
+    `2026-12-03-meeting-set-...-fe0900000014.md`; tropo-image-manifest.json lists the same
+    path and was next. Given `export`, the commit as this program exported it, a row of
+    those two inventories is excused when its path carries the day and the commit holds
+    that path with the bytes the zip carries and the row states, and the pass names each
+    row it excused. Nothing else is: a header, an unbacked path, a changed row and every
+    other GENERATED member are read as before, and without `export` nothing is excused.
     """
     build_days = {datetime.now().strftime("%Y-%m-%d"),
                   datetime.now(timezone.utc).strftime("%Y-%m-%d")} - {commit_date}
     if not build_days:
         return "blind", (f"the build day is the commit day {commit_date}, so a day clock "
                          f"is indistinguishable from the pinned date")
+    commit_tree = None if export is None else Path(export)
+    shipped = {row["to"]: row for row in rows}
     generated = [row["to"] for row in rows if row["verdict"] == "GENERATED"]
+    excused = []
     for rel in generated:
         data = (unzipped / rel).read_bytes()
         for day in sorted(build_days):
-            if day.encode() in data:
+            scanned = data
+            if commit_tree is not None and rel in INVENTORY_MANIFESTS and day.encode() in data:
+                scanned, paths = _inventory_without_backed_rows(rel, data, day, shipped,
+                                                                unzipped, commit_tree)
+                excused.extend(f"{rel}: {path}" for path in paths)
+            if day.encode() in scanned:
                 raise Stop("generated-carries-no-build-date", rel,
                            f"it carries the build day {day}; derive the date from the commit "
                            f"({commit_date}) the way the catalogs and test-report.md do")
-    return "pass", (f"{len(generated)} GENERATED members carry none of "
-                    f"{sorted(build_days)}")
+    if not excused:
+        return "pass", (f"{len(generated)} GENERATED members carry none of "
+                        f"{sorted(build_days)}")
+    return "pass", (f"{len(generated)} GENERATED members carry none of {sorted(build_days)} "
+                    f"except inside {len(excused)} inventory row(s) whose path the commit "
+                    f"holds with the bytes the zip carries: {excused}")
 
 
 def check_candidate_gates(unzipped: Path, export: Path, commit: str, version: str,
@@ -1203,7 +1312,7 @@ def run_checks(zip_path: Path, unzipped: Path, export: Path, rows: list,
     record("forward-targets-ship", check_forward_targets(unzipped))
     record("shipped-tests-collect", check_shipped_tests_collect(unzipped))
     record("generated-carries-no-build-date",
-           check_generated_carries_no_build_date(unzipped, rows, commit_date))
+           check_generated_carries_no_build_date(unzipped, rows, commit_date, export=export))
     checks.extend(check_candidate_gates(unzipped, export, commit, version, governed_uids))
     record("harness-report-agrees", check_harness_agrees(unzipped, zip_path, commit_date))
     return checks

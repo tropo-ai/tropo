@@ -101,7 +101,7 @@ TASK_SLOTS = (
 #: the caller's predicate, the rule grounding itself uses, so grounding afterwards leaves a supplied value alone.
 MEMBER_OF_BLOCK = re.compile(r"^member_of:\n(?:  - [^\n]*\n)+", re.M)
 
-SLOT_TABLES: Mapping[str, tuple] = {"task": TASK_SLOTS}
+SLOT_TABLES: Mapping[str, tuple] = {"task": TASK_SLOTS, "project": ()}
 
 
 def slot_names(type_name: str) -> tuple:

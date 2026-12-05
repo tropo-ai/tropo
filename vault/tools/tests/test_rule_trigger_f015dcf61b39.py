@@ -12,11 +12,18 @@ Controls: python3 -B vault/tools/tests/test_rule_trigger_f015dcf61b39.py --contr
           (drop-mapped-line, digest-line-loses-arrow, pin-body-edited, regex-reader, rebuild-from-tier-current,
           skill-hand-appends, ratified-row-moved, a-47th-row). Each runs the positive first (126 if it fails), then
           its class under the named regression, and returns that run's failing status.
-D1 (Metis G154, evt_18a966e2925916eb_00001986): RatifiedAdditionKept holds the live tier to its one ratified
+D1 (Metis G154, evt_18a966e2925916eb_00001986): RatifiedAdditionKept holds the tier to its one ratified
 addition plus the frozen 45; MembershipFrozen and the skill-step test read the frozen 45 (frozen_input_studio).
+
+f015093c1119: NO CHECK HERE READS THE LIVE STUDIO MEMORY. The tier index and the pin entries the tests read are a frozen copy in
+fixtures/frozen_tier_f015093c1119/ (byte copies from git at 83d62608c, where this file last landed; sha256 per file in its
+MANIFEST.json, asserted by FrozenTierBytes). Before, every pin Mike ratified changed the live files and turned eight of these tests
+red, and each release capture had to triage them again. The one live read left is deliberate and named: the digest (DIGEST), which
+is the thing AC1 and AC2 test, and the skill and the two curator copies (SKILL, CURATORS), which are the writers AC5 tests.
 """
 from __future__ import annotations
 
+import atexit
 import hashlib
 import json
 import re
@@ -57,7 +64,12 @@ MAP_SHA = "09b584fc4950c3e6f4f4a720a12aedebc29fd548b2193b4f01a64ec44e18890a"
 CANDIDATES_SHA = "b5e92f68302f4a8c16ccbcc6ceb90e904d30ef98d9cf44a31a89b322c1094832"
 BASELINE_SHA = "37431501136e05663b3ba7538fd3288eb0fb8c9378e21b382524877e521045c3"
 DIGEST = ROOT / ".tropo" / "boot-digest.md"
-ENTRIES = ROOT / ".tropo-studio" / "memory" / "entries"
+FROZEN_TIER = FIXTURES / "frozen_tier_f015093c1119"     # f015093c1119: the tier index and the entries it names, never the live ones
+FROZEN_MANIFEST = FROZEN_TIER / "MANIFEST.json"
+ENTRIES = FROZEN_TIER / "entries"
+# Only a LOCATION, never read for content: the external row's link points at a vault record, and the at-need check resolves that link
+# from the folder the live index sits in.
+LIVE_MEMORY_DIR = ROOT / ".tropo-studio" / "memory"
 DISPOSITIONS = {"retained", "retained-partial", "historical", "at-need", "discharged"}
 MD_LINK = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
 DIGEST_RULE = re.compile(r"^- \*\*[^*]+\*\*.* → .+")      # a rule line: a bold trigger, then the arrow
@@ -68,8 +80,25 @@ CLI = TOOLS / "tropo-memory-tier.py"
 OLD_CURATOR_RULE = "as a curated pointer index of `tier: current` entries"
 
 
-def live_index() -> Path:
-    return memory_surfaces.studio_index(ROOT)
+def frozen_tier_absent_reason():
+    """None when the frozen tier is in this tree, else why this file cannot run here. Argus A219's ruling on f015093c1119: the frozen
+    tier is 45 full private pins, so the release box does not carry it (the ship manifest rules the folder DENY), and where it is
+    absent these tests skip, by name, instead of erroring on a missing file."""
+    if FROZEN_MANIFEST.is_file():
+        return None
+    return (f"the frozen studio-memory tier ({FROZEN_TIER.relative_to(ROOT).as_posix()}/) is not in this tree: it holds full private pins, "
+            f"so the release box does not carry it; these tests run in the source Studio only")
+
+
+def setUpModule():
+    reason = frozen_tier_absent_reason()
+    if reason:
+        raise unittest.SkipTest(reason)
+
+
+def tier_index() -> Path:
+    """The tier index the tests read: the FROZEN copy (f015093c1119), never the live studio memory index."""
+    return FROZEN_TIER / "memory-current.md"
 
 
 def skill_text() -> str:
@@ -77,16 +106,31 @@ def skill_text() -> str:
 
 
 def fixture_studio(tmp: Path, *, index_name: str = "memory-current.md") -> Path:
-    """A Studio holding a copy of the live index and every entry its tier rows name."""
+    """A Studio holding a copy of the frozen index and every entry its tier rows name."""
     root = tmp / "studio"
     entries = root / ".tropo-studio" / "memory" / "entries"
     entries.mkdir(parents=True)
-    shutil.copy2(live_index(), root / ".tropo-studio" / "memory" / index_name)
-    for row in smt.parse(live_index().read_text(encoding="utf-8")).rows:
-        src = live_index().parent / "entries" / f"{row.uid}.md"
+    shutil.copy2(tier_index(), root / ".tropo-studio" / "memory" / index_name)
+    for row in smt.parse(tier_index().read_text(encoding="utf-8")).rows:
+        src = ENTRIES / f"{row.uid}.md"
         if row.kind == "entry" and src.is_file():
             shutil.copy2(src, entries / src.name)
     return root
+
+
+_FROZEN_ROOT = None
+
+
+def frozen_root() -> Path:
+    """A Studio-shaped root holding the frozen tier and entries, for the helpers that take a Studio root (smt.render,
+    smt.entry_rules, memory_surfaces.studio_index). They read `<root>/.tropo-studio/memory/...`, so passing ROOT would read the live
+    files; this is built once per process in a temp folder and removed at exit."""
+    global _FROZEN_ROOT
+    if _FROZEN_ROOT is None:
+        tmp = Path(tempfile.mkdtemp(prefix="frozen-tier-root-"))
+        atexit.register(shutil.rmtree, tmp, ignore_errors=True)
+        _FROZEN_ROOT = fixture_studio(tmp)
+    return _FROZEN_ROOT
 
 
 # D1, AC4's "separate, ratified add" (Metis G154, evt_18a966e2925916eb_00001986; decision note
@@ -107,16 +151,16 @@ def baseline_targets() -> list:
 
 
 def ratified_live_targets() -> list:
-    """The live tier's exact membership: the frozen 45 in baseline order, each ratified addition at its position."""
+    """The tier's exact membership: the frozen 45 in baseline order, each ratified addition at its position."""
     targets = baseline_targets()
     for add in sorted(RATIFIED_ADDITIONS, key=lambda a: a["position"]):
         targets.insert(add["position"] - 1, add["target"])
     return targets
 
 
-def live_tier_text() -> str:
-    """The live studio memory index. A control replaces this to move or add a row."""
-    return live_index().read_text(encoding="utf-8")
+def tier_text() -> str:
+    """The frozen tier index text. A control replaces this to move or add a row."""
+    return tier_index().read_text(encoding="utf-8")
 
 
 def frozen_input_studio(tmp: Path) -> Path:
@@ -214,6 +258,25 @@ def regex_entry_rules(root: Path, uid: str):
     return rules, ""
 
 
+class FrozenTierBytes(unittest.TestCase):
+    """f015093c1119: the frozen tier is the bytes its manifest names (a hand edit of a fixture fails here before any other
+    assertion), the files on disk are exactly the files it lists, and an entry row never lacks its frozen entry (which is what
+    would send a reader looking for the live one)."""
+
+    def test_every_file_is_the_bytes_the_manifest_names_and_there_are_no_others(self):
+        manifest = json.loads(FROZEN_MANIFEST.read_text(encoding="utf-8"))
+        self.assertEqual("f015093c1119", manifest["task"])
+        self.assertEqual(len(smt.parse(tier_text()).rows), manifest["rows"])
+        on_disk = {p.relative_to(FROZEN_TIER).as_posix() for p in FROZEN_TIER.rglob("*") if p.is_file()} - {"MANIFEST.json"}
+        self.assertEqual(sorted(manifest["files"]), sorted(on_disk))
+        wrong = [rel for rel, sha in manifest["files"].items() if sha256_file(FROZEN_TIER / rel) != sha]
+        self.assertEqual([], wrong, "frozen files that are no longer the frozen bytes")
+
+    def test_every_entry_row_has_its_frozen_entry(self):
+        absent = [r.uid for r in smt.parse(tier_text()).rows if r.kind == "entry" and not (ENTRIES / f"{r.uid}.md").is_file()]
+        self.assertEqual([], absent)
+
+
 class MembershipFrozen(unittest.TestCase):
     """AC4: the rendered tier has exactly the 45 baseline rows, in order; rendering never changes membership.
     The input is the frozen 45 (frozen_input_studio); the live tier's one ratified addition is RatifiedAdditionKept's."""
@@ -232,9 +295,9 @@ class MembershipFrozen(unittest.TestCase):
         self.assertEqual([r["target"] for r in baseline["rows"]], [r.uid for r in smt.parse(rendered).rows])
 
     def test_rows_without_a_rule_keep_their_text_and_say_why(self):
-        text = live_index().read_text(encoding="utf-8")
-        rendered, warnings = smt.render(ROOT, text)
-        no_rule = [r for r in smt.parse(text).rows if r.kind != "entry" or not smt.entry_rules(ROOT, r.uid)[0]]
+        text = tier_index().read_text(encoding="utf-8")
+        rendered, warnings = smt.render(frozen_root(), text)
+        no_rule = [r for r in smt.parse(text).rows if r.kind != "entry" or not smt.entry_rules(frozen_root(), r.uid)[0]]
         self.assertEqual(len(no_rule), len(warnings))
         for row in no_rule:
             self.assertIn(row.text, rendered)
@@ -260,26 +323,27 @@ class MembershipFrozen(unittest.TestCase):
 
 
 class RatifiedAdditionKept(unittest.TestCase):
-    """D1, AC4's separate ratified add: the LIVE tier is exactly 46 rows, f015e803878a first, then the frozen 45 in
-    baseline order. Exact list equality rejects an extra row, a duplicate, a dropped row and any reorder. The added
-    row keeps its exact text and no rule, says why, and rendering the live tier is byte-stable."""
+    """D1, AC4's separate ratified add: the FROZEN tier (f015093c1119: the live tier is no longer read here) is exactly 46 rows,
+    f015e803878a first, then the frozen 45 in baseline order. Exact list equality rejects an extra row, a duplicate, a dropped row
+    and any reorder. The added row keeps its exact text and no rule, says why, and rendering the tier is byte-stable. Holding the
+    LIVE tier to this membership is not this file's job any more: a ratified pin changes the live files by design."""
 
-    def test_the_live_tier_is_the_ratified_addition_then_the_45_baseline_rows(self):
+    def test_the_frozen_tier_is_the_ratified_addition_then_the_45_baseline_rows(self):
         want = ratified_live_targets()
         self.assertEqual(46, len(want))
         self.assertEqual(len(want), len(set(want)), "the expected membership repeats a target")
         self.assertEqual(want[1:], baseline_targets())
-        rows = smt.parse(live_tier_text()).rows
+        rows = smt.parse(tier_text()).rows
         self.assertEqual(want, [r.uid for r in rows])
         for add in RATIFIED_ADDITIONS:
             self.assertEqual(add["text"], rows[add["position"] - 1].text)
 
     def test_the_ratified_row_keeps_its_text_says_why_and_renders_byte_stable(self):
-        text = live_tier_text()
-        rendered, warnings = smt.render(ROOT, text)
+        text = tier_text()
+        rendered, warnings = smt.render(frozen_root(), text)
         self.assertEqual(text, rendered)
         for add in RATIFIED_ADDITIONS:
-            self.assertEqual((None, f"entry {add['target']} has no rule"), smt.entry_rules(ROOT, add["target"]))
+            self.assertEqual((None, f"entry {add['target']} has no rule"), smt.entry_rules(frozen_root(), add["target"]))
             self.assertIn(f"row {add['target']}: entry {add['target']} has no rule; it keeps its text", warnings)
 
 
@@ -382,7 +446,7 @@ def line_is_in_the_new_content(line: dict, inventory: dict, digest: str) -> str:
     if member is None:
         return f"no tier row {pin_id}"
     if tail == "orig":
-        index = memory_surfaces.studio_index(ROOT).read_text(encoding="utf-8")
+        index = tier_index().read_text(encoding="utf-8")
         return "" if line["text"].strip() in index else "the unchanged row is not in the studio memory index"
     rules = entry_rule_lines(member["uid"])
     if not rules or int(tail) > len(rules):
@@ -442,8 +506,7 @@ class ObligationMapComplete(unittest.TestCase):
     def test_an_at_need_item_points_at_the_full_text(self):
         """Where does the full text live? For a digest line or an unchanged row, in a source its own text
         links; for a pin's rule line, in the entry its tier row links (the renderer writes that link)."""
-        index_path = memory_surfaces.studio_index(ROOT)
-        index = index_path.read_text(encoding="utf-8")
+        index = tier_index().read_text(encoding="utf-8")
         at_need = [m for m in self.mapping["mappings"] if m["disposition"] == "at-need"]
         self.assertTrue(at_need, "the census read no at-need item")
         for m in at_need:
@@ -451,7 +514,7 @@ class ObligationMapComplete(unittest.TestCase):
                 linked = False
                 for lid in m["maps_to"]:
                     if lid.startswith("D") or lid.endswith(".orig"):
-                        home = DIGEST.parent if lid.startswith("D") else index_path.parent
+                        home = DIGEST.parent if lid.startswith("D") else LIVE_MEMORY_DIR
                         linked |= any((home / t.split("#")[0]).resolve().is_file()
                                       for t in MD_LINK.findall(self.lines[lid]["text"]))
                     else:
@@ -668,16 +731,16 @@ class RuleReadAsYaml(unittest.TestCase):
         rows = smt.parse(memory_surfaces.studio_index(self.root).read_text(encoding="utf-8")).rows
         self.assertEqual(f"[{title}](entries/{uid}.md)", rows[-1].link)
 
-    def test_every_live_tier_rule_renders_as_an_independent_parse_reads_it(self):
-        """The live population, parsed by plain PyYAML and not by the loader the product uses."""
+    def test_every_frozen_tier_rule_renders_as_an_independent_parse_reads_it(self):
+        """The frozen population (f015093c1119: it was the live one), parsed by plain PyYAML and not by the loader the product uses."""
         import yaml
-        text = live_index().read_text(encoding="utf-8")
-        rendered, _warnings = smt.render(ROOT, text)
+        text = tier_index().read_text(encoding="utf-8")
+        rendered, _warnings = smt.render(frozen_root(), text)
         read = 0
         for row in smt.parse(rendered).rows:
             if row.kind != "entry":
                 continue
-            head = (live_index().parent / "entries" / f"{row.uid}.md").read_text(encoding="utf-8")[4:].split("\n---\n", 1)[0]
+            head = (ENTRIES / f"{row.uid}.md").read_text(encoding="utf-8")[4:].split("\n---\n", 1)[0]
             rule = yaml.safe_load(head).get("rule")
             if rule is None:
                 continue
@@ -728,10 +791,10 @@ def _entry_rules_changed(uid: str, change):
     return lambda u: change(list(original(u))) if u == uid else original(u)
 
 
-def _live_tier_rows_changed(change):
-    """live_tier_text with the tier's (rows, seps) changed by `change`; everything else byte for byte."""
+def _tier_rows_changed(change):
+    """tier_text with the tier's (rows, seps) changed by `change`; everything else byte for byte."""
     def text():
-        tier = smt.parse(live_index().read_text(encoding="utf-8"))
+        tier = smt.parse(tier_index().read_text(encoding="utf-8"))
         rows, seps = change(list(tier.rows), list(tier.seps))
         return tier.before + "".join(r.text + s for r, s in zip(rows, seps)) + tier.after
     return text
@@ -740,10 +803,10 @@ def _live_tier_rows_changed(change):
 CONTROLS = {
     # D1: the ratified row moved from first to second place; membership is unchanged, the order is not.
     "ratified-row-moved": ("RatifiedAdditionKept", lambda: globals().__setitem__(
-        "live_tier_text", _live_tier_rows_changed(lambda rows, seps: ([rows[1], rows[0]] + rows[2:], seps)))),
+        "tier_text", _tier_rows_changed(lambda rows, seps: ([rows[1], rows[0]] + rows[2:], seps)))),
     # D1: a 47th row, a second copy of a baseline row, inserted before the last row.
     "a-47th-row": ("RatifiedAdditionKept", lambda: globals().__setitem__(
-        "live_tier_text", _live_tier_rows_changed(
+        "tier_text", _tier_rows_changed(
             lambda rows, seps: (rows[:-1] + [rows[1]] + rows[-1:], seps[:-1] + [seps[0]] + seps[-1:])))),
     # The v5.1/v6 refresh (A209's rule 3): D11.08, the digest route added after D11.07, is deleted from the digest.
     "drop-d11-08": ("ObligationMapComplete", lambda: globals().__setitem__("new_digest", lambda: _digest_without("D11.08"))),

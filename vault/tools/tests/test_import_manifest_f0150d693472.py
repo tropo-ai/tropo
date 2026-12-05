@@ -325,7 +325,7 @@ def ingest(walker, studio: Path, root, mount: Path | None = None):
 
 def reconcile_apply(walker, studio: Path) -> None:
     walker.cmd_reconcile(types.SimpleNamespace(
-        apply=True, write_journal=True, run_uid=RUN_UID, executive=EXECUTIVE), studio)
+        apply=True, write_journal=True, run_uid=RUN_UID, executive=EXECUTIVE, scope='full-studio'), studio)
 
 
 def apply_event(walker, studio: Path, source: Path, mount: Path | None = None) -> None:
@@ -909,6 +909,9 @@ _WRITES = re.compile(
 
 #: File level. "pair:" calls the pair writer; "kept:" is named and kept, with its reason.
 WRITER_CENSUS = {
+    "81e168d6.py": "kept: writes derived board/navigation files only; a project-record pointer is placed under index_write_lock through the declared freshen_many writer, which refreshes its row",
+    "lib/pair_move.py": "pair: scoped journaled relocation uses import_pair location rendering; copies use the walker's existing pair create path",
+    "lib/project_revisions.py": "pair: revision decisions patch candidate and location metadata through import_pair; preservation uses project_milestones.preserve_pair and working refresh uses import_apply.refresh_source; its own atomic replace swaps original bytes only",
     "lib/import_pair.py": "pair: the one writer of a governed pair",
     "lib/import_apply.py": "pair: apply and refresh write every pair and folder record through lib/import_pair.py "
                            "(write_pair, write_folder, rebuild_members); its own writes are the run receipt's lines "
@@ -949,7 +952,7 @@ WALKER_FUNCTION_CENSUS = {
     "render_projection_from_sidecar": "kept: re-renders a mounted entry from its sidecar for tropo-folder reconcile; "
                                       "not a create (AC6 refresh)",
     "render_unavailable_projection": "kept: the tombstone of a mounted entry whose source cannot be read",
-    "_apply_update_sidecar_metadata": "kept: the sidecar hash drift repair; AC6 replaces it",
+    "_apply_update_sidecar_metadata": "shared: source refresh through import_apply.RefreshRun (f0152da71fdf)",
     "write_folder_marker": "kept: the marker writer, called by _ensure_import_folder and the reconcile root branch",
     "render_folder_mirror": "kept: the mirror renderer (tropo-folder renders through it too)",
     "write_folder_mirror": "kept: the mirror writer, called by _ensure_import_folder (and tropo-backfill-styles)",
@@ -971,6 +974,7 @@ _WALKER_WRITER_CALLS = {
     "render_projection_from_sidecar", "render_unavailable_projection", "append_projection_index_row",
     "write_folder_marker", "render_folder_mirror", "write_folder_mirror", "rebuild_folder_mirror",
     "append_folder_mirror_index_row", "_route_index_row", "_create_import_pair", "_ensure_import_folder",
+    "refresh_source",
 }
 _WRITTEN_NAMES = {"sidecar_path", "mirror_path", "marker_path", "projection_path"}
 
@@ -1332,10 +1336,29 @@ class OnePairWriterOnEveryPath(BatchAndWalkerPairWitness, unittest.TestCase):
 
     def test_the_paths_that_must_not_move_write_the_bytes_measured_at_the_base(self):
         """create-sidecar and ingest, in-tree and mounted, write every artifact the base wrote, byte for byte."""
+        import yaml
         for scenario in GOLDEN_SCENARIOS:
             with self.subTest(path=scenario):
                 golden = load_golden(self, scenario)
                 diffs = compare_runs(golden, self.runs[scenario])
+                # f0152da71fdf deliberately adds content tracking at creation.
+                # Keep the original goldens intact, and validate each additive
+                # value against its source/companion before excluding it.
+                additions = {"content_sha256"}
+                row_additions = additions | {"source_hash", "hash_function", "source_size_bytes", "source_mtime"}
+                for kind, role, key in diffs:
+                    if role.startswith("FILE:") and key in (row_additions if kind == "index-row" else additions):
+                        sidecar_text = self.runs[scenario][("sidecar", role)]
+                        sidecar = yaml.safe_load(sidecar_text.split("---", 2)[1])
+                        relative = role.split(":", 2)[2].removeprefix("04-external-work/")
+                        self.assertEqual(sidecar["content_sha256"], hashlib.sha256(SOURCES[relative]).hexdigest())
+                        if kind == "index-row":
+                            actual = json.loads(self.runs[scenario][(kind, role)])[key]
+                            self.assertEqual(str(actual).replace("Z", "+00:00").replace("T", " "),
+                                             str(sidecar[key]).replace("Z", "+00:00").replace("T", " "))
+                diffs = [(kind, role, key) for kind, role, key in diffs
+                         if not (role.startswith("FILE:") and key in
+                                 (row_additions if kind == "index-row" else additions))]
                 self.assertEqual(
                     diffs, [],
                     f"the bytes measured at the base moved: {scenario} differs from its golden at "
@@ -1521,8 +1544,10 @@ class OnePairWriterOnEveryPath(BatchAndWalkerPairWitness, unittest.TestCase):
                                     f"{name} is censused as creating through the pair writer and does not call it")
         self.assertIn("import_pair.write_pair", calls.get("_create_import_pair", set()),
                       "_create_import_pair does not call the pair writer")
-        self.assertIn("cmd_create_sidecar", calls.get("cmd_ingest", set()),
-                      "ingest no longer creates through create-sidecar")
+        self.assertIn("ingest_files", calls.get("cmd_ingest", set()),
+                      "the ingest command bypasses the shared walker")
+        self.assertIn("cmd_create_sidecar", calls.get("ingest_files", set()),
+                      "the shared walker no longer creates through create-sidecar")
 
     # -- one dict, today's bytes --------------------------------------------- #
 

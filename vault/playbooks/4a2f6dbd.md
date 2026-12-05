@@ -8,8 +8,8 @@ locked_by: argus-a62
 locked_at: 2026-05-14
 v1_1_locked_by: argus-a61
 v1_1_locked_at: 2026-05-13
-modified: 2026-10-06
-modified_by: orpheus-o44
+modified: 2026-12-04
+modified_by: talos-t126
 created: 2026-05-13
 created_by: argus-a60
 author:
@@ -127,19 +127,37 @@ The playbook is **the intelligence**. sa.reconciler is the process that runs it.
 **Executor:** sa.reconciler (agent decision; no tool call)
 
 Read the commissioning record's `[RESPONSE]` block for:
-- `scope:` — `full-studio` | `folder:<path>` | `operation:<uid>`
+- `scope:` — `full-studio` | `folder:<studio-relative path>`
 - `trigger_path:` — `anomaly` | `scheduled` | `user-invoked`
 - `executive:` — the persona that commissioned this run
 
-If `scope` is `operation:<uid>`, resolve the operation to its concrete folder/file targets (e.g., a user-invoked "promote folder X" operation has `<path>` embedded).
+Bind this exact scope to enumeration, preview, and every individual event application.
+For one selected folder, use `folder:04-external-work/alpha` (substitute its Studio-relative
+path). An operation commissioning record must first resolve to an authorized folder;
+`operation:<uid>` is not a supported walker scope. Never fall back to a whole-Studio pass.
+Omitting `--scope` on `scan` or a preview means `full-studio`; it does not infer the
+selected folder from a prior invocation or the current directory. `reconcile --apply`
+without `--scope` is refused and writes nothing.
 
-Output: bounded scope for Step 2 enumeration.
+Output: the bound scope for Steps 2 and 7.
 
 ---
 
 ### Step 2 — Enumeration
 
 **Executor:** sa.reconciler invokes `tropo-import-walker.py scan --scope <...>` + (v1.1) reads working-copy + template vault entries directly
+
+From the Studio root, enumerate and preview the selected folder without writes:
+
+```sh
+python3 vault/tools/tropo-import-walker.py scan --scope folder:04-external-work/alpha
+python3 vault/tools/tropo-import-walker.py reconcile --scope folder:04-external-work/alpha
+```
+
+Keep each approved event's JSON from the preview for Step 7. Selection authorizes only
+that event; it does not authorize every other event found in the folder. Central Vault
+projections are in scope only through their selected source identities, not merely because
+they are stored in `vault/files/`.
 
 **v1.0 binary-layer walks** (unchanged):
 Walk all `.tropo-studio/*.tropo.md` sidecars in scope (recursive). Walk all source files in governed folders in scope (recursive; respecting `.tropoignore`). Walk all `vault/files/<uid>.md` (Tier 1) + `vault/files/<uid>/metadata.md` (Tier 2) projections with `type: external-artifact` in scope.
@@ -271,9 +289,24 @@ Output: `events[]` augmented with category + confidence + proposed action + evid
 
 ### Step 7 — Application
 
-**Executor:** sa.reconciler invokes `tropo-import-walker.py apply --operation <event-json>` per event
+**Executor:** sa.reconciler invokes `tropo-import-walker.py apply --scope <bound-scope> --event '<approved-event-json>'` per approved event
 
-Acquire lock at `.tropo-studio/reconciler/.lock` (if not already held). Apply each `routine` + `pattern-matched` event by invoking `tropo-import-walker.py apply` with the event payload. Skip `judgment` and `blocking` events (those defer to executive).
+Apply only individually approved `routine` + `pattern-matched` events with the exact
+scope retained from Step 1. Skip `judgment` and `blocking` events (those defer to executive).
+For the selected folder above, either supported input form applies one event:
+
+```sh
+python3 vault/tools/tropo-import-walker.py apply --scope folder:04-external-work/alpha --event '<approved-event-json>'
+python3 vault/tools/tropo-import-walker.py apply --scope folder:04-external-work/alpha < approved-event.json
+```
+
+The scoped command validates source paths and central record origins before writes,
+then acquires the index and reconciler locks and rechecks at application. A sibling's
+event is refused without applying it. `--operation` is not an apply option. Do not replace
+these individual approvals with `reconcile --apply`: that command authorizes all routine
+and pattern-matched events in its scope. Use it only when that broader authorization
+was actually given. `reconcile --apply` requires `--scope`; use `--scope full-studio`
+only for an explicitly whole-Studio commission.
 
 For each applied event:
 - Tool performs the substrate write (sidecar move, projection update, etc.)

@@ -808,8 +808,108 @@ def push_fast_forward(root, remote: str = 'origin', branch: str = 'main') -> tup
         return False, f'not pushed: could not compare with {remote}/{branch}: {_tail(behind, 200)}'
     if behind.stdout.strip() != '0':
         return False, (f'not pushed: {remote}/{branch} has {behind.stdout.strip()} commit(s) this tree lacks. '
-                       'Nothing was rebased, merged or forced; integrate, then push.')
+                       'Nothing was rebased, merged or forced; integrate, then push. ' + recovery_hint())
     pushed = _git(root, 'push', '-q', remote, f'HEAD:{branch}', timeout=180)
     if pushed.returncode != 0:
         return False, f'not pushed: {_tail(pushed, 200)}'
     return True, f'pushed to {remote}/{branch}'
+
+
+def recovery_hint() -> str:
+    """What to do when this tree has commits of its own and origin has moved on. Generic on purpose:
+    this module ships to every Studio, so it names no crew path and no helper script (A218's gate on
+    R5, evt_b51c083be28ac6fe_00003487; an earlier cut named a crew workspace script when it existed).
+    Never run for the caller: this module does not rebase, merge or force (push_fast_forward's contract)."""
+    return ('Recovery, only when every unpushed commit is yours: integrate by hand (git pull --rebase), '
+            'then push. This tool never rebases or merges for you.')
+
+
+@dataclass
+class Integration:
+    """What `integrate_before_commit` found and did, before anything was staged."""
+    #: False only when origin is ahead and this tree cannot fast-forward to it: nothing may be committed.
+    ok: bool = True
+    detail: str = ''
+    #: lines worth saying out loud (a failed fetch, a fast-forward that happened).
+    notes: list = field(default_factory=list)
+    #: commits this tree holds that origin/main lacks, counted before any commit of ours.
+    ahead: int = 0
+    #: commits origin/main holds that this tree lacks (0 once a fast-forward has happened).
+    behind: int = 0
+    #: up to five of the ahead commits, as "sha9 subject".
+    ahead_commits: list = field(default_factory=list)
+
+
+def integrate_before_commit(root, remote: str = 'origin', branch: str = 'main') -> Integration:
+    """Learn where origin is BEFORE committing (f015d2d0d7a7; mirrors tropo-lineage's commit_and_push,
+    f01562c7263e). `tropo-commit --push` used to commit, then fetch, then refuse the push because origin
+    had moved: the commit already existed, so a shared tree was left ahead of origin and behind it at
+    once. Now:
+
+    * the fetch DECIDES NOTHING (argus-a208's G1): a failed fetch is said, and every check below runs
+      against the last-known origin/main, so being offline never lets a neighbour's commit through;
+    * AHEAD of origin: no fast-forward is possible or needed and the COMMIT is allowed (A218, evt
+      3478: only a push publishes a neighbour's work, and refusing the commit would block offline work
+      after one commit). The caller must not push: `ahead_commits` names what would have ridden along;
+    * BEHIND only: fast-forward, and when git refuses (a local edit is in the way) `ok` is False and
+      the files git named are in `detail`: commit nothing, so the tree can still fast-forward.
+
+    Never rebases, merges, resets or forces. Offline or a tree that has never seen origin/main: no
+    comparison is possible, and the push step keeps its own check."""
+    root = Path(root)
+    ref = f'{remote}/{branch}'
+    out = Integration()
+    try:
+        fetched = _git(root, 'fetch', '-q', remote, timeout=180)
+        problem = '' if fetched.returncode == 0 else _tail(fetched, 160)
+    except (OSError, subprocess.SubprocessError) as error:
+        problem = type(error).__name__
+    if problem:
+        out.notes.append(f'could not fetch {remote} ({problem}); compared with the last-known {ref}')
+    try:
+        if _git(root, 'rev-parse', '--verify', '--quiet', f'refs/remotes/{ref}', timeout=30).returncode != 0:
+            return out
+        behind = _git(root, 'rev-list', '--count', f'HEAD..{ref}', timeout=30)
+        ahead = _git(root, 'rev-list', '--count', f'{ref}..HEAD', timeout=30)
+        if behind.returncode != 0 or ahead.returncode != 0:
+            out.notes.append(f'could not compare this tree with {ref}; nothing was integrated')
+            return out
+        out.behind, out.ahead = int(behind.stdout.strip() or 0), int(ahead.stdout.strip() or 0)
+        if out.ahead:
+            listed = _git(root, 'log', '--max-count=5', '--format=%H %s', f'{ref}..HEAD', timeout=30)
+            out.ahead_commits = [f'{line[:9]} {line[41:]}' for line in listed.stdout.splitlines() if line.strip()]
+            return out
+        if out.behind:
+            merged = _git(root, 'merge', '--ff-only', '--quiet', ref, timeout=120)
+            if merged.returncode != 0:
+                lines = (merged.stderr or '').splitlines()
+                said = [line.strip() for line in lines if line.strip()]
+                in_the_way = [line.strip() for line in lines if line.startswith('\t')]
+                cause = (said[0] if said else f'exit {merged.returncode}')[:160]
+                if in_the_way:
+                    cause += ': ' + ', '.join(in_the_way[:3])
+                out.ok = False
+                out.detail = (f'{ref} has {out.behind} commit(s) this tree lacks and it cannot fast-forward to them '
+                              f'({cause}). Nothing was staged or committed: a commit here would leave this tree unable '
+                              'to fast-forward for everyone sharing it. Integrate (git pull --ff-only, or tropo-sync), '
+                              'then run this again.')
+                return out
+            out.notes.append(f'fast-forwarded {out.behind} commit(s) from {ref} before committing')
+            out.behind = 0
+    except (OSError, subprocess.SubprocessError, ValueError) as error:
+        out.notes.append(f'could not compare this tree with {ref} ({type(error).__name__}); nothing was integrated')
+    return out
+
+
+def ahead_detail(root, integration: Integration, remote: str = 'origin', branch: str = 'main') -> str:
+    """The NOT PUSHED line for a commit made on a tree that was ahead of origin: names what a push
+    would have published, and says so when origin has moved too."""
+    ref = f'{remote}/{branch}'
+    shown = integration.ahead_commits
+    more = f' and {integration.ahead - len(shown)} more' if integration.ahead > len(shown) else ''
+    text = (f'this tree was {integration.ahead} commit(s) ahead of {ref} before this commit ({"; ".join(shown)}{more}): '
+            "a push would publish them, and in a shared tree they are usually someone else's. This commit is local only. "
+            'If they are yours, push them (git push origin main); otherwise set them aside first.')
+    if integration.behind:
+        text += f' {ref} also has {integration.behind} commit(s) this tree lacks (diverged). ' + recovery_hint()
+    return text

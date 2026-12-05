@@ -100,6 +100,13 @@ class PolicyFixture:
             "runner": policy.POLICY_RUNNER,
             "path": policy.POLICY_RELATIVE_PATH.as_posix(),
         }
+        # f0154e1b7b39 (V88's corpus run of 28 Nov 2026): the real policy source has declared its C2 response format and the schema hash
+        # since 13 Sep (f2982250f, A180), and `_validate_policy` refuses a source and an index row that disagree about them. This row was
+        # built by hand without the two fields, so every test that resolves the policy failed in setup (77 here). The row mirrors what the
+        # indexer records for the source it sits beside.
+        declared = policy._read_frontmatter(self.source)
+        self.policy_row["response_formats"] = declared.get("response_formats", [])
+        self.policy_row["response_format_schema_sha256"] = declared.get("response_format_schema_sha256")
         self.runner_row = {
             "uid": RUNNER_UID,
             "type": "tool",
@@ -167,6 +174,59 @@ class StrictPolicyTests(unittest.TestCase):
 
     def resolve(self):
         return policy.resolve_policy(studio_root=self.fx.root)
+
+    # f0154e1b7b39: the four response-format rules of `_validate_policy` (the policy gate on the fixed C2 JSON format) had no test of their
+    # own. They ran only because a fixture row without the two index fields made EVERY resolve() fail in setup. Each is pinned here by the
+    # message it must raise, with the cases that must still resolve as the control that the refusals are not refusing everything.
+    def refused(self, message):
+        try:
+            self.resolve()
+        except policy.PolicyError as exc:
+            self.assertIn(message, str(exc))
+            return
+        self.fail("the policy resolved; it must refuse with: " + message)
+
+    def test_a_row_that_does_not_declare_the_sources_response_format_is_refused(self):
+        self.fx.policy_row["response_formats"] = []
+        self.fx.write_index()
+        self.refused("policy source/index response format disagreement")
+
+    def test_a_row_that_lacks_both_response_format_keys_is_refused(self):
+        # A222's gate of b07fb3cb7: the pin above sets the key to [], never a row that LACKS it. A row without the two keys is this
+        # incident's own shape, and what a per-machine index built before 13 September carries. Tolerating it (`if "response_formats"
+        # in row and ...`) would cure the 56 reds in the library instead of the fixture.
+        del self.fx.policy_row["response_formats"]
+        del self.fx.policy_row["response_format_schema_sha256"]
+        self.fx.write_index()
+        self.refused("policy source/index response format disagreement")
+
+    def test_a_row_with_another_schema_hash_than_the_source_is_refused(self):
+        self.fx.policy_row["response_format_schema_sha256"] = "0" * 64
+        self.fx.write_index()
+        self.refused("policy source/index response format disagreement")
+
+    def test_an_unknown_response_format_is_refused(self):
+        self.fx.mutate(lambda value: value.update(response_formats=["stage-z-unknown/9"]))
+        self.refused("unknown response format capability")
+
+    def test_a_drifted_schema_hash_in_the_source_is_refused(self):
+        self.fx.mutate(lambda value: value.update(response_format_schema_sha256="0" * 64))
+        self.refused("response format schema drifted")
+
+    def test_a_schema_hash_without_an_enabled_format_is_refused(self):
+        self.fx.mutate(lambda value: value.update(response_formats=[]))        # the hash stays: formats off, hash on
+        self.refused("schema hash without an enabled response format")
+
+    def test_a_source_with_no_format_and_a_row_that_agrees_still_resolves(self):
+        """The control: the pre-C2 shape is legal when source and row say the same thing."""
+        self.fx.mutate(lambda value: value.update(response_formats=[], response_format_schema_sha256=None))
+        self.fx.policy_row["response_formats"] = []
+        self.fx.policy_row["response_format_schema_sha256"] = None
+        self.fx.write_index()
+        try:
+            self.resolve()
+        except policy.PolicyError as exc:
+            self.fail("an agreeing source and row with no response format must resolve: %s" % exc)
 
     def test_pre_attestation_candidate_resolves_canary_but_disables_production(self):
         contract = self.resolve()

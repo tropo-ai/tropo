@@ -482,7 +482,7 @@ def main() -> int:
         print('\n[5b/5] import-walker reconcile (regenerate sidecar projections)...')
         walker_cmd = ['python3', str(import_walker_path), 'reconcile']
         if args.apply:
-            walker_cmd.extend(['--apply', '--write-journal'])
+            walker_cmd.extend(['--apply', '--write-journal', '--scope', 'full-studio'])
         else:
             walker_cmd.append('--dry-run')
         result = subprocess.run(walker_cmd, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)

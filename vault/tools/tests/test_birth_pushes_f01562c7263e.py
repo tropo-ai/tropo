@@ -713,7 +713,8 @@ class Controls(unittest.TestCase):
         self.assertNamed(scenario_genesis_birth_commits_nothing(tool), "a genesis birth made a commit")
 
     def test_committing_the_whole_events_folder_takes_a_neighbours_stream(self):
-        tool = self.mutant("eventsdir", "             *wrote],", '             "vault/events"],')
+        # (anchor moved by f015357f9b6c, which added the crew brief to the path list after `*wrote,`)
+        tool = self.mutant("eventsdir", "             *wrote,\n", '             "vault/events",\n')
         self.assertNamed(scenario_only_its_own_paths(tool), "took a neighbour's paths")
 
     def test_carrying_tool_logs_is_caught(self):

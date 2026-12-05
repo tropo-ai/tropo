@@ -325,6 +325,10 @@ def run_generic_mint_checks(uid: str, entry_type: str, vault: Path) -> list[str]
         return [
             f"[ERROR] {uid} ({entry_type}): STAMPED-YAML — {exc}"
         ]
+    # A record already on disk may hold a bare all-digit identifier; check the
+    # text written. The mint's own check of a new record stays strict.
+    governed_path.identifiers_as_text(
+        instance_fm, instance_text[4:instance_text.find("\n---", 4)])
     grandfathered = leg.grandfathers(
         instance_fm.get("created"),
         instance_fm.get("capsule_version"),

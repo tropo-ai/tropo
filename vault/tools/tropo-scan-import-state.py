@@ -319,6 +319,15 @@ def categorize_entry(entry, studio_root, patterns, standing=frozenset()):
         marker = entry / '.tropo-studio' / '.tropo-folder.md'
         if marker.exists():
             return 'governed-folder'
+        # Project inboxes are filed by their own agents when their runs open.
+        # This standard container alone does not call for a Studio-wide walk.
+        if name == 'projects' and not entry.is_symlink():
+            for child in entry.iterdir():
+                metadata = child / '.tropo-studio'
+                marker = metadata / '.tropo-folder.md'
+                if (not child.is_symlink() and not metadata.is_symlink()
+                        and not marker.is_symlink() and marker.is_file()):
+                    return 'standing-root'
         # The shipped watch surface starts with just README.md. It contains
         # no source to reconcile yet. Do not put it in KERNEL_INGEST_NEVER:
         # as soon as user content arrives, the folder must become observable.

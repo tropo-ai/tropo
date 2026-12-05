@@ -10,9 +10,9 @@ status: published
 owner: argus
 priority: p0
 created: 2026-04-20
-modified: 2026-09-30
+modified: 2026-12-05
 created_by: argus-a29
-modified_by: orpheus-o42
+modified_by: metis-g159-owner-release-helper
 locked_by: argus-a31
 locked_at: 2026-04-21
 supersedes: c41a5bf0
@@ -137,6 +137,10 @@ refs:
 | **A standalone Studio's boot captures its real work** — one authority reader for capture, re-check and delivery; damaged or partial authority is still refused. | Agents | v1.102 | `[1.102.0]` Changed; `f0156e8eb805` |
 | **Recovery after compaction completes the working position** — the same position reader as boot, kept through attest, every drained message printed, decisions with their text, bounded pipeline claims. | Agents | v1.102 | `[1.102.0]` Changed; `f01507b9f314` |
 | **Each agent folds its own memory after its close** — the fast path, loop, curator and skill describe the rule; the pin cap counts every pin; the 32 KB and 15-pin bounds stay errors. | Agents | v1.102 | `[1.102.0]` Changed; `f0151ea6799c` |
+| **Keep an owner's project work together** — a local board keeps working files, sources and confirmed next actions in view; proposed helpers and reminders remain pending until active. | Work | v1.104.0 | `[1.104.0]` Added; `vault/playbooks/57a87001.md` |
+| **Bring named files and confirm inferred files** — exact names move through scoped intake; inferred sets are previewed. Receipts distinguish proven movement, current filing and an explicitly unresolved close. | Work / Library | v1.104.0 | `[1.104.0]` Added and Fixed; `f0153d07e8cd` |
+| **Review returned revision candidates** — explicit project decisions retain working-file identity and provenance. | Work / Library | v1.104.0 | `[1.104.0]` Added; `f015d52162cf` |
+| **Look up and cite local evidence through the viewer's scope** — search, title/path lookup, numbered reads, visible neighbours and citations checked against the current source. | Library | v1.104.0 | `[1.104.0]` Added; `f0150e5461af` |
 
 **What this table does not do.** It does not re-write the six v1.0 tables, whose lock and provenance stand; it does not promote any L2/L3 cell that has no shipped increment; and every row names its record, which is `CHANGELOG.md` except where the row says otherwise. A reader who wants the full account of any row opens that record. A release candidate's public status comes from its publication receipt.
 

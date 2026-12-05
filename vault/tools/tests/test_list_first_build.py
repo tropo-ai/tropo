@@ -423,6 +423,65 @@ class RequiredFieldsWarn(unittest.TestCase):
         self.assertEqual(self.rows()[0]["item_status"], "elsewhere", "the row was not written")
 
 
+class DeclaredCustomFieldsAreAccepted(unittest.TestCase):
+    """A name declared in `list_custom_fields` is a valid row field at add and set
+    (metis-g156, 2026-10-16). `_apply_fields` validated rows WITHOUT the list header,
+    so every declared custom field was refused as "not declared in list_custom_fields",
+    and the feature had never worked through the tool. Found seeding the lessons
+    ledger f015a044468b.
+
+    THE PAIR: the declared name must be accepted AND an undeclared name on the same
+    list must still be refused. A fix that stopped checking names at all would pass
+    the first and fail the second.
+    """
+
+    def setUp(self):
+        self.fixture = ListStudio()
+        self.addCleanup(self.fixture.close)
+        self.root = self.fixture.root
+        proc = subprocess.run(
+            [sys.executable, "-B", str(self.root / "vault/tools/tropo-list.py"),
+             "new", "--title", "Custom-field fixture", "--as", "fixture-agent"],
+            cwd=self.root, capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.uid = proc.stdout.splitlines()[0].split()[2]
+        wrapper = sorted((self.root / "vault" / "files").glob(f"*{self.uid}*.md"))[0]
+        text = wrapper.read_text(encoding="utf-8")
+        text = text.replace(
+            "list_order: item_rank",
+            "list_order: item_rank\nlist_custom_fields: [lesson_recurrences]")
+        wrapper.write_text(text, encoding="utf-8")
+
+    def tool(self, *argv):
+        return subprocess.run(
+            [sys.executable, "-B", str(self.root / "vault/tools/tropo-list.py"), *argv],
+            cwd=self.root, capture_output=True, text=True)
+
+    def rows(self):
+        return list_rows.read_rows(self.root / "vault" / "lists" / f"{self.uid}.jsonl")
+
+    def test_a_declared_custom_field_is_written_at_add(self):
+        proc = self.tool("add", self.uid, "--text", "a lesson", "--as", "fixture-agent",
+                         "--field", "lesson_recurrences=2")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(self.rows()[0].get("lesson_recurrences"), "2")
+
+    def test_a_declared_custom_field_is_written_at_set(self):
+        self.assertEqual(self.tool("add", self.uid, "--text", "a lesson",
+                                   "--as", "fixture-agent").returncode, 0)
+        proc = self.tool("set", self.uid, "r1", "--as", "fixture-agent",
+                         "--field", "lesson_recurrences=3")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(self.rows()[0].get("lesson_recurrences"), "3")
+
+    def test_an_undeclared_name_on_the_same_list_is_still_refused(self):
+        proc = self.tool("add", self.uid, "--text", "a lesson", "--as", "fixture-agent",
+                         "--field", "lesson_severity=high")
+        self.assertNotEqual(proc.returncode, 0, "an undeclared name was accepted")
+        self.assertIn("lesson_severity", proc.stderr)
+        self.assertEqual(self.rows(), [], "a refused row was written")
+
+
 class LiveJoin(unittest.TestCase):
     """AC4 — show and render read the record's OWN facts at show time, never a copy.
 

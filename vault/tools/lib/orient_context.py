@@ -24,6 +24,7 @@ from lib.distiller_edge import source_bound_chunks
 from lib import orient_usage, orient_reach
 from lib.normalized_body_hash import normalized_body_bytes_from_bytes
 from lib.orient_stage_c import StudioBodyReader
+from lib.original_access import for_viewer
 
 PACKET_VERSION = 1
 METADATA_FIELDS = ("title", "description", "tags", "type", "status", "state", "modified")
@@ -293,13 +294,13 @@ def ranking_timestamp(value):
     return result
 
 
-def _lexical_evidence(root, records, query, intent_terms, broad_terms, body_hits, reader):
+def _lexical_evidence(root, records, query, intent_terms, broad_terms, body_hits, reader, withheld=frozenset()):
     """Visible-only field evidence and request-local imported bodies before K.
 
     Canonical FTS stays unchanged. Standalone import wrappers are not content;
     their existing source reader supplies verified current cache/text instead.
     """
-    allowed = frozenset(records)
+    allowed = frozenset(records) - withheld
     status = "complete"
     try:
         body_terms = {term:set(uids) for term,uids in query.visible_body_term_hits(intent_terms, allowed).items()}
@@ -308,10 +309,13 @@ def _lexical_evidence(root, records, query, intent_terms, broad_terms, body_hits
         status = "partial"
     standalone = {uid for uid,record in records.items()
                   if record.get('type') == 'external-artifact' and not record.get('mount_uid')}
+    body_hits.difference_update(withheld)
+    for hits in body_terms.values():
+        hits.difference_update(withheld)
     body_hits.difference_update(standalone)
     for hits in body_terms.values():hits.difference_update(standalone)
     sources, observations = {}, []
-    for uid in sorted(standalone):
+    for uid in sorted(standalone - withheld):
         try:
             if not records[uid].get('source_path'):
                 raise ValueError('IMPORTED_SOURCE_UNRESOLVED')
@@ -389,7 +393,11 @@ def assemble_packet(studio_root, *, task_uid=None, question=None, principal,
         admitted_excludes = _visible(projection, viewer, exclude_uids)
         anchor = task_uid if task_uid in records else None
         explicit_task = bool(anchor and not question) if explicit_task_context is None else bool(explicit_task_context and anchor)
-        reader = body_reader or StudioBodyReader(root, root / "vault/files", records)
+        original_access = for_viewer(root, projection, viewer)
+        withheld_originals = frozenset(uid for uid, row in records.items() if original_access.withheld(uid, row))
+        reader = body_reader or StudioBodyReader(root, root / "vault/files", records, original_access=original_access)
+        disclosure_reader = reader if isinstance(reader, StudioBodyReader) and reader.source_disclosure is not None else \
+            StudioBodyReader(root, root / "vault/files", records, original_access=original_access)
         # Lexical intent is the user's question, not an automatically inferred anchor's title.
         intent_text = ' '.join(str(term) for term in terms)
         if question:
@@ -422,7 +430,7 @@ def assemble_packet(studio_root, *, task_uid=None, question=None, principal,
             {uid: " ".join(str(rec.get(f) or "") for f in METADATA_FIELDS)
              for uid, rec in records.items()}, index_as_of=index_identity).search_uids(query_terms))
         field_matches, document_frequencies, lexical_sources, lexical_body_evidence = _lexical_evidence(
-            root, records, query, intent_terms, query_terms, body_hits, reader)
+            root, records, query, intent_terms, query_terms, body_hits, reader, withheld_originals)
         # Metadata has already crossed total projection; body hits do so above.
         matches = metadata_hits | body_hits | set(admitted_includes)
         seeds = dq.PrevalidatedQuerySeeds(viewer, index_identity, tuple(sorted(matches)), True)
@@ -450,10 +458,14 @@ def assemble_packet(studio_root, *, task_uid=None, question=None, principal,
             if hashlib.sha256(Path(source.citation_path).read_bytes()).hexdigest() != source.revision_sha256:
                 raise ValueError('imported lexical source changed during ranking; retry from current source')
         inventory = []
+        declined_sources = set()
         for rank, item in enumerate(orientation.items, 1):
             uid, rec = item.uid, records[item.uid]
             try:
                 home = reader.source_path(uid)
+                if disclosure_reader.source_declined(uid):
+                    declined_sources.add(uid)
+                    home = None
             except (ValueError, governed_path.AmbiguousGovernedPath, governed_path.UnsafeGovernedPath):
                 home = None
             locator = str(home) if home is not None else None
@@ -483,7 +495,7 @@ def assemble_packet(studio_root, *, task_uid=None, question=None, principal,
                          else "metadata" if uid in metadata_hits else "explicit",
                 "historical": historical, "current_authority": False if historical else None,
                 "selection_exclusion": excluded, "locator": locator,
-                "source_home_status": "resolved" if locator else "unresolved"})
+                "source_home_status": "withheld" if uid in declined_sources else "resolved" if locator else "unresolved"})
         # Rank first, then screen enough candidates to fill K. The remaining
         # inventory is explicitly unexamined, never implicitly screened.
         current_records = [record for record in records.values()
@@ -506,6 +518,10 @@ def assemble_packet(studio_root, *, task_uid=None, question=None, principal,
             exception = ("task-context" if uid in required else
                          "explicit-history" if history or uid in admitted_includes else None)
             try:
+                if uid in withheld_originals:
+                    raise ValueError("ORIGINAL_WITHHELD")
+                if uid in declined_sources:
+                    raise ValueError("SOURCE_DECLINED")
                 source = reader.source(uid)
                 if not source.revision_sha256 or source.source_bytes is None:
                     raise ValueError("source revision unavailable")

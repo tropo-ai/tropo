@@ -79,6 +79,32 @@ def _load(name: str, path: Path):
     return module
 
 
+def _snapshot_imports() -> dict:
+    """The import state a class must leave as it found it: sys.path, the `lib` package and
+    every `lib.*` module (with the package's own attributes and search path). A test that runs
+    a shipped tool IN PROCESS against a scratch Studio puts that Studio's vault/tools first on
+    sys.path and binds `lib.*` to its copy; once the scratch Studio is deleted, the next test to
+    `from lib import event_identity` gets a module whose sibling files are gone (f0157ea8fcf0)."""
+    lib = sys.modules.get("lib")
+    return {"path": list(sys.path),
+            "modules": {k: v for k, v in sys.modules.items() if k == "lib" or k.startswith("lib.")},
+            "lib_attrs": set(vars(lib)) if lib is not None else set(),
+            "lib_path": list(getattr(lib, "__path__", [])) if lib is not None else []}
+
+
+def _restore_imports(snap: dict) -> None:
+    sys.path[:] = snap["path"]
+    for name in [k for k in sys.modules if (k == "lib" or k.startswith("lib."))
+                 and k not in snap["modules"]]:
+        del sys.modules[name]
+    sys.modules.update(snap["modules"])
+    lib = snap["modules"].get("lib")
+    if lib is not None:
+        for attr in set(vars(lib)) - snap["lib_attrs"]:
+            delattr(lib, attr)
+        lib.__path__[:] = snap["lib_path"]
+
+
 #: This tree's tool, in process: the reader's own dict to compare with, and DRAINED_PRINT_CAP.
 CC = _load("post_upgrade_diagnostic_compact_continue", TOOLS / TOOL_NAME)
 
@@ -230,6 +256,9 @@ class RecoveryReadersProbe(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
+        # First, so it runs LAST of the class cleanups: after the scratch Studio is deleted, the
+        # import state that in-process reader calls bound to it goes back as it was (f0157ea8fcf0).
+        cls.addClassCleanup(_restore_imports, _snapshot_imports())
         cls.scratch = Path(tempfile.mkdtemp(prefix="post-upgrade-probe-")).resolve()
         cls.addClassCleanup(shutil.rmtree, cls.scratch, True)
         cls.telemetry = cls.scratch / "telemetry"
@@ -1442,6 +1471,9 @@ def _git(root: Path, *args) -> None:
 def _git_base() -> Path:
     if _STATE.get("git_base") is None:
         root = _scratch() / "git-base" / "studio"
+        # A call that failed part way left this directory half made; without this the next test
+        # printed FileExistsError and hid the one real failure behind fourteen copies of it.
+        shutil.rmtree(root, ignore_errors=True)
         shutil.copytree(_base(), root, symlinks=True)
         (root / "vault" / "agents" / f"{SIBLING_PARTY}.md").write_text(
             f"---\nagent: {SIBLING}\nparty_uid: {SIBLING_PARTY}\n---\n", encoding="utf-8")

@@ -3,7 +3,7 @@ uid: toolbelt
 name: toolbelt
 type: catalog
 kind: belt
-generated_at: 2026-10-15
+generated_at: 2026-12-05
 generated_by: generate-capability-catalogs.py
 extraction_scope: ship
 ---
@@ -49,9 +49,9 @@ extraction_scope: ship
 ## Create and change records
 
 - `python3 vault/tools/tropo-archive.py <uid> --reason <reason>` — Flip entry state active↔archived with provenance and event.
-- `python3 vault/tools/tropo-generate-mint-registry.py` — Regenerate the typed mint registry after capsule or companion-template changes.
-- `python3 vault/tools/tropo-list.py new --title "<t>" --as <agent> [--kind working]` — Reach for this to keep your working list current - take over its unfinished rows at boot (show), then add, set, rank, done or drop a row as work is...
+- `python3 vault/tools/tropo-list.py new --title "<t>" --as <agent> [--kind working]` — Reach for this to keep your working list and any other shared rows the graph cannot hold: a queue, a ledger, a checklist.
 - `python3 vault/tools/tropo-mint-id.py` — Mint a bare collision-checked identifier, list human typed bindings, or atomically birth a registry-bound human artifact.
+- `python3 vault/tools/tropo-project.py --help` — Create a project, bring named files, preview and confirm inferred files, or return to its board. Use new or bring with --named; use --inferred then --confirm for found files. Follow vault/playbooks/57a87001.md.
 - `python3 vault/tools/tropo-recycle.py <uid>` — Soft-delete governed entries (mv to recycle/).
 
 ## Talk to the crew
@@ -91,4 +91,4 @@ extraction_scope: ship
 
 *Anything not here? → `python3 vault/tools/tropo-vault-search.py <query>`*
 
-*Tropo Toolbelt | 2026-10-15 | v2 (f01592f200c8)*
+*Tropo Toolbelt | 2026-12-05 | v2 (f01592f200c8)*

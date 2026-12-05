@@ -32,7 +32,7 @@ governed_by: d5e1b4a3
 member_of:
   - "8dd772a0"
 schema_version: 2
-belt: true
+belt: false
 belt_moment: create and change records
 extraction_scope: ship
 trigger_description: "Regenerate the typed mint registry after capsule or companion-template changes."

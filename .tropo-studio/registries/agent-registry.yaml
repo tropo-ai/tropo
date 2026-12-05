@@ -59,7 +59,7 @@ agents:
 
   # ==========================================================================
   # SYSTEM AGENTS (sa.*) — kernel-tier session agents that ship pre-registered.
-  # These three are the ones actually present under agents/sa/ in this box.
+  # These helpers are present under agents/sa/ in this box.
   # ==========================================================================
 
   5d588cb7:
@@ -76,14 +76,6 @@ agents:
     class: session-agent
     path: agents/sa/sa.reconciler/sa.reconciler.md
     purpose: "Reconciles imported or anomalous vault state against the governed shape."
-    status: active
-
-  5993a668:
-    type: session-agent
-    name: sa.channel-health-monitor
-    class: session-agent
-    path: agents/sa/sa.channel-health-monitor/sa.channel-health-monitor.md
-    purpose: "Checks coordination surfaces for staleness and delivery gaps."
     status: active
 
   # ==========================================================================

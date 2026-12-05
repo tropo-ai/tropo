@@ -188,6 +188,42 @@ def bind_generation(root, session, fields):
         return True
 
 
+def bound_agent(home, session):
+    """`(agent slug, "")` for the agent this session is bound to, or `(None, why)`: a READ of the session's receipt journal that never
+    raises, for a caller that must not fail (the SessionStart hook's bus line, f015a942a108 and f0152a0497c4).
+
+    Only a `generation_binding` row of THIS session counts. A journal that does not exist yet is a first startup, before any boot; one with
+    a start and no binding is a session no agent has claimed; two different agents bound is a conflict, which is named and not guessed at.
+    The slug must look like a slug, so a torn or hostile row can never put a path or a command into the line that is printed.
+    """
+    try:
+        path = receipt_path(Path(home).resolve(), str(session))
+        text = path.read_text(encoding='utf-8')
+    except (OSError, ValueError):
+        return None, 'this session has no receipt journal yet (a first startup, before any boot)'
+    bound, seen_any = set(), False
+    # Split at \\n ONLY, as lifecycle_target.rows does (task f015f9f14609): the writer keeps non-ASCII raw, and splitlines() cuts a row at
+    # a U+2028 inside a field. One hostile line costs only itself, even a nesting that overflows the parser's stack.
+    for line in text.split('\n'):
+        try:
+            row = json.loads(line)
+        except (ValueError, RecursionError):
+            continue
+        if not isinstance(row, dict) or row.get('session_id') != session:
+            continue
+        seen_any = True
+        if row.get('kind') == 'generation_binding':
+            slug = row.get('agent')
+            bound.add(slug if isinstance(slug, str) and re.fullmatch(r'[a-z][a-z0-9_.-]*', slug) else None)
+    if not seen_any:
+        return None, 'this session has no readable receipt of its own'
+    if not bound:
+        return None, 'this session is not bound to an agent yet'
+    if len(bound) > 1 or None in bound:
+        return None, 'this session has conflicting or unusable bindings'
+    return next(iter(bound)), ''
+
+
 def active_window(rows):
     active = None
     for row in rows:

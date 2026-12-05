@@ -216,6 +216,34 @@ class ApplyFailure(RuntimeError):
     and the receipt says where it stopped (ea09fc6e AC8)."""
 
 
+#: The Studio's own home for receipts (vault/updates/AGENTS.md).
+RECEIPTS_REL = "vault/updates/receipts"
+
+
+def _keep_receipt(studio_dir, apply_id, receipt):
+    """Save the receipt in the Studio, never over an earlier one. Sets
+    receipt_path; when it cannot be saved, says so in the receipt's warnings
+    instead of failing an apply that has already happened."""
+    folder = studio_dir / RECEIPTS_REL
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        for number in range(1, 100):
+            name = f"{apply_id}-apply-receipt{'' if number == 1 else f'-{number}'}.json"
+            try:
+                handle = (folder / name).open("x", encoding="utf-8")
+            except FileExistsError:
+                continue
+            with handle:
+                receipt["receipt_path"] = f"{RECEIPTS_REL}/{name}"
+                handle.write(json.dumps(receipt, indent=2, sort_keys=True) + "\n")
+            return
+        raise OSError(f"every receipt name for {apply_id} is taken")
+    except OSError as exc:
+        receipt["receipt_path"] = None
+        receipt["warnings"].append(
+            f"the apply receipt could not be saved in the Studio: {exc}")
+
+
 def apply(image_dir, studio_dir, prior_manifest=None, *, version=None):
     """Back up everything the plan touches, then execute it mechanically.
 
@@ -247,6 +275,22 @@ def apply(image_dir, studio_dir, prior_manifest=None, *, version=None):
         pass
     history_version = history_version or stamp
 
+    def _receipt(outcome):
+        # `version` is what was applied, as in the history row; `apply_id` is
+        # the stamp that names this apply's backup folder.
+        return {
+            "schema": "tropo.apply-receipt/v1",
+            "outcome": outcome,
+            "mode": result["mode"],
+            "version": str(history_version),
+            "apply_id": str(stamp),
+            "applied_utc": datetime.now(timezone.utc).strftime(
+                "%Y-%m-%dT%H:%M:%SZ"),
+            "total": result["total"],
+            "warnings": list(result["warnings"]),
+            "backup_dir": str(backup_dir),
+        }
+
     # AC4: capture replace-union-delete BEFORE any mutation.
     operations = (
         [("replace", rel) for rel in result["replace"]]
@@ -274,34 +318,33 @@ def apply(image_dir, studio_dir, prior_manifest=None, *, version=None):
             _append_history_row(
                 studio_dir, version=history_version, outcome="failed",
                 mode=result["mode"], backup_dir=backup_dir)
+            stopped = _receipt("failed")
+            stopped.update(completed=index, failed_operation=f"{kind} {rel}",
+                           error=str(exc))
+            _keep_receipt(studio_dir, str(stamp), stopped)
             raise ApplyFailure(
                 f"operation {index} of {result['total']} ({kind} {rel}) "
                 f"failed: {exc} — halting; the backup at {backup_dir} is "
                 f"intact and inspectable; applied prefix stays (no "
-                f"rollback by design)") from exc
+                f"rollback by design); receipt: "
+                f"{stopped['receipt_path'] or 'not saved'}") from exc
 
     # Install the image's manifest as the PRIOR manifest for the next update.
     image_manifest = image_dir / IMAGE_MANIFEST_NAME
     if image_manifest.is_file():
         shutil.copy2(image_manifest, studio_dir / IMAGE_MANIFEST_NAME)
 
-    receipt = {
-        "schema": "tropo.apply-receipt/v1",
-        "mode": result["mode"],
-        "version": str(stamp),
-        "applied_utc": datetime.now(timezone.utc).strftime(
-            "%Y-%m-%dT%H:%M:%SZ"),
-        "total": result["total"],
-        "replaced": len(result["replace"]),
-        "deleted": len(result["delete"]),
-        "retained_referenced": result["retained"],
-        "skipped_never_touch": result["skip"],
-        "warnings": result["warnings"],
-        "backup_dir": str(backup_dir),
-    }
+    receipt = _receipt("success")
+    receipt.update(
+        replaced=len(result["replace"]),
+        deleted=len(result["delete"]),
+        retained_referenced=result["retained"],
+        skipped_never_touch=result["skip"],
+    )
     _append_history_row(
         studio_dir, version=history_version, outcome="success",
         mode=result["mode"], backup_dir=backup_dir)
+    _keep_receipt(studio_dir, str(stamp), receipt)
     return receipt
 
 
@@ -380,7 +423,9 @@ def bootstrap(image_dir, studio_dir, prior_manifest=None):
         if completed.returncode != 0:
             raise ApplyFailure(
                 f"bootstrapped applier failed ({completed.returncode}): "
-                f"{completed.stderr.strip()[:400]}")
+                # The end of the child's error, not its start: the last lines
+                # name the operation and say where the receipt was kept.
+                f"{completed.stderr.strip()[-1200:]}")
         # The receipt is the new applier's stdout (it prints exactly the
         # one JSON document, multi-line by indent).
         return json.loads(completed.stdout)

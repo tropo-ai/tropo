@@ -12,6 +12,7 @@
 - `applied/<update_id>/` — a successfully applied update, moved here with its verification report and all migration reports. Never delete. Never re-run from here.
 - `failed/<update_id>/` — an update that halted (validation, compatibility, operation, or migration failure), moved here with a partial-apply or divergence report. Never delete; the report is the audit trail.
 - `update-history.jsonl` — one JSON line per applied-or-failed update (append-only). Rows: `{"update_id","target_version","min_compatible","result","date","reason"}`. This is the history index — **NOT** a `00-index.md` (that per-folder convention was retired 2026-06-21; superseded studio-wide by the graph vault). Query with `grep`/`jq`, same idiom as `vault/00-index.jsonl`.
+- `receipts/<apply_id>-apply-receipt.json` — written by `tropo-apply-image.py` (the box walk, `vault/playbooks/166c07db.md`) on a completed apply, and when one of its operations fails (up to the point reached). The walk keeps its diagnostic receipt beside it. These are this Studio's own records and never ship.
 - `receipts/<update_id>-receipt.md` — the per-apply covenant verification receipt (ADR-049 layer 3): pre/post hash manifest of user substrate + the list of `tropo-*` components replaced. Written by the apply engine on every apply (success or failure up to the point reached), read by Po to present to the owner in plain language.
 
 ## What does NOT belong here

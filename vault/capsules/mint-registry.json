@@ -186,8 +186,8 @@
     },
     {
       "capsule_path": "vault/capsules/tropo-document.capsule.md",
-      "capsule_sha256": "42e380215cd009af752e56b25e47af491f387a58e2d4d795a4d991c3b36cf97a",
-      "capsule_version": "3.3",
+      "capsule_sha256": "9afb3bbcbb5ef820577b80060e6e42fcbe445f167917a28ff6e9aa6c654ed9ee",
+      "capsule_version": "3.4",
       "mint_mode": "human",
       "mint_output_home": "vault/files",
       "mint_template": "vault/capsules/templates/document.template.md",
@@ -218,8 +218,8 @@
     },
     {
       "capsule_path": "vault/capsules/tropo-external-artifact.capsule.md",
-      "capsule_sha256": "4b35afc7b1618b8e17d7f8c84204549f1a142e026afadfef7b684a9761607daa",
-      "capsule_version": "1.4",
+      "capsule_sha256": "446a8cf1b45f127c96b57697f1980d56bfae2cd8689bdec5534256f4fc146a2c",
+      "capsule_version": "1.7",
       "mint_mode": "disabled",
       "type": "external-artifact"
     },
@@ -385,12 +385,12 @@
     },
     {
       "capsule_path": "vault/capsules/tropo-project.capsule.md",
-      "capsule_sha256": "66f56c36eb2df20c7f37e294ce04e1b9d9ade9efc1b32e33589b1a73df5a23f9",
+      "capsule_sha256": "febf1b7aa4cda1eabedc37bd5162c3543cd38e1c35b289103dc5b2b6111c93cc",
       "capsule_version": "3.0",
       "mint_mode": "human",
       "mint_output_home": "vault/files",
       "mint_template": "vault/capsules/templates/project.template.md",
-      "mint_template_sha256": "7a72dcd07c13bc1339b4dcfc2cb0f13a010865753f69c78aa13a167c8899a5d5",
+      "mint_template_sha256": "cdad808cfb30ee10efd7f7db61d97318f475420f592beff2680c54b0d0c95430",
       "mint_template_version": "1.0",
       "type": "project"
     },

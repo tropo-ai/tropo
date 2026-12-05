@@ -163,6 +163,7 @@ from lib import index_surfaces  # noqa: E402
 from lib import metered_model  # noqa: E402
 from lib import orient_stage_c as stage_c  # noqa: E402
 from lib import viewer_projection as vp  # noqa: E402
+from lib.original_access import for_viewer as original_access_for_viewer
 from lib.distiller_model_policy import MODEL_ROUTES  # noqa: E402
 from lib.distiller_ranker import SqliteRankIndex  # noqa: E402
 from lib.task_circle import SqliteStructuralIndex  # noqa: E402
@@ -325,6 +326,7 @@ def resolve_question_anchor(
     files_root: Optional[Path] = None,
     records: Optional[Mapping[str, Mapping[str, Any]]] = None,
     visible_uids=None,
+    original_access=None,
 ) -> dict[str, Any]:
     """Resolve prose through FTS, then current mounted extracted bodies.
 
@@ -347,17 +349,24 @@ def resolve_question_anchor(
     try:
         with sqlite3.connect(f"file:{target}?mode=ro", uri=True) as conn:
             visible_clause = ""
+            search_table = "entries_fts"
             if visible_uids is not None:
                 visible_uids = frozenset(visible_uids)
                 conn.execute("CREATE TEMP TABLE orient_anchor_visible(uid TEXT PRIMARY KEY)")
                 conn.executemany("INSERT INTO orient_anchor_visible VALUES (?)", ((uid,) for uid in visible_uids))
                 visible_clause = " AND uid IN (SELECT uid FROM temp.orient_anchor_visible)"
+                # FTS BM25 statistics must come from the same authorized corpus;
+                # a WHERE clause alone still uses the global hidden-body statistics.
+                conn.execute("CREATE VIRTUAL TABLE temp.orient_anchor_fts USING fts5(uid UNINDEXED, title, body)")
+                conn.execute("INSERT INTO temp.orient_anchor_fts SELECT uid, title, body FROM entries_fts "
+                             "WHERE uid IN (SELECT uid FROM temp.orient_anchor_visible)")
+                search_table = "orient_anchor_fts"
             frequencies = []
             for term in terms:
                 expression = f'"{term.replace(chr(34), chr(34) * 2)}"'
                 count = conn.execute(
-                    "SELECT count(*) FROM entries_fts "
-                    "WHERE entries_fts MATCH ?" + visible_clause,
+                    f"SELECT count(*) FROM {search_table} "
+                    f"WHERE {search_table} MATCH ?" + visible_clause,
                     (expression,),
                 ).fetchone()[0]
                 if count:
@@ -365,8 +374,8 @@ def resolve_question_anchor(
             if frequencies:
                 _count, anchor_term, expression = min(frequencies)
                 rows = conn.execute(
-                    "SELECT uid, bm25(entries_fts) AS score "
-                    "FROM entries_fts WHERE entries_fts MATCH ? " + visible_clause +
+                    f"SELECT uid, bm25({search_table}) AS score "
+                    f"FROM {search_table} WHERE {search_table} MATCH ? " + visible_clause +
                     " ORDER BY score, uid LIMIT 20",
                     (expression,),
                 ).fetchall()
@@ -392,6 +401,7 @@ def resolve_question_anchor(
         root,
         Path(files_root or (root / "vault" / "files")),
         indexed_records,
+        original_access=original_access,
     )
     hits: list[tuple[int, int, str, str]] = []
     unavailable: list[stage_c.BodySourceError] = []
@@ -469,6 +479,38 @@ def _describe(member) -> str:
     if distance in (None, 0):
         return phrase
     return f"{phrase} · {'1 hop' if distance == 1 else f'{distance} hops'} away"
+
+
+# B5 (f015b9d7b01d, Implementation Contract 4): nothing orient shows is a claim the disk cannot back. An imported file whose
+# ORIGINAL is not on this machine is listed with a plain mark, never omitted and never shown as present; a file whose original
+# is here carries no mark at all, so every other item's output is byte-identical to what it was. The check reads the
+# filesystem only (a stat of the recorded path); it never opens, hydrates or fetches anything.
+from lib.original_mark import original_mark, ORIGINAL_NOT_HERE, ORIGINAL_UNCHECKED
+#: The sentence that labels a member whose membership edge was kept from retained records because its original is offline
+#: (Contract 3): it is a verified claim about the record, and an honest one about what was NOT re-checked.
+OFFLINE_MEMBERSHIP_LABEL = "membership verified from retained records, original offline, companion binding not re-checked"
+
+
+def _original_mark(rec: Mapping) -> Optional[str]:
+    """``None`` when there is nothing to say (not an imported file, no recorded pointer, or the original is here); otherwise
+    :data:`ORIGINAL_NOT_HERE`, or :data:`ORIGINAL_UNCHECKED` when the path cannot be stat-ed for a reason other than absence.
+
+    The pointer is the record's ``source_path`` (then ``original_path``): absolute, or relative to the Studio root. The first
+    one recorded decides; a record with neither makes no claim either way."""
+
+    return original_mark(rec, ROOT)
+
+
+def _with_original_mark(entry: dict, rec: Mapping, *, member: bool) -> dict:
+    """Add the mark to an item or roster row, and only when there is one. A member whose original is offline is also labelled
+    with how its membership was established."""
+
+    mark = _original_mark(rec)
+    if mark:
+        entry["original"] = mark
+        if member and mark == ORIGINAL_NOT_HERE:
+            entry["membership"] = OFFLINE_MEMBERSHIP_LABEL
+    return entry
 
 
 # --------------------------------------------------------------------------- #
@@ -681,7 +723,7 @@ def _mounted_real_path(rec: Mapping[str, Any]) -> str:
     return str(source) if source.exists() else ""
 
 
-def _named(item: dict, records: dict, *, reader=None) -> dict:
+def _named(item: dict, records: dict, *, reader=None, original_access=None, source_declined=False) -> dict:
     """Name the thing, then cite it from the current + archive union.
 
     ``archived`` travels as a field rather than a suffix on the title, so the
@@ -720,12 +762,19 @@ def _named(item: dict, records: dict, *, reader=None) -> dict:
     if not title:
         title = ("an entry the index carries under no name" if rec
                  else "an entry no index carries")
-    real_source = _mounted_real_path(rec)
-    where = real_source or _text(rec.get("path")).strip()
-    if not where and (FILES / f"{uid}.md").is_file():
+    access = original_access or getattr(reader, "original_access", None)
+    if getattr(reader, "source_disclosure", None) is not None:
+        try:
+            source_declined = source_declined or reader.source_declined(uid)
+        except (OSError, ValueError):
+            pass
+    withheld = source_declined or (access is not None and access.withheld(uid, rec))
+    real_source = None if withheld else _mounted_real_path(rec)
+    where = "" if withheld else real_source or _text(rec.get("path")).strip()
+    if not where and not withheld and (FILES / f"{uid}.md").is_file():
         where = f"vault/files/{uid}.md"
     content_class = _text(rec.get("content_class")).strip() or "unclassified"
-    source_bytes = None
+    source_bytes = b'' if withheld else None
     if reader is not None:
         try:
             source_bytes = reader.source(uid).source_bytes
@@ -737,7 +786,7 @@ def _named(item: dict, records: dict, *, reader=None) -> dict:
         "where": where,
         "archived": bool(rec) and index_surfaces.is_archive_record(rec),
         "content_class": content_class,
-        "outside_origin": _imported(uid, rec, source_bytes=source_bytes) if reader is not None else _imported(uid, rec),
+        "outside_origin": _imported(uid, rec, source_bytes=source_bytes) if reader is not None or withheld else _imported(uid, rec),
     }
 
 
@@ -963,13 +1012,18 @@ def prepare_read(
     records: Optional[dict] = None,
     reader: Optional[stage_c.StudioBodyReader] = None,
     response_format: Optional[str] = None,
+    principal: Optional[str] = None,
 ) -> ReadPreparation:
     """Build and price the exact local body set before any provider call."""
 
     source_bound = reader is not None
     records = _all_records() if records is None else records
+    if reader is None and principal is not None:
+        access = original_access_for_viewer(ROOT, vp.ViewerProjection.from_repo_root(ROOT),
+                                          vp.Viewer(principal_uid=principal))
+        reader = stage_c.studio_body_reader(ROOT, FILES, records, original_access=access)
     task_title = question or (records.get(task_uid) or {}).get("title") or task_title
-    uids, dropped = _read_set(items, records, reader=reader) if source_bound else _read_set(items, records)
+    uids, dropped = _read_set(items, records, reader=reader) if reader is not None else _read_set(items, records)
     reader = reader or stage_c.studio_body_reader(ROOT, FILES, records)
     if not uids:
         preview = {
@@ -1223,7 +1277,7 @@ def read_block(task_uid: str, task_title: str, items: list,
     """
 
     prepared = preparation or prepare_read(
-        task_uid, task_title, items, question=question
+        task_uid, task_title, items, question=question, principal=viewer.principal_uid
     )
     records = prepared.records
     uids = list(prepared.uids)
@@ -1474,6 +1528,21 @@ def _visible_only(rows: list, visible) -> list:
     return [] if seen is None else [row for row in rows if row["uid"] in set(seen)]
 
 
+def _cited_uids(task: Mapping) -> list:
+    """The task record's own outgoing `refs` relations, as its index row records them: a scalar
+    `refs:` list, a `relationships:` entry, and the registry alias `references` alike
+    (f01519c7da0b, argus-a222's ruling on T11). Read through lib/work_graph.source_relations, the
+    one reader that normalizes aliases, so a malformed entry is that reader's diagnostic and is
+    not listed."""
+    from lib import work_graph
+
+    uid = task.get("uid")
+    if not isinstance(uid, str) or not uid:
+        return []
+    found = work_graph.source_relations(task, source_revision=INDEX_AS_OF)
+    return [edge.target_uid for edge in found.relations if edge.predicate == "refs"]
+
+
 def _one_hop_roster(task_uid: str, governed_ranks: Optional[Mapping] = None, *,
                     visible=None) -> dict:
     """Every node one structural hop from the task — complete for this viewer, never truncated.
@@ -1485,6 +1554,11 @@ def _one_hop_roster(task_uid: str, governed_ranks: Optional[Mapping] = None, *,
     complete 1-hop truth is always affordable and always shown. `visible`: see
     _visible_only; the text answer passes its viewer's, so a node the viewer may not
     see is never named here (f0151830c105 AC8).
+
+    One hop is the member_of parents, children and siblings, and the records the
+    task itself cites (`_cited_uids`, relation "cited"), because a project's
+    `cite` is a relation one hop away (f01519c7da0b). A cited record that is
+    already a parent, child or sibling keeps that row and is not listed twice.
     """
 
     records = _all_records()
@@ -1512,6 +1586,7 @@ def _one_hop_roster(task_uid: str, governed_ranks: Optional[Mapping] = None, *,
             "governed_rank": ranks.get(uid),
             "catalog_age_days": _catalog_age_days(rec, clock),
         }
+        _with_original_mark(rows[uid], rec, member=relation == "child")      # B5: no key at all when the original is here
 
     for parent in parents:
         add(parent, "parent")
@@ -1521,6 +1596,8 @@ def _one_hop_roster(task_uid: str, governed_ranks: Optional[Mapping] = None, *,
             add(uid, "child")
         elif parents and any(p in member_of for p in parents):
             add(uid, "sibling")
+    for uid in _cited_uids(task):
+        add(uid, "cited")
     ordered = _visible_only(sorted(
         rows.values(), key=lambda r: (r["modified"], r["uid"]), reverse=True
     ), visible)
@@ -1750,13 +1827,26 @@ def orient(task_uid: str, k: int, principal: str,
         return {"ok": False, "error": str(result.error)}
 
     records = _all_records()
+    original_access = original_access_for_viewer(ROOT, projection, viewer)
+    disclosure_reader = stage_c.StudioBodyReader(ROOT, FILES, records, original_access=original_access)
+    declined_sources = set()
+
+    def declined(uid):
+        try:
+            if disclosure_reader.source_declined(uid):
+                declined_sources.add(uid)
+        except (OSError, ValueError):
+            pass  # ordinary source-resolution failures retain their existing handling
+        return uid in declined_sources
     clock = _index_clock(records)
     ranked_items = []
+    relation_of: dict = {}          # uid -> the circle's inclusion relation; read only to label a member's offline original (B5)
     for item in getattr(result.value, "items", ()):
         uid = getattr(item, "uid", "?")
         rec = records.get(uid, {})
         ranked = getattr(item, "ranked_member", None)
         circle_member = getattr(item, "circle_member", None)
+        relation_of[uid] = getattr(circle_member, "relation", None)
         distance = getattr(circle_member, "distance", None)
         ranked_items.append({
             "uid": uid,
@@ -1773,7 +1863,8 @@ def orient(task_uid: str, k: int, principal: str,
             "stale": bool((rec.get("decay") or {}).get("stale")),
             "catalog_age_days": _catalog_age_days(rec, clock),
             "indexed": bool(rec),
-            "where": _named({"uid": uid}, records)["where"],
+            "where": _named({"uid": uid}, records, original_access=original_access,
+                            source_declined=declined(uid))["where"],
             "content_class": _text(rec.get("content_class")).strip()
             or "unclassified",
         })
@@ -1786,7 +1877,8 @@ def orient(task_uid: str, k: int, principal: str,
     items = ranked_items[:k]
     if question is not None and not any(item["uid"] == task_uid for item in items):
         rec = records.get(task_uid) or {}
-        named_anchor = _named({"uid": task_uid}, records)
+        named_anchor = _named({"uid": task_uid}, records, original_access=original_access,
+                              source_declined=declined(task_uid))
         items = [
             {
                 "uid": task_uid,
@@ -1805,6 +1897,16 @@ def orient(task_uid: str, k: int, principal: str,
             },
             *items,
         ][:k]
+    # B5: an imported file whose original is not on this machine is marked as such (no mark when it is here). Marks are added
+    # to the DISPLAYED items only, after the ranker has ordered them; nothing here reorders anything.
+    for it in items:
+        rec = records.get(it["uid"]) or {}
+        if it['uid'] in declined_sources:
+            it['original'] = 'cannot be opened for this viewer'
+        elif original_access.withheld(it["uid"], rec):
+            it["original"] = "original cannot be shown to this viewer"
+        else:
+            _with_original_mark(it, rec, member=relation_of.get(it["uid"]) == "member_of-child")
     governed_ranks = {it["uid"]: n for n, it in enumerate(ranked_items, 1)}
     observations = [
         {
@@ -2178,6 +2280,10 @@ def render_text(answer: dict) -> str:
         lines.append(f"  {n:2}. {it['title']}")
         lines.append(f"      {it['type']}{'  ·  ' + it['status'] if it['status'] else ''}{when}  ·  {it['why']}{flag}")
         lines.append(f"      vault/files/{it['uid']}.md")
+        if it.get("original"):                          # B5: only an imported file whose original is not on this machine
+            lines.append(f"      original {it['original']}")
+            if it.get("membership"):
+                lines.append(f"      {it['membership']}")
         lines.append("")
     one_hop = answer.get("one_hop") or {}
     if one_hop.get("nodes"):
@@ -2197,9 +2303,10 @@ def render_text(answer: dict) -> str:
             age = row.get("catalog_age_days")
             catalog = (f" · rendered catalog, {age} days behind the newest index row"
                        if age is not None else "")
+            offline = f" · original {row['original']}" if row.get("original") else ""     # B5
             lines.append(
                 f"  - {row['uid']}  {row['relation']:7}  {row['type']}"
-                f" · {row['status'] or '?'} · {when}{ranked}{catalog}{arch}"
+                f" · {row['status'] or '?'} · {when}{ranked}{catalog}{offline}{arch}"
             )
             lines.append(f"      {row['title']}")
         lines.append("")
@@ -2526,23 +2633,28 @@ def _approval_from_tty(preview: Mapping[str, Any]) -> bool:
     return answer.strip() == "YES"
 
 
-def current_question_anchor(root, question, principal):
+def current_question_anchor(root, question, principal, *, as_result=False):
     """Legacy resolver over the current visible UID set, before FTS counts/rank."""
     from lib import orient_context as oc
     projection = vp.ViewerProjection.from_repo_root(root)
     viewer = vp.Viewer(principal_uid=principal)
-    with sqlite3.connect(f"file:{Path(root)/'vault/00-index.sqlite'}?mode=ro", uri=True) as conn:
-        candidates = tuple(row[0] for row in conn.execute("SELECT uid FROM entries"))
-        visible = projection.filter_visible_uids(candidates, viewer)
-        if not visible.ok:
-            raise AnchorResolutionError('current question authority unavailable')
-        records = oc._records(conn, frozenset(visible.value))
+    try:
+        with sqlite3.connect(f"file:{Path(root)/'vault/00-index.sqlite'}?mode=ro", uri=True) as conn:
+            candidates = tuple(row[0] for row in conn.execute("SELECT uid FROM entries"))
+            visible = projection.filter_visible_uids(candidates, viewer)
+            if not visible.ok:
+                raise AnchorResolutionError('current question authority unavailable')
+            records = oc._records(conn, frozenset(visible.value))
+    except sqlite3.Error as exc:
+        raise AnchorResolutionError('current question index unavailable') from exc
+    access = original_access_for_viewer(root, projection, viewer)
+    admitted = {uid for uid in visible.value if not access.withheld(uid, records.get(uid) or {})}
     resolved = resolve_question_anchor(question, index_path=Path(root)/'vault/00-index.sqlite',
         studio_root=root, files_root=Path(root)/'vault/files', records=records,
-        visible_uids=visible.value)
-    if resolved['uid'] not in visible.value:
+        visible_uids=admitted, original_access=access)
+    if resolved['uid'] not in admitted:
         raise AnchorResolutionError('current question has no visible anchor')
-    return resolved['uid']
+    return resolved if as_result else resolved['uid']
 
 
 def model_read_suggestion(args, principal, *, packet=None, answer=None):
@@ -2572,7 +2684,8 @@ def model_read_suggestion(args, principal, *, packet=None, answer=None):
             viewer = vp.Viewer(principal_uid=principal)
             selected = [row['uid'] for row in answer.get('items', [])]
             visible = projection.filter_visible_uids(selected, viewer)
-            reader = stage_c.StudioBodyReader(ROOT, FILES, _all_records())
+            reader = stage_c.StudioBodyReader(ROOT, FILES, _all_records(),
+                original_access=original_access_for_viewer(ROOT, projection, viewer))
             for uid in visible.value if visible.ok else ():
                 try:
                     if reader.source(uid).body.strip(): readable.add(uid)
@@ -3194,7 +3307,7 @@ def main() -> int:
     question = args.question.strip() if args.question else None
     if question is not None:
         try:
-            resolved = resolve_question_anchor(question)
+            resolved = current_question_anchor(ROOT, question, principal, as_result=True)
         except AnchorResolutionError as error:
             answer = {"ok": False, "error": str(error), "question": question}
             print(json.dumps(answer, indent=1) if args.json else render_text(answer))
@@ -3222,6 +3335,7 @@ def main() -> int:
             answer["task_title"],
             answer["items"],
             question=question,
+            principal=principal,
         )
         preview = prepared.preview
         answer["read_preview"] = preview
