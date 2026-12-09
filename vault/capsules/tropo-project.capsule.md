@@ -5,7 +5,10 @@ ship_scope_lock_break: 'extraction_scope: ship ADDED 2026-07-02 per Mike verbati
 name: project
 type: capsule-definition
 extends: core
-version: 3.0
+version: '3.1'
+compatible_capsule_versions:
+  - '3.0'
+v3_1_amendment_note: "3.0 -> 3.1, additive: the optional decision_list field, under dev-spec f0152774be54 (locked at Mike's word, 7 December 2026), which names this capsule as committed substrate; asked for at Argus A226's gate on 0149939d38."
 mint_binding_2026_08_30: "v2.9 -> v3.0 (00d776ae W1, Mike-locked 'W1 - ratify and lock as drafted'): enables mint --type project — the five-field binding (mode/template/version/sha256/output_home) plus the companion template file. Purely additive: no enum, state-machine, rollup, or validation-rule change; existing instances unaffected. Registry regenerated in the same commit."
 mint_mode: human
 mint_template: vault/capsules/templates/project.template.md
@@ -22,8 +25,8 @@ v2_6_amendment_note: 'v2.5 → v2.6 amendment 2026-07-13 by talos-t29 per Mike-l
 tier: os
 author: tropo
 created: 2026-04-10
-modified: '2026-08-16'
-modified_by: talos-t44
+modified: '2026-12-08'
+modified_by: talos-t128
 meta_status_rollup_added: argus-a104 2026-06-08 — +active→in-progress in meta_status_rollup per 4acf3f2d v0.4 DERIVE (Mike-signed 7-capsule lock-break batch); additive; prior modified argus-a80 2026-05-23
 status: locked
 locked_by: argus-a32
@@ -158,6 +161,7 @@ Every unit of work belongs to a project. Projects are graph nodes — they have 
 | `sprint_board` | UID | Reference to a `type: board-definition` entry. Sprint view. No kernel default. |
 | `portfolio_board` | UID | Reference to a `type: board-definition` entry. Rollup/portfolio view. No kernel default. |
 | `primary_collection` | UID | collection-ref for all members. |
+| `decision_list` | UID | **(dev-spec `f0152774be54`)** The project's decision list: a `type: list` record with `list_kind: decisions` that is a member of this project. `tropo-project.py new` creates the list and writes this field in one transaction; for a project that predates it, the first `tropo-project.py decisions <project> record` does. **The only way a reader finds the list:** a project without this field has no decision list named, and no reader guesses one from the project's members. A field naming a list that is not this project's own is refused by every decision gesture. |
 | `tasks_collection` | UID | collection-ref for tasks only. |
 | `relationships` | array of typed edges | Graph edges — `references`, `supersedes`, etc. per schema v2. |
 
@@ -405,6 +409,7 @@ governed_by: 8dd772a0
 
 | Version | Date | Change | Author |
 |---|---|---|---|
+| 3.1 | 2026-12-08 | Additive: optional `decision_list` (dev-spec `f0152774be54`). Records stamped 3.0 stay valid. | talos-t128 |
 | 2.6 | 2026-07-13 | **Governed Autonomy S2** ([bba40cd7](../../vault/files/bba40cd7.md)) — NEW §Template leg per the Template-Leg Contract v1.0 ([b933eafb](../../vault/files/b933eafb.md)). `mint file --type project` now stamps a valid-by-construction scaffold at `status: active`. Additive; no schema/enum/state-machine change. | talos-t29 |
 | 2.5 | 2026-05-23 | **v1.14 schema split — separates `subsystem_hub:` field from `member_of:`.** Closes the v1.12-backfill-vs-intentional-hub-parentage ambiguity that produced the v1.13.1 render workaround + the suppression-list-growth band-aid pattern. Adds `subsystem_hub:` optional frontmatter field (Optional Frontmatter row 2). Adds Governance Rule 8 (subsystem hub membership uses `subsystem_hub:`, not `member_of:`). Adds Validation Checks 10-11 (`check_subsystem_hub_resolves` + `check_no_hub_uids_in_member_of`); WARN at v1.51 migration window, ERROR ratchet at v1.52+. Adds §Migration Notes (v2.4 → v2.5) section enumerating the migration approach. Lock-break authorized by Mike-A80 verbatim 'B. let's do it right' 2026-05-23 after Argus A80 + Vela V51 surfaced that surgical Option A (V51's 3-5h scope) would leave the structural failure mode intact. Composes with v1.51 cycle brief [1feefe68] + Vela V51 Path 2 finding [fb395501]. UID preserved. | argus-a80 |
 | 2.4 | 2026-05-04 | **§Workshop signage addition: L0 root project sub-pattern.** Documents the limit-case use of `type: project` as a pure-hierarchy L0 organizational anchor: `status: active` permanent (no transitions); no required board / collection; `member_of: []` (true L0); children attach via their own `member_of:` arrays. Authored as Stream A.2 of v1.6 cycle (b6f1e9c4 Decision 2). Earned-the-abstraction: existing project type carries the sub-pattern without requiring a new lighter capsule. First instance: tropo-work L0 root (b8e5f3a2). **Signage-only — no schema change, no validation-check additions, no breaking behavior. UID preserved.** | argus-a44 |

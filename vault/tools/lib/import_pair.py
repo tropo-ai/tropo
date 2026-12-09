@@ -75,6 +75,8 @@ PAIR_KEYS = (
     "uid", "title", "owner", "description", "tags", "relations", "scope", "source_hash", "hash_function", "parent",
     "work_project", "content_sha256",
     "derived_from", "version_role", "milestone_label", "revision_state",
+    "decision_check", "source_date", "source_date_basis",  # the check at filing (f01588146fda): CHECK_KEYS
+    "decision_check_version", "decision_check_receipt",
     "declared_audience",    # a milestone's: the audience fields (extraction_scope, segment*, access*) its source's sidecar DECLARES, copied as written; none renders nothing
     "source_filename", "source_size_bytes", "source_mtime",
     "sidecar_source_path",  # the source, relative to the sidecar (`../<name>`): what the sidecar's source_path holds
@@ -165,7 +167,9 @@ def location_bytes(raw, updates, *, link=None):
              for i, (key, _value) in enumerate(nodes)}
     edits, additions = [], []
     for key in updates:
-        if parsed.frontmatter.get(key) == metadata.get(key):
+        # Presence counts as well as value: removing a key whose value is null (`source_date: null`) is a change,
+        # though both "values" read None (second review of the check at filing's fix round, F3).
+        if (key in parsed.frontmatter) == (key in metadata) and parsed.frontmatter.get(key) == metadata.get(key):
             continue
         # Keys are plain tokens; values use the quoted/indented import grammar.
         rendered_field = '' if key not in metadata else key + ':' + yaml.dump(
@@ -185,6 +189,45 @@ def location_bytes(raw, updates, *, link=None):
     if parse_markdown_bytes(rendered).frontmatter != metadata:
         raise ValueError('relocation metadata did not round-trip; nothing written')
     return rendered
+
+
+def patch_pair(sidecar_path, entry_path, updates, *, link=None, sidecar_only=None) -> bool:
+    """Change fields on BOTH files of one existing pair as one write (dev-spec f01588146fda AC10): the pair's
+    sidecar and entry are each rendered with `updates` (`location_bytes`, every other field and the body kept), both
+    are staged before either is placed, the sidecar is placed first, and a failure placing the entry puts the
+    sidecar's prior bytes back. So a fault between the two files leaves both with the old values or both with the
+    new ones, never one of each: the discipline `write_pair` keeps for a whole pair, for a patch. Patching the sidecar
+    and then the entry with two `patch_location` calls is the two-homes shape this exists to replace.
+
+    `sidecar_only`: fields the sidecar (the authority) gains in the SAME write and the entry never carries, because
+    the index reads the entry (the scoped decision-check receipt: f01588146fda, second independent read F6).
+
+    Returns False when neither file would change (no byte is written)."""
+    sidecar_path, entry_path = Path(sidecar_path), Path(entry_path)
+    sidecar_raw, entry_raw = sidecar_path.read_bytes(), entry_path.read_bytes()
+    sidecar_new = location_bytes(sidecar_raw, {**updates, **(sidecar_only or {})}, link=link)
+    entry_new = location_bytes(entry_raw, updates, link=link)
+    if sidecar_new == sidecar_raw and entry_new == entry_raw:
+        return False
+    staged = []
+    try:
+        staged.append(_stage(sidecar_path, sidecar_new))
+        staged.append(_stage(entry_path, entry_new))
+    except BaseException:
+        _discard(staged)
+        raise
+    try:
+        _place(staged[0], sidecar_path)
+    except BaseException:
+        _discard(staged)
+        raise
+    try:
+        _place(staged[1], entry_path)
+    except BaseException as failure:
+        _discard([staged[1]])
+        _roll_back(sidecar_path, sidecar_raw, failure)
+        raise
+    return True
 
 
 def pair_metadata(**values) -> dict:
@@ -310,7 +353,7 @@ def _content_line(meta):
 VERSION_KEYS = ("derived_from", "version_role", "milestone_label", "revision_state")
 
 
-def _version_lines(meta, quote):
+def _version_lines(meta, quote, *, sidecar=True):
     lines = ""
     if meta.get("derived_from"):
         lines += f"derived_from: {quote(meta['derived_from'])}\n"
@@ -320,6 +363,39 @@ def _version_lines(meta, quote):
         lines += f"milestone_label: {quote(meta['milestone_label'])}\n"
     if meta.get("revision_state"):
         lines += f"revision_state: {_bare_or_quoted(meta['revision_state'], quote)}\n"
+    return lines + _check_lines(meta, quote, sidecar=sidecar)
+
+
+#: The check at filing (dev-spec f01588146fda): the per-source decision-check state (`unchecked`, `checked`,
+#: `text-unreadable`) and the source's own date with its basis (`stated`, `inferred`, `unknown`, the last with a null
+#: date). Set at filing through this writer, changed afterwards only through `patch_pair`, and kept by every re-render
+#: that keeps the version keys. A pair filed before them, or into a project that names no decision list, has no
+#: `decision_check`; a pair filed before them has no date either, which a reader takes as unknown.
+#: `decision_check_version` is the content sha256 of the version whose check was closed, and
+#: `decision_check_receipt` the source-scoped durable receipt of that close when the ordinary event could not carry it
+#: (f0152774be54 AC9 as amended), kept as one JSON text on the source's own sidecar, under the source's own access.
+#: The receipt is SIDECAR_ONLY: the entry never renders it, so no index row carries it (the indexer reads entries,
+#: never `.tropo-studio/` sidecars; second independent read F6).
+CHECK_KEYS = ("decision_check", "source_date", "source_date_basis", "decision_check_version",
+              "decision_check_receipt")
+SIDECAR_ONLY = ("decision_check_receipt",)
+
+
+def _check_lines(meta, quote, *, sidecar=True):
+    """The check keys, each only when present, so every other pair renders the bytes it always did. A date is always
+    written quoted (a calendar date stays a calendar date; YAML would retype it), and an unknown one as null. The
+    entry (`sidecar=False`) never carries the SIDECAR_ONLY receipt."""
+    lines = ""
+    if meta.get("decision_check"):
+        lines += f"decision_check: {_bare_or_quoted(meta['decision_check'], quote)}\n"
+    if meta.get("source_date_basis"):
+        date = meta.get("source_date")
+        lines += "source_date: " + (quote(str(date)) if date else "null") + "\n"
+        lines += f"source_date_basis: {_bare_or_quoted(meta['source_date_basis'], quote)}\n"
+    if meta.get("decision_check_version"):
+        lines += f"decision_check_version: {quote(str(meta['decision_check_version']))}\n"
+    if sidecar and meta.get("decision_check_receipt"):
+        lines += f"decision_check_receipt: {quote(str(meta['decision_check_receipt']))}\n"
     return lines
 
 
@@ -412,7 +488,7 @@ source_size_bytes: {meta['source_size_bytes']}
 source_mtime: {meta['source_mtime']}
 source_hash: {meta['source_hash']}
 hash_function: {meta['hash_function']}
-{_content_line(meta)}{_version_lines(meta, quote)}description: {quote(meta['description'])}
+{_content_line(meta)}{_version_lines(meta, quote, sidecar=False)}description: {quote(meta['description'])}
 member_of:
 {_membership_lines(meta, quote)}
 governance: {meta['governance']}
@@ -471,6 +547,13 @@ def entry_index_row(meta: dict, helpers: RenderHelpers) -> dict:
     for key in VERSION_KEYS:
         if meta.get(key):
             row[key] = meta[key]
+    if meta.get("decision_check"):
+        row["decision_check"] = meta["decision_check"]
+    if meta.get("source_date_basis"):
+        row["source_date"] = meta.get("source_date") or None
+        row["source_date_basis"] = meta["source_date_basis"]
+    if meta.get("decision_check_version"):  # the scoped receipt is SIDECAR_ONLY: never in an index row
+        row["decision_check_version"] = meta["decision_check_version"]
     if meta["mount_uid"]:
         row["mount_uid"] = meta["mount_uid"]
         if meta["mount_relpath"] is not None:

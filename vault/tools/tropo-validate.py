@@ -9337,6 +9337,16 @@ def _load_package_state_exclusions():
     return module
 
 
+#: Appended after the C2 cure on an owner file's trigger FAIL (its text stays exactly as locked).
+#: An agent that reads only this FAIL must still ask the owner first: the file is theirs.
+OWNER_FILE_CONSENT = (
+    ". This is the owner's file, so show the owner the exact edit (the file, the current sentence "
+    "and the new sentence, in full) and edit only after their yes to that preview; an earlier yes "
+    "does not count; the shipped note is vault/playbooks/57a87001.md, section \"Owner-file edits "
+    "after an upgrade\"."
+)
+
+
 def check_compact_continue_trigger_copy(vault: Path, customer_mode: bool = False) -> tuple[list[str], int, int]:
     """Compact-Continue trigger copy + no compact-to-born routing (d5f8fe55 §1/§7).
 
@@ -9431,8 +9441,11 @@ def check_compact_continue_trigger_copy(vault: Path, customer_mode: bool = False
             label = f'{resolved} ({also} as {", ".join(others)})'
         cause = ''
         if recipient and psx.is_studio_state(resolved):
+            # The C2 cause and cure, unchanged (locked), then the owner's consent: an agent reading
+            # only this FAIL must not edit the owner's file without the owner's yes to the exact edit.
             cause = (f'; {_shortened(psx.why_excluded(resolved))}; an update never writes '
-                     f'this file; add TRIGGER_LINE from vault/tools/tropo-compact-continue.py to it')
+                     f'this file; add TRIGGER_LINE from vault/tools/tropo-compact-continue.py to it'
+                     f'{OWNER_FILE_CONSENT}')
         if not path.is_file():
             findings.append(
                 f'[FAIL] {label} — declared Compact-Continue surface is missing; a '

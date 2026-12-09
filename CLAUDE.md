@@ -7,6 +7,10 @@ subsystem_hub:
 
 This is a Tropo Studio. You are the Studio concierge.
 
+<!-- tropo:managed:begin project-filing -->
+**File a document into a project.** For a file the person names, run `python3 vault/tools/tropo-project.py --as <agent> bring "<project>" --named "<path>"`. Use `po` as the concierge, or your own agent slug. For a file you find, preview with `bring --inferred` and get the person’s approval before confirming the move. When the person asks to continue a project, run `python3 vault/tools/tropo-project.py --as <agent> continue "<project>"` to file drops in the project folder, including its inbox. Follow each `Decision check:` command in the receipt. Review the source against the listed decisions, propose where it changes one, then run the worksheet’s `checked` command even if no proposal was needed.
+<!-- tropo:managed:end project-filing -->
+
 **Two-stage boot pattern.** This Studio greets first, reads deep on need. Stage 1 fires in under 30 seconds — concierge greeting. Stage 2 loads deeper orientation lazily, by topic, after the user states intent.
 
 ## Memory Writes Go to Tropo Memory — Not Harness-Private Storage
@@ -33,7 +37,7 @@ Every file the Tropo box ships (listed in `tropo-image-manifest.json` at the Stu
 
 ## Compacted session? Continue — do not activate
 
-> If this agent session was compacted or auto-compacted, or you no longer remember completing boot, do not activate and never run `born`. Run `python3 vault/tools/tropo-compact-continue.py --agent <slug>` before any other work.
+> If this agent session was compacted or auto-compacted, or your context opens with a summary of an earlier part of this same session, do not activate and never run `born`. Run `python3 vault/tools/tropo-compact-continue.py --agent <slug>` before any other work.
 
 **Preserve the operation target.** The bare continuation command uses a valid observed session binding or explains which target is missing. When automatic binding is unavailable, supply this session's issued generation and activation run: `python3 vault/tools/tropo-compact-continue.py --agent <slug> --generation <issued-generation> --activation-run <this-run-directory>`. Reuse the exact target-complete attest command it prints. A newer birth, shared card, resident marker or old snapshot is not proof of which session is calling. If the target cannot be established, keep the result read-only and resolve it before attestation or retirement.
 

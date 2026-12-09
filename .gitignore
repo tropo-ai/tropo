@@ -27,6 +27,7 @@ vault/00-index.sqlite-wal
 vault/00-index.sqlite-shm
 vault/00-index.sqlite.tmp
 vault/00-index.sqlite.tmp-*
+vault/lists/.*.tmp
 vault/events/00-events-index.sqlite
 vault/events/00-events-index.sqlite-wal
 vault/events/00-events-index.sqlite-shm

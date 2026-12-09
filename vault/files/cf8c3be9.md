@@ -7,11 +7,11 @@ description: 'Canonical Tier 2 (Studio) boot extension substrate. Migrated from 
 layer: vault
 status: published
 state: active
-version: '2.7'
+version: '2.8'
 history_companion: 83590936
-modified: 2026-12-03
-modified_by: vela-v89
-supersedes_version: '2.6'
+modified: 2026-12-06
+modified_by: vela-v90
+supersedes_version: '2.7'
 owner: vela
 schema_version: 2
 extraction_scope: ship
@@ -54,13 +54,26 @@ Lineage birth and any identity findings are OS-defined. This Studio adds no iden
 
 Vault root resolved in Group 0 Step 0.0 (activation playbook). All paths in this file are relative to vault root.
 
-**Established-agent routing (v1.70 S3.5.3):** if you are generation 2+ WITH a §Boot-Extension, three of the doctrine reads below — **operating-principles, mission-brief, and orientation** — are satisfied by the boot doctrine digest [`.tropo/boot-digest.md`](../.tropo/boot-digest.md) (`266b0b56`), a drift-gated derivation; read the digest instead of those three full files. *(Self-healing is a Tier-1 OS-tier read — NOT routed here; the digest's §Self-Healing rule satisfies it at the fast-path's Group-2 step. Tier-2 cannot route away a Tier-1 requirement.)* All other Group-2 reads below stand as full reads. First-generation agents — or gen 2+ with no §Boot-Extension — read everything in full.
+**Established-agent routing (v1.70 S3.5.3; rewritten v2.8, 6 December 2026, to match the fast-path):** if you are generation 2+ WITH a §Boot-Extension, your boot reads are the fast-path's, in this order: (1) [`.tropo/boot-fast-path.md`](../.tropo/boot-fast-path.md); (2) your boot view, `agents/<slug>/.tropo-capsule/boot-view.md`, built at Group 2; (3) the boot doctrine digest [`.tropo/boot-digest.md`](../.tropo/boot-digest.md) (`266b0b56`, a drift-gated derivation); (4) every `.tropo-studio/directives/*.directive.md` whose `status` is `active`. Every other read in Groups 2 and 3 below is **read at need**, and the word "required" on those reads binds first-generation agents, and gen 2+ agents with no §Boot-Extension, who read everything in full. Where an established agent gets what each read used to give:
 
-**Canonical Taxonomy — required read (Group 2, FIRST in this group; v1.8 Stream K addition):**
+| Read named below | An established agent gets it from |
+|---|---|
+| Canonical Taxonomy (`CAPSULE.md`), operating principles, mission brief | the digest; open the source file when you name parts of Tropo or edit old vocabulary |
+| `orientation.md` | the digest's "Find things" section; the file at need |
+| L1 entry `eca73d77` | at need: a "what is Tropo?" question, or governance-class work |
+| `STUDIO.md` | at need: before a folder move, or when an org default is in question |
+| Studio memory (`memory-current.md`) and the toolbelt | the boot view carries both |
+| Crew brief | the status report's "crew on deck", which reads the same lineage the brief is rendered from; the brief file at need |
+| Project tree and cascade roots | at need, through orient and search; the cascade layer has been frozen since 4 June 2026, so treat it as history |
+| Vault health report | the status report's loop schedule; loops run on the fleet-ops protocol below, not as a boot read |
+
+If the boot-derivation gate reads drifted, the digest may be stale: read the three full files it replaces (operating principles, mission brief, `orientation.md`) and keep the rest of the table as it is. *(Self-healing is a Tier-1 OS-tier read — NOT routed here; the digest's §Self-Healing rule satisfies it at the fast-path's Group-2 step. Tier-2 cannot route away a Tier-1 requirement.)*
+
+**Canonical Taxonomy — required read for first-generation agents (Group 2, FIRST in this group; v1.8 Stream K addition; an established agent gets it from the digest, per the routing table above):**
 - [.tropo-studio/CAPSULE.md](CAPSULE.md) §Canonical Taxonomy — Tropo (the method) > Studio (the install) > Vault (the protected governed-content storage). Internalize before any other Group 2 read. The vocabulary fix-on-encounter directive applies to your work this session — fix pre-v1.8 vocabulary (`ledger` / `Workshop` / `studio manifesto`) in place per the canonical map; preserve historical changelog rows as honest record. This is a structural directive — every executive + sa.\* agent internalizes the taxonomy at boot.
 
 **L1 canonical entry + Studio configuration — required reads (Group 2, after Canonical Taxonomy; v1.18.0 Stream E addition — closes [154b0577](../vault/files/154b0577.md) Path 2 dogfood):**
-- [vault/files/eca73d77.md](../vault/files/eca73d77.md) — **The L1 canonical entry "What is Tropo?"** — comprehensive Tropo explainer (what Tropo IS, the seven (now eight) subsystems, the typing system, the boot path). Every agent reads this at boot per CLAUDE.md boot contract — promoted to Tier 2 enforcement at v1.18.0 to close the substrate drift between CLAUDE.md (which declared it required) and Tier 2 (which previously didn't enforce). Read in full at first boot; tail-scan on subsequent boots if version unchanged.
+- [vault/files/eca73d77.md](../vault/files/eca73d77.md) — **The L1 canonical entry "What is Tropo?"** — comprehensive Tropo explainer (what Tropo IS, the seven (now eight) subsystems, the typing system, the boot path). Every agent reads this at boot per CLAUDE.md boot contract — promoted to Tier 2 enforcement at v1.18.0 to close the substrate drift between CLAUDE.md (which declared it required) and Tier 2 (which previously didn't enforce). Read in full at first boot. An established agent reads it at need, per the routing table above.
 - [STUDIO.md](../STUDIO.md) — Studio-level organization defaults + System Map + Vault Constraints + Numerical-Prefix Navigation Convention. Required for every executive agent + sa.* agent — knowing which Studio you're in + its org-defaults is universally useful. Brief read; mostly a config reference.
 
 **Vault operating principles — required read (Group 2, before briefing):**
@@ -84,7 +97,7 @@ The generated [.tropo/tool-catalog.md](../.tropo/tool-catalog.md), [.tropo/skill
 
 ## Group 3 Additions (Operational Grounding)
 
-**Crew brief — required:**
+**Crew brief — required for first-generation agents (an established agent gets crew on deck from the status report, per the routing table in Group 2):**
 - [00-crew-brief.md](../00-crew-brief.md) at vault root. Canonical crew brief for this vault.
 - Read the auto-rendered crew table + Crew Directory. (The brief's priorities/announcements sections were trimmed at v1.47.0; priorities live in their canonical homes now, and the living transfer covers forward-looking content.)
 
@@ -116,11 +129,11 @@ These rules preserve the safety-net value of the prior channel-read protocol wit
 
 **Coordination model (v1.61+; v1.70 drain cutover):** All agent-to-agent bilateral coordination uses `tropo.message.sent`/`tropo.message.replied` events with `recipients`, drained via `check-events` (the set-difference drain). No pair channel files exist. Tier 3 extensions that previously declared pair channel paths should be read as referencing the `check-events` drain instead.
 
-**Vault navigation — load at every boot, with sa.\* conditional skip:**
+**Vault navigation — first-generation agents load at every boot, with sa.\* conditional skip (an established agent reads it at need, per the routing table above):**
 - [vault/00-project-tree.jsonl](../vault/00-project-tree.jsonl) — project hierarchy backbone (Layer 1). Know where everything lives before doing any work.
 - **Conditional-skip rule:** If a session agent that loads the full project hierarchy is being commissioned at boot — `sa.metis-nav`, `sa.project-manager`, or `sa.project-tree` — skip the direct project-tree read in parent context. Route hierarchy questions through the sa.* agent. Parent keeps only strategic-level awareness; full hierarchy lives with the specialist. This restores the original sa.* design intent per [vault/files/e863a1e0.md (e863a1e0)](../vault/files/e863a1e0.md): *"pay the boot cost once; query freely."*
 
-**Cascade index — load by session domain:**
+**Cascade index — first-generation agents load by session domain; an established agent reads it at need, and the cascade layer is frozen history (routing table in Group 2):**
 - Read [vault/00-cascade-roots.jsonl](../vault/00-cascade-roots.jsonl) first to see all available cascades.
 - Before starting work in a specific pillar, read the matching cascade file. Declared cascades:
   - Tropo Innovation Pipeline: `vault/00-cascade-020274e0.jsonl`

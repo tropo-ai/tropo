@@ -838,7 +838,9 @@ class Bring:
 
     def outside_reason(self):
         return (f"outside the Studio: bring does not open or copy a file from outside the Studio. Drop it into "
-                f"{self.home_rel}/01-inbox/ yourself, and the next activation of the project's agent files it")
+                f"{self.home_rel}/01-inbox/ yourself, and the next activation of the project's agent files it, as "
+                f"does continuing the project: python3 vault/tools/tropo-project.py --as {self.slug} continue "
+                f"{self.project}")
 
     def name_ineligible(self, name):
         return (name.startswith((".", "~")) or name.endswith((".tmp", ".tropo.md"))
@@ -1453,7 +1455,7 @@ def actor_of(root, requested):
     return uid, slug, "person"
 
 
-def bound_project(root, token, resolve_project, renderer):
+def bound_project(root, token, resolve_project, renderer, verb="bring"):
     index = renderer.source_index(root)
     uid = resolve_project(root, token, renderer, index)
     record = index[uid]
@@ -1462,7 +1464,7 @@ def bound_project(root, token, resolve_project, renderer):
     home = PurePosixPath(original)
     if (record.get("type") != "project" or record.get("mirror_of") or is_closed(record)
             or len(home.parts) != 2 or home.parts[0] != "projects" or home.name in {"", ".", ".."}):
-        raise ValueError("bring needs a live project with its own home under projects/; a folder mirror or a "
+        raise ValueError(f"{verb} needs a live project with its own home under projects/; a folder mirror or a "
                          "record-only project is not one (adopt it first)")
     folder = root / original
     marker = folder / ".tropo-studio/.tropo-folder.md"
@@ -1502,6 +1504,10 @@ def run_bring(root, project, actor, *, named_paths=(), inferred=(), token=None, 
         uid, record = bound_project(root, project, resolve_project, renderer)
         actor_uid, slug, kind = actor_of(root, actor)
         run = Bring(root, uid, record, actor_uid, slug, kind)
+        from lib.project_check import Tally
+        # The check at filing's lines (f01588146fda), from the shared filing step: one tally for the whole run, so the
+        # bound of ten and the closing line hold across every batch this call files.
+        run.checks = Tally()
         receipt = dict(project=uid, home=run.home_rel, lines=[])
         blocked = run.project_reason(moving=False)
         if blocked:
@@ -1518,6 +1524,11 @@ def run_bring(root, project, actor, *, named_paths=(), inferred=(), token=None, 
             named(run, list(named_paths), list(inferred), receipt)
     receipt["relay"] = relay(receipt["lines"])
     receipt["rule"] = NAMED_MEANS
+    checks = run.checks.close()
+    if checks:
+        # New key, present only when a file was filed: each line as the filing step printed it, after the lines that
+        # carry the uids. No existing line or key changes.
+        receipt["checks"] = checks
     return receipt
 
 
@@ -1565,6 +1576,8 @@ def print_receipt(receipt, *, as_json):
     print(f"bring: {receipt['home']} ({receipt['project']})")
     for line in receipt["lines"]:
         print("  " + Line(line).text())
+    for text in receipt.get("checks", ()):
+        print(text)
     if receipt.get("relay"):
         print("to tell the person:")
         for sentence in receipt["relay"]:
@@ -2380,7 +2393,7 @@ def file_batch(run, line, entries):
     try:
         with contextlib.redirect_stdout(io.StringIO()):
             project_inbox.file_project(run.root, run.home, run.actor_uid, run.slug, None, only=only,
-                                       excluded=excluded, notes=notes)
+                                       excluded=excluded, notes=notes, checks=getattr(run, "checks", None))
     except (Exception, SystemExit) as exc:  # noqa: BLE001 - every moved file is still reported, and the line stays open
         failure = str(exc) or type(exc).__name__
     fault("filed-unrecorded")

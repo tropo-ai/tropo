@@ -1453,7 +1453,9 @@ def release_page_model(root, plan_uid, *, audience, definition, plans=None, road
 
     items = {uid: shown(uid) for uid in item_uids}
 
-    # Evidence, next actions and dependencies for every visible item.
+    # Evidence, next actions and dependencies for every visible item. The working lists
+    # are scanned once for the page, not once per item (list_rows.working_wrappers).
+    wrappers = list_rows.working_wrappers(root)
     for uid in item_uids:
         item = items[uid]
         if item.get("withheld") or item.get("read") != "ok":
@@ -1461,7 +1463,8 @@ def release_page_model(root, plan_uid, *, audience, definition, plans=None, road
         evidence = evidence_facts(root, uid, fronts[uid], records)
         item["evidence"] = evidence
         binding["receipts"].extend(receipt["id"] for receipt in evidence["receipts"])
-        pointing = list_rows.rows_pointing_at(root, uid, cap=None, visible=visible)
+        pointing = list_rows.rows_pointing_at(root, uid, cap=None, visible=visible,
+                                              wrappers=wrappers)
         rows = []
         for row in pointing.get("rows") or []:
             deps = list_rows.dependency_uids(row.get("item_depends_on"))[0]

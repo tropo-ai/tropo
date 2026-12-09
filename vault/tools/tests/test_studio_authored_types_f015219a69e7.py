@@ -427,6 +427,16 @@ def _template_amended_since_baseline(old: dict, new: dict, root: Path) -> bool:
             and fm.get("mint_template_sha256") == actual_template)
 
 
+def _both_amended_since_baseline(old: dict, new: dict, root: Path) -> bool:
+    """(e) and (f) on one row: a template amendment and a version bump together. Each half is judged by its own
+    rule, on the row as it would read had only that half moved."""
+    only_template = dict(new, capsule_version=old.get("capsule_version"))
+    only_capsule = dict(new, mint_template_sha256=old.get("mint_template_sha256"))
+    return (new.get("capsule_version") != old.get("capsule_version")
+            and _template_amended_since_baseline(old, only_template, root)
+            and _capsule_amended_since_baseline(old, only_capsule, root))
+
+
 def classify_registry_delta(baseline: dict, current: dict, root: Path) -> tuple[set, list]:
     """Sort every difference between two registries into AC1's (a)..(f), or name it.
 
@@ -468,6 +478,9 @@ def classify_registry_delta(baseline: dict, current: dict, root: Path) -> tuple[
             continue
         if _template_amended_since_baseline(old, new, root):
             observed.add("f")
+            continue
+        if _both_amended_since_baseline(old, new, root):
+            observed.update("ef")
             continue
         if "mint_blocked" in new:
             core = {k: v for k, v in new.items() if k != "mint_blocked"}
@@ -3794,7 +3807,7 @@ class AmendedTemplateRowsAreExcusedOnlyInTheirHashes(unittest.TestCase):
         self.assertNotEqual(self.old["mint_template_sha256"], self.new["mint_template_sha256"])
         self.assertFalse(_capsule_amended_since_baseline(self.old, self.new, self.studio.root),
                          "the old (e) allowance unexpectedly accepts the template amendment")
-        self.assertEqual(self.classify(), ({"f"}, []))
+        self.assertEqual(self.classify(), ({"e", "f"}, []))
 
     def test_wrong_template_hash_is_not_excused(self):
         observed, problems = self.classify(new=dict(self.new, mint_template_sha256="0" * 64))
@@ -3812,6 +3825,20 @@ class AmendedTemplateRowsAreExcusedOnlyInTheirHashes(unittest.TestCase):
         for new in (dict(self.new, unexpected="drift"),
                     {k: v for k, v in self.new.items() if k != "mint_template_version"}):
             self.assertTrue(self.classify(new=new)[1], "an added or removed field was excused")
+
+    def test_a_template_amendment_with_a_bump_and_a_wrong_capsule_hash_is_not_excused(self):
+        """Metis G161's provisional ruling, 8 December 2026 (evt 2674): on the combined (e)+(f) path, a wrong
+        capsule hash is still a problem."""
+        observed, problems = self.classify(new=dict(self.new, capsule_sha256="0" * 64))
+        self.assertTrue(problems, "a wrong capsule hash was excused")
+        self.assertFalse(observed & {"e", "f"}, observed)
+
+    def test_a_template_amendment_with_a_version_the_capsule_does_not_carry_is_not_excused(self):
+        """The capsule half's own check: the template half already refuses a wrong hash, so only the version shows
+        that the combined path still judges the capsule."""
+        observed, problems = self.classify(new=dict(self.new, capsule_version="9.9"))
+        self.assertTrue(problems, "a version the capsule does not declare was excused")
+        self.assertFalse(observed & {"e", "f"}, observed)
 
     def test_unchanged_template_cannot_claim_f(self):
         old = dict(self.old, mint_template_sha256=self.new["mint_template_sha256"])

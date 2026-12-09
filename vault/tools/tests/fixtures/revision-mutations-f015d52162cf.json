@@ -68,7 +68,7 @@
   {
     "id": "l", "slip": "Let a named bring classify the whole home.",
     "path": "lib/project_inbox.py",
-    "edits": [["writable_homes=[project], only=set(allowed), excluded=excluded)", "writable_homes=[project], only=None, excluded=excluded)"]],
+    "edits": [["writable_homes=[project], only=set(allowed), excluded=excluded,", "writable_homes=[project], only=None, excluded=excluded,"]],
     "test": "NamedRevisionCLI::test_bring_authorized_subset_leaves_loose_return_and_finder_pair_untouched"
   },
   {

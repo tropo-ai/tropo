@@ -443,8 +443,23 @@ def finish_folder(studio, journal, operation, freshen, writable_homes):
     append(journal, {'id': operation['id'], 'done': True})
 
 
+def _minted_label(operation) -> str:
+    """What a journaled copy-kind operation filed, for the receipt's `Source uid:` line (f0153ce5da7f): a revision
+    candidate, a copy of a file already governed, or a file filed as new. An operation finished from an earlier
+    pass's journal carries no kind of its own, so it is read from its relations (a copy of one of several identical
+    files has none, and reads as new: still a source, which is what the line is for)."""
+    if operation.get('revision_state') == 'candidate':
+        return 'revision-candidate'
+    if any(r.get('rel') == 'copy_of' for r in operation.get('relations', [])):
+        return 'copy'
+    return 'new'
+
+
 def apply(studio, project, walker, freshen, *, actor, writable_homes, resolution=None,
-          only=None, viewer=None, excluded=None):
+          only=None, viewer=None, excluded=None, minted=None, source_fields=None):
+    """`minted`, when a list is passed, receives `(path relative to the Studio, uid, label)` for every file this pass
+    gave a NEW uid (a copy, a revision candidate, a file filed as new, and any such operation finished from an
+    earlier journal). A caller that passes nothing sees no difference."""
     if not inside(project, writable_homes):
         raise ValueError('intake project is outside writable scope')
     journal = project / '.tropo-studio/move-journal.jsonl'
@@ -464,6 +479,8 @@ def apply(studio, project, walker, freshen, *, actor, writable_homes, resolution
                 finish_folder(studio, journal, operation, freshen, writable_homes)
             elif operation.get('copy'):
                 finish_copy(studio, journal, operation, walker, freshen, writable_homes)
+                if minted is not None:
+                    minted.append((operation['new'], operation['uid'], _minted_label(operation)))
             else:
                 finish(studio, journal, operation, walker, freshen, writable_homes)
         except (OSError, ValueError) as exc:
@@ -542,8 +559,18 @@ def apply(studio, project, walker, freshen, *, actor, writable_homes, resolution
                 operation.update(relations=[{'rel': 'revises', 'to': proven['uid']}], revision_state='candidate')
             elif kind.startswith('revision-'):
                 operation['relations'] = []
+            if source_fields is not None:
+                # The check at filing (f01588146fda): a file this pass gives a new uid is a source. Its state, date and
+                # basis are answered now and journaled with the operation, so a pass that finishes it later writes
+                # the same values, born with the pair.
+                operation['check'] = dict(source_fields(path, operation['uid']) or {})
             append(journal, operation)
             finish_copy(studio, journal, operation, walker, freshen, writable_homes)
+            if minted is not None:
+                # The kind is known here, so the label is exact (a copy of several identical files is a copy).
+                minted.append((operation['new'], operation['uid'],
+                               'revision-candidate' if (kind == 'revision-candidate' and proven)
+                               else 'copy' if kind == 'copy' else 'new'))
             if kind == 'revision-candidate' and proven:
                 receipt.append(f'Revision candidate locally (uncommitted): {operation["new"]} ({operation["uid"]}); '
                                f'revises {proven["uid"]}')
@@ -576,6 +603,12 @@ def apply(studio, project, walker, freshen, *, actor, writable_homes, resolution
                 # A person explicitly chose the retained UID. Save the recovered
                 # authority in the operation before placing it, never minting.
                 retained = front(record)
+                if retained.get('decision_check') == 'checked':
+                    # The check at filing (f01588146fda): a scoped receipt is kept on the companion alone, so a
+                    # companion rebuilt from the entry cannot carry the proof of the check. Without a durable receipt
+                    # the state is never checked: the rebuilt pair is unchecked again, and the board names it.
+                    retained = {key: value for key, value in retained.items() if key != 'decision_check_version'}
+                    retained['decision_check'] = 'unchecked'
                 parents = memberships(retained)
                 values = {key: retained[key] for key in import_pair.PAIR_KEYS if key in retained}
                 values.update(parent=parents[0], sidecar_source_path='../' + path.name,
@@ -583,8 +616,11 @@ def apply(studio, project, walker, freshen, *, actor, writable_homes, resolution
                               entry_relpath=str(record.relative_to(studio)))
                 recovered = import_pair.render_sidecar(import_pair.pair_metadata(**values),
                                                        walker._pair_render_helpers()).encode()
+                # A null value (an unknown `source_date`) is already rendered as the entry holds it; passed here it
+                # would read as "remove" (second review of the fix round, F3).
                 extras = {key: value for key, value in retained.items()
-                          if key not in {'source_sidecar', 'projection_authority', 'source_path'}}
+                          if key not in {'source_sidecar', 'projection_authority', 'source_path'}
+                          and value is not None}
                 extras['source_path'] = '../' + path.name
                 recovered = import_pair.location_bytes(recovered, extras)
                 previous = sidecar(path)
@@ -601,6 +637,9 @@ def apply(studio, project, walker, freshen, *, actor, writable_homes, resolution
                            member_of=list(dict.fromkeys([parent, work, *retained])), moved_from=meta['original_path'],
                            availability='available', source_removed_at=None,
                            modified=walker.now_date(), modified_by=actor)
+            if recovered is not None and front(record).get('decision_check') == 'checked':
+                # The entry follows its rebuilt companion: unchecked, its checked version dropped (f01588146fda).
+                updates.update(decision_check='unchecked', decision_check_version=None)
             operation = dict(id=uuid.uuid4().hex, uid=meta['uid'], old=meta['original_path'],
                              new=str(path.relative_to(studio)), sidecar=str(previous.relative_to(studio)),
                              sidecar_sha256=hashlib.sha256(prior_bytes).hexdigest(),
@@ -691,8 +730,18 @@ def relink(args, studio):
             abandon(studio, project, walker, project_inbox._tool('tropo-rebuild-index').freshen_many,
                     actor, source, args.abandon_move)
             return
+        # The check at filing (f01588146fda): a file this relink gives a new uid (--as-new) is a source like any other,
+        # born with its state, date and basis, and named on a check line (independent review F1).
+        from lib.project_check import Filing
+        checking = Filing(studio, front(project / '.tropo-studio/.tropo-folder.md')['uid'], actor)
+        minted = []
         _, receipt = apply(studio, project, walker, project_inbox._tool('tropo-rebuild-index').freshen_many,
-                           actor=actor, writable_homes=[project], resolution=(source, args.uid))
+                           actor=actor, writable_homes=[project], resolution=(source, args.uid), minted=minted,
+                           source_fields=checking.fields)
+        for _path, uid, _label in minted:
+            checking.line(uid)
+        checking.closing()
+        receipt = receipt + list(checking.printed)  # with their own two-space prefix, as every route prints them
     print('\n'.join(receipt))
 
 
@@ -767,6 +816,8 @@ def finish_copy(studio, journal, operation, walker, freshen, writable_homes):
     parent, action = walker._ensure_import_folder(studio, path.parent, owner=operation['actor'])
     if not placed:
         revision = {'revision_state': operation['revision_state']} if operation.get('revision_state') else {}
+        if operation.get('check'):
+            revision['source_fields'] = lambda _path, _uid: dict(operation['check'])
         walker._create_import_pair(studio, path, companion, parent, action,
                                    owner=operation['actor'], executive=operation['actor'],
                                    work_project=operation['work'], uid=operation['uid'], relations=operation['relations'],

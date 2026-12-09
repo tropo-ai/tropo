@@ -232,7 +232,10 @@ class TestBuildOneTreeLongTitleRegression(unittest.TestCase):
                 len(os.fsencode(rendered[0].name)),
                 REHYDRATE.NAV_COMPONENT_MAX_BYTES,
             )
-            self.assertRegex(rendered[0].name, r" …~[0-9a-f]{16}\.md$")
+            # This leaf is also over the whole-path budget (task f015783af23a),
+            # which shortens it further and marks it with the short digest.
+            self.assertRegex(rendered[0].name, r" …~[0-9a-f]{8}\.md$")
+            self.assertTrue(rendered[0].name.startswith("dd16c90c — Federation graph-model"))
             self.assertEqual(rendered[0].stat().st_ino, entry_source.stat().st_ino)
             self.assertEqual(entry_source.read_text(encoding="utf-8"), canonical_content)
             self.assertEqual(index[entry_uid]["title"], DD16C90C_TITLE)

@@ -41,7 +41,9 @@ placeholder looks identical to one the tool wrote. So the test passes a differen
 from __future__ import annotations
 
 import argparse
+import json
 import sys
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 STUDIO = Path(__file__).resolve().parents[2]
@@ -96,16 +98,24 @@ def _yaml_scalar(value) -> str:
     return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-def _set_front_matter(path: Path, **fields) -> None:
-    """Replace front-matter values the TOOL owns, in place.
+def _yaml_value(value) -> str:
+    """`_yaml_scalar`, and a sequence as a flow list of such scalars (`list_statuses`)."""
+    if isinstance(value, (list, tuple)):
+        return "[" + ", ".join(_yaml_scalar(item) for item in value) + "]"
+    return _yaml_scalar(value)
+
+
+def stamp_front_matter(text: str, **fields) -> str:
+    """`text` with front-matter values the TOOL owns replaced.
 
     Only keys already present are replaced; a key the template does not carry is
     appended before the closing fence. Values go through `_yaml_scalar` — see the
-    note there for what a bare scalar cost.
+    note there for what a bare scalar cost. Text in, text out, so a caller that births
+    a list inside a larger index transaction (a project's decision list,
+    lib/project_decisions) stamps the same header this tool stamps.
     """
-    text = path.read_text(encoding="utf-8")
     if not text.startswith("---"):
-        raise SystemExit(f"{path} has no front matter to stamp")
+        raise SystemExit("the list has no front matter to stamp")
     end = text.index("\n---", 3)
     head, body = text[4:end], text[end:]
     lines = head.splitlines()
@@ -114,12 +124,30 @@ def _set_front_matter(path: Path, **fields) -> None:
     for line in lines:
         key = line.split(":", 1)[0].strip() if ":" in line else ""
         if key in remaining:
-            out.append(f"{key}: {_yaml_scalar(remaining.pop(key))}")
+            out.append(f"{key}: {_yaml_value(remaining.pop(key))}")
         else:
             out.append(line)
     for key, value in remaining.items():
-        out.append(f"{key}: {_yaml_scalar(value)}")
-    path.write_text("---\n" + "\n".join(out) + body, encoding="utf-8")
+        out.append(f"{key}: {_yaml_value(value)}")
+    return "---\n" + "\n".join(out) + body
+
+
+def _set_front_matter(path: Path, **fields) -> None:
+    """Stamp the wrapper at `path` in place (`stamp_front_matter`)."""
+    path.write_text(stamp_front_matter(path.read_text(encoding="utf-8"), **fields), encoding="utf-8")
+
+
+def kind_fields(kind) -> dict:
+    """The header a list of this kind is born with, beside its owner and data path.
+
+    A decisions list (dev-spec f0152774be54) declares its four fixed statuses, and is shown
+    as added: its rows carry no rank, and ranking them by id would put r10 before r2."""
+    if not kind:
+        return {}
+    if kind == list_rows.DECISIONS_KIND:
+        return {"list_kind": kind, "list_statuses": list(list_rows.DECISION_STATUSES),
+                "list_order": "added"}
+    return {"list_kind": kind}
 
 
 def _working_purpose(agent: str) -> str:
@@ -145,9 +173,19 @@ def _fill_working_purpose(path: Path, agent: str) -> bool:
     readers family. Exactly one match inside the Purpose section, or nothing is
     written and the caller warns; the heading the validator requires is kept.
     """
+    filled = fill_purpose_text(path.read_text(encoding="utf-8"), _working_purpose(agent))
+    if filled is None:
+        return False
+    path.write_text(filled, encoding="utf-8")
+    return True
+
+
+def fill_purpose_text(text: str, purpose: str):
+    """`text` with the Purpose placeholder replaced by `purpose`, or None when the placeholder is
+    not found exactly once inside the Purpose section (see `_fill_working_purpose`). A project's
+    decision list (lib/project_decisions) is the other list whose purpose the tool knows."""
     from lib.template_leg import REQUIRED_PLACEHOLDER_RE, SECTION_HEADING_RE
 
-    text = path.read_text(encoding="utf-8")
     headings = list(SECTION_HEADING_RE.finditer(text))
     for i, heading in enumerate(headings):
         if heading.group(2).strip() != "Purpose":
@@ -156,12 +194,10 @@ def _fill_working_purpose(path: Path, agent: str) -> bool:
         end = headings[i + 1].start() if i + 1 < len(headings) else len(text)
         found = list(REQUIRED_PLACEHOLDER_RE.finditer(text, start, end))
         if len(found) != 1:
-            return False
+            return None
         match = found[0]
-        path.write_text(text[:match.start()] + _working_purpose(agent)
-                        + text[match.end():], encoding="utf-8")
-        return True
-    return False
+        return text[:match.start()] + purpose + text[match.end():]
+    return None
 
 
 def action_new(args) -> int:
@@ -174,9 +210,17 @@ def action_new(args) -> int:
     # `--author` defaults to `--as`, so an agent minting their own list is
     # unchanged and AC1's contract is untouched.
     author = getattr(args, "author", None) or args.as_agent
-    uid, wrapper = minter.mint_file(
-        "list", author=author, title=args.title,
-        activation_uid=args.activation_uid, studio_root=STUDIO)
+    # --member-of (dev-spec f0152774be54): the list joins that project instead of the Studio
+    # inbox. The minter's own fill checks the uid is a live project here, before any file is
+    # written; without the flag the mint is exactly what it was.
+    member_of = getattr(args, "member_of", None)
+    fill = {"member_of": [member_of]} if member_of else None
+    try:
+        uid, wrapper = minter.mint_file(
+            "list", author=author, title=args.title,
+            activation_uid=args.activation_uid, studio_root=STUDIO, fill=fill)
+    except minter.mint_fill.MintFillRefusal as refusal:
+        raise SystemExit(f"ERROR: {refusal}. No list was minted.") from refusal
     wrapper = Path(wrapper)
 
     data_path = list_rows.data_path_for(STUDIO, uid)
@@ -185,7 +229,7 @@ def action_new(args) -> int:
     # The two fields the TOOL owns, never the template's placeholder text.
     stamp = {"owner": args.as_agent, "data_path": relative}
     if args.kind:
-        stamp["list_kind"] = args.kind
+        stamp.update(kind_fields(args.kind))
         if args.kind == "working":
             # AC7: ambiguity is caught HERE, where the author is present to fix
             # it, rather than pushed onto every later reader as a lookup outcome.
@@ -212,6 +256,8 @@ def action_new(args) -> int:
     print(f"  wrapper: {wrapper.relative_to(STUDIO)}")
     print(f"  rows:    {relative} (empty)")
     print(f"  owner:   {args.as_agent}")
+    if member_of:
+        print(f"  member of: {member_of}")
     if author != args.as_agent:
         print(f"  author:  {author} (minted this list for {args.as_agent})")
     if args.kind:
@@ -532,7 +578,20 @@ def _send_change(list_uid, row, actor, actor_source) -> tuple:
     data = _event_data(list_uid, row, actor_source=context.get("actor_source") or actor_source,
                        conflict=context.get("conflict"), decision=context.get("decision"),
                        headline=context.get("headline"))
-    event_uid, error = _emit_row_changed(actor, data)
+    # ONE SEND PER CHANGE (task f015a0d57277): looked for and emitted under the change's own send lock, by the
+    # gesture's send and every re-send alike, so a re-send run in the window before the gesture's own emit and that
+    # emit never both go out. The second to take the lock finds the first's event and sends nothing.
+    change_id = str(row.get("item_change_id") or "")
+    try:
+        with list_rows.change_lock(STUDIO, change_id, LIST_LOCK_TIMEOUT_S):
+            already = _find_change_event(change_id)
+            if already is not None:
+                from lib import event_identity
+                return event_identity.immutable_event_uid(already), ""
+            event_uid, error = _emit_row_changed(actor, data)
+    except list_rows.ChangeLockBusy:
+        return None, (f"another run held change {change_id}'s send lock for {LIST_LOCK_TIMEOUT_S:g} seconds and may be "
+                      f"sending it")
     return event_uid, error
 
 
@@ -550,12 +609,16 @@ def _resend_blocker(row, actor) -> str | None:
     return None
 
 
-def _record_gesture(args, header, data_path, rows, row, before, *, verb, gesture,
+def _record_gesture(args, header, data_path, row, before, *, rebase, verb, gesture,
                     passed_basis=None) -> int:
     """Everything after a gesture has shaped `row`: stamp, save, index, event.
 
     `before` is the row as it was (an empty dict for add). Returns the exit code.
     `gesture` names the verb the headline carries (add, set, rank, done, drop).
+    `rebase` applies the gesture to the rows AS THEY ARE when the lock is held, and
+    returns the rows to write (task f01526afb440); it raises `_Replan` when the row this
+    gesture shaped has changed since it was read. `verb` may be a callable, read only
+    after the write lands, for a gesture whose words depend on what landed.
     """
     # The list is the WRAPPER's uid everywhere a reader keys on it: data.list, the change
     # id and the row's own-decision key (f0151830c105 item 5). The argument as typed may
@@ -579,7 +642,7 @@ def _record_gesture(args, header, data_path, rows, row, before, *, verb, gesture
     # decision it passes (if any) is the one that change holds (f0151830c105 item 4).
     decision_differs = decision is not None and decision != before_context.get("decision")
     is_change = bool(changed) or decision_differs
-
+    decisions = header.get("list_kind") == list_rows.DECISIONS_KIND
     if working and is_change and before.get("item_change_id") and (
             decision is not None or before_context.get("decision")):
         # A decision is never back-dated and never lost (AC3(iv), (vi)): the row's
@@ -646,11 +709,43 @@ def _record_gesture(args, header, data_path, rows, row, before, *, verb, gesture
                                       **({"decision": decision} if decision else {}),
                                       "headline": _headline(gesture, row.get("item_id"), changed,
                                                             decision)}
-    _save(data_path, header, rows)
+        if decisions:
+            from lib import project_decisions
+            row[project_decisions.LOG_FIELD] = [*(before.get(project_decisions.LOG_FIELD) or []),
+                                                project_decisions.change_record(
+                list_uid, row.get("item_id"), change_id=row["item_change_id"], changed_at=row["item_changed_at"],
+                status=row.get("item_status"), names=sorted(changed), actor=actor, tool="tropo-list",
+                sender=project_decisions.sender_for(
+                    STUDIO, actor, project_decisions._project_of(STUDIO, list_uid) or list_uid))]
+            plain_rebase = rebase
+
+            def rebase(fresh):
+                # The send lock of this fresh change id, taken inside the list lock before the file is replaced and
+                # held through the send (AC21): after the rebase, which may renumber an added row.
+                rows = plain_rebase(fresh)
+                project_decisions.hold_fresh(STUDIO, _HELD_SENDS, row[project_decisions.LOG_FIELD][-1:])
+                return rows
+    # THE ONE WRITE, under the lock (task f01526afb440): re-read the rows, apply this one
+    # gesture to them as they are now, replace the file. Nothing else runs under it: the
+    # index refresh, the release pages and the event all come after the with, because a
+    # real write spends 43 to 75 seconds in those and the workspace lock is shared.
+    with _list_lock(args, data_path):
+        rows = rebase(list_rows.read_rows(data_path))
+        _save(data_path, header, rows)
     if is_change:
         _refresh_rows_index(list_uid)
     _emit_warnings(row, header, list_uid)
-    print(f"[DONE] {verb}")
+    print(f"[DONE] {verb() if callable(verb) else verb}")
+    if decisions:
+        if is_change and before.get("item_status") == "accepted":
+            # AC11: a plain gesture on an accepted decision proceeds, loudly, once, after the write; its change record
+            # (and, where the log may carry it, its event) is the journal of the rewrite. Nothing claims the row is
+            # protected: propose and accept are how a decision is meant to change.
+            print(f"WARN: row {row.get('item_id')} of decision list {list_uid} is an accepted decision, and this "
+                  f"{gesture} rewrote {', '.join(sorted(changed)) or 'it'} outside the decision gestures (propose, "
+                  f"accept). The row IS written; its change record keeps who rewrote it and when. To change a decision, "
+                  f"propose the change and have its owner accept it.", file=sys.stderr)
+        return _decision_events(list_uid, row, is_change, actor)
     if not working:
         if is_change:
             _refresh_release_pages_for_list(list_uid)   # a plain list sends no event: this is the gesture's one call
@@ -691,6 +786,58 @@ def _record_gesture(args, header, data_path, rows, row, before, *, verb, gesture
     return 0
 
 
+#: The send locks a decisions gesture holds from its file replacement until its send is done (AC21).
+_HELD_SENDS = ExitStack()
+
+
+def _decision_events(list_uid, row, is_change, actor) -> int:
+    """After a decisions-list write (f0152774be54 AC21): send this change's pointer-only event; with no change (`set`
+    with no field), finish whatever the row's records still owe the log. The row is written either way; a send not
+    made exits 3 with the command that makes it."""
+    from lib import project_decisions
+    resend = f"python3 vault/tools/tropo-list.py set {list_uid} {row.get('item_id')} --as {actor or '<agent>'}"
+    try:
+        if is_change:
+            record = row[project_decisions.LOG_FIELD][-1]
+            _refresh_release_pages_for_list(list_uid)
+            if not actor:
+                # The write stands, as it did before this build; its event names who made it, and nobody was named
+                # (no --as, no TROPO_AGENT): said apart from the write, with the command that sends it (Argus A227).
+                print(f"WARN: row written, event NOT recorded: no actor (pass --as, or set TROPO_AGENT). Re-send: "
+                      f"{resend}", file=sys.stderr)
+                return EVENT_NOT_RECORDED_EXIT
+            sent, failed = project_decisions.send_held(STUDIO, [record])
+            if failed:
+                print(f"WARN: row written, event NOT recorded ({failed[record['change_id']]}). Re-send: {resend}",
+                      file=sys.stderr)
+                return EVENT_NOT_RECORDED_EXIT
+            print(f"  recorded change {record['change_id']} as {sent[record['change_id']]}")
+            return 0
+    finally:
+        _HELD_SENDS.close()
+    results = project_decisions.resend_row(STUDIO, list_uid, row, actor)
+    if not results:
+        print("  no change, and this row carries no recorded change to re-send")
+        return 0
+    code = 0
+    for change, outcome, detail in results:
+        if outcome == "recorded":
+            print(f"  no change; change {change} is already recorded as {detail}")
+        elif outcome == "re-sent":
+            print(f"  re-sent change {change} as {detail}")
+        elif outcome == "in flight":
+            print(f"  change {change} is being sent now by the run that made it; nothing to re-send")
+        elif outcome == "not yours":
+            print(f"WARN: change {change} is not recorded; it was made by {detail}; only its maker re-sends it. "
+                  f"Re-send: python3 vault/tools/tropo-list.py set {list_uid} {row.get('item_id')} --as {detail}",
+                  file=sys.stderr)
+            code = EVENT_NOT_RECORDED_EXIT
+        else:
+            print(f"WARN: change {change} is not recorded ({detail}). Re-send: {resend}", file=sys.stderr)
+            code = EVENT_NOT_RECORDED_EXIT
+    return code
+
+
 def _load_list(uid: str):
     """(wrapper_path, header_fields, data_path, rows) for a list uid."""
     hits = sorted((STUDIO / "vault" / "files").glob(f"*{uid}*.md"))
@@ -723,6 +870,120 @@ def _save(data_path, header, rows) -> None:
     """Write rows back in LIST ORDER — the order is a property of the file, not
     of the last gesture that happened to touch it."""
     list_rows.write_rows(data_path, list_rows.order_rows(rows, header.get("list_order")))
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Task f01526afb440: CONCURRENT WRITERS LOST ROWS.
+#
+# Eight concurrent `add`s on a 35-row list each printed [DONE] and the file then held
+# 36 rows; every lost write still sent its change event. Each gesture read the file,
+# shaped its row, and rewrote the whole file from what it had read, so the last
+# writer's rows replaced everyone else's.
+#
+# THE CURE, in two halves. A gesture still plans outside any lock: it reads, checks,
+# shapes and stamps its row, which can read the whole event bus. Then, under the
+# workspace lock, it RE-READS the rows, applies its one change to the rows as they are
+# now (`rebase`), and replaces the file; nothing else is held. A row this gesture
+# shaped that changed in between is never overwritten: the gesture plans again from
+# the file as it is (`_Replan`). An add whose generated id was taken meanwhile takes
+# the next free one instead, when nothing it stamped depended on the id beyond the id
+# itself.
+# ─────────────────────────────────────────────────────────────────────────────
+
+#: How long a row gesture waits for the lock, and keeps re-planning, before it fails
+#: writing nothing. The lock is held for one re-read and one file replace, so a wait
+#: this long means a stuck holder, not a busy one.
+LIST_LOCK_TIMEOUT_S = 30.0
+
+
+class _Replan(Exception):
+    """The row this gesture shaped changed before it took the lock: plan again from the
+    file as it is now, outside the lock."""
+
+    def __init__(self, why: str, data_path):
+        super().__init__(why)
+        self.data_path = data_path
+
+
+def _lock_deadline(args) -> float:
+    import time
+    deadline = getattr(args, "_lock_deadline", None)
+    if deadline is None:
+        deadline = args._lock_deadline = time.monotonic() + LIST_LOCK_TIMEOUT_S
+    return deadline
+
+
+def _not_written(data_path, why: str) -> SystemExit:
+    try:
+        where = Path(data_path).relative_to(STUDIO).as_posix()
+    except ValueError:
+        where = str(data_path)
+    return SystemExit(f"ERROR: {where} was not written: {why}. This change was not written "
+                      f"and its event was not sent. Run the same command again.")
+
+
+@contextmanager
+def _list_lock(args, data_path):
+    """THIS LIST'S OWN LOCK, waited for until the gesture's deadline. A wait that runs out
+    is a loud failure with nothing written: never a [DONE], never an event.
+
+    Not the workspace lock (`ignition.lock`). That one is the spec lock's and the release
+    lock's, taken non-blocking for a whole re-scan, plan and commit, on the premise that
+    ignitions are rare and short: a list write holding it would make an ignition refuse
+    outright, and an ignition holding it would stall a list write for its whole span.
+    Only this tool writes `vault/lists/`, so one lock per list is all the exclusion the
+    write needs, and two lists never wait on each other."""
+    import time
+    from lib import lock_transaction
+    stack = ExitStack()
+    held = lock_transaction.LOCK_JOURNAL_DIR / f"list-{Path(data_path).stem}.lock"
+    try:
+        stack.enter_context(lock_transaction.exclusive_workspace_lock(
+            timeout_s=max(0.0, _lock_deadline(args) - time.monotonic()), path=held))
+    except lock_transaction.LockContention as exc:
+        try:
+            held = held.relative_to(STUDIO)
+        except ValueError:
+            pass
+        raise _not_written(data_path, f"another process held this list's lock ({held}) "
+                                      f"for {LIST_LOCK_TIMEOUT_S:g} seconds") from exc
+    with stack:
+        yield
+
+
+def _replanning(args, plan) -> int:
+    """Run a gesture's plan, and run it again from the file as it is now each time its
+    row changed before it took the lock, until the gesture's deadline.
+
+    The deadline starts when the gesture first ASKS for the lock (`_list_lock`), never when
+    it starts planning: a plan can run the pending re-send's emit, which on a real Studio
+    takes most of the bound, and ordinary contention afterwards would then fail at once
+    (independent review R1). A re-plan only follows a rebase, which runs inside the lock,
+    so the deadline already exists by the time one is raised."""
+    import time
+    while True:
+        try:
+            return plan()
+        except _Replan as why:
+            if time.monotonic() >= _lock_deadline(args):
+                raise _not_written(why.data_path, f"{why}, and it kept changing for "
+                                                  f"{LIST_LOCK_TIMEOUT_S:g} seconds") from why
+
+
+def _same_row(fresh, row):
+    """The first fresh row with this row's item id, as `_find` picks it, or None."""
+    return next((r for r in fresh if str(r.get("item_id")) == str(row.get("item_id"))), None)
+
+
+def _rebase_row(data_path, row, before):
+    """set, done and drop: put the shaped row in place of the fresh one, which must still
+    be the row this gesture read."""
+    def rebase(fresh):
+        current = _same_row(fresh, before)
+        if current != before:
+            raise _Replan(f"row {before.get('item_id')} changed after this gesture read it", data_path)
+        return [row if r is current else r for r in fresh]
+    return rebase
 
 
 def _emit_warnings(row, header, uid) -> None:
@@ -762,15 +1023,38 @@ def _apply_fields(row, pairs, header=None):
     return row
 
 
+def _item_id_taken(item_id) -> SystemExit:
+    # One item id names one row (f0151830c105 item 5): a second row under an id is a
+    # row no later gesture can reach (_find returns the first), and the own-decision
+    # rule would read the two as one.
+    return SystemExit(f"ERROR: --item-id {item_id} already names a row on this list "
+                      f"(row {item_id}). Pass another id, or none to have one generated. "
+                      f"Nothing was written.")
+
+
+def _renumber_added_row(row, list_uid, item_id) -> None:
+    """An added row's generated id was taken by another writer before this one took the
+    lock: give it the next free id, and the change id and headline that name it, exactly
+    as _record_gesture computes them (before is empty for add, and the tool stamps are
+    not part of what changed)."""
+    row["item_id"] = item_id
+    context = row.get("item_change_context") if isinstance(row.get("item_change_context"), dict) else {}
+    decision = context.get("decision")
+    changed = _changed_fields({}, row)
+    row["item_change_id"] = _change_id(list_uid, item_id, row["item_changed_at"], changed, decision)
+    context["headline"] = _headline("add", item_id, changed, decision)
+    for record in row.get("item_change_log") or []:   # a decisions row's one record names the row and change too
+        record.update(row=str(item_id), change_id=row["item_change_id"])
+
+
 def action_add(args) -> int:
+    return _replanning(args, lambda: _add(args))
+
+
+def _add(args) -> int:
     _w, header, data_path, rows = _load_list(args.list_uid)
     if args.item_id and any(str(existing.get("item_id")) == str(args.item_id) for existing in rows):
-        # One item id names one row (f0151830c105 item 5): a second row under an id is a
-        # row no later gesture can reach (_find returns the first), and the own-decision
-        # rule would read the two as one.
-        raise SystemExit(f"ERROR: --item-id {args.item_id} already names a row on this list "
-                         f"(row {args.item_id}). Pass another id, or none to have one generated. "
-                         f"Nothing was written.")
+        raise _item_id_taken(args.item_id)
     # The next id is taken above origin's copy of this list too, and a list that lacks an id origin holds is refused
     # (f015be998a98): a rewound file would otherwise re-mint r<n> for a row origin already has.
     minted = origin_ids.next_row_id(STUDIO, data_path, rows)
@@ -785,9 +1069,26 @@ def action_add(args) -> int:
     # Tool-written, AFTER validation so a caller can never smuggle them in.
     row["item_added_date"] = _utc_date()
     row["item_added_by"] = _resolve_actor(args, header)[0] or "unknown"
-    rows.append(row)
-    return _record_gesture(args, header, data_path, rows, row, {},
-                           verb=f"added {row['item_id']} to {args.list_uid}", gesture="add")
+    list_uid = str(header.get("uid") or args.list_uid)
+
+    def rebase(fresh):
+        if _same_row(fresh, row) is None:
+            return fresh + [row]
+        if args.item_id:
+            raise _item_id_taken(args.item_id)
+        if row.get("item_record"):
+            # The basis was read with this id as the row's own (own_row_key), and the id
+            # now names another writer's row: read the world again rather than guess.
+            raise _Replan(f"id {row['item_id']} was taken by another writer", data_path)
+        # Above every id the fresh file holds, and never below the planned one, which
+        # already stood above origin's copy (f015be998a98).
+        planned = int(str(row["item_id"])[1:])
+        fresh_next = int(list_rows.next_item_id(fresh)[1:])
+        _renumber_added_row(row, list_uid, f"r{max(planned, fresh_next)}")
+        return fresh + [row]
+
+    return _record_gesture(args, header, data_path, row, {}, rebase=rebase,
+                           verb=lambda: f"added {row['item_id']} to {args.list_uid}", gesture="add")
 
 
 def _find(rows, item_id):
@@ -800,6 +1101,10 @@ def _find(rows, item_id):
 def action_set(args) -> int:
     """Change fields on a row. With no --field it changes nothing, and so is the
     re-send: a lost event for the row's current change is found missing and sent."""
+    return _replanning(args, lambda: _set(args))
+
+
+def _set(args) -> int:
     _w, header, data_path, rows = _load_list(args.list_uid)
     row = _find(rows, args.item_id)
     before = dict(row)
@@ -808,9 +1113,19 @@ def action_set(args) -> int:
     if passed is not None and list_rows.parse_basis(passed)[0] is None:
         raise SystemExit(f"ERROR: --basis {passed!r} is not a basis token; pass the item_basis "
                          f"a view printed (it starts with agent: or write-time:)")
-    return _record_gesture(args, header, data_path, rows, row, before,
+    return _record_gesture(args, header, data_path, row, before,
+                           rebase=_rebase_row(data_path, row, before),
                            verb=f"set {row['item_id']} on {args.list_uid}", gesture="set",
                            passed_basis=passed)
+
+
+def _renumber(rows, target, where) -> list:
+    """`rows` in rank order with `target` moved to `where`, every rank renumbered."""
+    ordered = [r for r in list_rows.order_rows(rows, "item_rank") if r is not target]
+    ordered.insert(where - 1, target)
+    for position, row in enumerate(ordered, 1):
+        row["item_rank"] = position
+    return ordered
 
 
 def action_rank(args) -> int:
@@ -820,17 +1135,27 @@ def action_rank(args) -> int:
     rank changes, so the whole file must be rewritten and the old line cannot
     survive anywhere in it.
     """
+    return _replanning(args, lambda: _rank(args))
+
+
+def _rank(args) -> int:
     _w, header, data_path, rows = _load_list(args.list_uid)
     target = _find(rows, args.item_id)
     before = dict(target)
-    ordered = [r for r in list_rows.order_rows(rows, "item_rank") if r is not target]
-    where = max(1, min(int(args.to), len(ordered) + 1))
-    ordered.insert(where - 1, target)
-    for position, row in enumerate(ordered, 1):
-        row["item_rank"] = position
+    where = max(1, min(int(args.to), len(rows)))
+    ordered = _renumber(rows, target, where)
+
+    def rebase(fresh):
+        # The renumbering is applied to the rows as they are now. The moved row must be
+        # the row this gesture read, and the count the one its words name.
+        current = _same_row(fresh, before)
+        if current != before or len(fresh) != len(ordered):
+            raise _Replan(f"the rows of {args.list_uid} changed after this rank read them", data_path)
+        return _renumber([target if r is current else r for r in fresh], target, where)
+
     # One event, for the row the gesture moved. The others were renumbered as a
     # consequence; their new ranks are on the rows, and the target's event says why.
-    return _record_gesture(args, header, data_path, ordered, target, before,
+    return _record_gesture(args, header, data_path, target, before, rebase=rebase,
                            verb=f"{args.item_id} is now rank {where} on {args.list_uid}; "
                                 f"{len(ordered)} row(s) renumbered", gesture="rank")
 
@@ -838,6 +1163,10 @@ def action_rank(args) -> int:
 def _finish(args, status) -> int:
     """done and drop KEEP the row (AC2): finished is a state a row carries, never
     an absence. A removed row loses why it existed and what it pointed at."""
+    return _replanning(args, lambda: _finish_once(args, status))
+
+
+def _finish_once(args, status) -> int:
     _w, header, data_path, rows = _load_list(args.list_uid)
     row = _find(rows, args.item_id)
     before = dict(row)
@@ -850,7 +1179,8 @@ def _finish(args, status) -> int:
         # (f0151830c105 AC4). With --decision this is the decision's reason too. A bad
         # reason is refused by name in _record_gesture before anything is saved.
         row["item_close_reason"] = args.reason
-    return _record_gesture(args, header, data_path, rows, row, before,
+    return _record_gesture(args, header, data_path, row, before,
+                           rebase=_rebase_row(data_path, row, before),
                            verb=f"{row['item_id']} is {status} on {args.list_uid} (row kept)",
                            gesture="done" if status == "done" else "drop")
 
@@ -865,6 +1195,13 @@ def action_drop(args) -> int:
 
 def _fmt(value):
     return "" if value is None else str(value)
+
+
+#: Printed under a row by `show` when the row holds a value (dev-spec f0152774be54).
+SHOWN_ROW_FIELDS = ("item_relates_to", "item_evidence", "item_why")
+#: Carried by every row of `show --json`, null where the row has none (f0152774be54 AC4).
+SHOW_JSON_KEYS = ("item_id", "item_text", "item_owner", "item_status", "item_relates_to", "item_evidence",
+                  "item_why")
 
 
 def _show_stale(list_uid: str, open_rows: list) -> int:
@@ -920,8 +1257,9 @@ def action_show(args) -> int:
     `!=` — guard rail 1 made visible rather than merely documented.
     """
     _w, header, _data, rows = _load_list(args.list_uid)
-    ordered = list_rows.order_rows(rows, header.get("list_order"))
-    if not ordered:
+    ordered = _readable(args, header, rows)
+    as_json = bool(getattr(args, "json", False))
+    if not ordered and not as_json:
         print(f"{args.list_uid}: no rows")
         return 0
 
@@ -931,8 +1269,18 @@ def action_show(args) -> int:
     only_open = bool(getattr(args, "open", False)) or only_stale
     if only_open:
         ordered = [r for r in ordered if str(r.get("item_status") or "") not in list_rows.FINISHED_STATUSES]
+        # f0152774be54: a list of kind decisions finishes two more statuses, superseded and declined, for that kind
+        # only; the shared set above is what every other kind reads, unchanged.
+        ordered = [r for r in ordered if str(r.get("item_status") or "") not in list_rows.finished_statuses(header)]
     if only_stale:
         return _show_stale(args.list_uid, ordered)
+    if as_json:
+        # f0152774be54 AC4: every row carries the seven decision keys, null where the row has none, beside its own fields.
+        print(json.dumps({"list": str(header.get("uid") or args.list_uid), "list_kind": header.get("list_kind"),
+                          "open_only": only_open,
+                          "rows": [{**row, **{k: row.get(k) for k in SHOW_JSON_KEYS}} for row in ordered]},
+                         ensure_ascii=False))
+        return 0
 
     word = "open row(s)" if only_open else "row(s)"
     print(f"{args.list_uid} — {len(ordered)} {word}, order {header.get('list_order', 'added')}")
@@ -955,6 +1303,8 @@ def action_show(args) -> int:
                          f" · owner {facts.get('owner', '?')}]")
         elif row.get("item_text"):
             head += f"  {row['item_text']}"
+        elif row.get("withheld"):
+            head += f"  (withheld: {row['withheld']})"
         print(head)
 
         # THE ROW'S OWN WORDS ARE NEVER SUPPRESSED BY THE RECORD'S TITLE.
@@ -983,10 +1333,42 @@ def action_show(args) -> int:
             print(f"      {field}: {_fmt(pair['row'])} (this list){mark} "
                   f"{record_field}: {_fmt(pair['record'])} (the record)")
 
+        # f0152774be54: what a row relates to, its evidence and its reason were stored and never printed.
+        for field in SHOWN_ROW_FIELDS:
+            value = row.get(field)
+            if value in (None, "", [], {}):
+                continue
+            shown = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, sort_keys=True)
+            print(f"      {field}: {shown}")
+
         missing = [f for f in required if not str(row.get(f) or "").strip()]
-        if missing:
+        if missing and not row.get("withheld"):
             print(f"      [needs] {', '.join(missing)} — required by this list")
     return 0
+
+
+def _readable(args, header, rows) -> list:
+    """The rows a view prints, in list order. A list of kind decisions gets them from the one gate,
+    lib/project_decisions.readable_rows (f0152774be54): the caller (`--as`; no caller when none is given) must be
+    able to read the list and its project, else the refusal and exit 1; then source disclosure per row; and a
+    decision row never brings the record it names into the view. Every other kind: the stored rows, unchanged."""
+    if header.get("list_kind") != list_rows.DECISIONS_KIND:
+        return list_rows.order_rows(rows, header.get("list_order"))
+    from lib import project_decisions
+    viewer = None
+    requested = str(getattr(args, "as_agent", "") or "").strip()
+    if requested and requested != "unknown":
+        try:
+            from lib.project_inbox import _tool
+            viewer, _slug = _tool("tropo-project").actor_identity(STUDIO, requested, None)
+        except Exception:  # noqa: BLE001 - a caller who cannot be resolved is no caller, and is refused
+            viewer = None
+    try:
+        _header, readable = project_decisions.readable_rows(STUDIO, viewer, str(header.get("uid") or args.list_uid))
+    except project_decisions.DecisionListError as exc:
+        print(f"REFUSED: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
+    return readable
 
 
 def action_render(args) -> int:
@@ -996,7 +1378,7 @@ def action_render(args) -> int:
     decides its own shape rather than the tool guessing.
     """
     _w, header, _data, rows = _load_list(args.list_uid)
-    ordered = list_rows.order_rows(rows, header.get("list_order"))
+    ordered = _readable(args, header, rows)
     columns = list_rows.as_list(header.get("list_fields")) or ["item_id", "item_status", "item_text"]
 
     print(f"# {args.list_uid}")
@@ -1034,8 +1416,11 @@ def build_parser() -> argparse.ArgumentParser:
     new.add_argument("--author", default=None,
                      help="who is RUNNING this, when that is not the owner "
                           "(minting a list for another agent); defaults to --as")
-    new.add_argument("--kind", default=None, choices=["working"],
-                     help="'working' for an agent's own to-do list")
+    new.add_argument("--kind", default=None, choices=["working", list_rows.DECISIONS_KIND],
+                     help="'working' for an agent's own to-do list; 'decisions' for a project's "
+                          "decision list (its four statuses fixed; superseded and declined finished)")
+    new.add_argument("--member-of", dest="member_of", default=None, metavar="PROJECT_UID",
+                     help="the project this list joins, instead of the Studio inbox")
     new.add_argument("--activation-uid", default=None)
 
     def row_args(sp, *, needs_item=True):
@@ -1081,7 +1466,11 @@ def build_parser() -> argparse.ArgumentParser:
         sp.add_argument("list_uid")
         sp.add_argument("--as", dest="as_agent", default="unknown")
         if name == "show":
-            sp.add_argument("--open", action="store_true", help="hide the finished (done, dropped) rows")
+            sp.add_argument("--open", action="store_true",
+                            help="hide the finished rows (done, dropped; on a decisions list also superseded, declined)")
+            sp.add_argument("--json", action="store_true",
+                            help="the rows as JSON; every row carries item_id, item_text, item_owner, item_status, "
+                                 "item_relates_to, item_evidence and item_why")
             sp.add_argument("--stale", action="store_true",
                             help="read-only: the open rows whose record is already done, closed or archived "
                                  "(implies --open); closes nothing, so you read each and close the finished ones")

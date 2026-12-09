@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.105.0] - 2026-12-09
+
+### Studio upgrades
+- An existing v1.104 Studio gets this release's updates through its own agent. One message shows every edit in full and asks once; nothing else changes, and a decline changes nothing.
+
+### Added
+- A project keeps a decision list: each decision has an owner, a status and the day it was accepted. Record and read it with `tropo-project.py decisions`. A project's decision binds that project only; making one Studio-wide is a separate decision.
+- Propose a change to a decision. The proposal sits beside the accepted decision, quotes the line that prompted it and reaches the decision's owner; the accepted decision is never changed by a proposal.
+- Approve or decline a proposal. Approving replaces the decision in one step with the evidence attached; declining keeps the old decision and records why. The tool accepts the owner by name and refuses any other name without changing anything.
+- A file filed into a project is marked unchecked until an agent checks it against the project's decisions. Every source reads as unchecked, checked or unreadable, so a check that found nothing is different from a check nobody ran.
+- Dates are read from pasted emails and meeting transcripts, so an old email cannot overturn a newer decision. A deadline or a “maybe” is never read as the meeting's date, and an unknown date is never treated as old. A proposal from a source older than the decision is saved with a warning the owner sees.
+- A meeting transcript or inbox note in which a choice was made proposes a new decision for its owner, including the first transcript in a brand-new project. It takes effect only when the owner accepts. Action items stay with tasks.
+- Each approval or decline leaves a change event that can be followed later. A hand edit to an approved decision is flagged, and a receipt never hides a later proposal.
+- A file placed in a project folder by hand, without being filed, is named when the project is continued and in the Studio's start-up status, with the command that files it. Nothing is refused.
+
+### Changed
+- `CLAUDE.md` and `AGENTS.md`, the two files every agent reads first, name the project tool and the check that follows filing. The project board redraws after every record, proposal and check.
+
+### Fixed
+- The decision list no longer loses updates. Eight agents writing at once keep all eight updates; before this release one survived.
+- The reader no longer stops early or refuses without saying why when it reads and quotes a new file.
+- A file dropped into a project's inbox is filed when you talk to the concierge. In v1.104.0 it was not, so a transcript left there was never checked.
+- A Windows download of v1.103.0 or v1.104.0 could not be opened because some file paths were too long. Paths in the package and after a normal rebuild now stay within Windows' limit, a new project with a long title gets a shorter folder name, and the build refuses any package that would break the limit. Existing project folders are not renamed.
+
+### Known with this release
+- Checks of who inside a Studio may see a decision or a source are not part of this release's ship bar. What is built stays.
+- An approval that is interrupted and then retried can lose its change events. Resuming an interrupted upgrade is not covered.
+- In 2 of 20 rehearsal runs an agent skipped the post-upgrade diagnostic step, and the Studio's start-up status still names the missing section.
+- When two new files disagree about the same decision, small models sometimes tell the person the files disagree, or propose from only one of them, instead of proposing both. In acceptance testing this case passed 7 of 10 runs against a bar of 4 of 5 per set; no decision was changed wrongly in any run. A fix is planned for the next release.
+
 ## [1.104.0] - 2026-12-05
 
 ### Studio upgrades
@@ -976,7 +1006,8 @@ live dashboard: boards/v1.91-release-dashboard.html).
 
 Versions prior to 1.69.0 shipped before Tropo's public release; their detailed history is preserved in the project's internal records.
 
-[Unreleased]: https://github.com/tropo-ai/tropo/compare/v1.104.0...HEAD
+[Unreleased]: https://github.com/tropo-ai/tropo/compare/v1.105.0...HEAD
+[1.105.0]: https://github.com/tropo-ai/tropo/compare/v1.104.0...v1.105.0
 [1.104.0]: https://github.com/tropo-ai/tropo/compare/v1.103.0...v1.104.0
 [1.103.0]: https://github.com/tropo-ai/tropo/compare/v1.102.0...v1.103.0
 [1.102.0]: https://github.com/tropo-ai/tropo/compare/v1.101.0...v1.102.0

@@ -106,6 +106,7 @@ import shutil
 from pathlib import Path
 
 from lib import index_surfaces
+from lib import windows_paths
 
 FOLDER_MOUNTS_REL = Path(".tropo-studio") / "folder-mounts.json"
 AVAILABILITY_AVAILABLE = "available"
@@ -117,6 +118,26 @@ VAULT_ANCHORS = (
 )
 NAV_COMPONENT_MAX_BYTES = 240
 NAV_COMPONENT_HASH_CHARS = 16
+#: A name shortened for the whole-path budget carries a shorter digest, so a
+#: deep folder keeps some of its title. Names only need to differ from their
+#: siblings in one folder.
+NAV_COMPONENT_SHORT_HASH_CHARS = 8
+
+# Whole-path budget (task f015783af23a). A per-name cap alone let two nested
+# projects and a note reach 284 units, past what Windows can extract or create
+# under a Downloads folder. Every path this tool writes, counted in UTF-16 units
+# from the Studio root, fits lib/windows_paths.studio_relative_budget(). Project
+# folders keep their full names when the deepest chain below them fits, and
+# otherwise share the room in proportion to their natural lengths; a record leaf
+# takes whatever its folder leaves.
+NAV_TREE_NAMES = ("00-tropo-all", "00-tropo-active", "00-tropo-archived")
+#: Room kept below every project folder for the leaves inside it.
+NAV_LEAF_RESERVE_UNITS = 32
+#: The shortest shortened project folder: the short digest marker plus a few letters.
+NAV_COMPONENT_MIN_UNITS = 16
+#: The shortest leaf worth writing: the short digest marker, a suffix and a letter.
+NAV_LEAF_MIN_UNITS = 16
+TOO_DEEP = "too deep for the Windows path budget"
 
 
 def _has_anchor(directory: Path) -> bool:
@@ -158,34 +179,71 @@ def sanitize(name: str) -> str:
     return re.sub(r'[<>"|?*]', "-", name).strip()
 
 
-def navigation_component(stem: str, *, identity: str, suffix: str = "") -> str:
-    """Fit one rendered navigation name within a deterministic byte budget.
+def _utf8_len(text: str) -> int:
+    return len(text.encode("utf-8", errors="surrogatepass"))
 
+
+units = windows_paths.utf16_units
+
+
+def navigation_component(stem: str, *, identity: str, suffix: str = "",
+                         max_units=None) -> str:
+    """Fit one rendered navigation name within a deterministic budget.
+
+    The byte budget is the per-name filesystem cap; ``max_units``, when given,
+    is the room the whole-path budget leaves this name, in UTF-16 units.
     The canonical title remains untouched in source/index surfaces. Only the
     disposable navigation projection is shortened. A digest of the complete
     pre-shortening component prevents titles sharing a long prefix from
-    colliding, while UTF-8-aware clipping keeps the readable title prefix.
+    colliding, while clipping at character boundaries keeps the readable
+    title prefix.
     """
     candidate = f"{stem}{suffix}"
-    candidate_bytes = candidate.encode("utf-8", errors="surrogatepass")
-    if len(candidate_bytes) <= NAV_COMPONENT_MAX_BYTES:
+    if _utf8_len(candidate) <= NAV_COMPONENT_MAX_BYTES and (
+            max_units is None or units(candidate) <= max_units):
         return candidate
 
     digest_source = f"{identity}\0{candidate}".encode("utf-8", errors="surrogatepass")
-    digest = hashlib.sha256(digest_source).hexdigest()[:NAV_COMPONENT_HASH_CHARS]
+    over_units = max_units is not None and units(candidate) > max_units
+    digest = hashlib.sha256(digest_source).hexdigest()[
+        :NAV_COMPONENT_SHORT_HASH_CHARS if over_units else NAV_COMPONENT_HASH_CHARS]
     marker = f" …~{digest}"
-    fixed_bytes = len(marker.encode("utf-8")) + len(suffix.encode("utf-8"))
-    readable_budget = NAV_COMPONENT_MAX_BYTES - fixed_bytes
-    if readable_budget < 0:
-        raise ValueError("navigation component suffix exceeds the byte budget")
+    readable_bytes = NAV_COMPONENT_MAX_BYTES - _utf8_len(marker) - _utf8_len(suffix)
+    readable_units = (None if max_units is None
+                      else max_units - units(marker) - units(suffix))
+    if readable_bytes < 0 or (readable_units is not None and readable_units < 0):
+        raise ValueError("navigation component suffix exceeds the budget")
 
-    readable = stem.encode("utf-8", errors="surrogatepass")[:readable_budget].decode(
-        "utf-8", errors="ignore"
-    ).rstrip()
+    kept = []
+    used_bytes = used_units = 0
+    for char in stem:
+        used_bytes += _utf8_len(char)
+        used_units += units(char)
+        if used_bytes > readable_bytes or (
+                readable_units is not None and used_units > readable_units):
+            break
+        kept.append(char)
+    readable = "".join(kept).rstrip()
     return f"{readable}{marker}{suffix}"
 
 
-def build_project_paths(project_tree_path, index, project_states, state_filter):
+def nav_base_units(vault_root, output_dir) -> int:
+    """Units from the Studio root to the end of a view's folder name.
+
+    Sized with the widest view name, so a project's folder has the same name
+    in every view and a path that fits one view fits them all.
+    """
+    try:
+        rel = Path(output_dir).resolve().relative_to(Path(vault_root).resolve())
+    except ValueError:
+        rel = Path(Path(output_dir).name)
+    parent = rel.parent.as_posix()
+    widest = max([units(rel.name)] + [units(name) for name in NAV_TREE_NAMES])
+    return (units(parent) + 1 if parent not in ("", ".") else 0) + widest
+
+
+def build_project_paths(project_tree_path, index, project_states, state_filter,
+                        *, base_units=None, path_budget=None, skipped=None):
     """Build {uid: [relative_path, ...]} for projects matching the state filter.
 
     Multi-parent rendering (v1.9.x amendment by vela-v42, 2026-05-07): every project
@@ -208,6 +266,13 @@ def build_project_paths(project_tree_path, index, project_states, state_filter):
     index: full {uid: {title, state, type, member_of}} from load_index() — used for
         member_of edges (project_tree.jsonl only carries singular `parent`).
 
+    base_units / path_budget (task f015783af23a): when given, every folder is
+    sized so that it, the deepest chain of project folders below it, and a
+    leaf of NAV_LEAF_RESERVE_UNITS fit ``path_budget`` UTF-16 units counted
+    from the Studio root (``base_units`` is the view's own prefix). A folder
+    that cannot fit is not rendered under that parent and is named in
+    ``skipped``.
+
     Returns: {uid: [Path, ...]} — list of relative paths per project (one per parent).
     """
     # Set of navigable UIDs (already correctly filtered by rebuild-vault.py)
@@ -228,24 +293,7 @@ def build_project_paths(project_tree_path, index, project_states, state_filter):
     # no UIDs are skipped at render time.
     hub_uids = {uid for uid, e in index.items() if e.get("subsystem_name")}  # retained for informational use only
 
-    paths = {}  # uid -> list[Path]
-
-    def get_paths(uid, visited):
-        if uid in visited:
-            return []  # cycle break
-        if uid in paths:
-            return paths[uid]
-        if uid not in navigable_uids:
-            return None
-        if state_filter is not None and project_states.get(uid) != state_filter:
-            return None  # this project is state-filtered
-
-        entry = index.get(uid)
-        if not entry:
-            return None
-        title = entry["title"]
-        name = sanitize(title)
-
+    def parents_of(entry):
         # Walk every navigable parent. v1.14 schema split (v1.51 Argus A80 2026-05-23):
         # parent edges come from BOTH `member_of:` (true parent projects) AND `subsystem_hub:`
         # (subsystem hub catalog membership). Both render as parent edges in the project tree.
@@ -257,7 +305,11 @@ def build_project_paths(project_tree_path, index, project_states, state_filter):
             if pid in navigable_uids and pid not in seen_parents:
                 parent_uids.append(pid)
                 seen_parents.add(pid)
+        return parent_uids
 
+    def folder_name(entry, parent_uids):
+        title = entry["title"]
+        name = sanitize(title)
         # Entity-inbox disambiguation (v1.9.x amendment by mike-vela 2026-05-07):
         # Projects whose title starts with "01-inbox" (entity-scoped inboxes per the
         # numerical-prefix convention) collide visually when the composable graph
@@ -277,11 +329,76 @@ def build_project_paths(project_tree_path, index, project_states, state_filter):
                     parent_name = sanitize(parent_entry["title"])
                     name = f"{parent_name}-{name}"
                     break  # only first navigable parent contributes
+        return name
 
-        name = navigation_component(name, identity=uid)
+    # Whole-path sizing inputs (f015783af23a): each project's natural folder name
+    # and the longest chain of natural folder names below it ("/" + name per
+    # level). Read from every edge, whatever the view's state filter, so a
+    # folder is named the same in every view.
+    natural = {}
+    children = {}
+    for uid in navigable_uids:
+        entry = index.get(uid)
+        if not entry:
+            continue
+        parent_uids = parents_of(entry)
+        natural[uid] = navigation_component(folder_name(entry, parent_uids), identity=uid)
+        for parent_uid in parent_uids:
+            children.setdefault(parent_uid, []).append(uid)
+    chain_memo = {}
+
+    def chain_below(uid, visiting=frozenset()):
+        if uid in chain_memo:
+            return chain_memo[uid]
+        if uid in visiting:
+            return 0  # cycle break
+        visiting = visiting | {uid}
+        longest = 0
+        for child in children.get(uid, ()):
+            if child in natural:
+                longest = max(longest, 1 + units(natural[child]) + chain_below(child, visiting))
+        chain_memo[uid] = longest
+        return longest
+
+    def fitted(uid, raw_name, parent_path):
+        """This project's folder name under ``parent_path``, or None when no
+        folder fits there."""
+        name = natural[uid]
+        if path_budget is None:
+            return name
+        taken = base_units + (1 + units(parent_path.as_posix()) if parent_path else 0)
+        room = path_budget - taken - 1 - (1 + NAV_LEAF_RESERVE_UNITS)
+        need = units(name) + chain_below(uid)
+        if need <= room:
+            return name
+        if room < NAV_COMPONENT_MIN_UNITS:
+            if skipped is not None:
+                skipped.append(f"{name} under {parent_path.as_posix() if parent_path else '/'} ({TOO_DEEP})")
+            return None
+        share = max(NAV_COMPONENT_MIN_UNITS, room * units(name) // max(need, 1))
+        return navigation_component(raw_name, identity=uid, max_units=min(share, room))
+
+    paths = {}  # uid -> list[Path]
+
+    def get_paths(uid, visited):
+        if uid in visited:
+            return []  # cycle break
+        if uid in paths:
+            return paths[uid]
+        if uid not in navigable_uids:
+            return None
+        if state_filter is not None and project_states.get(uid) != state_filter:
+            return None  # this project is state-filtered
+
+        entry = index.get(uid)
+        if not entry:
+            return None
+        parent_uids = parents_of(entry)
+        raw_name = folder_name(entry, parent_uids)
         new_visited = visited | {uid}
 
         results = []
+        too_deep = False
         all_parents_state_filtered = bool(parent_uids)  # default true if there are parents; flipped when one resolves
         for parent_uid in parent_uids:
             # If parent is state-mismatched, that's a cascade-filter signal (preserve below)
@@ -296,6 +413,10 @@ def build_project_paths(project_tree_path, index, project_states, state_filter):
                 continue
             all_parents_state_filtered = False
             for pp in parent_paths:
+                name = fitted(uid, raw_name, pp)
+                if name is None:
+                    too_deep = True
+                    continue
                 results.append(pp / name)
 
         if not results:
@@ -303,18 +424,22 @@ def build_project_paths(project_tree_path, index, project_states, state_filter):
             # Two cases preserved from v1.6 cascade-filter discipline:
             # (a) ALL parents state-mismatched → cascade-filter: do not surface at root
             # (b) No project-parents at all (orphan-by-typing) OR only cycles → root at top level
+            # A project too deep for the path budget under every parent is not
+            # moved to the top level: it is named in `skipped` instead.
             if all_parents_state_filtered and parent_uids:
                 return None  # cascade-filter; do not cache (preserves original semantics)
-            results.append(Path(name))
+            if not too_deep:
+                name = fitted(uid, raw_name, None)
+                if name is not None:
+                    results.append(Path(name))
 
         paths[uid] = results
         return results
 
-    for uid in list(navigable_uids):
+    for uid in sorted(navigable_uids):
         get_paths(uid, set())
 
-    return paths
-
+    return {uid: found for uid, found in paths.items() if found}
 
 def load_mount_availability(vault_root):
     """Return ``(availability_by_uid, root_path_by_uid)`` from folder-mounts.json.
@@ -419,8 +544,11 @@ def _source_leaf_target(entry, mount_roots):
     return Path(root) / rel
 
 
-def _source_leaf_name(entry, uid):
-    """Real filename for the source leaf (not the governed uid — title.md)."""
+def _source_leaf_name(entry, uid, max_units=None):
+    """Real filename for the source leaf (not the governed uid — title.md).
+
+    A shortened name keeps its extension, so the leaf still opens in its app.
+    """
     name = entry.get("source_filename") or ""
     if not name:
         rel = entry.get("mount_relpath") or ""
@@ -430,18 +558,27 @@ def _source_leaf_name(entry, uid):
         name = Path(source_path).name if source_path else ""
     if not name:
         name = f"{uid}.bin"
-    return navigation_component(sanitize(name), identity=uid, suffix="")
+    name = sanitize(name)
+    stem, extension = os.path.splitext(name)
+    if not stem or len(extension) > 12:
+        stem, extension = name, ""
+    return navigation_component(stem, identity=uid, suffix=extension, max_units=max_units)
 
 
 def build_one_tree(vault_root, output_dir, ledger_files, project_tree_path,
                    index, project_states, state_filter, label,
-                   mount_availability=None, mount_roots=None):
+                   mount_availability=None, mount_roots=None, path_budget=None):
     """Build one filtered tree of project folders + leaves.
 
     Multi-parent rendering (v1.9.x): project_paths is now {uid: [Path, ...]} —
     each project may render under multiple parent paths (composable graph).
     Files (non-project entries) link under EVERY path of EVERY navigable
     member_of parent. Link creation is per-leaf guarded (7b1e0ae5).
+
+    Every path written fits ``path_budget`` UTF-16 units from the Studio root
+    (default: lib/windows_paths.studio_relative_budget, task f015783af23a); a
+    leaf is shortened to the room its folder leaves, and one that cannot fit
+    is named among the skipped leaves.
     """
     if output_dir.exists():
         shutil.rmtree(output_dir)
@@ -450,7 +587,16 @@ def build_one_tree(vault_root, output_dir, ledger_files, project_tree_path,
     mount_availability = mount_availability or {}
     mount_roots = mount_roots or {}
 
-    project_paths = build_project_paths(project_tree_path, index, project_states, state_filter)
+    skipped_leaves = []
+    if path_budget is None:
+        path_budget = windows_paths.studio_relative_budget(vault_root)
+    base_units = nav_base_units(vault_root, output_dir)
+    project_paths = build_project_paths(
+        project_tree_path, index, project_states, state_filter,
+        base_units=base_units, path_budget=path_budget, skipped=skipped_leaves)
+
+    def leaf_room(project_path):
+        return path_budget - base_units - 1 - units(project_path.as_posix()) - 1
 
     folder_count = 0
     for paths_list in project_paths.values():
@@ -462,7 +608,6 @@ def build_one_tree(vault_root, output_dir, ledger_files, project_tree_path,
     source_leaves = 0
     skipped_orphans = 0
     skipped_filter = 0
-    skipped_leaves = []
 
     for ledger_file in sorted(ledger_files.glob("*.md")):
         uid = ledger_file.stem
@@ -474,17 +619,23 @@ def build_one_tree(vault_root, output_dir, ledger_files, project_tree_path,
             skipped_filter += 1
             continue
 
-        record_link_name = navigation_component(
-            f"{uid} — {sanitize(entry['title'])}",
-            identity=uid,
-            suffix=".md",
-        )
+        record_stem = f"{uid} — {sanitize(entry['title'])}"
+
+        def record_link_name(project_path):
+            room = leaf_room(project_path)
+            if room < NAV_LEAF_MIN_UNITS:
+                skipped_leaves.append(f"{record_stem} under {project_path.as_posix()} ({TOO_DEEP})")
+                return None
+            return navigation_component(record_stem, identity=uid, suffix=".md", max_units=room)
 
         # Project anchors: always the governed record (hardlink).
         if uid in project_paths:
             for project_path in project_paths[uid]:
                 project_folder = output_dir / project_path
-                link_path = project_folder / record_link_name
+                leaf_name = record_link_name(project_path)
+                if leaf_name is None:
+                    continue
+                link_path = project_folder / leaf_name
                 if link_path.exists() or link_path.is_symlink():
                     continue
                 if _safe_link(
@@ -492,7 +643,7 @@ def build_one_tree(vault_root, output_dir, ledger_files, project_tree_path,
                     ledger_file,
                     link_path,
                     skipped=skipped_leaves,
-                    leaf_name=record_link_name,
+                    leaf_name=leaf_name,
                 ):
                     symlinks_created += 1
             continue
@@ -509,13 +660,18 @@ def build_one_tree(vault_root, output_dir, ledger_files, project_tree_path,
         )
         source_target = _source_leaf_target(entry, mount_roots) if use_source_leaf else None
         if use_source_leaf and source_target is not None:
-            leaf_name = _source_leaf_name(entry, uid)
             placed = False
             for project_uid in member_of:
                 if project_uid not in project_paths:
                     continue
                 for project_path in project_paths[project_uid]:
                     project_folder = output_dir / project_path
+                    room = leaf_room(project_path)
+                    if room < NAV_LEAF_MIN_UNITS:
+                        skipped_leaves.append(
+                            f"{_source_leaf_name(entry, uid)} under {project_path.as_posix()} ({TOO_DEEP})")
+                        continue
+                    leaf_name = _source_leaf_name(entry, uid, max_units=room)
                     link_path = project_folder / leaf_name
                     if link_path.exists() or link_path.is_symlink():
                         placed = True
@@ -541,7 +697,10 @@ def build_one_tree(vault_root, output_dir, ledger_files, project_tree_path,
                 continue
             for project_path in project_paths[project_uid]:
                 project_folder = output_dir / project_path
-                link_path = project_folder / record_link_name
+                leaf_name = record_link_name(project_path)
+                if leaf_name is None:
+                    continue
+                link_path = project_folder / leaf_name
                 if link_path.exists() or link_path.is_symlink():
                     placed = True
                     continue
@@ -550,7 +709,7 @@ def build_one_tree(vault_root, output_dir, ledger_files, project_tree_path,
                     ledger_file,
                     link_path,
                     skipped=skipped_leaves,
-                    leaf_name=record_link_name,
+                    leaf_name=leaf_name,
                 ):
                     symlinks_created += 1
                     placed = True
@@ -611,10 +770,8 @@ def main():
     nav_root.mkdir(parents=True)
 
     all_skipped = []
-    for tree_name, state_filter, label in (
-        ("00-tropo-all", None, "all"),
-        ("00-tropo-active", "active", "active"),
-        ("00-tropo-archived", "archived", "archived"),
+    for tree_name, state_filter, label in zip(
+        NAV_TREE_NAMES, (None, "active", "archived"), ("all", "active", "archived"),
     ):
         skipped = build_one_tree(
             vault_root,

@@ -1,7 +1,7 @@
 
 ## Compacted session? Continue — do not activate
 
-> If this agent session was compacted or auto-compacted, or you no longer remember completing boot, do not activate and never run `born`. Run `python3 vault/tools/tropo-compact-continue.py --agent <slug>` before any other work.
+> If this agent session was compacted or auto-compacted, or your context opens with a summary of an earlier part of this same session, do not activate and never run `born`. Run `python3 vault/tools/tropo-compact-continue.py --agent <slug>` before any other work.
 
 Continue means this same agent session keeps going. Nothing is born, retired, or added to
 permanent lineage. Compaction is not retirement: an imminent auto-compact warning routes here,

@@ -980,7 +980,15 @@ def test_a_loaded_tool_is_recorded_by_the_digest_of_its_bytes(folder):
 # relabelled it on main (it states argo-private and ships; the builder refuses it too). That
 # is a commit made inside the bare clone (v198_without_private_fixtures), which is v1.98.0 in
 # every other byte.
+#
+# A fourth change (f0153da66646). The build runs the box's own self-test, and v1.98.0's validator
+# aged a loop, a memory entry and a board definition as unfinished work: after 45 days the
+# calendar alone turned this box red. Main stopped counting them; the fixture's validator gets
+# the one line that says so.
 
+V198_VALIDATOR = "vault/tools/tropo-validate.py"
+V198_AGED_LINE = "    'pipeline-run', 'release-plan', 'roadmap',\n"
+V198_NOT_WORK_LINE = "    'loop', 'memory', 'board-definition',\n"
 V198_COMMIT = "ff7267cd495612189752834c913b1ea6fc364a44"
 V198_PRIVATE_FIXTURES = ("vault/tools/tests/fixtures/d445af8b_verify/7b921d17.md",
                          "vault/tools/tests/fixtures/d445af8b_verify/a0521adf.md")
@@ -1027,10 +1035,10 @@ def bare_clone(tmp_path_factory):
 
 @pytest.fixture(scope="module")
 def v198_without_private_fixtures(bare_clone):
-    """V198_COMMIT with its two private fixtures replaced by today's synthetic ones and its
-    mislabelled tool's one scope line relabelled, and no other change: the commit these builds
-    run on (f0156dcd2699 R2-1, R2-2). Asserted here, so a build that passes cannot be passing
-    because it built something else."""
+    """V198_COMMIT with its two private fixtures replaced by today's synthetic ones, its
+    mislabelled tool's one scope line relabelled and one line added to its validator, and no
+    other change: the commit these builds run on (f0156dcd2699 R2-1, R2-2; f0153da66646).
+    Asserted here, so a build that passes cannot be passing because it built something else."""
     commit = V198_COMMIT
     for rel in V198_PRIVATE_FIXTURES:
         assert "argo-private" in git_run("show", f"{V198_COMMIT}:{rel}", cwd=bare_clone).stdout, (
@@ -1046,8 +1054,18 @@ def v198_without_private_fixtures(bare_clone):
     commit = commit_on(bare_clone, commit, V198_MISLABELLED_TOOL,
                        tool.replace("\nextraction_scope: argo-private\n", "\nextraction_scope: ship\n"),
                        message="f0156dcd2699 R2-2: v1.98.0's candidate-box tool labelled as it ships")
+    validator = git_run("show", f"{V198_COMMIT}:{V198_VALIDATOR}", cwd=bare_clone).stdout
+    assert validator.count(V198_AGED_LINE) == 1, "fixture premise: v1.98.0 lists its non-work types once"
+    commit = commit_on(bare_clone, commit, V198_VALIDATOR,
+                       validator.replace(V198_AGED_LINE, V198_AGED_LINE + V198_NOT_WORK_LINE),
+                       message="f0153da66646: v1.98.0's validator stops ageing definitions and memory")
     changed = git_run("diff", "--name-only", V198_COMMIT, commit, cwd=bare_clone).stdout.split()
-    assert sorted(changed) == sorted(V198_PRIVATE_FIXTURES + (V198_MISLABELLED_TOOL,)), changed
+    assert sorted(changed) == sorted(V198_PRIVATE_FIXTURES + (V198_MISLABELLED_TOOL, V198_VALIDATOR)), changed
+    validator_diff = git_run("diff", "--unified=0", V198_COMMIT, commit, "--", V198_VALIDATOR,
+                             cwd=bare_clone).stdout
+    assert [line for line in validator_diff.splitlines()
+            if line[:1] in "+-" and line[:3] not in ("+++", "---")] == [
+        "+" + V198_NOT_WORK_LINE.rstrip("\n")], validator_diff
     tool_diff = git_run("diff", "--unified=0", V198_COMMIT, commit, "--", V198_MISLABELLED_TOOL,
                         cwd=bare_clone).stdout
     assert [line for line in tool_diff.splitlines() if line[:1] in "+-" and line[:3] not in ("+++", "---")] == [

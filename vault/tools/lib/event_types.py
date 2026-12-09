@@ -160,6 +160,13 @@ WORK_REFERENCE: dict = {
     # day, like the judgement types: a close that names no task is not a close.
     "tropo.task.closed": REQUIRED,
 
+    # --- A project's decision check (f0152774be54 AC9 as amended) ----------- #
+    # One writer, registered in the same commit: vault/tools/tropo-project.py
+    # `decisions <project> checked` (lib/project_decisions.checked). REQUIRED
+    # from its first day: the receipt is ABOUT the project, and its writer always
+    # sends the project as data.work. Its data keys are declared below.
+    "tropo.project.decisions_checked": REQUIRED,
+
     # --- Concierge --------------------------------------------------------- #
     "tropo.concierge.companion_offer_made": OPTIONAL,
     "tropo.concierge.companion_offer_declined": OPTIONAL,
@@ -228,6 +235,24 @@ CONTRACT_WRITERS = {
     "tropo.ruling.recorded": "vault/tools/tropo-judgement.py ruling",
     "tropo.decision.made": "vault/tools/tropo-judgement.py decision",
 }
+
+
+#: Data keys an event of a type must carry, every one present on every event (a
+#: value may be null or empty where its writer says so). Declared for the types
+#: whose readers depend on the shape; `check` complains when one is missing.
+REQUIRED_DATA_KEYS = {
+    # f0152774be54 AC9 as amended: the project, the source and the content version
+    # checked, the list (null when the project names none), the accepted rows and
+    # the proposals filed for that source (both possibly empty), and which AC10
+    # notification case applied (null when nothing was proposed).
+    "tropo.project.decisions_checked": ("project", "source", "source_sha256", "list", "accepted_rows",
+                                        "proposals", "notified"),
+}
+
+
+def required_data_keys(event_type: str) -> tuple:
+    """The data keys an event of this type must carry; empty when none are declared."""
+    return tuple(REQUIRED_DATA_KEYS.get(event_type, ()))
 
 
 def reference_key(event_type: str) -> str:
@@ -336,4 +361,9 @@ def check(event_type: str, data) -> list:
             f"{event_type} is declared as not-about-a-work-item and carries "
             f"data[{reference_key(event_type)!r}]={reference!r} — either the type is wrong "
             f"for this event, or the obligation in lib/event_types.py is")
+    missing = [key for key in required_data_keys(event_type) if not isinstance(data, dict) or key not in data]
+    if missing:
+        complaints.append(
+            f"{event_type} must carry the data keys {', '.join(required_data_keys(event_type))} and lacks "
+            f"{', '.join(missing)}")
     return complaints

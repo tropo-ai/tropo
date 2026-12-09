@@ -39,8 +39,11 @@ refuse them rather than quietly overwriting.
 
 from __future__ import annotations
 
+import errno
 import json
+import os
 import re
+import stat
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
@@ -49,6 +52,7 @@ from lib.governed_path import UID_HEX_PATTERN
 __all__ = [
     "ROW_FIELDS", "TOOL_WRITTEN_ROW_FIELDS", "LIST_HEADER_FIELDS",
     "FINISHED_STATUSES", "SUGGESTED_STATUSES", "LISTS_DIR_REL",
+    "DECISIONS_KIND", "DECISION_STATUSES", "DECISION_FINISHED_STATUSES", "finished_statuses",
     "ListRowError", "data_path_for", "read_rows", "write_rows",
     "next_item_id", "order_rows", "validate_row", "row_warnings", "as_list", "working_list",
     "working_list_candidates", "record_facts", "join_row", "SHADOWING_FIELDS",
@@ -71,6 +75,9 @@ ROW_FIELDS: tuple[str, ...] = (
     "item_change_context",                               # what the write knew (Argus A199, 1585)
     "item_close_reason",  # f0151830c105: why a finished row finished (tool-written at done/drop)
     "item_handle",        # f0151830c105: what a waiting row waits on (caller-writable)
+    "item_accepted_at",   # f0152774be54 AC22: when a decision came into force (tool-written, UTC)
+    "item_superseded_at",  # f0152774be54 AC22: when it went out of force (tool-written, UTC; a later step writes it)
+    "item_change_log",    # f0152774be54 AC21: a decisions row's change records, each pointer-only (tool-written)
 )
 
 #: Written by the tool from the clock and the caller. Never accepted from a caller.
@@ -80,7 +87,13 @@ ROW_FIELDS: tuple[str, ...] = (
 TOOL_WRITTEN_ROW_FIELDS: frozenset[str] = frozenset(
     {"item_added_date", "item_added_by", "item_done_date",
      "item_basis", "item_changed_at", "item_change_id", "item_change_context",
-     "item_close_reason"}
+     "item_close_reason",
+     # A decision's in-force period (f0152774be54 AC22): from the UTC clock at the decision
+     # gesture, never from a caller, so a later `set` can neither type nor rewrite it.
+     "item_accepted_at", "item_superseded_at",
+     # A decisions row's change records (f0152774be54 AC21), written in the same file replacement as the change
+     # they record, so a send cut off after the write still knows what it owes.
+     "item_change_log"}
 )
 
 #: Every `list_` header name the template offers. Fixed, for the same reason.
@@ -95,6 +108,23 @@ SUGGESTED_STATUSES: tuple[str, ...] = ("open", "waiting", "done", "dropped")
 
 #: Finished ON THIS LIST — never a statement about the record a row points at.
 FINISHED_STATUSES: frozenset[str] = frozenset({"done", "dropped"})
+
+#: `list_kind: decisions` (dev-spec f0152774be54): a project's decision list. Its statuses are
+#: fixed, and two of them are finished FOR THIS KIND ONLY. They are deliberately not added to
+#: FINISHED_STATUSES, which working lists, boot and compaction recovery read and three test files
+#: pin: a working list that uses the word "superseded" keeps that row open, exactly as before.
+DECISIONS_KIND = "decisions"
+DECISION_STATUSES: tuple[str, ...] = ("proposed", "accepted", "superseded", "declined")
+DECISION_FINISHED_STATUSES: frozenset[str] = frozenset({"superseded", "declined"})
+
+
+def finished_statuses(header: Mapping | None) -> frozenset[str]:
+    """The statuses that are finished on THIS list, from its kind: the shared set for every kind,
+    and for a list of kind decisions its two finished statuses besides."""
+    kind = str((header or {}).get("list_kind") or "").strip()
+    if kind == DECISIONS_KIND:
+        return FINISHED_STATUSES | DECISION_FINISHED_STATUSES
+    return FINISHED_STATUSES
 
 
 class ListRowError(ValueError):
@@ -164,12 +194,48 @@ def read_rows(path: Path) -> list[dict]:
 
 def write_rows(path: Path, rows: Iterable[Mapping]) -> Path:
     """Rewrite the whole file, in the order given. NEVER appends — see the module
-    docstring: the visible conflict is the feature."""
-    p = Path(path)
+    docstring: the visible conflict is the feature.
+
+    THE FILE IS REPLACED, NEVER TRUNCATED IN PLACE (task f01526afb440). The rows go to
+    a temporary file in the same directory, which is flushed to disk and then renamed
+    over the data file. A process killed at any point leaves the old file whole or the
+    new one whole, and a reader (`show`) opens one or the other, never a half-written
+    file. `Path.write_text` truncated first, so a kill or a read between the truncate
+    and the last write found an empty or partial list.
+
+    This makes one write whole. It does not stop two writers each rewriting from rows
+    the other never saw: the gestures in tropo-list.py re-read and replace under a lock
+    for that."""
+    requested = Path(path)
+    # A symlinked data file is written THROUGH, as the plain write did: the link stays and its target is replaced.
+    # The temporary file lives beside the target, so the rename never crosses a filesystem (independent review R2).
+    p = Path(os.path.realpath(requested))
     p.parent.mkdir(parents=True, exist_ok=True)
+    if p.exists() and not os.access(p, os.W_OK):
+        # A read-only data file is a refusal, as it was: a replace needs only the folder to be writable, so this
+        # check is what keeps a file made read-only protected (independent review R3).
+        raise PermissionError(errno.EACCES, "the list data file is not writable", str(requested))
     payload = "".join(json.dumps(dict(r), sort_keys=True) + "\n" for r in rows)
-    p.write_text(payload, encoding="utf-8")
-    return p
+    temporary = p.parent / f".{p.name}.{os.getpid()}.{os.urandom(4).hex()}.tmp"
+    try:
+        # A file that exists keeps its mode (a private list stays private); a new file gets 0o666 under the
+        # process umask, the mode the plain write gave it.
+        try:
+            kept = stat.S_IMODE(p.stat().st_mode)
+        except FileNotFoundError:
+            kept = None
+        handle = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
+        with os.fdopen(handle, "w", encoding="utf-8") as stream:
+            if kept is not None:
+                os.fchmod(stream.fileno(), kept)
+            stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, p)
+    finally:
+        if temporary.exists():
+            temporary.unlink()
+    return requested
 
 
 def order_rows(rows: list[dict], list_order: str | None) -> list[dict]:
@@ -277,6 +343,19 @@ def row_warnings(row: Mapping, *, list_header: Mapping | None = None,
             warnings.append(
                 f"[WARN] row {item}{where}: {field} is required by this list "
                 f"(list_required_fields) and is empty — written anyway; show marks it")
+
+    if str(header.get("list_kind") or "").strip() == DECISIONS_KIND:
+        # f0152774be54, independent read F5: a decisions row carries exactly one of the four, whatever the
+        # list declares. Not refused (warn-safe, deb77758); said loudly, naming the row and the four.
+        status = row.get("item_status")
+        if status not in DECISION_STATUSES:
+            shown = repr(status) if status not in (None, "") else "missing"
+            warnings.append(
+                f"[WARN] row {item}{where}: this is a decisions list, whose rows carry exactly one of "
+                f"{', '.join(DECISION_STATUSES)}; this row's item_status is {shown} — written anyway. "
+                f"`tropo-project.py decisions <project> show` lists it as not a decision status, with "
+                f"its recorded dates and no in-force period")
+        return warnings
 
     statuses = as_list(header.get("list_statuses"))
     if statuses and row.get("item_status"):
@@ -1358,8 +1437,17 @@ def _basis_sources(root: Path, row: Mapping, *, records: _Records, inbox) -> set
     return sources
 
 
+def working_wrappers(root: Path) -> list[dict]:
+    """One scan of every working list wrapper, for a caller that asks `rows_pointing_at`
+    about many records in one read-only pass and hands the scan back as `wrappers=`.
+    Each scan reads every file in vault/files, so a page that asked once per record read
+    the whole vault once per record: 173 scans and 107 of the 115 seconds of one
+    `tropo-rebuild-index.py --only` on 2026-12-06 (argus-a224)."""
+    return _scan_working_wrappers(Path(root))
+
+
 def rows_pointing_at(root: Path, record_uid: str, *, cap: int = 20, visible=None,
-                     indexed=None) -> dict:
+                     indexed=None, wrappers=None) -> dict:
     """Every unfinished working-list row, whoever owns the list, whose item_record is
     `record_uid` (f0151830c105 item 8b, AC7).
 
@@ -1410,7 +1498,9 @@ def rows_pointing_at(root: Path, record_uid: str, *, cap: int = 20, visible=None
 
     shown: list[dict] = []
     records = loaded = changes = inbox = None
-    for wrapper in _scan_working_wrappers(root):
+    # `wrappers`: a scan the caller already made with working_wrappers(root) in this same
+    # read-only pass. Absent, this call scans for itself, as it always did.
+    for wrapper in (_scan_working_wrappers(root) if wrappers is None else wrappers):
         if "error" in wrapper:
             if visible is None:   # given a viewer, an unreadable wrapper cannot be shown visible
                 result["unreadable_lists"].append(
@@ -1477,3 +1567,60 @@ def rows_pointing_at(root: Path, record_uid: str, *, cap: int = 20, visible=None
         result["reason"] = (f"{len(result['unreadable_lists'])} working list(s) could not be read: "
                             + ", ".join(str(item["list"]) for item in result["unreadable_lists"]))
     return result
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# One send per change (task f015a0d57277; f0152774be54 AC21, Argus A226's ruling).
+#
+# A change event is looked for and emitted under ONE lock named for the change id,
+# by the gesture's own send and by every re-send alike, so two runs that both find
+# the event missing cannot both emit it: the second waits, looks, and finds the
+# first's. A plain flock on its own file, never the list's lock (released before
+# any emit, AC14) and never lock_transaction's, whose callers and probes count
+# list-lock waits. A decisions gesture takes it before its file replacement, for a
+# change id nobody else can know yet, and holds it until its send is done: a
+# re-send that finds it held knows the send is in flight, not lost.
+# ─────────────────────────────────────────────────────────────────────────────
+
+CHANGE_LOCK_DIR_REL = Path(".tropo-studio") / "lock-transactions"
+
+
+class ChangeLockBusy(Exception):
+    """Another run holds this change's send lock: its send is in flight."""
+
+
+def change_lock_path(vault_root: Path, change_id: str) -> Path:
+    safe = re.sub(r"[^A-Za-z0-9_.-]", "_", str(change_id))
+    return Path(vault_root) / CHANGE_LOCK_DIR_REL / f"change-{safe}.lock"
+
+
+def change_lock(vault_root: Path, change_id: str, timeout_s: float = 0.0):
+    """Hold the send lock of one change id; wait up to `timeout_s` (0 tries once), else ChangeLockBusy."""
+    import contextlib
+    import fcntl
+    import time
+
+    @contextlib.contextmanager
+    def held():
+        path = change_lock_path(vault_root, change_id)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        handle = os.open(str(path), os.O_RDWR | os.O_CREAT, 0o644)
+        deadline = time.monotonic() + max(0.0, timeout_s)
+        try:
+            while True:
+                try:
+                    fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except OSError as exc:
+                    if exc.errno not in (errno.EACCES, errno.EAGAIN):
+                        raise
+                    if time.monotonic() >= deadline:
+                        raise ChangeLockBusy(str(change_id)) from exc
+                    time.sleep(0.05)
+            try:
+                yield path
+            finally:
+                fcntl.flock(handle, fcntl.LOCK_UN)
+        finally:
+            os.close(handle)
+    return held()

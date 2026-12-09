@@ -3,7 +3,7 @@ uid: toolbelt
 name: toolbelt
 type: catalog
 kind: belt
-generated_at: 2026-12-05
+generated_at: 2026-12-09
 generated_by: generate-capability-catalogs.py
 extraction_scope: ship
 ---
@@ -31,7 +31,7 @@ extraction_scope: ship
 - `python3 vault/tools/tropo-boot-identity.py (soul --agent <slug> [--terse] [--no-journal] | orientation [--record] | audit --agent <slug>) [--json]` — Reach for this at Group 2 of every boot to resolve your soul and record the step (soul --agent <slug>, or --terse for the disposition line only), a...
 - `python3 vault/tools/tropo-boot-read-report.py` — Run begin before declared boot reads and report before the greeting, with the same explicit window token; unsupported harnesses report unobservable. No Claude observer: `--harness codex` (or gemini, unknown) reports unobservable and claims no read.
 - `python3 vault/tools/tropo-boot-run.py open --agent <slug> --generation <gen>` — Reach for this at every boot for the run's bookkeeping - open after born, sync at Group 2 (it runs tropo-sync and journals each attempt), one miles...
-- `python3 vault/tools/tropo-compact-continue.py --agent <slug>` — Reach for this the moment a session was compacted or an agent cannot remember completing boot. Same generation: never `born`.
+- `python3 vault/tools/tropo-compact-continue.py --agent <slug>` — Reach for this the moment a session was compacted or its context opens with a summary of its own earlier part. Same generation: never `born`.
 - `python3 vault/tools/tropo-orient.py (--task <uid> | --boot) --as <slug> [--generation <gen>] [--packet] [--bounded] [--json]` — Reach for this before you scope, design or rule on a governed piece of work you did not author (--task <uid> --as <you>), and at Group 2 of every b...
 - `python3 vault/tools/tropo-precompact-snapshot.py` — Called by the PreCompact hook wired in .claude/settings.json, once per compaction, for both manual (/compact, /clear) and automatic (context-limit)...
 - `python3 vault/tools/tropo-preflight.py` — First command on any new machine, and the first thing to run when a tool dies on an import.
@@ -91,4 +91,4 @@ extraction_scope: ship
 
 *Anything not here? → `python3 vault/tools/tropo-vault-search.py <query>`*
 
-*Tropo Toolbelt | 2026-12-05 | v2 (f01592f200c8)*
+*Tropo Toolbelt | 2026-12-09 | v2 (f01592f200c8)*

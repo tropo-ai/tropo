@@ -44,7 +44,7 @@ domain_tags:
   - re-anchor
   - lifecycle
   - same-session
-trigger_description: "Reach for this the moment a session was compacted or an agent cannot remember completing boot. Run it BEFORE any other work and never run born: born mints a phantom successor for a session that is still alive. Also correct when an imminent auto-compact warning appears — context pressure routes here, not to retirement."
+trigger_description: "Reach for this the moment a session was compacted or its context opens with a summary of its own earlier part. Run it BEFORE any other work and never run born: born mints a phantom successor for a session that is still alive. Also correct when an imminent auto-compact warning appears — context pressure routes here, not to retirement."
 created: 2026-08-12
 created_by: talos-t41
 modified: 2026-10-07
@@ -111,10 +111,16 @@ DEV_SPEC_UID = "d5f8fe55"
 # harness surface; the validator compares against this constant, so a reworded
 # copy is a build failure rather than a surface that quietly stops working.
 TRIGGER_LINE = (
-    "If this agent session was compacted or auto-compacted, or you no longer "
-    "remember completing boot, do not activate and never run `born`. Run "
+    "If this agent session was compacted or auto-compacted, or your context opens "
+    "with a summary of an earlier part of this same session, do not activate and never run `born`. Run "
     "`python3 vault/tools/tropo-compact-continue.py --agent <slug>` before any other work."
 )
+# "or you no longer remember completing boot" left this sentence 2026-12-06 (argus-a224,
+# task f0156db766f2; wording by argus-a223, Mike 4 December: "Yes, I approve"). It was
+# literally true of every brand-new agent: in the owner pilot fresh sessions ran
+# compaction recovery first, and one asked the person for an activation-run path.
+# Known gap, on the record: a session that lost its context with no summary and no
+# notice matched the old words and does not match these (Talos T126's state table).
 # "or resumed" left this sentence 2026-09-10 at Mike's word (metis-g130). A resume
 # replays the transcript; the agent remembers boot and needs a fetch, which the
 # SessionStart resume hook already does. Only a compaction discards context, and

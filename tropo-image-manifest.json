@@ -1,25 +1,25 @@
 {
- "file_count": 2281,
+ "file_count": 2308,
  "files": {
   ".claude/settings.json": {
-   "bytes": 1085,
-   "sha256": "d867d52c84f6b28ac759c57e226b896afd2e1859ad6c15d5ad2e03bf262686a0"
+   "bytes": 1120,
+   "sha256": "1a22fe77ee7eeff0e2fbc2c8a6061bdf32a6cd23b3fe1e37e20f7b577733b660"
   },
   ".cursorrules": {
-   "bytes": 1234,
-   "sha256": "f5f7d5a5bb94ced4ab1c2421950cd2131007a1d1b752d8739042ec90903ea625"
+   "bytes": 1269,
+   "sha256": "58bb3c4bc24c0ba068a7aa39e55efb555d16392be46654bf5b13f1128e12fd99"
   },
   ".gemini/settings.json": {
-   "bytes": 505,
-   "sha256": "9a82c550a30963e78070283eb592115ebec8e4ce1212a461ebc38bb0dbae9100"
+   "bytes": 540,
+   "sha256": "ceab583ab94349393451463084221d6b99fcc340eb6b95a75ffb1dfeac4c5850"
   },
   ".gitattributes": {
    "bytes": 3478,
    "sha256": "713614edfbe2477526eebd330dac2841a01d25fa28c4a8d419cdcce3c9f90ba8"
   },
   ".gitignore": {
-   "bytes": 2647,
-   "sha256": "8653b063e7e0e8e2df759aeffad8ff436783c785c417ea7dd12ada8a8cc729c8"
+   "bytes": 2666,
+   "sha256": "d15320f1bfabef6f9365138a8ba05a58a291ea1ce0e25160f0f7f638fa1fef4d"
   },
   ".tropo-studio/CAPSULE.md": {
    "bytes": 6304,
@@ -223,7 +223,7 @@
   },
   ".tropo/TROPO-CONTROL.md": {
    "bytes": 10524,
-   "sha256": "5f0315cdfff7fb5e6c29a08e57c434667a9e007f119719bc1270affd10bdac34"
+   "sha256": "4d89704dd5c2d5ac0259656ba604e9adc5ad188552e02de06ab1d6b2ba8811c2"
   },
   ".tropo/WAKE-DISCIPLINE.md": {
    "bytes": 23473,
@@ -234,16 +234,16 @@
    "sha256": "db8fceaa83861e4780b4fb1d071ec42c1a8cd8e3bb89e5c70d838f41ef871f26"
   },
   ".tropo/boot-config.md": {
-   "bytes": 3052,
-   "sha256": "74e3bd173ebcb337f1d629a38ca351f59aceb66f671736d9cd7ba3d3019e6b8c"
+   "bytes": 3087,
+   "sha256": "46a24c0b7d6169b63ade556b4798465c263a2c81cdd847792e64c5f20836c65d"
   },
   ".tropo/committed-substrate-debt-baseline.json": {
    "bytes": 6917,
    "sha256": "ffeb3c577619f601b09d6608bdb72c0959899e6ec0a2e9ce2af0e14b9083a9a4"
   },
   ".tropo/concierge/activate.md": {
-   "bytes": 95233,
-   "sha256": "133e79f7080a5887f0967917967b310bf99cb5dce658dd130cf358a53bbf458e"
+   "bytes": 96771,
+   "sha256": "ff5f5d1c4fd0843429e5ed6b80dd0ad06ae5af059a942ccbb2f6835f3df58974"
   },
   ".tropo/definitions/AGENTS.md": {
    "bytes": 642,
@@ -290,16 +290,16 @@
    "sha256": "ba867041674488b4fc5989b0ebf3903d04d229a22b50889867ed6df14602da52"
   },
   ".tropo/playbooks/agent-activation.playbook.md": {
-   "bytes": 4054,
-   "sha256": "c683342de51fcc916c59860b4db9657daf27871fc315772746a5918adee7f08a"
+   "bytes": 4089,
+   "sha256": "b8dea81c3875245b859cc5f281a52aec443ef58121d7a7324bb39526a0d0929f"
   },
   ".tropo/playbooks/agent-boot.playbook.md": {
    "bytes": 963,
    "sha256": "cb27d7bebb83208c44be6d30f8679caa5bfaeab77408f5f2b12808da83ceba27"
   },
   ".tropo/playbooks/agent-retire.playbook.md": {
-   "bytes": 3182,
-   "sha256": "e7a101d65cda705e413c4f8b2a3fb2b2d8392323d1fa8c9b557ea64ae17081f6"
+   "bytes": 3217,
+   "sha256": "c60fcbd932b4e3d6abbd4c1fbe0be3e74c1fb699c8db65fb688951789f6967bc"
   },
   ".tropo/playbooks/apply-update.playbook.md": {
    "bytes": 1356,
@@ -395,7 +395,7 @@
   },
   ".tropo/sa-agent-catalog.md": {
    "bytes": 5061,
-   "sha256": "578323d5a24558b4e7a6d684597cbe8ebea21ae3751a4abd1f3b5015ac6598cd"
+   "sha256": "95776d8202b2e645dca36847ea0ec35b2fcfb830900f3347dccd8c02f2c4dc61"
   },
   ".tropo/scheduled-agents.md": {
    "bytes": 692,
@@ -683,7 +683,7 @@
   },
   ".tropo/skill-catalog.md": {
    "bytes": 25878,
-   "sha256": "9ec16908f6f1e383db38d91d5857ea28687947e80c733a3b665dad2dc273c26a"
+   "sha256": "30a44be456e636a8077c8585b44d686fa493deb2c1b7630a680ac03368546dfb"
   },
   ".tropo/state-pairing-debt-baseline.json": {
    "bytes": 137179,
@@ -698,12 +698,12 @@
    "sha256": "91230b0c67c07dc77a6e689f603977f702e84fd9a31ee1e4dc35869efb23d17a"
   },
   ".tropo/tool-catalog.md": {
-   "bytes": 96952,
-   "sha256": "b4e5f4d69c9340a2a077b8546ae4ad83fc5b6ee2f600bf652f1d5243fc05f9ae"
+   "bytes": 96968,
+   "sha256": "2a803cac34001770f021e87cbf4ee7aa5607a5e2321b1e4633e146d9064d8384"
   },
   ".tropo/toolbelt.md": {
-   "bytes": 9248,
-   "sha256": "37a00f8224d5745bce2f4cdf8bee8d31f3661b506f9bc57866dcd7eb9ab4fd38"
+   "bytes": 9264,
+   "sha256": "9d957c00192b8f0c40c8d2c856d1acb7aec4e0ae4e4a269135c37da3acf17538"
   },
   ".tropo/update-source.json": {
    "bytes": 428,
@@ -711,7 +711,7 @@
   },
   ".tropo/version.md": {
    "bytes": 9,
-   "sha256": "87bf2a18b7df85d863d9a3834f203743f6200e081688e6922979635a7a3b128a"
+   "sha256": "61a6b1362c3e2454a1f3cf8e1fde2490bdf27c0829f4300b3e3549d649b8ea08"
   },
   ".tropo/vocabulary/edge-types.md": {
    "bytes": 3300,
@@ -777,173 +777,173 @@
    "bytes": 5101,
    "sha256": "c7a12593291f0db769c96faa6deeb954ebb8ef20c33579ebfa5fa4ad26bb5d22"
   },
-  "00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/2026 Customer Event Plan \u2014 Master Pipeline/Booth Workstream \u2014 2026 Customer Event Plan/c6a1f483 \u2014 Booth Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2507,
-   "sha256": "dba6a43c867dfa262a15eefe1a4950488eabcfdd0f4d58228bcbc222c94d34bc"
-  },
-  "00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/2026 Customer Event Plan \u2014 Master Pipeline/Content Workstream \u2014 2026 Customer Event Plan/b5d4a1f8 \u2014 Content Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2486,
-   "sha256": "b372fe7059742995a96d859f7b7625dda938897feeb9a8b4dbd9164379017317"
-  },
-  "00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/2026 Customer Event Plan \u2014 Master Pipeline/Finance Workstream \u2014 2026 Customer Event Plan/b4e9d572 \u2014 Finance Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2921,
-   "sha256": "4a376ef0876d52405aafefc5afbcb1e3724c0b237fcc5bab93bf3756f670e719"
-  },
-  "00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/2026 Customer Event Plan \u2014 Master Pipeline/Hospitality Workstream \u2014 2026 Customer Event Plan/a7f4b2e3 \u2014 Hospitality Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2501,
-   "sha256": "34101c2d0726c8da54bb97fd59707a34824d04fe67284d89fd438347d6a26889"
-  },
-  "00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/2026 Customer Event Plan \u2014 Master Pipeline/Promotion Workstream \u2014 2026 Customer Event Plan (teach-by-example- auto-task-spawn)/e1c8d3a5 \u2014 Promotion Workstream \u2014 2026 Customer Event Plan (teach-by-example- auto-task-spawn).md": {
-   "bytes": 5023,
-   "sha256": "44154120caf64cdc7afa4ea2ef52dc6aec8868fd9c43fbd64514f523ea76106a"
-  },
-  "00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/2026 Customer Event Plan \u2014 Master Pipeline/Staffing Workstream \u2014 2026 Customer Event Plan/d28e95b1 \u2014 Staffing Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2483,
-   "sha256": "6c18ec64362c6bde7d3da0740843f1be425706372792a1668d8565a374288b8b"
-  },
-  "00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/2026 Customer Event Plan \u2014 Master Pipeline/f3a2c819 \u2014 2026 Customer Event Plan \u2014 Master Pipeline.md": {
-   "bytes": 7049,
-   "sha256": "682a75496d9d678f1c038eec1e936c99a1486cd039737d198d367464ab7eeb61"
-  },
   "00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/2d083137 \u2014 Tropo Work.md": {
    "bytes": 8590,
    "sha256": "e099ac5cc8dc9667bf9dccebf52cf52619977e9daa524bd30f2365d9905968cc"
   },
-  "00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/Booth Workstream \u2014 2026 Customer Event Plan/c6a1f483 \u2014 Booth Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2507,
-   "sha256": "dba6a43c867dfa262a15eefe1a4950488eabcfdd0f4d58228bcbc222c94d34bc"
+  "00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/Booth Workstream/c6a1f483 \u2014 Booth Workstream.md": {
+   "bytes": 2420,
+   "sha256": "ad4ca2539f8831bafcd3aa973021cd867a5078d560c7ea8e01fdee6d05dd3c22"
   },
-  "00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/Content Workstream \u2014 2026 Customer Event Plan/b5d4a1f8 \u2014 Content Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2486,
-   "sha256": "b372fe7059742995a96d859f7b7625dda938897feeb9a8b4dbd9164379017317"
+  "00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/Content Workstream/b5d4a1f8 \u2014 Content Workstream.md": {
+   "bytes": 2399,
+   "sha256": "ef4b9e5b6ce385254911b0e8e4eae3a12dd98f65b1cfe6de0704401d1aa92b3c"
   },
-  "00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/Finance Workstream \u2014 2026 Customer Event Plan/b4e9d572 \u2014 Finance Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2921,
-   "sha256": "4a376ef0876d52405aafefc5afbcb1e3724c0b237fcc5bab93bf3756f670e719"
+  "00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/Finance Workstream/b4e9d572 \u2014 Finance Workstream.md": {
+   "bytes": 2834,
+   "sha256": "8d27cd7b76d95a397e9c18d58772f9f414f704f2a7461f24f06eb8456d287acd"
   },
-  "00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/Hello Tropo \u2014 2026 Customer Event Plan/2026 Customer Event Plan \u2014 Master Pipeline/Booth Workstream \u2014 2026 Customer Event Plan/c6a1f483 \u2014 Booth Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2507,
-   "sha256": "dba6a43c867dfa262a15eefe1a4950488eabcfdd0f4d58228bcbc222c94d34bc"
+  "00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/Hello Tropo \u2014 2026 Customer Event Plan/Booth Workstream/c6a1f483 \u2014 Booth Workstream.md": {
+   "bytes": 2420,
+   "sha256": "ad4ca2539f8831bafcd3aa973021cd867a5078d560c7ea8e01fdee6d05dd3c22"
   },
-  "00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/Hello Tropo \u2014 2026 Customer Event Plan/2026 Customer Event Plan \u2014 Master Pipeline/Content Workstream \u2014 2026 Customer Event Plan/b5d4a1f8 \u2014 Content Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2486,
-   "sha256": "b372fe7059742995a96d859f7b7625dda938897feeb9a8b4dbd9164379017317"
+  "00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/Hello Tropo \u2014 2026 Customer Event Plan/Content Workstream/b5d4a1f8 \u2014 Content Workstream.md": {
+   "bytes": 2399,
+   "sha256": "ef4b9e5b6ce385254911b0e8e4eae3a12dd98f65b1cfe6de0704401d1aa92b3c"
   },
-  "00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/Hello Tropo \u2014 2026 Customer Event Plan/2026 Customer Event Plan \u2014 Master Pipeline/Finance Workstream \u2014 2026 Customer Event Plan/b4e9d572 \u2014 Finance Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2921,
-   "sha256": "4a376ef0876d52405aafefc5afbcb1e3724c0b237fcc5bab93bf3756f670e719"
+  "00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/Hello Tropo \u2014 2026 Customer Event Plan/Finance Workstream/b4e9d572 \u2014 Finance Workstream.md": {
+   "bytes": 2834,
+   "sha256": "8d27cd7b76d95a397e9c18d58772f9f414f704f2a7461f24f06eb8456d287acd"
   },
-  "00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/Hello Tropo \u2014 2026 Customer Event Plan/2026 Customer Event Plan \u2014 Master Pipeline/Hospitality Workstream \u2014 2026 Customer Event Plan/a7f4b2e3 \u2014 Hospitality Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2501,
-   "sha256": "34101c2d0726c8da54bb97fd59707a34824d04fe67284d89fd438347d6a26889"
+  "00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/Hello Tropo \u2014 2026 Customer Event Plan/Hospitality Workstream/a7f4b2e3 \u2014 Hospitality Workstream.md": {
+   "bytes": 2414,
+   "sha256": "3f04b22013bfa74394c48f79e6c2cc437dd84ebb384d30944fa43b20c964f65f"
   },
-  "00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/Hello Tropo \u2014 2026 Customer Event Plan/2026 Customer Event Plan \u2014 Master Pipeline/Promotion Workstream \u2014 2026 Customer Event Plan (teach-by-example- auto-task-spawn)/e1c8d3a5 \u2014 Promotion Workstream \u2014 2026 Customer Event Plan (teach-by-example- auto-task-spawn).md": {
-   "bytes": 5023,
-   "sha256": "44154120caf64cdc7afa4ea2ef52dc6aec8868fd9c43fbd64514f523ea76106a"
+  "00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/Hello Tropo \u2014 2026 Customer Event Plan/Master Pipeline/Booth Workstream/c6a1f483 \u2014 Booth Workstream.md": {
+   "bytes": 2420,
+   "sha256": "ad4ca2539f8831bafcd3aa973021cd867a5078d560c7ea8e01fdee6d05dd3c22"
   },
-  "00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/Hello Tropo \u2014 2026 Customer Event Plan/2026 Customer Event Plan \u2014 Master Pipeline/Staffing Workstream \u2014 2026 Customer Event Plan/d28e95b1 \u2014 Staffing Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2483,
-   "sha256": "6c18ec64362c6bde7d3da0740843f1be425706372792a1668d8565a374288b8b"
+  "00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/Hello Tropo \u2014 2026 Customer Event Plan/Master Pipeline/Content Workstream/b5d4a1f8 \u2014 Content Workstream.md": {
+   "bytes": 2399,
+   "sha256": "ef4b9e5b6ce385254911b0e8e4eae3a12dd98f65b1cfe6de0704401d1aa92b3c"
   },
-  "00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/Hello Tropo \u2014 2026 Customer Event Plan/2026 Customer Event Plan \u2014 Master Pipeline/f3a2c819 \u2014 2026 Customer Event Plan \u2014 Master Pipeline.md": {
-   "bytes": 7049,
-   "sha256": "682a75496d9d678f1c038eec1e936c99a1486cd039737d198d367464ab7eeb61"
+  "00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/Hello Tropo \u2014 2026 Customer Event Plan/Master Pipeline/Finance Workstream/b4e9d572 \u2014 Finance Workstream.md": {
+   "bytes": 2834,
+   "sha256": "8d27cd7b76d95a397e9c18d58772f9f414f704f2a7461f24f06eb8456d287acd"
   },
-  "00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/Hello Tropo \u2014 2026 Customer Event Plan/Booth Workstream \u2014 2026 Customer Event Plan/c6a1f483 \u2014 Booth Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2507,
-   "sha256": "dba6a43c867dfa262a15eefe1a4950488eabcfdd0f4d58228bcbc222c94d34bc"
+  "00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/Hello Tropo \u2014 2026 Customer Event Plan/Master Pipeline/Hospitality Workstream/a7f4b2e3 \u2014 Hospitality Workstream.md": {
+   "bytes": 2414,
+   "sha256": "3f04b22013bfa74394c48f79e6c2cc437dd84ebb384d30944fa43b20c964f65f"
   },
-  "00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/Hello Tropo \u2014 2026 Customer Event Plan/Content Workstream \u2014 2026 Customer Event Plan/b5d4a1f8 \u2014 Content Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2486,
-   "sha256": "b372fe7059742995a96d859f7b7625dda938897feeb9a8b4dbd9164379017317"
+  "00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/Hello Tropo \u2014 2026 Customer Event Plan/Master Pipeline/Promotion Workstream/e1c8d3a5 \u2014 Promotion Workstream.md": {
+   "bytes": 4885,
+   "sha256": "5d2a5aa1595efb06a1edf89746c972f4c4b58960fb185965b70505b55757137c"
   },
-  "00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/Hello Tropo \u2014 2026 Customer Event Plan/Finance Workstream \u2014 2026 Customer Event Plan/b4e9d572 \u2014 Finance Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2921,
-   "sha256": "4a376ef0876d52405aafefc5afbcb1e3724c0b237fcc5bab93bf3756f670e719"
+  "00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/Hello Tropo \u2014 2026 Customer Event Plan/Master Pipeline/Staffing Workstream/d28e95b1 \u2014 Staffing Workstream.md": {
+   "bytes": 2396,
+   "sha256": "1bee529cef2ec2bdfd77ebe88e3c415557c6cf5863e01bfe74fad6861b09e290"
   },
-  "00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/Hello Tropo \u2014 2026 Customer Event Plan/Hospitality Workstream \u2014 2026 Customer Event Plan/a7f4b2e3 \u2014 Hospitality Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2501,
-   "sha256": "34101c2d0726c8da54bb97fd59707a34824d04fe67284d89fd438347d6a26889"
+  "00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/Hello Tropo \u2014 2026 Customer Event Plan/Master Pipeline/f3a2c819 \u2014 Master Pipeline.md": {
+   "bytes": 6962,
+   "sha256": "844387b2814b3218bdbe0b442cdde8a8dcea77c638d4d03b19c109c867ad85ff"
   },
-  "00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/Hello Tropo \u2014 2026 Customer Event Plan/Promotion Workstream \u2014 2026 Customer Event Plan (teach-by-example- auto-task-spawn)/e1c8d3a5 \u2014 Promotion Workstream \u2014 2026 Customer Event Plan (teach-by-example- auto-task-spawn).md": {
-   "bytes": 5023,
-   "sha256": "44154120caf64cdc7afa4ea2ef52dc6aec8868fd9c43fbd64514f523ea76106a"
+  "00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/Hello Tropo \u2014 2026 Customer Event Plan/Promotion Workstream/e1c8d3a5 \u2014 Promotion Workstream.md": {
+   "bytes": 4885,
+   "sha256": "5d2a5aa1595efb06a1edf89746c972f4c4b58960fb185965b70505b55757137c"
   },
-  "00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/Hello Tropo \u2014 2026 Customer Event Plan/Staffing Workstream \u2014 2026 Customer Event Plan/d28e95b1 \u2014 Staffing Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2483,
-   "sha256": "6c18ec64362c6bde7d3da0740843f1be425706372792a1668d8565a374288b8b"
+  "00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/Hello Tropo \u2014 2026 Customer Event Plan/Staffing Workstream/d28e95b1 \u2014 Staffing Workstream.md": {
+   "bytes": 2396,
+   "sha256": "1bee529cef2ec2bdfd77ebe88e3c415557c6cf5863e01bfe74fad6861b09e290"
   },
   "00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/Hello Tropo \u2014 2026 Customer Event Plan/e8d1a4f6 \u2014 Hello Tropo \u2014 2026 Customer Event Plan.md": {
    "bytes": 5688,
    "sha256": "70ff4e93bfcfdc93d8c3c5f1cca84c31a9059fff6e5d8059767f0e13594d77e4"
   },
-  "00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/Hospitality Workstream \u2014 2026 Customer Event Plan/a7f4b2e3 \u2014 Hospitality Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2501,
-   "sha256": "34101c2d0726c8da54bb97fd59707a34824d04fe67284d89fd438347d6a26889"
+  "00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/Hospitality Workstream/a7f4b2e3 \u2014 Hospitality Workstream.md": {
+   "bytes": 2414,
+   "sha256": "3f04b22013bfa74394c48f79e6c2cc437dd84ebb384d30944fa43b20c964f65f"
   },
-  "00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/Promotion Workstream \u2014 2026 Customer Event Plan (teach-by-example- auto-task-spawn)/e1c8d3a5 \u2014 Promotion Workstream \u2014 2026 Customer Event Plan (teach-by-example- auto-task-spawn).md": {
-   "bytes": 5023,
-   "sha256": "44154120caf64cdc7afa4ea2ef52dc6aec8868fd9c43fbd64514f523ea76106a"
+  "00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/Master Pipeline/Booth Workstream/c6a1f483 \u2014 Booth Workstream.md": {
+   "bytes": 2420,
+   "sha256": "ad4ca2539f8831bafcd3aa973021cd867a5078d560c7ea8e01fdee6d05dd3c22"
   },
-  "00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/Staffing Workstream \u2014 2026 Customer Event Plan/d28e95b1 \u2014 Staffing Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2483,
-   "sha256": "6c18ec64362c6bde7d3da0740843f1be425706372792a1668d8565a374288b8b"
+  "00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/Master Pipeline/Content Workstream/b5d4a1f8 \u2014 Content Workstream.md": {
+   "bytes": 2399,
+   "sha256": "ef4b9e5b6ce385254911b0e8e4eae3a12dd98f65b1cfe6de0704401d1aa92b3c"
+  },
+  "00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/Master Pipeline/Finance Workstream/b4e9d572 \u2014 Finance Workstream.md": {
+   "bytes": 2834,
+   "sha256": "8d27cd7b76d95a397e9c18d58772f9f414f704f2a7461f24f06eb8456d287acd"
+  },
+  "00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/Master Pipeline/Hospitality Workstream/a7f4b2e3 \u2014 Hospitality Workstream.md": {
+   "bytes": 2414,
+   "sha256": "3f04b22013bfa74394c48f79e6c2cc437dd84ebb384d30944fa43b20c964f65f"
+  },
+  "00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/Master Pipeline/Promotion Workstream/e1c8d3a5 \u2014 Promotion Workstream.md": {
+   "bytes": 4885,
+   "sha256": "5d2a5aa1595efb06a1edf89746c972f4c4b58960fb185965b70505b55757137c"
+  },
+  "00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/Master Pipeline/Staffing Workstream/d28e95b1 \u2014 Staffing Workstream.md": {
+   "bytes": 2396,
+   "sha256": "1bee529cef2ec2bdfd77ebe88e3c415557c6cf5863e01bfe74fad6861b09e290"
+  },
+  "00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/Master Pipeline/f3a2c819 \u2014 Master Pipeline.md": {
+   "bytes": 6962,
+   "sha256": "844387b2814b3218bdbe0b442cdde8a8dcea77c638d4d03b19c109c867ad85ff"
+  },
+  "00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/Promotion Workstream/e1c8d3a5 \u2014 Promotion Workstream.md": {
+   "bytes": 4885,
+   "sha256": "5d2a5aa1595efb06a1edf89746c972f4c4b58960fb185965b70505b55757137c"
+  },
+  "00-tropo-nav/00-tropo-active/tropo-subsystems/Tropo Work/Staffing Workstream/d28e95b1 \u2014 Staffing Workstream.md": {
+   "bytes": 2396,
+   "sha256": "1bee529cef2ec2bdfd77ebe88e3c415557c6cf5863e01bfe74fad6861b09e290"
   },
   "00-tropo-nav/00-tropo-active/tropo-subsystems/aae9a37b \u2014 tropo-subsystems.md": {
    "bytes": 4195,
    "sha256": "e1f31eb4c497895678b11281451c11e3b0db56bc9a584abe18688317956ab1f2"
   },
-  "00-tropo-nav/00-tropo-active/tropo-work/Hello Tropo \u2014 2026 Customer Event Plan/2026 Customer Event Plan \u2014 Master Pipeline/Booth Workstream \u2014 2026 Customer Event Plan/c6a1f483 \u2014 Booth Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2507,
-   "sha256": "dba6a43c867dfa262a15eefe1a4950488eabcfdd0f4d58228bcbc222c94d34bc"
+  "00-tropo-nav/00-tropo-active/tropo-work/Hello Tropo \u2014 2026 Customer Event Plan/Booth Workstream/c6a1f483 \u2014 Booth Workstream.md": {
+   "bytes": 2420,
+   "sha256": "ad4ca2539f8831bafcd3aa973021cd867a5078d560c7ea8e01fdee6d05dd3c22"
   },
-  "00-tropo-nav/00-tropo-active/tropo-work/Hello Tropo \u2014 2026 Customer Event Plan/2026 Customer Event Plan \u2014 Master Pipeline/Content Workstream \u2014 2026 Customer Event Plan/b5d4a1f8 \u2014 Content Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2486,
-   "sha256": "b372fe7059742995a96d859f7b7625dda938897feeb9a8b4dbd9164379017317"
+  "00-tropo-nav/00-tropo-active/tropo-work/Hello Tropo \u2014 2026 Customer Event Plan/Content Workstream/b5d4a1f8 \u2014 Content Workstream.md": {
+   "bytes": 2399,
+   "sha256": "ef4b9e5b6ce385254911b0e8e4eae3a12dd98f65b1cfe6de0704401d1aa92b3c"
   },
-  "00-tropo-nav/00-tropo-active/tropo-work/Hello Tropo \u2014 2026 Customer Event Plan/2026 Customer Event Plan \u2014 Master Pipeline/Finance Workstream \u2014 2026 Customer Event Plan/b4e9d572 \u2014 Finance Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2921,
-   "sha256": "4a376ef0876d52405aafefc5afbcb1e3724c0b237fcc5bab93bf3756f670e719"
+  "00-tropo-nav/00-tropo-active/tropo-work/Hello Tropo \u2014 2026 Customer Event Plan/Finance Workstream/b4e9d572 \u2014 Finance Workstream.md": {
+   "bytes": 2834,
+   "sha256": "8d27cd7b76d95a397e9c18d58772f9f414f704f2a7461f24f06eb8456d287acd"
   },
-  "00-tropo-nav/00-tropo-active/tropo-work/Hello Tropo \u2014 2026 Customer Event Plan/2026 Customer Event Plan \u2014 Master Pipeline/Hospitality Workstream \u2014 2026 Customer Event Plan/a7f4b2e3 \u2014 Hospitality Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2501,
-   "sha256": "34101c2d0726c8da54bb97fd59707a34824d04fe67284d89fd438347d6a26889"
+  "00-tropo-nav/00-tropo-active/tropo-work/Hello Tropo \u2014 2026 Customer Event Plan/Hospitality Workstream/a7f4b2e3 \u2014 Hospitality Workstream.md": {
+   "bytes": 2414,
+   "sha256": "3f04b22013bfa74394c48f79e6c2cc437dd84ebb384d30944fa43b20c964f65f"
   },
-  "00-tropo-nav/00-tropo-active/tropo-work/Hello Tropo \u2014 2026 Customer Event Plan/2026 Customer Event Plan \u2014 Master Pipeline/Promotion Workstream \u2014 2026 Customer Event Plan (teach-by-example- auto-task-spawn)/e1c8d3a5 \u2014 Promotion Workstream \u2014 2026 Customer Event Plan (teach-by-example- auto-task-spawn).md": {
-   "bytes": 5023,
-   "sha256": "44154120caf64cdc7afa4ea2ef52dc6aec8868fd9c43fbd64514f523ea76106a"
+  "00-tropo-nav/00-tropo-active/tropo-work/Hello Tropo \u2014 2026 Customer Event Plan/Master Pipeline/Booth Workstream/c6a1f483 \u2014 Booth Workstream.md": {
+   "bytes": 2420,
+   "sha256": "ad4ca2539f8831bafcd3aa973021cd867a5078d560c7ea8e01fdee6d05dd3c22"
   },
-  "00-tropo-nav/00-tropo-active/tropo-work/Hello Tropo \u2014 2026 Customer Event Plan/2026 Customer Event Plan \u2014 Master Pipeline/Staffing Workstream \u2014 2026 Customer Event Plan/d28e95b1 \u2014 Staffing Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2483,
-   "sha256": "6c18ec64362c6bde7d3da0740843f1be425706372792a1668d8565a374288b8b"
+  "00-tropo-nav/00-tropo-active/tropo-work/Hello Tropo \u2014 2026 Customer Event Plan/Master Pipeline/Content Workstream/b5d4a1f8 \u2014 Content Workstream.md": {
+   "bytes": 2399,
+   "sha256": "ef4b9e5b6ce385254911b0e8e4eae3a12dd98f65b1cfe6de0704401d1aa92b3c"
   },
-  "00-tropo-nav/00-tropo-active/tropo-work/Hello Tropo \u2014 2026 Customer Event Plan/2026 Customer Event Plan \u2014 Master Pipeline/f3a2c819 \u2014 2026 Customer Event Plan \u2014 Master Pipeline.md": {
-   "bytes": 7049,
-   "sha256": "682a75496d9d678f1c038eec1e936c99a1486cd039737d198d367464ab7eeb61"
+  "00-tropo-nav/00-tropo-active/tropo-work/Hello Tropo \u2014 2026 Customer Event Plan/Master Pipeline/Finance Workstream/b4e9d572 \u2014 Finance Workstream.md": {
+   "bytes": 2834,
+   "sha256": "8d27cd7b76d95a397e9c18d58772f9f414f704f2a7461f24f06eb8456d287acd"
   },
-  "00-tropo-nav/00-tropo-active/tropo-work/Hello Tropo \u2014 2026 Customer Event Plan/Booth Workstream \u2014 2026 Customer Event Plan/c6a1f483 \u2014 Booth Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2507,
-   "sha256": "dba6a43c867dfa262a15eefe1a4950488eabcfdd0f4d58228bcbc222c94d34bc"
+  "00-tropo-nav/00-tropo-active/tropo-work/Hello Tropo \u2014 2026 Customer Event Plan/Master Pipeline/Hospitality Workstream/a7f4b2e3 \u2014 Hospitality Workstream.md": {
+   "bytes": 2414,
+   "sha256": "3f04b22013bfa74394c48f79e6c2cc437dd84ebb384d30944fa43b20c964f65f"
   },
-  "00-tropo-nav/00-tropo-active/tropo-work/Hello Tropo \u2014 2026 Customer Event Plan/Content Workstream \u2014 2026 Customer Event Plan/b5d4a1f8 \u2014 Content Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2486,
-   "sha256": "b372fe7059742995a96d859f7b7625dda938897feeb9a8b4dbd9164379017317"
+  "00-tropo-nav/00-tropo-active/tropo-work/Hello Tropo \u2014 2026 Customer Event Plan/Master Pipeline/Promotion Workstream/e1c8d3a5 \u2014 Promotion Workstream.md": {
+   "bytes": 4885,
+   "sha256": "5d2a5aa1595efb06a1edf89746c972f4c4b58960fb185965b70505b55757137c"
   },
-  "00-tropo-nav/00-tropo-active/tropo-work/Hello Tropo \u2014 2026 Customer Event Plan/Finance Workstream \u2014 2026 Customer Event Plan/b4e9d572 \u2014 Finance Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2921,
-   "sha256": "4a376ef0876d52405aafefc5afbcb1e3724c0b237fcc5bab93bf3756f670e719"
+  "00-tropo-nav/00-tropo-active/tropo-work/Hello Tropo \u2014 2026 Customer Event Plan/Master Pipeline/Staffing Workstream/d28e95b1 \u2014 Staffing Workstream.md": {
+   "bytes": 2396,
+   "sha256": "1bee529cef2ec2bdfd77ebe88e3c415557c6cf5863e01bfe74fad6861b09e290"
   },
-  "00-tropo-nav/00-tropo-active/tropo-work/Hello Tropo \u2014 2026 Customer Event Plan/Hospitality Workstream \u2014 2026 Customer Event Plan/a7f4b2e3 \u2014 Hospitality Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2501,
-   "sha256": "34101c2d0726c8da54bb97fd59707a34824d04fe67284d89fd438347d6a26889"
+  "00-tropo-nav/00-tropo-active/tropo-work/Hello Tropo \u2014 2026 Customer Event Plan/Master Pipeline/f3a2c819 \u2014 Master Pipeline.md": {
+   "bytes": 6962,
+   "sha256": "844387b2814b3218bdbe0b442cdde8a8dcea77c638d4d03b19c109c867ad85ff"
   },
-  "00-tropo-nav/00-tropo-active/tropo-work/Hello Tropo \u2014 2026 Customer Event Plan/Promotion Workstream \u2014 2026 Customer Event Plan (teach-by-example- auto-task-spawn)/e1c8d3a5 \u2014 Promotion Workstream \u2014 2026 Customer Event Plan (teach-by-example- auto-task-spawn).md": {
-   "bytes": 5023,
-   "sha256": "44154120caf64cdc7afa4ea2ef52dc6aec8868fd9c43fbd64514f523ea76106a"
+  "00-tropo-nav/00-tropo-active/tropo-work/Hello Tropo \u2014 2026 Customer Event Plan/Promotion Workstream/e1c8d3a5 \u2014 Promotion Workstream.md": {
+   "bytes": 4885,
+   "sha256": "5d2a5aa1595efb06a1edf89746c972f4c4b58960fb185965b70505b55757137c"
   },
-  "00-tropo-nav/00-tropo-active/tropo-work/Hello Tropo \u2014 2026 Customer Event Plan/Staffing Workstream \u2014 2026 Customer Event Plan/d28e95b1 \u2014 Staffing Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2483,
-   "sha256": "6c18ec64362c6bde7d3da0740843f1be425706372792a1668d8565a374288b8b"
+  "00-tropo-nav/00-tropo-active/tropo-work/Hello Tropo \u2014 2026 Customer Event Plan/Staffing Workstream/d28e95b1 \u2014 Staffing Workstream.md": {
+   "bytes": 2396,
+   "sha256": "1bee529cef2ec2bdfd77ebe88e3c415557c6cf5863e01bfe74fad6861b09e290"
   },
   "00-tropo-nav/00-tropo-active/tropo-work/Hello Tropo \u2014 2026 Customer Event Plan/e8d1a4f6 \u2014 Hello Tropo \u2014 2026 Customer Event Plan.md": {
    "bytes": 5688,
@@ -1169,173 +1169,173 @@
    "bytes": 5101,
    "sha256": "c7a12593291f0db769c96faa6deeb954ebb8ef20c33579ebfa5fa4ad26bb5d22"
   },
-  "00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/2026 Customer Event Plan \u2014 Master Pipeline/Booth Workstream \u2014 2026 Customer Event Plan/c6a1f483 \u2014 Booth Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2507,
-   "sha256": "dba6a43c867dfa262a15eefe1a4950488eabcfdd0f4d58228bcbc222c94d34bc"
-  },
-  "00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/2026 Customer Event Plan \u2014 Master Pipeline/Content Workstream \u2014 2026 Customer Event Plan/b5d4a1f8 \u2014 Content Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2486,
-   "sha256": "b372fe7059742995a96d859f7b7625dda938897feeb9a8b4dbd9164379017317"
-  },
-  "00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/2026 Customer Event Plan \u2014 Master Pipeline/Finance Workstream \u2014 2026 Customer Event Plan/b4e9d572 \u2014 Finance Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2921,
-   "sha256": "4a376ef0876d52405aafefc5afbcb1e3724c0b237fcc5bab93bf3756f670e719"
-  },
-  "00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/2026 Customer Event Plan \u2014 Master Pipeline/Hospitality Workstream \u2014 2026 Customer Event Plan/a7f4b2e3 \u2014 Hospitality Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2501,
-   "sha256": "34101c2d0726c8da54bb97fd59707a34824d04fe67284d89fd438347d6a26889"
-  },
-  "00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/2026 Customer Event Plan \u2014 Master Pipeline/Promotion Workstream \u2014 2026 Customer Event Plan (teach-by-example- auto-task-spawn)/e1c8d3a5 \u2014 Promotion Workstream \u2014 2026 Customer Event Plan (teach-by-example- auto-task-spawn).md": {
-   "bytes": 5023,
-   "sha256": "44154120caf64cdc7afa4ea2ef52dc6aec8868fd9c43fbd64514f523ea76106a"
-  },
-  "00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/2026 Customer Event Plan \u2014 Master Pipeline/Staffing Workstream \u2014 2026 Customer Event Plan/d28e95b1 \u2014 Staffing Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2483,
-   "sha256": "6c18ec64362c6bde7d3da0740843f1be425706372792a1668d8565a374288b8b"
-  },
-  "00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/2026 Customer Event Plan \u2014 Master Pipeline/f3a2c819 \u2014 2026 Customer Event Plan \u2014 Master Pipeline.md": {
-   "bytes": 7049,
-   "sha256": "682a75496d9d678f1c038eec1e936c99a1486cd039737d198d367464ab7eeb61"
-  },
   "00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/2d083137 \u2014 Tropo Work.md": {
    "bytes": 8590,
    "sha256": "e099ac5cc8dc9667bf9dccebf52cf52619977e9daa524bd30f2365d9905968cc"
   },
-  "00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/Booth Workstream \u2014 2026 Customer Event Plan/c6a1f483 \u2014 Booth Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2507,
-   "sha256": "dba6a43c867dfa262a15eefe1a4950488eabcfdd0f4d58228bcbc222c94d34bc"
+  "00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/Booth Workstream/c6a1f483 \u2014 Booth Workstream.md": {
+   "bytes": 2420,
+   "sha256": "ad4ca2539f8831bafcd3aa973021cd867a5078d560c7ea8e01fdee6d05dd3c22"
   },
-  "00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/Content Workstream \u2014 2026 Customer Event Plan/b5d4a1f8 \u2014 Content Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2486,
-   "sha256": "b372fe7059742995a96d859f7b7625dda938897feeb9a8b4dbd9164379017317"
+  "00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/Content Workstream/b5d4a1f8 \u2014 Content Workstream.md": {
+   "bytes": 2399,
+   "sha256": "ef4b9e5b6ce385254911b0e8e4eae3a12dd98f65b1cfe6de0704401d1aa92b3c"
   },
-  "00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/Finance Workstream \u2014 2026 Customer Event Plan/b4e9d572 \u2014 Finance Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2921,
-   "sha256": "4a376ef0876d52405aafefc5afbcb1e3724c0b237fcc5bab93bf3756f670e719"
+  "00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/Finance Workstream/b4e9d572 \u2014 Finance Workstream.md": {
+   "bytes": 2834,
+   "sha256": "8d27cd7b76d95a397e9c18d58772f9f414f704f2a7461f24f06eb8456d287acd"
   },
-  "00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/Hello Tropo \u2014 2026 Customer Event Plan/2026 Customer Event Plan \u2014 Master Pipeline/Booth Workstream \u2014 2026 Customer Event Plan/c6a1f483 \u2014 Booth Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2507,
-   "sha256": "dba6a43c867dfa262a15eefe1a4950488eabcfdd0f4d58228bcbc222c94d34bc"
+  "00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/Hello Tropo \u2014 2026 Customer Event Plan/Booth Workstream/c6a1f483 \u2014 Booth Workstream.md": {
+   "bytes": 2420,
+   "sha256": "ad4ca2539f8831bafcd3aa973021cd867a5078d560c7ea8e01fdee6d05dd3c22"
   },
-  "00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/Hello Tropo \u2014 2026 Customer Event Plan/2026 Customer Event Plan \u2014 Master Pipeline/Content Workstream \u2014 2026 Customer Event Plan/b5d4a1f8 \u2014 Content Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2486,
-   "sha256": "b372fe7059742995a96d859f7b7625dda938897feeb9a8b4dbd9164379017317"
+  "00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/Hello Tropo \u2014 2026 Customer Event Plan/Content Workstream/b5d4a1f8 \u2014 Content Workstream.md": {
+   "bytes": 2399,
+   "sha256": "ef4b9e5b6ce385254911b0e8e4eae3a12dd98f65b1cfe6de0704401d1aa92b3c"
   },
-  "00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/Hello Tropo \u2014 2026 Customer Event Plan/2026 Customer Event Plan \u2014 Master Pipeline/Finance Workstream \u2014 2026 Customer Event Plan/b4e9d572 \u2014 Finance Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2921,
-   "sha256": "4a376ef0876d52405aafefc5afbcb1e3724c0b237fcc5bab93bf3756f670e719"
+  "00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/Hello Tropo \u2014 2026 Customer Event Plan/Finance Workstream/b4e9d572 \u2014 Finance Workstream.md": {
+   "bytes": 2834,
+   "sha256": "8d27cd7b76d95a397e9c18d58772f9f414f704f2a7461f24f06eb8456d287acd"
   },
-  "00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/Hello Tropo \u2014 2026 Customer Event Plan/2026 Customer Event Plan \u2014 Master Pipeline/Hospitality Workstream \u2014 2026 Customer Event Plan/a7f4b2e3 \u2014 Hospitality Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2501,
-   "sha256": "34101c2d0726c8da54bb97fd59707a34824d04fe67284d89fd438347d6a26889"
+  "00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/Hello Tropo \u2014 2026 Customer Event Plan/Hospitality Workstream/a7f4b2e3 \u2014 Hospitality Workstream.md": {
+   "bytes": 2414,
+   "sha256": "3f04b22013bfa74394c48f79e6c2cc437dd84ebb384d30944fa43b20c964f65f"
   },
-  "00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/Hello Tropo \u2014 2026 Customer Event Plan/2026 Customer Event Plan \u2014 Master Pipeline/Promotion Workstream \u2014 2026 Customer Event Plan (teach-by-example- auto-task-spawn)/e1c8d3a5 \u2014 Promotion Workstream \u2014 2026 Customer Event Plan (teach-by-example- auto-task-spawn).md": {
-   "bytes": 5023,
-   "sha256": "44154120caf64cdc7afa4ea2ef52dc6aec8868fd9c43fbd64514f523ea76106a"
+  "00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/Hello Tropo \u2014 2026 Customer Event Plan/Master Pipeline/Booth Workstream/c6a1f483 \u2014 Booth Workstream.md": {
+   "bytes": 2420,
+   "sha256": "ad4ca2539f8831bafcd3aa973021cd867a5078d560c7ea8e01fdee6d05dd3c22"
   },
-  "00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/Hello Tropo \u2014 2026 Customer Event Plan/2026 Customer Event Plan \u2014 Master Pipeline/Staffing Workstream \u2014 2026 Customer Event Plan/d28e95b1 \u2014 Staffing Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2483,
-   "sha256": "6c18ec64362c6bde7d3da0740843f1be425706372792a1668d8565a374288b8b"
+  "00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/Hello Tropo \u2014 2026 Customer Event Plan/Master Pipeline/Content Workstream/b5d4a1f8 \u2014 Content Workstream.md": {
+   "bytes": 2399,
+   "sha256": "ef4b9e5b6ce385254911b0e8e4eae3a12dd98f65b1cfe6de0704401d1aa92b3c"
   },
-  "00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/Hello Tropo \u2014 2026 Customer Event Plan/2026 Customer Event Plan \u2014 Master Pipeline/f3a2c819 \u2014 2026 Customer Event Plan \u2014 Master Pipeline.md": {
-   "bytes": 7049,
-   "sha256": "682a75496d9d678f1c038eec1e936c99a1486cd039737d198d367464ab7eeb61"
+  "00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/Hello Tropo \u2014 2026 Customer Event Plan/Master Pipeline/Finance Workstream/b4e9d572 \u2014 Finance Workstream.md": {
+   "bytes": 2834,
+   "sha256": "8d27cd7b76d95a397e9c18d58772f9f414f704f2a7461f24f06eb8456d287acd"
   },
-  "00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/Hello Tropo \u2014 2026 Customer Event Plan/Booth Workstream \u2014 2026 Customer Event Plan/c6a1f483 \u2014 Booth Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2507,
-   "sha256": "dba6a43c867dfa262a15eefe1a4950488eabcfdd0f4d58228bcbc222c94d34bc"
+  "00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/Hello Tropo \u2014 2026 Customer Event Plan/Master Pipeline/Hospitality Workstream/a7f4b2e3 \u2014 Hospitality Workstream.md": {
+   "bytes": 2414,
+   "sha256": "3f04b22013bfa74394c48f79e6c2cc437dd84ebb384d30944fa43b20c964f65f"
   },
-  "00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/Hello Tropo \u2014 2026 Customer Event Plan/Content Workstream \u2014 2026 Customer Event Plan/b5d4a1f8 \u2014 Content Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2486,
-   "sha256": "b372fe7059742995a96d859f7b7625dda938897feeb9a8b4dbd9164379017317"
+  "00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/Hello Tropo \u2014 2026 Customer Event Plan/Master Pipeline/Promotion Workstream/e1c8d3a5 \u2014 Promotion Workstream.md": {
+   "bytes": 4885,
+   "sha256": "5d2a5aa1595efb06a1edf89746c972f4c4b58960fb185965b70505b55757137c"
   },
-  "00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/Hello Tropo \u2014 2026 Customer Event Plan/Finance Workstream \u2014 2026 Customer Event Plan/b4e9d572 \u2014 Finance Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2921,
-   "sha256": "4a376ef0876d52405aafefc5afbcb1e3724c0b237fcc5bab93bf3756f670e719"
+  "00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/Hello Tropo \u2014 2026 Customer Event Plan/Master Pipeline/Staffing Workstream/d28e95b1 \u2014 Staffing Workstream.md": {
+   "bytes": 2396,
+   "sha256": "1bee529cef2ec2bdfd77ebe88e3c415557c6cf5863e01bfe74fad6861b09e290"
   },
-  "00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/Hello Tropo \u2014 2026 Customer Event Plan/Hospitality Workstream \u2014 2026 Customer Event Plan/a7f4b2e3 \u2014 Hospitality Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2501,
-   "sha256": "34101c2d0726c8da54bb97fd59707a34824d04fe67284d89fd438347d6a26889"
+  "00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/Hello Tropo \u2014 2026 Customer Event Plan/Master Pipeline/f3a2c819 \u2014 Master Pipeline.md": {
+   "bytes": 6962,
+   "sha256": "844387b2814b3218bdbe0b442cdde8a8dcea77c638d4d03b19c109c867ad85ff"
   },
-  "00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/Hello Tropo \u2014 2026 Customer Event Plan/Promotion Workstream \u2014 2026 Customer Event Plan (teach-by-example- auto-task-spawn)/e1c8d3a5 \u2014 Promotion Workstream \u2014 2026 Customer Event Plan (teach-by-example- auto-task-spawn).md": {
-   "bytes": 5023,
-   "sha256": "44154120caf64cdc7afa4ea2ef52dc6aec8868fd9c43fbd64514f523ea76106a"
+  "00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/Hello Tropo \u2014 2026 Customer Event Plan/Promotion Workstream/e1c8d3a5 \u2014 Promotion Workstream.md": {
+   "bytes": 4885,
+   "sha256": "5d2a5aa1595efb06a1edf89746c972f4c4b58960fb185965b70505b55757137c"
   },
-  "00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/Hello Tropo \u2014 2026 Customer Event Plan/Staffing Workstream \u2014 2026 Customer Event Plan/d28e95b1 \u2014 Staffing Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2483,
-   "sha256": "6c18ec64362c6bde7d3da0740843f1be425706372792a1668d8565a374288b8b"
+  "00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/Hello Tropo \u2014 2026 Customer Event Plan/Staffing Workstream/d28e95b1 \u2014 Staffing Workstream.md": {
+   "bytes": 2396,
+   "sha256": "1bee529cef2ec2bdfd77ebe88e3c415557c6cf5863e01bfe74fad6861b09e290"
   },
   "00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/Hello Tropo \u2014 2026 Customer Event Plan/e8d1a4f6 \u2014 Hello Tropo \u2014 2026 Customer Event Plan.md": {
    "bytes": 5688,
    "sha256": "70ff4e93bfcfdc93d8c3c5f1cca84c31a9059fff6e5d8059767f0e13594d77e4"
   },
-  "00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/Hospitality Workstream \u2014 2026 Customer Event Plan/a7f4b2e3 \u2014 Hospitality Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2501,
-   "sha256": "34101c2d0726c8da54bb97fd59707a34824d04fe67284d89fd438347d6a26889"
+  "00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/Hospitality Workstream/a7f4b2e3 \u2014 Hospitality Workstream.md": {
+   "bytes": 2414,
+   "sha256": "3f04b22013bfa74394c48f79e6c2cc437dd84ebb384d30944fa43b20c964f65f"
   },
-  "00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/Promotion Workstream \u2014 2026 Customer Event Plan (teach-by-example- auto-task-spawn)/e1c8d3a5 \u2014 Promotion Workstream \u2014 2026 Customer Event Plan (teach-by-example- auto-task-spawn).md": {
-   "bytes": 5023,
-   "sha256": "44154120caf64cdc7afa4ea2ef52dc6aec8868fd9c43fbd64514f523ea76106a"
+  "00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/Master Pipeline/Booth Workstream/c6a1f483 \u2014 Booth Workstream.md": {
+   "bytes": 2420,
+   "sha256": "ad4ca2539f8831bafcd3aa973021cd867a5078d560c7ea8e01fdee6d05dd3c22"
   },
-  "00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/Staffing Workstream \u2014 2026 Customer Event Plan/d28e95b1 \u2014 Staffing Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2483,
-   "sha256": "6c18ec64362c6bde7d3da0740843f1be425706372792a1668d8565a374288b8b"
+  "00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/Master Pipeline/Content Workstream/b5d4a1f8 \u2014 Content Workstream.md": {
+   "bytes": 2399,
+   "sha256": "ef4b9e5b6ce385254911b0e8e4eae3a12dd98f65b1cfe6de0704401d1aa92b3c"
+  },
+  "00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/Master Pipeline/Finance Workstream/b4e9d572 \u2014 Finance Workstream.md": {
+   "bytes": 2834,
+   "sha256": "8d27cd7b76d95a397e9c18d58772f9f414f704f2a7461f24f06eb8456d287acd"
+  },
+  "00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/Master Pipeline/Hospitality Workstream/a7f4b2e3 \u2014 Hospitality Workstream.md": {
+   "bytes": 2414,
+   "sha256": "3f04b22013bfa74394c48f79e6c2cc437dd84ebb384d30944fa43b20c964f65f"
+  },
+  "00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/Master Pipeline/Promotion Workstream/e1c8d3a5 \u2014 Promotion Workstream.md": {
+   "bytes": 4885,
+   "sha256": "5d2a5aa1595efb06a1edf89746c972f4c4b58960fb185965b70505b55757137c"
+  },
+  "00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/Master Pipeline/Staffing Workstream/d28e95b1 \u2014 Staffing Workstream.md": {
+   "bytes": 2396,
+   "sha256": "1bee529cef2ec2bdfd77ebe88e3c415557c6cf5863e01bfe74fad6861b09e290"
+  },
+  "00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/Master Pipeline/f3a2c819 \u2014 Master Pipeline.md": {
+   "bytes": 6962,
+   "sha256": "844387b2814b3218bdbe0b442cdde8a8dcea77c638d4d03b19c109c867ad85ff"
+  },
+  "00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/Promotion Workstream/e1c8d3a5 \u2014 Promotion Workstream.md": {
+   "bytes": 4885,
+   "sha256": "5d2a5aa1595efb06a1edf89746c972f4c4b58960fb185965b70505b55757137c"
+  },
+  "00-tropo-nav/00-tropo-all/tropo-subsystems/Tropo Work/Staffing Workstream/d28e95b1 \u2014 Staffing Workstream.md": {
+   "bytes": 2396,
+   "sha256": "1bee529cef2ec2bdfd77ebe88e3c415557c6cf5863e01bfe74fad6861b09e290"
   },
   "00-tropo-nav/00-tropo-all/tropo-subsystems/aae9a37b \u2014 tropo-subsystems.md": {
    "bytes": 4195,
    "sha256": "e1f31eb4c497895678b11281451c11e3b0db56bc9a584abe18688317956ab1f2"
   },
-  "00-tropo-nav/00-tropo-all/tropo-work/Hello Tropo \u2014 2026 Customer Event Plan/2026 Customer Event Plan \u2014 Master Pipeline/Booth Workstream \u2014 2026 Customer Event Plan/c6a1f483 \u2014 Booth Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2507,
-   "sha256": "dba6a43c867dfa262a15eefe1a4950488eabcfdd0f4d58228bcbc222c94d34bc"
+  "00-tropo-nav/00-tropo-all/tropo-work/Hello Tropo \u2014 2026 Customer Event Plan/Booth Workstream/c6a1f483 \u2014 Booth Workstream.md": {
+   "bytes": 2420,
+   "sha256": "ad4ca2539f8831bafcd3aa973021cd867a5078d560c7ea8e01fdee6d05dd3c22"
   },
-  "00-tropo-nav/00-tropo-all/tropo-work/Hello Tropo \u2014 2026 Customer Event Plan/2026 Customer Event Plan \u2014 Master Pipeline/Content Workstream \u2014 2026 Customer Event Plan/b5d4a1f8 \u2014 Content Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2486,
-   "sha256": "b372fe7059742995a96d859f7b7625dda938897feeb9a8b4dbd9164379017317"
+  "00-tropo-nav/00-tropo-all/tropo-work/Hello Tropo \u2014 2026 Customer Event Plan/Content Workstream/b5d4a1f8 \u2014 Content Workstream.md": {
+   "bytes": 2399,
+   "sha256": "ef4b9e5b6ce385254911b0e8e4eae3a12dd98f65b1cfe6de0704401d1aa92b3c"
   },
-  "00-tropo-nav/00-tropo-all/tropo-work/Hello Tropo \u2014 2026 Customer Event Plan/2026 Customer Event Plan \u2014 Master Pipeline/Finance Workstream \u2014 2026 Customer Event Plan/b4e9d572 \u2014 Finance Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2921,
-   "sha256": "4a376ef0876d52405aafefc5afbcb1e3724c0b237fcc5bab93bf3756f670e719"
+  "00-tropo-nav/00-tropo-all/tropo-work/Hello Tropo \u2014 2026 Customer Event Plan/Finance Workstream/b4e9d572 \u2014 Finance Workstream.md": {
+   "bytes": 2834,
+   "sha256": "8d27cd7b76d95a397e9c18d58772f9f414f704f2a7461f24f06eb8456d287acd"
   },
-  "00-tropo-nav/00-tropo-all/tropo-work/Hello Tropo \u2014 2026 Customer Event Plan/2026 Customer Event Plan \u2014 Master Pipeline/Hospitality Workstream \u2014 2026 Customer Event Plan/a7f4b2e3 \u2014 Hospitality Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2501,
-   "sha256": "34101c2d0726c8da54bb97fd59707a34824d04fe67284d89fd438347d6a26889"
+  "00-tropo-nav/00-tropo-all/tropo-work/Hello Tropo \u2014 2026 Customer Event Plan/Hospitality Workstream/a7f4b2e3 \u2014 Hospitality Workstream.md": {
+   "bytes": 2414,
+   "sha256": "3f04b22013bfa74394c48f79e6c2cc437dd84ebb384d30944fa43b20c964f65f"
   },
-  "00-tropo-nav/00-tropo-all/tropo-work/Hello Tropo \u2014 2026 Customer Event Plan/2026 Customer Event Plan \u2014 Master Pipeline/Promotion Workstream \u2014 2026 Customer Event Plan (teach-by-example- auto-task-spawn)/e1c8d3a5 \u2014 Promotion Workstream \u2014 2026 Customer Event Plan (teach-by-example- auto-task-spawn).md": {
-   "bytes": 5023,
-   "sha256": "44154120caf64cdc7afa4ea2ef52dc6aec8868fd9c43fbd64514f523ea76106a"
+  "00-tropo-nav/00-tropo-all/tropo-work/Hello Tropo \u2014 2026 Customer Event Plan/Master Pipeline/Booth Workstream/c6a1f483 \u2014 Booth Workstream.md": {
+   "bytes": 2420,
+   "sha256": "ad4ca2539f8831bafcd3aa973021cd867a5078d560c7ea8e01fdee6d05dd3c22"
   },
-  "00-tropo-nav/00-tropo-all/tropo-work/Hello Tropo \u2014 2026 Customer Event Plan/2026 Customer Event Plan \u2014 Master Pipeline/Staffing Workstream \u2014 2026 Customer Event Plan/d28e95b1 \u2014 Staffing Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2483,
-   "sha256": "6c18ec64362c6bde7d3da0740843f1be425706372792a1668d8565a374288b8b"
+  "00-tropo-nav/00-tropo-all/tropo-work/Hello Tropo \u2014 2026 Customer Event Plan/Master Pipeline/Content Workstream/b5d4a1f8 \u2014 Content Workstream.md": {
+   "bytes": 2399,
+   "sha256": "ef4b9e5b6ce385254911b0e8e4eae3a12dd98f65b1cfe6de0704401d1aa92b3c"
   },
-  "00-tropo-nav/00-tropo-all/tropo-work/Hello Tropo \u2014 2026 Customer Event Plan/2026 Customer Event Plan \u2014 Master Pipeline/f3a2c819 \u2014 2026 Customer Event Plan \u2014 Master Pipeline.md": {
-   "bytes": 7049,
-   "sha256": "682a75496d9d678f1c038eec1e936c99a1486cd039737d198d367464ab7eeb61"
+  "00-tropo-nav/00-tropo-all/tropo-work/Hello Tropo \u2014 2026 Customer Event Plan/Master Pipeline/Finance Workstream/b4e9d572 \u2014 Finance Workstream.md": {
+   "bytes": 2834,
+   "sha256": "8d27cd7b76d95a397e9c18d58772f9f414f704f2a7461f24f06eb8456d287acd"
   },
-  "00-tropo-nav/00-tropo-all/tropo-work/Hello Tropo \u2014 2026 Customer Event Plan/Booth Workstream \u2014 2026 Customer Event Plan/c6a1f483 \u2014 Booth Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2507,
-   "sha256": "dba6a43c867dfa262a15eefe1a4950488eabcfdd0f4d58228bcbc222c94d34bc"
+  "00-tropo-nav/00-tropo-all/tropo-work/Hello Tropo \u2014 2026 Customer Event Plan/Master Pipeline/Hospitality Workstream/a7f4b2e3 \u2014 Hospitality Workstream.md": {
+   "bytes": 2414,
+   "sha256": "3f04b22013bfa74394c48f79e6c2cc437dd84ebb384d30944fa43b20c964f65f"
   },
-  "00-tropo-nav/00-tropo-all/tropo-work/Hello Tropo \u2014 2026 Customer Event Plan/Content Workstream \u2014 2026 Customer Event Plan/b5d4a1f8 \u2014 Content Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2486,
-   "sha256": "b372fe7059742995a96d859f7b7625dda938897feeb9a8b4dbd9164379017317"
+  "00-tropo-nav/00-tropo-all/tropo-work/Hello Tropo \u2014 2026 Customer Event Plan/Master Pipeline/Promotion Workstream/e1c8d3a5 \u2014 Promotion Workstream.md": {
+   "bytes": 4885,
+   "sha256": "5d2a5aa1595efb06a1edf89746c972f4c4b58960fb185965b70505b55757137c"
   },
-  "00-tropo-nav/00-tropo-all/tropo-work/Hello Tropo \u2014 2026 Customer Event Plan/Finance Workstream \u2014 2026 Customer Event Plan/b4e9d572 \u2014 Finance Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2921,
-   "sha256": "4a376ef0876d52405aafefc5afbcb1e3724c0b237fcc5bab93bf3756f670e719"
+  "00-tropo-nav/00-tropo-all/tropo-work/Hello Tropo \u2014 2026 Customer Event Plan/Master Pipeline/Staffing Workstream/d28e95b1 \u2014 Staffing Workstream.md": {
+   "bytes": 2396,
+   "sha256": "1bee529cef2ec2bdfd77ebe88e3c415557c6cf5863e01bfe74fad6861b09e290"
   },
-  "00-tropo-nav/00-tropo-all/tropo-work/Hello Tropo \u2014 2026 Customer Event Plan/Hospitality Workstream \u2014 2026 Customer Event Plan/a7f4b2e3 \u2014 Hospitality Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2501,
-   "sha256": "34101c2d0726c8da54bb97fd59707a34824d04fe67284d89fd438347d6a26889"
+  "00-tropo-nav/00-tropo-all/tropo-work/Hello Tropo \u2014 2026 Customer Event Plan/Master Pipeline/f3a2c819 \u2014 Master Pipeline.md": {
+   "bytes": 6962,
+   "sha256": "844387b2814b3218bdbe0b442cdde8a8dcea77c638d4d03b19c109c867ad85ff"
   },
-  "00-tropo-nav/00-tropo-all/tropo-work/Hello Tropo \u2014 2026 Customer Event Plan/Promotion Workstream \u2014 2026 Customer Event Plan (teach-by-example- auto-task-spawn)/e1c8d3a5 \u2014 Promotion Workstream \u2014 2026 Customer Event Plan (teach-by-example- auto-task-spawn).md": {
-   "bytes": 5023,
-   "sha256": "44154120caf64cdc7afa4ea2ef52dc6aec8868fd9c43fbd64514f523ea76106a"
+  "00-tropo-nav/00-tropo-all/tropo-work/Hello Tropo \u2014 2026 Customer Event Plan/Promotion Workstream/e1c8d3a5 \u2014 Promotion Workstream.md": {
+   "bytes": 4885,
+   "sha256": "5d2a5aa1595efb06a1edf89746c972f4c4b58960fb185965b70505b55757137c"
   },
-  "00-tropo-nav/00-tropo-all/tropo-work/Hello Tropo \u2014 2026 Customer Event Plan/Staffing Workstream \u2014 2026 Customer Event Plan/d28e95b1 \u2014 Staffing Workstream \u2014 2026 Customer Event Plan.md": {
-   "bytes": 2483,
-   "sha256": "6c18ec64362c6bde7d3da0740843f1be425706372792a1668d8565a374288b8b"
+  "00-tropo-nav/00-tropo-all/tropo-work/Hello Tropo \u2014 2026 Customer Event Plan/Staffing Workstream/d28e95b1 \u2014 Staffing Workstream.md": {
+   "bytes": 2396,
+   "sha256": "1bee529cef2ec2bdfd77ebe88e3c415557c6cf5863e01bfe74fad6861b09e290"
   },
   "00-tropo-nav/00-tropo-all/tropo-work/Hello Tropo \u2014 2026 Customer Event Plan/e8d1a4f6 \u2014 Hello Tropo \u2014 2026 Customer Event Plan.md": {
    "bytes": 5688,
@@ -1526,24 +1526,24 @@
    "sha256": "4fdefd0b15999fcebf3e34760166c121251597060dbf5cc32590ab45a4d180d6"
   },
   "AGENTS.md": {
-   "bytes": 2470,
-   "sha256": "5481c94b15aa31e4fdab22f8636134b3ef5d4fbb2118a943e86ad682463d2932"
+   "bytes": 3301,
+   "sha256": "c9e5424fde6f7b6d379bf72f60da1003d4eb7c4f8c3496c650804f681e72b837"
   },
   "CAPSULE.md": {
    "bytes": 7762,
    "sha256": "746156509579ef9510b497e0dd8842f7a64db1f8f29aadce82e3d8a86f1c5356"
   },
   "CHANGELOG.md": {
-   "bytes": 92755,
-   "sha256": "304d5ab6aded7ab3521abb260f16fa6777e52dbf15d09be965af500293d2bcf7"
+   "bytes": 96623,
+   "sha256": "03ddc67daf4b45d11b979f21027c7639d2aca677fd2aab10f8820d267f2dd989"
   },
   "CLAUDE.md": {
-   "bytes": 7172,
-   "sha256": "11b71a8e6ee6c9bfc44cc5a97523dcf99080d8c75165173f223aab0752fe6de0"
+   "bytes": 8003,
+   "sha256": "86022dcc329c795f4376c36a6d04f8dec114acbc213d91918c91ecdea984b833"
   },
   "GEMINI.md": {
-   "bytes": 1738,
-   "sha256": "17ea7ee64531ff01ed4bd5a32dd0fcd2bdafacccdb2bcc2a26fbdec491a16959"
+   "bytes": 1773,
+   "sha256": "61cf6a8288da9f9a2571018ddcbee49fcae4386f16cec4fa8d826d71499ed2c3"
   },
   "KNOWN-LIMITATIONS.md": {
    "bytes": 13672,
@@ -1554,8 +1554,8 @@
    "sha256": "177efa1f59a62625c95e35018abbe6f2f6a69d956ee61b72cb4991501967397a"
   },
   "MANIFEST.md": {
-   "bytes": 313771,
-   "sha256": "9c1daf3376f35a070b3068c31f9be515df0c65531ee33426dbfc8ec648cf6ac0"
+   "bytes": 310930,
+   "sha256": "730814b8a34c54c01d8665b6f35b3e9959e13c871795c0e2f0f0f5e9f254adbb"
   },
   "README.md": {
    "bytes": 6645,
@@ -1566,16 +1566,16 @@
    "sha256": "593b76bd41ef15c893ae40416afa1485a16757ff19e1157c48f3698a5e23b962"
   },
   "START-TROPO.md": {
-   "bytes": 8171,
-   "sha256": "cf1b96dee6e107e7751baa98af14973aa549c49ed1663278d2160eefb388d6a2"
+   "bytes": 8206,
+   "sha256": "247ce902c25fc830d87f48389c0c37677cf53801e6e198102ab6f2230431c938"
   },
   "STUDIO.md": {
    "bytes": 7684,
    "sha256": "43e561e76f479f6ad3fb35cc342662b897cbd938f0e33760132eec60ac008dc1"
   },
   "TROPO-CAPABILITIES.md": {
-   "bytes": 49872,
-   "sha256": "a83f0a35cdeebd44d2ed42acac5a1103968599b9d0bad2c95c0f1b22eb50e77c"
+   "bytes": 51273,
+   "sha256": "f46482f0ea816f8cca6555b15c644b74e24d96cabcd0813e5686a141bbc12ec3"
   },
   "agents/AGENTS.md": {
    "bytes": 591,
@@ -1610,8 +1610,8 @@
    "sha256": "db754e224814b93c5bc255f5fcc52b3e212e7df7e825647b76bd5536578f89b9"
   },
   "agents/tropo/briefing-package/current-release-notes.md": {
-   "bytes": 2434,
-   "sha256": "1c44d05fccfd607e9a749b25f16df18f0477594e0b2e18cc2fe7e93cf4a91a53"
+   "bytes": 2619,
+   "sha256": "7a99e6323020024c192b27f89d0435984252c8dc3ac857b87704e05a8921ecdc"
   },
   "boards/_formats/README.md": {
    "bytes": 3736,
@@ -1634,8 +1634,8 @@
    "sha256": "dd71262e0b031fd8efbd78fbcc877b5fc6a5b975b5e0ea712f7c4fe100084e35"
   },
   "boards/po/studio-map.html": {
-   "bytes": 53865,
-   "sha256": "5e45cde3efb91143474171023b5946b62b2d8fedd794d8681ae5da060f0d1af0"
+   "bytes": 54021,
+   "sha256": "4e4730b74bd199a0ad89c0ac1ae356e1ca503a82ee10c1143e14c598c85f704e"
   },
   "boards/roadmap.html": {
    "bytes": 964,
@@ -1735,15 +1735,15 @@
   },
   "package.json": {
    "bytes": 916,
-   "sha256": "eed32e1555ac54a7f7ce4a725ab1026f31d97f0c36b1b623839eae45a439c284"
+   "sha256": "ed7ee81b3a71af6b21617c2725d7623adf812fd57ad34cc0e89ca5d12135ad38"
   },
   "requirements.txt": {
    "bytes": 3713,
    "sha256": "096e9369484983164aa4f2978a54d72e76d24e6ab8cf473c20d21b9f92dceadb"
   },
   "test-report.md": {
-   "bytes": 2279,
-   "sha256": "98ff452deb63ec5584f6a334fa057381df2821889fb5634854efd85328cefe12"
+   "bytes": 2331,
+   "sha256": "63aa740100a786856418dac65ceeb0d663eea5bb03debad5a3eb8eda71dd875e"
   },
   "vault/AGENTS.md": {
    "bytes": 22960,
@@ -1797,9 +1797,13 @@
    "bytes": 39528,
    "sha256": "51040f30a4a010a1eb9ba8b809bc04564faf5e4afe9b5f906d54059141012fa9"
   },
+  "vault/capsules/argo-os-release-board.capsule.md": {
+   "bytes": 12976,
+   "sha256": "0f58184dec85baded98f3d6c4b285923a4fed79701d1754c445d58a2f010fcee"
+  },
   "vault/capsules/mint-registry.json": {
-   "bytes": 22739,
-   "sha256": "130528a9e478585bdb94d75a7f5a874b09cc6683a1042198cc041f63088d2a1c"
+   "bytes": 23261,
+   "sha256": "dc9eff53469d496263b35d64806d728b55b17a1bc4664e7d37385643de9cea31"
   },
   "vault/capsules/templates/capsule-definition.template.md": {
    "bytes": 2902,
@@ -1830,8 +1834,8 @@
    "sha256": "e146619c4c4488814e89977df7f3292b569b01888aa9c874d1134717b9270e75"
   },
   "vault/capsules/templates/list.template.md": {
-   "bytes": 4922,
-   "sha256": "e7bf0cba0a0db4ca8336c6f74e6626cb080f9523972b9b3f18fd52d1738aec76"
+   "bytes": 5244,
+   "sha256": "1dcd9e56762a7955d9ba90812ed404aa87abfec6c7ebcd798f339ee346279136"
   },
   "vault/capsules/templates/note.template.md": {
    "bytes": 480,
@@ -1848,6 +1852,10 @@
   "vault/capsules/templates/project.template.md": {
    "bytes": 590,
    "sha256": "cdad808cfb30ee10efd7f7db61d97318f475420f592beff2680c54b0d0c95430"
+  },
+  "vault/capsules/templates/release-board.template.md": {
+   "bytes": 4793,
+   "sha256": "3a7c3373328a9f90db5416d3764991131ea16fff050904eda0bc3ef2a4617339"
   },
   "vault/capsules/templates/release-plan.template.md": {
    "bytes": 2185,
@@ -1966,12 +1974,12 @@
    "sha256": "294492941f174565536dc6b8637837b782fafa6417903c2596bce28a7e5410dd"
   },
   "vault/capsules/tropo-events.capsule.md": {
-   "bytes": 82413,
-   "sha256": "c6d32682a45e076c48738e8482a4a6183736a0c25412181d091f0ff5b3271d49"
+   "bytes": 83968,
+   "sha256": "b6418ecafa90f5b0ba151a8e8258bbcaf48b7d45e3cf59d577fd219b71d19b25"
   },
   "vault/capsules/tropo-external-artifact.capsule.md": {
-   "bytes": 38573,
-   "sha256": "446a8cf1b45f127c96b57697f1980d56bfae2cd8689bdec5534256f4fc146a2c"
+   "bytes": 41469,
+   "sha256": "2eb2147c5982654f326c40be3abe0d4016c4de530c83b1542bf4788133c4b531"
   },
   "vault/capsules/tropo-governance-contract.capsule.md": {
    "bytes": 17264,
@@ -1998,8 +2006,8 @@
    "sha256": "d12eb3f999a5a4efcd3916d9b4305c887b9d7e6a069e88cf57b287c70eb92630"
   },
   "vault/capsules/tropo-list.capsule.md": {
-   "bytes": 10418,
-   "sha256": "d17fcf6d10c9667311c2984d78e08232d17423ceb5a7d33082e939c85d82ba59"
+   "bytes": 12735,
+   "sha256": "f5fa4f4dcc765c778e2284e948654500afaa6babcdca00f1b0ef6512ec90f92a"
   },
   "vault/capsules/tropo-loop-run.capsule.md": {
    "bytes": 11983,
@@ -2058,8 +2066,8 @@
    "sha256": "cd02bc898ef9987fa1d6e00c9dbe9fdfcc5dd7c49f26101837828f3b9fd39aac"
   },
   "vault/capsules/tropo-project.capsule.md": {
-   "bytes": 36505,
-   "sha256": "febf1b7aa4cda1eabedc37bd5162c3543cd38e1c35b289103dc5b2b6111c93cc"
+   "bytes": 37512,
+   "sha256": "b20abb9e46e1c2b71829090d1c0ddc3143f0fd8a161bc47443a336bb1318a8dc"
   },
   "vault/capsules/tropo-publish-pipeline.capsule.md": {
    "bytes": 50583,
@@ -2786,8 +2794,8 @@
    "sha256": "a31badc61ae26d2ea725927bfa16f5140264807f2a9d2aaa22d39d18ab2a38e6"
   },
   "vault/files/a7f4b2e3.md": {
-   "bytes": 2501,
-   "sha256": "34101c2d0726c8da54bb97fd59707a34824d04fe67284d89fd438347d6a26889"
+   "bytes": 2414,
+   "sha256": "3f04b22013bfa74394c48f79e6c2cc437dd84ebb384d30944fa43b20c964f65f"
   },
   "vault/files/aa51d888.md": {
    "bytes": 3011,
@@ -2818,12 +2826,12 @@
    "sha256": "e9befb5911f4e6e30400a04340455896d9ea38b8c7ca6539d70796adac67c847"
   },
   "vault/files/b4e9d572.md": {
-   "bytes": 2921,
-   "sha256": "4a376ef0876d52405aafefc5afbcb1e3724c0b237fcc5bab93bf3756f670e719"
+   "bytes": 2834,
+   "sha256": "8d27cd7b76d95a397e9c18d58772f9f414f704f2a7461f24f06eb8456d287acd"
   },
   "vault/files/b5d4a1f8.md": {
-   "bytes": 2486,
-   "sha256": "b372fe7059742995a96d859f7b7625dda938897feeb9a8b4dbd9164379017317"
+   "bytes": 2399,
+   "sha256": "ef4b9e5b6ce385254911b0e8e4eae3a12dd98f65b1cfe6de0704401d1aa92b3c"
   },
   "vault/files/b622f271.md": {
    "bytes": 6951,
@@ -2882,8 +2890,8 @@
    "sha256": "1ad13fe6d05790a65a203c6d36503f6941f89c2ba42eac4a006c68227012f58e"
   },
   "vault/files/c6a1f483.md": {
-   "bytes": 2507,
-   "sha256": "dba6a43c867dfa262a15eefe1a4950488eabcfdd0f4d58228bcbc222c94d34bc"
+   "bytes": 2420,
+   "sha256": "ad4ca2539f8831bafcd3aa973021cd867a5078d560c7ea8e01fdee6d05dd3c22"
   },
   "vault/files/c6b61fb9.md": {
    "bytes": 17725,
@@ -2906,8 +2914,8 @@
    "sha256": "3649ae062e4bbc19426757dad4835e157dd38c3f8ade10ec02257afe1cfda421"
   },
   "vault/files/cf8c3be9.md": {
-   "bytes": 22855,
-   "sha256": "5978647d0f21277ac822cbf2502204c19ebc4f12bba6b8e80627b9221b3afc25"
+   "bytes": 24796,
+   "sha256": "fafc6de1ecacd9a62590f36cfc520e673aff481bf0c0d58f9cde9f084ef550bc"
   },
   "vault/files/cfe79756.md": {
    "bytes": 4990,
@@ -2922,8 +2930,8 @@
    "sha256": "e5e2d6f61662766194445fc713a07c5489d5d756605896fe08dde4fc69d55fb5"
   },
   "vault/files/d28e95b1.md": {
-   "bytes": 2483,
-   "sha256": "6c18ec64362c6bde7d3da0740843f1be425706372792a1668d8565a374288b8b"
+   "bytes": 2396,
+   "sha256": "1bee529cef2ec2bdfd77ebe88e3c415557c6cf5863e01bfe74fad6861b09e290"
   },
   "vault/files/d3511487.md": {
    "bytes": 5323,
@@ -2966,8 +2974,8 @@
    "sha256": "9aa28852d39fac92843174fdc0d3b2870d9fefdf60ef00929e193c1adc172db4"
   },
   "vault/files/e1c8d3a5.md": {
-   "bytes": 5023,
-   "sha256": "44154120caf64cdc7afa4ea2ef52dc6aec8868fd9c43fbd64514f523ea76106a"
+   "bytes": 4885,
+   "sha256": "5d2a5aa1595efb06a1edf89746c972f4c4b58960fb185965b70505b55757137c"
   },
   "vault/files/e2f4a8c1.md": {
    "bytes": 12029,
@@ -3030,8 +3038,8 @@
    "sha256": "639ddb81a1e4353160d77c86599ce50a97daa198b164f6454b147c9261683d87"
   },
   "vault/files/f3a2c819.md": {
-   "bytes": 7049,
-   "sha256": "682a75496d9d678f1c038eec1e936c99a1486cd039737d198d367464ab7eeb61"
+   "bytes": 6962,
+   "sha256": "844387b2814b3218bdbe0b442cdde8a8dcea77c638d4d03b19c109c867ad85ff"
   },
   "vault/files/f3c7a291.md": {
    "bytes": 18130,
@@ -3066,8 +3074,8 @@
    "sha256": "c935304ef24734cc3c7cef4953a8795bff6ab6bca4598137cf22d0d4e460e19e"
   },
   "vault/files/my-ai-session-was-compacted-f015c99b27b1.md": {
-   "bytes": 6152,
-   "sha256": "4f97f00d240758c58e2973b96556037cbcb468059ec0edf50ecafeb2a0179bbf"
+   "bytes": 6187,
+   "sha256": "4b7c119190d49efd3fbae103bce8aba2bf6cf31e9d9e37d4fc93cc6ce56bcfaf"
   },
   "vault/files/operating-agreement-public-edition-f0155ddd04f7.md": {
    "bytes": 8630,
@@ -3110,8 +3118,8 @@
    "sha256": "c866f1905427f7a2c770982ffa2e460556ecb68a6966e038fb4c2fb042a200d9"
   },
   "vault/playbooks/166c07db.md": {
-   "bytes": 14867,
-   "sha256": "a5d9a670eeb5428e8e92374180ae53beb8aa2afb14c231500cf02d0d86160760"
+   "bytes": 16173,
+   "sha256": "d6ec8dccea9fd584eb1e2ecd6a4b5c5e37dc0b900cb04e8832b3cb249351e1f4"
   },
   "vault/playbooks/40ff3db1.md": {
    "bytes": 6759,
@@ -3126,8 +3134,8 @@
    "sha256": "0d15ed42ca3e6127a4b2683d1ad5255c5d627267f604fe5f514c7c9beb55f87f"
   },
   "vault/playbooks/57a87001.md": {
-   "bytes": 26987,
-   "sha256": "20aab100ae5eca9ca524fcf575b48ccde1eb6aea16c6a270bc17a8a541e49040"
+   "bytes": 37952,
+   "sha256": "5fb11af28a5e32ac2be81ee069128d9d1feed0a708b9a088e20571c414717c0d"
   },
   "vault/playbooks/57a87002.md": {
    "bytes": 17320,
@@ -3166,8 +3174,8 @@
    "sha256": "9f3b6dc6242fcda8f24620c92301029e24463ff33c6995faf999bc417b4be30d"
   },
   "vault/playbooks/99341618.md": {
-   "bytes": 94840,
-   "sha256": "0f5df25c4f471f5599712008be6b7ef113d348abc3cd137eaf27c5de134ea38c"
+   "bytes": 95073,
+   "sha256": "dc2775e03a7f02d3709403e64794866b409a5efbdb48aa60d607d335bcd251e7"
   },
   "vault/playbooks/a5fb24a6.md": {
    "bytes": 41937,
@@ -3194,8 +3202,8 @@
    "sha256": "5cd3aa39f543249192da95b473f50a31cf3721b4490e49075c99c5c52dad7a0c"
   },
   "vault/playbooks/e2c7d185.md": {
-   "bytes": 17222,
-   "sha256": "8953f47c14fb0f14943edceb526aa82a2a791eeb2ce5bc14b6d12f4da4b24b14"
+   "bytes": 17257,
+   "sha256": "0b811c65310e95d452d8213a19d08b1a89152f61c975a674fd85e8792b4a5b22"
   },
   "vault/playbooks/f0153a7639a2.md": {
    "bytes": 10230,
@@ -3453,6 +3461,10 @@
    "bytes": 3943,
    "sha256": "9a23091b0cb2a09341ffc20cb39fd6e7f8f6167b3f97f2ee7804018125bdcaa0"
   },
+  "vault/templates/release-board.page.html": {
+   "bytes": 35453,
+   "sha256": "6ddaa9dd3f45c6fbb3bc2ecd1092848db2b6caa87e176fd54997c63d0126bb44"
+  },
   "vault/templates/root-docs/studio-map-resources.md": {
    "bytes": 2190,
    "sha256": "c378c40917c406fba06d98b42db5e695d86cc3fbb72d079eaf8f9decbef41a39"
@@ -3594,8 +3606,8 @@
    "sha256": "d8b93fdf93910b8cfbfc5432fba571a3d8493e8e0fae99572ccd1dd5ae798cc9"
   },
   "vault/tools/81e168d6.py": {
-   "bytes": 27685,
-   "sha256": "430a1f7397b0f8ccc8f990d5bd3f4dca170ca5e0656d50ee6da540b92f43881f"
+   "bytes": 41115,
+   "sha256": "6e434b6282b76d6f320e49fdeb36cd8288055f70049d8673303d61a7913e170f"
   },
   "vault/tools/8c4cea94.py": {
    "bytes": 18682,
@@ -3742,8 +3754,8 @@
    "sha256": "723b15dc70d83ba97d7b439440d2ac817996c4c1c32f53f547a7bee2cacc8600"
   },
   "vault/tools/lib/build_guards.py": {
-   "bytes": 55483,
-   "sha256": "c5bdad8eb9783f253e2b27d8fcca105d75a495f642d1c2095aecfebcf120b285"
+   "bytes": 57551,
+   "sha256": "9c8d99aebf15914ad2f09b239500c276c0de888a14893219b32925addf6301e0"
   },
   "vault/tools/lib/candidate_agent_adapter.py": {
    "bytes": 215113,
@@ -3854,8 +3866,8 @@
    "sha256": "662e9bda8bc1b8435baa5ccbf547535b90d95a80ceea967af8a6b0b1149f5d99"
   },
   "vault/tools/lib/event_types.py": {
-   "bytes": 17143,
-   "sha256": "6dbf19d7edbc2bb1d79b37b5d458f7f206fb071551139ff8128c9ff4acf7488c"
+   "bytes": 18824,
+   "sha256": "bf1d7e727f80a8bfda98a423ec5b6270ad1048e6fa70d0f8531abf7b671cc8fb"
   },
   "vault/tools/lib/event_visibility.py": {
    "bytes": 3112,
@@ -3962,8 +3974,8 @@
    "sha256": "71d6568b5c793be54f03b725a16b9680fae1ef417f87e056189e54a645f81934"
   },
   "vault/tools/lib/import_apply.py": {
-   "bytes": 91061,
-   "sha256": "45e0a90bf7174718e13b649aca66d3616b6513315a41fedff2f84bc3c2d12a55"
+   "bytes": 93941,
+   "sha256": "c6340a853119d2f0f0bcf2089a48a99ab57cbfe441ac1b0fe1df9e37e6705002"
   },
   "vault/tools/lib/import_manifest.py": {
    "bytes": 96601,
@@ -3974,8 +3986,8 @@
    "sha256": "73d836c8d0704ca1f7d427647d0ea23ab182828fde5636f72033b6343c85d762"
   },
   "vault/tools/lib/import_pair.py": {
-   "bytes": 44764,
-   "sha256": "48fb3b55e91dc1f2a30a79fdc9060b877b9f02a99db714b4c577483bc5204826"
+   "bytes": 49942,
+   "sha256": "a562b0d0595a797a255a5074fc1928cb3d7c2420821b4e044ca2e48a5f4ff093"
   },
   "vault/tools/lib/import_verify.py": {
    "bytes": 45227,
@@ -4026,8 +4038,8 @@
    "sha256": "b1e55a0b5a664c2fce8ff121a19758ce62813defec62930a6312102818ed8d3d"
   },
   "vault/tools/lib/list_rows.py": {
-   "bytes": 71076,
-   "sha256": "dbe64a436556a00b7b84126972816d37e520e48d94bf52c51f8f89a1636438c6"
+   "bytes": 79380,
+   "sha256": "9baeb448e460d9b330255ad214164413caac73215f255df07276755622346d03"
   },
   "vault/tools/lib/llm.py": {
    "bytes": 20357,
@@ -4058,8 +4070,8 @@
    "sha256": "6c3e84a1b6798bea8ae0166abcb5fb9a070a6f318d44a2d5a04cb97a1b30a9b7"
   },
   "vault/tools/lib/mint_fill.py": {
-   "bytes": 8624,
-   "sha256": "82fbd387f27e26edb1e8a0010109c9182603042aa3e7408fa8e97388ade3dc45"
+   "bytes": 8841,
+   "sha256": "244d9f23fe63f7a9983b9863c80dabaa19820a1657d6560ae5382c0b4f00e629"
   },
   "vault/tools/lib/mint_registry_rows.py": {
    "bytes": 5630,
@@ -4130,8 +4142,8 @@
    "sha256": "b1d6794606923ff8b588cbade758d30dac62acf391aee43d80a82cf3a2b37435"
   },
   "vault/tools/lib/pair_move.py": {
-   "bytes": 44348,
-   "sha256": "155915e946189bc85e2893da2bd83a4addfe72d7ceb1fea04f2909034f71e5af"
+   "bytes": 48209,
+   "sha256": "75ea4445dc3453958aa30081f40423d10e3f4ea56f587a87203707f475a32970"
   },
   "vault/tools/lib/parties_draft.py": {
    "bytes": 79066,
@@ -4178,20 +4190,32 @@
    "sha256": "4bb021495ea633515553ea6f3a903c11dbc7275a6e0abe907ad6383dfc1355e1"
   },
   "vault/tools/lib/project_bring.py": {
-   "bytes": 147255,
-   "sha256": "99e1a658a0516a6e8b531d0fb39c153e8fafaca9a4ea19d6ae2a7e7f57a17bcf"
+   "bytes": 148057,
+   "sha256": "1456e42007fe58e1bdde131ed29dcd50a49b27357081e176708138c8e5c99eaa"
+  },
+  "vault/tools/lib/project_check.py": {
+   "bytes": 100870,
+   "sha256": "957f3d72cee068992e32e6f1ae903fcaa3e10d00a7fb9a9e31a1e535ee2ad184"
   },
   "vault/tools/lib/project_citations.py": {
    "bytes": 3738,
    "sha256": "ed1af4b29fe19ff08c7ac92161bbf7743e5b4a0b71d77a48a24ab3565fd2916e"
   },
+  "vault/tools/lib/project_continue.py": {
+   "bytes": 12319,
+   "sha256": "10e28fb51edfd013c0658529732a32e44cb5b1ae8b0d7b2f51c37aea76cf1c96"
+  },
   "vault/tools/lib/project_creation.py": {
-   "bytes": 17492,
-   "sha256": "52d6d4ab28ae504c0dae7eb3288ce794a1ca7848a54ea9980af1e464bed4cbcb"
+   "bytes": 19167,
+   "sha256": "244b701908fa3d860dad3a3be43e9631b6c6d1a97c3ceb760a1b0e9e25547eb1"
+  },
+  "vault/tools/lib/project_decisions.py": {
+   "bytes": 139088,
+   "sha256": "ee99e45a1a645ca441f579dbd206d370bfae7949c8d77b4997b458ff59f27c80"
   },
   "vault/tools/lib/project_inbox.py": {
-   "bytes": 20104,
-   "sha256": "e29277671d41bf639c33b1470cd2b75225f35315b645d14faf35448cadc7e12e"
+   "bytes": 23892,
+   "sha256": "a3b55cc0d1f21a7bdec8b9d460bea4ed80921d03b805df974054245583da222f"
   },
   "vault/tools/lib/project_milestones.py": {
    "bytes": 32231,
@@ -4337,6 +4361,10 @@
    "bytes": 24332,
    "sha256": "204db3306e8fb2841937c26e31316e070157dc5faad982f34c516030120b8233"
   },
+  "vault/tools/lib/root_guidance.py": {
+   "bytes": 12701,
+   "sha256": "92187f7f0ba286084cea584d4378d01d4e9e27e8bfabe327a08df6355ced8337"
+  },
   "vault/tools/lib/route2.py": {
    "bytes": 150206,
    "sha256": "078160bb7bb15379bfc0cb1cc5bb9dd96b41ada5f771973b13c72454355a7bf7"
@@ -4437,6 +4465,10 @@
    "bytes": 12604,
    "sha256": "58973e098328b6aa52c2f5c1c6b407a340b1eeea37cb4d33ded3637e5d918ae5"
   },
+  "vault/tools/lib/unfiled_files.py": {
+   "bytes": 12949,
+   "sha256": "e116f48e29472628807df792892f5a4bc8bc530838becb0105ed8390b62692ec"
+  },
   "vault/tools/lib/verification_class.py": {
    "bytes": 3605,
    "sha256": "ae53b1804f2be74df61e483f2d44887208970d2aaa7c66ea36c32db578c47367"
@@ -4448,6 +4480,10 @@
   "vault/tools/lib/viewer_projection.py": {
    "bytes": 59058,
    "sha256": "7a409fe3363b1322445fff453a752459dd8a6129c6ab0e63b5ce629162b99b86"
+  },
+  "vault/tools/lib/windows_paths.py": {
+   "bytes": 6209,
+   "sha256": "e1bc8b0e65c9d5210c105d7a8a02cd12678ccc0d5ceb095a062568a172464d43"
   },
   "vault/tools/lib/work_activity.py": {
    "bytes": 11385,
@@ -4462,8 +4498,8 @@
    "sha256": "6d09eb1a150f08010d623ced686688fde9048997fecb613efe1cbac1ee8ef6c1"
   },
   "vault/tools/lib/work_view.py": {
-   "bytes": 143779,
-   "sha256": "f8ebfa1a122edc1f5580be6156257bdfc8f26b04a372c42b0b7764adc0e177fa"
+   "bytes": 143995,
+   "sha256": "82e8307c330cfef2f9d89e476c253a0afd282340ccd54c1cab24c7b5299cf2b3"
   },
   "vault/tools/loop_metering_gateway.py": {
    "bytes": 39990,
@@ -5763,7 +5799,7 @@
   },
   "vault/tools/tests/fixtures/revision-mutations-f015d52162cf.json": {
    "bytes": 6065,
-   "sha256": "58657052c3c17939ebcea62ef28bf7197da5509d41bdca6a17db269d8e0b563c"
+   "sha256": "9824ceaf815be7836af21ad4d70038f00bd9085a545206d5ca01f4d374e28287"
   },
   "vault/tools/tests/fixtures/studio_types_f015219a69e7/capsule-definition-1.1-31647285d.provenance.json": {
    "bytes": 1146,
@@ -5933,6 +5969,10 @@
    "bytes": 8294,
    "sha256": "cf03228374d32e3881407826070c81dbd491a432e3940596079a708797d3b920"
   },
+  "vault/tools/tests/mutate_check_at_filing_f01588146fda.py": {
+   "bytes": 80758,
+   "sha256": "aef76cb5a6c9e53f3090075be519f5d5da775392f943fea25283bd62926ce6ef"
+  },
   "vault/tools/tests/mutate_close_implied_moves_f0158ee57013.py": {
    "bytes": 28469,
    "sha256": "111a751902b94046203a785249c40af954c2728fcb0d036b43dd9c53b416385e"
@@ -5941,9 +5981,17 @@
    "bytes": 38540,
    "sha256": "85660ec4ec40cfcd75f9654323caf4024f47fc21f0d06d566407c6368955e075"
   },
+  "vault/tools/tests/mutate_continue_files_drops_f015fd5ec9ab.py": {
+   "bytes": 15655,
+   "sha256": "951cef9da18f35669bce4a1197e47b1bfb33eb1e0b07045983f4fb67547a3909"
+  },
   "vault/tools/tests/mutate_crew_brief_rides_with_lineage_f015357f9b6c.py": {
    "bytes": 5791,
    "sha256": "873ce77760594b4b7ed04fb111067e944860f4b485572de0a3392a38edf64cbd"
+  },
+  "vault/tools/tests/mutate_decision_list_f0152774be54.py": {
+   "bytes": 105019,
+   "sha256": "990b88ca2223d4a68a077e25cb85bb8007e3a5d946ed6feb90671dfd8826aeef"
   },
   "vault/tools/tests/mutate_disk_census_also_worktrees_f01540e9c045.py": {
    "bytes": 5637,
@@ -5956,6 +6004,10 @@
   "vault/tools/tests/mutate_docs_gate_f015da656468.py": {
    "bytes": 9069,
    "sha256": "4b2e40a4f879116fc3bec13635471cc8494c34b16afee153bc0fbcaddbd33bc7"
+  },
+  "vault/tools/tests/mutate_evidence_additive_f0153ce5da7f.py": {
+   "bytes": 13388,
+   "sha256": "13d3838415036c617adbb24b9551d0b2eb8d47ae040dcedb502c9dd6de3e36a9"
   },
   "vault/tools/tests/mutate_frontmatter_fence_f0151743324e.py": {
    "bytes": 12886,
@@ -5980,6 +6032,10 @@
   "vault/tools/tests/mutate_index_refusal_visible_f015c532bd56.py": {
    "bytes": 16475,
    "sha256": "254ec37687dabf914d506982a7a6eb2f0f3d6f2cfe77e8bbf5c092569c548e5c"
+  },
+  "vault/tools/tests/mutate_list_lock_f01526afb440.py": {
+   "bytes": 13813,
+   "sha256": "2a335fa78c0839034fd107b659d533b67940ed7dae9e01560ef67d93da63ac4b"
   },
   "vault/tools/tests/mutate_mint_companion_f015e126ac0f.py": {
    "bytes": 14182,
@@ -6501,6 +6557,10 @@
    "bytes": 4599,
    "sha256": "472640089409a1cb1c3ff5022e469b39e866edf6d2f2e363ae9058139cb27d64"
   },
+  "vault/tools/tests/test_check_at_filing_f01588146fda.py": {
+   "bytes": 201579,
+   "sha256": "2926de63ec80e6aae93bb9c7abda864d9c2c87034a8f90ce784afd5e4e89f6c5"
+  },
   "vault/tools/tests/test_check_events_count_only.py": {
    "bytes": 5461,
    "sha256": "d9d94de956c41b829bf28141b58ad6817fb0ea064946a546984463bc674cab24"
@@ -6596,6 +6656,10 @@
   "vault/tools/tests/test_confirmed_cites_principal_f015f64867df.py": {
    "bytes": 68146,
    "sha256": "88c7179fb24a0f39e000eaa4b240a81b751ebe77f3e8e4dffb40d75e1114ceb6"
+  },
+  "vault/tools/tests/test_continue_files_drops_f015fd5ec9ab.py": {
+   "bytes": 37666,
+   "sha256": "fa9612779b0853679d4dad14ca71e0a2619379e9c4b6a450a70180ea526096ee"
   },
   "vault/tools/tests/test_contract_c0_portability.py": {
    "bytes": 30065,
@@ -6812,6 +6876,10 @@
   "vault/tools/tests/test_every_gate_has_a_caller.py": {
    "bytes": 16944,
    "sha256": "c6ab7e63075969f4df37df30d961e14eeb5867d33b5f65ebafd351a98c2d8e95"
+  },
+  "vault/tools/tests/test_evidence_additive_f0153ce5da7f.py": {
+   "bytes": 12409,
+   "sha256": "a8f4d3beaad88bb8596c36f1e8854ce160fcb2d4a72d8991d29f91c65e76b60a"
   },
   "vault/tools/tests/test_evidence_route_f0150e5461af.py": {
    "bytes": 235114,
@@ -7096,6 +7164,10 @@
   "vault/tools/tests/test_lineage.py": {
    "bytes": 17611,
    "sha256": "8040c7989114486600ccc1795d62852871685c6f85640e19224838525e13e52c"
+  },
+  "vault/tools/tests/test_list_concurrent_writes_f01526afb440.py": {
+   "bytes": 48748,
+   "sha256": "1b8e3c791ec01b268f363b63b883742b57a8db5629d3d0f01ae10ab541858b24"
   },
   "vault/tools/tests/test_list_first_build.py": {
    "bytes": 54123,
@@ -7530,12 +7602,16 @@
    "sha256": "4c8d1b29cf5c120a37839148e10d35f4e5ebc55dd89cbe421ebc2bc3018bd291"
   },
   "vault/tools/tests/test_project_bring_f015aed07f0d.py": {
-   "bytes": 335282,
-   "sha256": "5fdb35e9420e37edf0bcfdc2bec6e81355d075f25ccb7f9e5af0b1842affc90e"
+   "bytes": 335321,
+   "sha256": "a4656ad2bf034eb4b44a4e7e37c99a787c9552774eef32419cbde94c1d1aac53"
   },
   "vault/tools/tests/test_project_citations_f0157a7fe3de.py": {
    "bytes": 6588,
    "sha256": "1c1f02dbb0149da627a3e65b242e05e04f52d6c3f5af760394042c37acc5bb21"
+  },
+  "vault/tools/tests/test_project_decision_list_f0152774be54.py": {
+   "bytes": 341002,
+   "sha256": "1c15623787463f51bbc7ef9ad5a92c59c34732ad448c654afee89179b9c410b9"
   },
   "vault/tools/tests/test_project_file_moves_f015b39f9fb2.py": {
    "bytes": 42983,
@@ -7544,6 +7620,10 @@
   "vault/tools/tests/test_project_inbox_on_activation.py": {
    "bytes": 19325,
    "sha256": "e78d56ccd1fd898a42bb0d2e93b488df05d6abd3641fd52f9a15fe94e5be16cd"
+  },
+  "vault/tools/tests/test_project_inbox_source_uids_f0153ce5da7f.py": {
+   "bytes": 9605,
+   "sha256": "e3fd2a7588e17a9fd67dc74ab891f82e04ff9f7db303e23ca1d752574b332d1d"
   },
   "vault/tools/tests/test_project_milestone_f015d8ac0dc6.py": {
    "bytes": 151657,
@@ -7658,8 +7738,8 @@
    "sha256": "7308e3bb341fa5c7eb872c385c71c3ee491b68f9eaa9d3a0126db3718bd8a081"
   },
   "vault/tools/tests/test_rehydrate_navigation_components.py": {
-   "bytes": 19302,
-   "sha256": "8340055874b48555b580a9f3426a88852a891149fd217afc2a411ec7ef318a0b"
+   "bytes": 19553,
+   "sha256": "a31aa7fa366a84c1a9c0b992ed830638f9a0906539cb3ad3f92c9fd763f45367"
   },
   "vault/tools/tests/test_release_adapters_v190.py": {
    "bytes": 23873,
@@ -7710,8 +7790,8 @@
    "sha256": "44bc30887e76af637e7daa6a6d87fdbf24a23599c9e6b0d75c483f057c43f3ad"
   },
   "vault/tools/tests/test_release_folder.py": {
-   "bytes": 77307,
-   "sha256": "e273ed241d281cd09e6c39b32da7d88a49a91f3171567730a622e3e8026b6b07"
+   "bytes": 78662,
+   "sha256": "22905c2643eaeb0ddb91a53373f30575de3f3a5f000a79227e5740615480c709"
   },
   "vault/tools/tests/test_release_gate_inputs_v192.py": {
    "bytes": 19827,
@@ -7726,8 +7806,8 @@
    "sha256": "dd48a5a993d4e144c6cc3e380206df0776499237f54d7fe4c8e30cd3be68578c"
   },
   "vault/tools/tests/test_release_guard_registry.py": {
-   "bytes": 49780,
-   "sha256": "0d7fb120579cfecec720a2d0ba917eb699377c72db771db1f806b5e0baee7c54"
+   "bytes": 49913,
+   "sha256": "29b5efa334a2fc3a73c09b7525a755374f6c89a72a51f3a39fd302677c334e60"
   },
   "vault/tools/tests/test_release_harness_preflight_v186.py": {
    "bytes": 21101,
@@ -7756,6 +7836,10 @@
   "vault/tools/tests/test_release_package_identity.py": {
    "bytes": 9923,
    "sha256": "4e691adb8bebaa2b8fb1e2b55cc3421e931332cc7cdfb03fcebaa19fab7e8b4a"
+  },
+  "vault/tools/tests/test_release_page_scans_lists_once_a224.py": {
+   "bytes": 5359,
+   "sha256": "a810b1bcd7966c2f06e86eb2af375c30bd068844292e60b62f842df91bae0136"
   },
   "vault/tools/tests/test_release_plan_fence_f0159e057c18.py": {
    "bytes": 10607,
@@ -7791,7 +7875,7 @@
   },
   "vault/tools/tests/test_release_scope_sanitation.py": {
    "bytes": 8273,
-   "sha256": "1ea904eaa8a6f83f3fe6699d58d36f8d40fc98386217a6928756835aef66be83"
+   "sha256": "8e0955ee0ea9c010412ab8dec53a1c06e8153bf6ed4965b85be3f07868f49fe2"
   },
   "vault/tools/tests/test_release_scorecard_produced.py": {
    "bytes": 16741,
@@ -7908,6 +7992,14 @@
   "vault/tools/tests/test_roadmap_render.py": {
    "bytes": 8949,
    "sha256": "55997e53dde2913cf1e6ab3a8aa0f52e4ac7809047fec49ac92fbeae2191a59d"
+  },
+  "vault/tools/tests/test_root_files_untouched_by_apply.py": {
+   "bytes": 7940,
+   "sha256": "33911e5b73f8d0f619163bd1769466526006f86be70524fac8a06ad39b93415a"
+  },
+  "vault/tools/tests/test_root_guidance_advisory.py": {
+   "bytes": 38280,
+   "sha256": "4a9175cda4a9903364990bb33d2573319d915c1a88ba8a6e06da0a3c81cb798a"
   },
   "vault/tools/tests/test_rule_trigger_f015dcf61b39.py": {
    "bytes": 48958,
@@ -8082,8 +8174,8 @@
    "sha256": "25b1a21c8671de5627f54fa9848b139bc5a60e98cc47b4fd5e537a573ab08b54"
   },
   "vault/tools/tests/test_studio_authored_types_f015219a69e7.py": {
-   "bytes": 268785,
-   "sha256": "b4230e6c50874988d358fa476b492ee75990e4f9221d67e6ae871136963f147b"
+   "bytes": 270504,
+   "sha256": "c14c210d9aee82718e87ae7482847ec3b5c1cb8bead1cf95f326a551c39302ac"
   },
   "vault/tools/tests/test_studio_debt_classes.py": {
    "bytes": 13287,
@@ -8309,6 +8401,10 @@
    "bytes": 12140,
    "sha256": "75bc26aced2c5d77c4c2608e0201b1af822f53f3995043655e4fca86d18c1683"
   },
+  "vault/tools/tests/test_unfiled_files_warning.py": {
+   "bytes": 20369,
+   "sha256": "3d974c21aea7f7b3e4cd4a13d39f7ba8d703995f9df425bc4758eb52e5c1a818"
+  },
   "vault/tools/tests/test_unmeasured_is_not_green.py": {
    "bytes": 10190,
    "sha256": "3fe2477711b9c22d4281147aa0ee47defec8a5af0d24af7d8e90accbf4f5193f"
@@ -8497,6 +8593,18 @@
    "bytes": 10160,
    "sha256": "9dd3dcdd12a8c5c19f333b32a948370bcccc8a1021e610292eda6d16fe3a9edc"
   },
+  "vault/tools/tests/test_windows_board_path_f015783af23a.py": {
+   "bytes": 4783,
+   "sha256": "34201307283e4bfa97633b2ade038d688f6fc1a751c7c80f4f55e09519ed2028"
+  },
+  "vault/tools/tests/test_windows_path_budget_f015783af23a.py": {
+   "bytes": 14537,
+   "sha256": "0d57f28a223430817eb6f51c217f9eb2fd3fe3ced644cf741f8cd668ddc5aa8a"
+  },
+  "vault/tools/tests/test_windows_project_home_f015783af23a.py": {
+   "bytes": 3041,
+   "sha256": "93daecf36b4bc7271849be17efaf5212192fbc219788ec63517063432caf06c6"
+  },
   "vault/tools/tests/test_work_crosses_boundary_v181.py": {
    "bytes": 27513,
    "sha256": "2699e384c6ba76ae1eb076cf62479366823a4e104d80ec2def6f1ecc9562d870"
@@ -8650,8 +8758,8 @@
    "sha256": "201cccbc2a8a5a6afadf2606e98bb795a8bc54a215e4d7021d2460855e9233e9"
   },
   "vault/tools/tropo-compact-continue.py": {
-   "bytes": 208201,
-   "sha256": "155e324f563b67e4e3cfe485fcc149a859a6914a0f80eaddb979133d097a6cff"
+   "bytes": 208758,
+   "sha256": "d4810e984e20f2a7a54cf5854e83a40ace0af661146a8427d010d0f5c79159ca"
   },
   "vault/tools/tropo-convert-notes.py": {
    "bytes": 17500,
@@ -8694,8 +8802,8 @@
    "sha256": "0d574634b70524b3d8f69f658e2d8d1cb1d8fe473069c71ca42d443ea656e2ae"
   },
   "vault/tools/tropo-evidence.py": {
-   "bytes": 49482,
-   "sha256": "6d5326a540c5436b6e85bb30635f746b016fc84cd4325879f099c8f0dad041a5"
+   "bytes": 51804,
+   "sha256": "43e1732576e6993087bb7ca0d20378660323f9520a07a4143ecbd312c93ac5bc"
   },
   "vault/tools/tropo-export-public-snapshot.py": {
    "bytes": 29229,
@@ -8778,8 +8886,8 @@
    "sha256": "a160b72328a042437a4462e84b28bdcab7e3b8fb822a7ce127aa212506d9fa60"
   },
   "vault/tools/tropo-import-walker.py": {
-   "bytes": 155875,
-   "sha256": "36eb2feec5aa9bff1bd13ae6706a94a5eca24a1f175b5479311ac58e50cd3809"
+   "bytes": 156923,
+   "sha256": "64cf356a8ee7a49c0aa210cf3abf3530191b753f20f38e8ace6843ddcb21a62c"
   },
   "vault/tools/tropo-index-reconcile.py": {
    "bytes": 2422,
@@ -8802,8 +8910,8 @@
    "sha256": "1c94b3cc06aae185193ae7be0bf52fe8992d0cf444cdd3d02d5e4ae15554cc99"
   },
   "vault/tools/tropo-list.py": {
-   "bytes": 58017,
-   "sha256": "bae96a3519a5979b33fa28c6876d0eeb0af2cf02cd00171e6c18b5f47ec88bc9"
+   "bytes": 79043,
+   "sha256": "9daccaa42f54f56458272478a5f6aa9db9222038cb74a0dfa72435a88e23bd96"
   },
   "vault/tools/tropo-lock-dev-spec.py": {
    "bytes": 79867,
@@ -8866,8 +8974,8 @@
    "sha256": "f47451cf3f9e5197c8834f15e2d7c57335e130876cd15e3555944e4fd3a979c5"
   },
   "vault/tools/tropo-post-upgrade-diagnostic.py": {
-   "bytes": 7199,
-   "sha256": "24d6873eb06f1455f9ab93232ac94648b822ab165a67863dd122e09a57341f77"
+   "bytes": 9612,
+   "sha256": "85fb95fe40b02d91d51381bda8e7b3be30736e7e7fd121fd225f03938d0e14d2"
   },
   "vault/tools/tropo-precompact-snapshot.py": {
    "bytes": 38263,
@@ -8878,8 +8986,8 @@
    "sha256": "4ed5bdf650b3af6d8ca3820d6310ef2db9fff993144f9e50a4c151d136f8af79"
   },
   "vault/tools/tropo-project.py": {
-   "bytes": 24020,
-   "sha256": "20635bbf759ec192058b39bf4e1a5a4cf18da961103fcf705adfdec46f922459"
+   "bytes": 44213,
+   "sha256": "85a9a73b9892da31e541ae10b0e4d0027fc93a9272406a015b6671bf26c9a90f"
   },
   "vault/tools/tropo-publish-release.py": {
    "bytes": 170473,
@@ -8934,16 +9042,16 @@
    "sha256": "74bf9e4393f4ca60d0dcc73fdee305ebdc87b3821f71d22c788110e1291a7838"
   },
   "vault/tools/tropo-rehydrate.py": {
-   "bytes": 26208,
-   "sha256": "4ef7a305c23fa42fbf80572b62f12f394efde002eaf0547e898e5a5ab3c5b1ea"
+   "bytes": 33585,
+   "sha256": "e45b0b1e4a7e1820e084c8418488e8cdf1c85b728e6e3c1e5778a0a6a38ea65c"
   },
   "vault/tools/tropo-release-folder.py": {
    "bytes": 89468,
    "sha256": "0a1b8887a37c1299cb2fe0588e01cdb0aad6ba222257154843a3e6a560ae7b9e"
   },
   "vault/tools/tropo-release-preflight.py": {
-   "bytes": 121717,
-   "sha256": "62103e596f01fdcf0b38140806fcc8ed0fc39a27216ff25ac941f1548680c6a4"
+   "bytes": 123302,
+   "sha256": "8346dabe102c8f5eaddc8eeb5d65e0dea9cd32a197e1e168a7900d474b6df5f4"
   },
   "vault/tools/tropo-release-receipts.py": {
    "bytes": 10799,
@@ -9018,8 +9126,8 @@
    "sha256": "29aa167b17a313053054d614567a055059ee3d32bc8716ab378dc9923cebc5d6"
   },
   "vault/tools/tropo-studio-status.py": {
-   "bytes": 84944,
-   "sha256": "24b4e0f92104dbfb92320971f9d55338f37f0667de494df26b14f26702efb79a"
+   "bytes": 87727,
+   "sha256": "c2b9d907de65dff4cb83f9bcad5fa6332470517732f9126c5550654cd03e5975"
   },
   "vault/tools/tropo-sweep-stale-roots.py": {
    "bytes": 8069,
@@ -9058,8 +9166,8 @@
    "sha256": "171c56afb7d9cfc8128f5701400ad0a6a930a261f82c19d3f1de9a8ed2245398"
   },
   "vault/tools/tropo-validate.py": {
-   "bytes": 893312,
-   "sha256": "cfc0efde7b135cc8bb2b656a609c84559d229eb2756baacdb427e48b8234ce64"
+   "bytes": 894100,
+   "sha256": "46f08f42d3eca023bb1bb9c8f1969f9ea5fe54f5ad386f97821f6cb86f9a777a"
   },
   "vault/tools/tropo-vault-git-commit.py": {
    "bytes": 5063,
@@ -9123,9 +9231,9 @@
   },
   "vault/vendor-refs-manifest.json": {
    "bytes": 6757,
-   "sha256": "6205a4d0e1e60347c513281c2b91f4480bdc66d904a0eae165a7b32f24fbaac2"
+   "sha256": "14e2f5a22c058cd3a45371e6d7edec1ee5c29a7d883a17eb522239767ded51df"
   }
  },
  "schema": "tropo.image-manifest/v1",
- "version": "1.104.0"
+ "version": "1.105.0"
 }

@@ -49,6 +49,7 @@ Usage:
     python3 .tropo/scripts/render-boards.py [--apply]
 """
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -115,15 +116,9 @@ def local_home(root, project):
     return home
 
 
-def project_visibility(root, project_uid, index):
-    """Intersect the REAL viewer projection for every reader of this project.
-
-    Installed group members supplement resident principal records. An anonymous
-    reader also participates for public projects; an agent's privileges never
-    stand in for the audience of a file shared with other readers.
-    """
-    from lib.viewer_projection import Viewer, ViewerProjection, SourceGraphSource
-    projection = ViewerProjection.from_repo_root(root, graph=SourceGraphSource(root))
+def _principals(index, projection):
+    """Every reader the board considers: resident principal records, installed group members, and the anonymous
+    public reader."""
     principals = {uid for uid, row in index.items() if row.get("type") == "principal"}
     resolver = projection._resolver
     if resolver is not None:
@@ -133,15 +128,45 @@ def project_visibility(root, project_uid, index):
                 raise ValueError(str(result.error))
             principals.update(result.value)
     principals.add("project-board-public-reader")
-    allowed = set(index)
-    audience = []
-    for principal in sorted(principals):
-        viewer = Viewer(principal)
-        result = projection.filter_visible_uids([project_uid], viewer)
+    return sorted(principals)
+
+
+def _project_readers(projection, project_uid, index):
+    """The principals of `_principals` who may see the project: the board's audience."""
+    from lib.viewer_projection import Viewer
+    readers = []
+    for principal in _principals(index, projection):
+        result = projection.filter_visible_uids([project_uid], Viewer(principal))
         if not result.ok:
             raise ValueError(str(result.error))
-        if project_uid not in result.value:
-            continue
+        if project_uid in result.value:
+            readers.append(principal)
+    return readers
+
+
+def board_readers(root, project_uid, index):
+    """The board's audience as principal uids: the same readers `project_visibility` intersects over."""
+    from lib.viewer_projection import ViewerProjection, SourceGraphSource
+    projection = ViewerProjection.from_repo_root(root, graph=SourceGraphSource(root))
+    readers = _project_readers(projection, project_uid, index)
+    if not readers:
+        raise ValueError("project audience could not be resolved")
+    return readers
+
+
+def project_visibility(root, project_uid, index):
+    """Intersect the REAL viewer projection for every reader of this project.
+
+    Installed group members supplement resident principal records. An anonymous
+    reader also participates for public projects; an agent's privileges never
+    stand in for the audience of a file shared with other readers.
+    """
+    from lib.viewer_projection import Viewer, ViewerProjection, SourceGraphSource
+    projection = ViewerProjection.from_repo_root(root, graph=SourceGraphSource(root))
+    allowed = set(index)
+    audience = []
+    for principal in _project_readers(projection, project_uid, index):
+        viewer = Viewer(principal)
         audience.append(viewer)
         visible = projection.filter_visible_uids(index, viewer)
         if not visible.ok:
@@ -184,6 +209,169 @@ def write_changed(path, content):
     return True
 
 
+# ---------------------------------------------------------------------------------------------------------------- #
+# The decisions section (dev-spec f0152774be54 AC12; "The board")                                                  #
+# ---------------------------------------------------------------------------------------------------------------- #
+
+_HASH = re.compile(r"[0-9a-f]{64}")
+DECISIONS_HEADING = "## Decisions"
+
+
+def _flat(value):
+    """One line of board text from a row or record value: no line break of any kind (every boundary
+    str.splitlines knows, not only \\n and \\r) and no link or tag syntax, so a row cannot forge a heading, a list
+    item, a link or the preserved markers."""
+    return " ".join(_label(value).splitlines()).strip()
+
+
+def board_decision_rows(root, project_uid, list_uid, readers):
+    """(rows, problem): the project's decision list as EVERY reader of the board may read it, or (None, why not).
+
+    Each reader's rows come through `project_decisions.readable_rows`, the one gate; a row is shown as the
+    narrowest of its views (withheld for one reader is withheld on the board). A reader who may not read the list
+    at all, a list that cannot be read, or a list that changed between the readers' reads is a problem, said once,
+    with no row shown. Read-only."""
+    from lib import project_decisions
+    from lib.project_check import read_list
+    try:
+        read_list(root, list_uid)  # a data file that is not there is no empty list (lib/project_check F6)
+    except Exception as exc:  # noqa: BLE001 - said on the board, never a failed render
+        return None, str(exc)
+    merged = None
+    for reader in readers:
+        try:
+            _header, rows = project_decisions.readable_rows(root, reader, list_uid, project_uid=project_uid)
+        except project_decisions.DecisionListError:
+            return None, "not every reader of this board may read it"
+        if merged is None:
+            merged = [dict(row) for row in rows]
+            continue
+        if [str(row.get("item_id")) for row in rows] != [str(row.get("item_id")) for row in merged]:
+            return None, "it changed while the board was being read; render the board again"
+        merged = [row if "withheld" in row else kept for kept, row in zip(merged, rows)]
+    if merged is None:
+        return None, "not every reader of this board may read it"
+    return [project_decisions._proposal_facts(root, project_decisions._row_view(row) | {
+        key: row.get(key) for key in ("item_added_by", "item_added_date", "item_changed_at")})
+        for row in merged], None
+
+
+def _period(row):
+    from lib.project_decisions import in_force
+    period = in_force(row)
+    return f"in force from {_flat(period['from'])} to {_flat(period['to'])}" if period else None
+
+
+def _evidence(row, cite):
+    """The pointer a proposal carries: source title and uid link, line range, the evidence hash and the source's own
+    date. Never a word of the cited lines."""
+    if row.get("item_evidence_malformed"):
+        return "its evidence is malformed (not an evidence object)"
+    if row.get("withheld"):
+        return f"its evidence is withheld: {_flat(row['withheld'])}"
+    evidence = row.get("item_evidence")
+    if not isinstance(evidence, dict):
+        return "its evidence is malformed (not an evidence object)"
+    source, first, last, digest = (evidence.get("source"), evidence.get("first_line"), evidence.get("last_line"),
+                                   evidence.get("lines_sha256"))
+    from lib import governed_path
+    if not (isinstance(source, str) and governed_path.is_governed_uid_shape(source)
+            and isinstance(first, int) and isinstance(last, int) and isinstance(digest, str) and _HASH.fullmatch(digest)):
+        return "its evidence is malformed (not an evidence object)"
+    named = cite(source)
+    if named is None:
+        return "its source is not available to every reader of this board"
+    title, link = named
+    shown = f"[{_flat(title)}]({link})" if link else _flat(title)
+    dated = f"source date {_flat(row.get('source_date') or 'unknown')} (basis {_flat(row.get('source_date_basis') or 'unknown')})"
+    return f"source {shown} `{source}` — lines {first}-{last} — lines sha256 `{digest}` — {dated}"
+
+
+def _proposal(row, cite, *, against=None, owner=None):
+    head = f"proposal {_flat(row.get('item_id'))}"
+    if against:
+        head += f" against {_flat(against)}"
+    if owner:
+        head += f" — owner {owner}"
+    by = _flat(row.get("item_added_by")) or "unknown"
+    when = _flat(row.get("item_added_date"))
+    return f"{head} — proposed by {by}" + (f" on {when}" if when else "") + f" — {_evidence(row, cite)}"
+
+
+def _decision_text(row):
+    if row.get("withheld"):
+        return f"(withheld: {_flat(row['withheld'])})"
+    return _flat(row.get("item_text")) or "(no text)"
+
+
+def decisions_section(project_uid, list_uid, rows, *, cite, problem=None, list_shown=True):
+    """PURE. The board's decisions section (f0152774be54, "The board"; AC12): each accepted decision with its owner
+    and in-force period; under it each open proposal as a pointer (who proposed it, the source title and uid link,
+    the line range, the evidence hash and the source's own date) and as waiting for the decision's owner; superseded
+    and declined rows in a short history, newest first. A proposed new decision (one that replaces nothing, AC20) is
+    listed in its own group above the decisions in force, with its owner. A proposal shows none of its own words or
+    the cited lines: pointers, never quotes. An empty list prints one line. A project that names no list prints nothing here (the
+    decision-check section says how the first record creates it).
+
+    `rows`: as `board_decision_rows` returns them. `cite(uid)`: (title, link or None) for a source every reader of
+    the board may see named, else None."""
+    if not list_uid:
+        return []
+    the_list = f"the decision list `{list_uid}`" if list_shown else "the project's decision list"
+    out = [DECISIONS_HEADING, ""]
+    if problem is not None:
+        why = _flat(problem) if list_shown else "it is not available to every reader of this board"
+        return out + [f"{the_list[0].upper()}{the_list[1:]} cannot be shown here now ({why}), so no decision is "
+                      "listed.", ""]
+    if not rows:
+        return out + [f"No decisions are recorded in {the_list}.", ""]
+    accepted = [row for row in rows if row.get("item_status") == "accepted"]
+    in_force = {str(row.get("item_id")) for row in accepted}
+    proposals = [row for row in rows if row.get("item_status") == "proposed"]
+    # Proposed new decisions (AC20): a proposal that replaces nothing, in its own group above the decisions in force.
+    new = [row for row in proposals if not str(row.get("item_relates_to") or "").strip()]
+    proposals = [row for row in proposals if row not in new]
+    if new:
+        out += ["Proposed new decisions, each waiting for its owner to accept or decline it:", ""]
+        for row in new:
+            owner = _flat(row.get("item_owner")) or "unknown"
+            out.append(f"- {_proposal(row, cite, owner=owner)} — waiting for {owner}")
+        out.append("")
+    out += [f"Decisions in force in {the_list}, each with its owner. An open proposal sits under the decision it "
+            "would replace and points at its evidence; its own words are read with "
+            f"`python3 vault/tools/tropo-project.py decisions {project_uid} show --as <you>`.", ""]
+    for row in accepted:
+        line = f"- {_flat(row.get('item_id'))} — {_decision_text(row)} — owner {_flat(row.get('item_owner')) or 'unknown'}"
+        out.append(line + (f" — {_period(row)}" if _period(row) else ""))
+        owner = _flat(row.get("item_owner")) or "its owner"
+        for proposal in proposals:
+            if str(proposal.get("item_relates_to") or "") == str(row.get("item_id")):
+                out.append(f"  - {_proposal(proposal, cite)} — waiting for {owner}")
+    if not accepted:
+        out.append("- (no decision is in force)")
+    stray = [row for row in proposals if str(row.get("item_relates_to") or "") not in in_force]
+    if stray:
+        out += ["", "Open proposals under no decision in force:", ""]
+        for row in stray:
+            target = row.get("item_relates_to")
+            owner = _flat(row.get("item_owner")) or "its owner"
+            out.append(f"- {_proposal(row, cite, against=target)} — waiting for {owner}")
+    history = [row for row in rows if row.get("item_status") in ("superseded", "declined")]
+    if history:
+        def ended(row):
+            return str(row.get("item_superseded_at") or row.get("item_changed_at") or row.get("item_added_date") or "")
+        out += ["", "History, newest first:", ""]
+        for row in sorted(history, key=ended, reverse=True):
+            if row.get("item_status") == "superseded":
+                line = (f"- {_flat(row.get('item_id'))} — superseded — {_decision_text(row)} — owner "
+                        f"{_flat(row.get('item_owner')) or 'unknown'}")
+                out.append(line + (f" — {_period(row)}" if _period(row) else ""))
+            else:
+                out.append(f"- declined {_proposal(row, cite, against=row.get('item_relates_to'))}")
+    out.append("")
+    return out
+
+
 def render_local_board(root, project_uid, *, apply=True):
     from lib.index_surfaces import index_write_lock
     with index_write_lock(Path(root).resolve()):
@@ -218,7 +406,34 @@ def _render_local_board(root, project_uid, *, apply=True):
     from lib.work_graph import agent_identity_roots
     identity_roots = agent_identity_roots(root)
     walk_index = {uid: row for uid, row in index.items() if uid in allowed and uid not in identity_roots}
-    for uid in subtree_members(project_uid, walk_index):
+    members = subtree_members(project_uid, walk_index)
+
+    def link_to(uid):
+        path = resolve_governed_path(uid, root)
+        return relative_link(home, path) if path else None
+
+    # The decisions (f0152774be54 AC12) and the decision checks (f01588146fda AC5, AC6, AC11), both for the board's
+    # whole audience: `allowed` and the readers it was intersected over. Both sit above the member groups.
+    from lib import project_decisions
+    from lib.project_check import board_lines
+    list_uid = project_decisions.named_list(root, project_uid)
+    if list_uid:
+        list_shown = list_uid in allowed
+        rows, problem = (board_decision_rows(root, project_uid, list_uid, board_readers(root, project_uid, index))
+                         if list_shown else (None, "not available"))
+
+        def cite(uid):
+            if uid not in allowed or uid not in index:
+                return None
+            return index[uid].get("title") or uid, link_to(uid)
+        out += decisions_section(project_uid, list_uid, rows, cite=cite, problem=problem, list_shown=list_shown)
+    # It may move a source whose text has become readable (AC11), through the one pair writer, which takes the index
+    # write lock this render already holds: that lock is re-entrant for its owning thread. A pair written whose index
+    # row could not follow is drawn as the pair says and reported below; the next render refreshes the row first.
+    index_pending = {}
+    out += board_lines(root, project_uid, members, visible=lambda uids: set(uids) & allowed, link=link_to, apply=apply,
+                       pending=index_pending)
+    for uid in members:
         item = index[uid]
         if item.get('revision_state') or item.get('version_role') == 'version':
             continue  # rendered under the working file, never among milestones
@@ -318,7 +533,7 @@ def _render_local_board(root, project_uid, *, apply=True):
     changed = write_changed(target, content) if apply else False
     # Navigation is a pointer, never a duplicate member list.
     slug = slugify(str(project.get("title", project_uid)).split("—")[0].strip())
-    nav = root / "00-tropo-nav/00-tropo-active" / slug / "board.md"
+    nav = root / NAV_BOARD_PREFIX / nav_board_folder(root, slug, project_uid) / "board.md"
     uncommitted = [str(target.relative_to(root))] if changed else []
     if apply:
         if write_changed(nav, f"[Project board]({relative_link(nav.parent, target)})\n"):
@@ -338,8 +553,14 @@ def _render_local_board(root, project_uid, *, apply=True):
             from lib.project_inbox import _tool
             _tool("tropo-project")._freshen(root, project_uid, {project_path: updated.encode("utf-8")})
             uncommitted.append(str(project_path.relative_to(root)))
-    return {"project_uid": project_uid, "target": str(target.relative_to(root)),
-            "lines": len(content.splitlines()), "changed": changed, "uncommitted": uncommitted}
+    result = {"project_uid": project_uid, "target": str(target.relative_to(root)),
+              "lines": len(content.splitlines()), "changed": changed, "uncommitted": uncommitted}
+    if index_pending:
+        from lib.project_check import IndexPending
+        result["index_pending"] = dict(index_pending)
+        print(f"[WARN] project board: {IndexPending(index_pending)}; this board shows what the pair says",
+              file=sys.stderr)
+    return result
 
 
 def load_index() -> dict:
@@ -381,6 +602,29 @@ def slugify(s: str) -> str:
     s = s.lower()
     s = re.sub(r"[^a-z0-9]+", "-", s)
     return s.strip("-")
+
+
+#: Where a project's board pointer lives in the active navigation view.
+NAV_BOARD_PREFIX = "00-tropo-nav/00-tropo-active/"
+
+
+def nav_board_folder(root, slug, uid):
+    """The folder name for a project's board pointer, inside the Windows path
+    budget the navigation generator uses (lib/windows_paths, task f015783af23a).
+
+    A rebuild writes this pointer after the navigation tree, so a long title
+    would otherwise recreate a path Windows cannot open. A slug over the room
+    keeps its readable start and ends in a digest of the project uid and the
+    full slug, so the name is the same at every rebuild and unique per project.
+    """
+    from lib import windows_paths
+    prefix = windows_paths.utf16_units(NAV_BOARD_PREFIX)
+    room = min(windows_paths.studio_relative_budget(root) - prefix - len("/board.md"),
+               windows_paths.studio_relative_budget(root, is_dir=True) - prefix)
+    if windows_paths.utf16_units(slug) <= room:
+        return slug
+    digest = hashlib.sha256(f"{uid}\0{slug}".encode("utf-8")).hexdigest()[:8]
+    return slug[:room - len(digest) - 1].rstrip("-") + "-" + digest
 
 
 def subtree_members(root_uid: str, index: dict) -> list:
@@ -571,7 +815,7 @@ def render_all_boards(apply: bool) -> list:
                 continue
             title = project_fm.get("title", uid)
             slug = slugify(title.split("—")[0].strip() if "—" in title else title)
-            target_dir = NAV_ACTIVE / slug
+            target_dir = NAV_ACTIVE / nav_board_folder(VAULT_ROOT, slug, uid)
             target_path = target_dir / "board.md"
             board_content = render_hello_tropo_board(uid, project_fm, index)
             if apply:

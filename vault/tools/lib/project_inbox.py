@@ -18,6 +18,16 @@ from lib import boot_identity, governed_path, index_surfaces
 from lib.folder_ancestry import nearest_governed_folder_uid
 
 
+class PartlyFiled(ValueError):
+    """A pass that filed some files and failed others: the text is the failure, `receipt` what the pass filed and
+    `failed` the (path, reason) of each file it could not file."""
+
+    def __init__(self, message, receipt, failed=()):
+        super().__init__(message)
+        self.receipt = receipt
+        self.failed = list(failed)
+
+
 def _front(path: Path):
     import yaml
     block = governed_path.frontmatter_text(path)
@@ -149,7 +159,7 @@ def identity(studio, project, walker, pairs, destination, content=None):
     return ("live", copies) if copies else ("new", [])
 
 
-def _authorized(studio, project, walker, actor_uid, actor_slug, only, excluded):
+def _authorized(studio, project, walker, actor_uid, actor_slug, only, excluded, minted=None, source_fields=None):
     """Check the authorized batch, then file it through the scoped shared classifier/writer."""
     from lib import pair_move
     from lib.held_paths import held_paths
@@ -183,7 +193,8 @@ def _authorized(studio, project, walker, actor_uid, actor_slug, only, excluded):
             _check_folder(studio, project, path.parent)
         allowed, filed_receipt = pair_move.apply(studio, project, walker,
             _tool('tropo-rebuild-index').freshen_many, actor=actor_slug, viewer=actor_uid,
-            writable_homes=[project], only=set(allowed), excluded=excluded)
+            writable_homes=[project], only=set(allowed), excluded=excluded, minted=minted,
+            source_fields=source_fields)
         receipt.extend(filed_receipt)
     return allowed, receipt
 
@@ -216,7 +227,7 @@ def _file_drops(studio: Path, agent: str, run_uid: str, *, synced=False):
 
 
 def file_project(studio: Path, home: Path, actor_uid: str, actor_slug: str, run_uid, *, only=None, excluded=None,
-                 notes=None):
+                 notes=None, checks=None):
     """File the loose files of the project at `home` and return the intake receipt.
 
     `home` is a bound project home (`_project_home`'s binding): the caller has checked it. `actor_slug` is the
@@ -228,7 +239,15 @@ def file_project(studio: Path, home: Path, actor_uid: str, actor_slug: str, run_
     instead (`_authorized`): a pending move outside the actor's access refuses, a held path is not filed, and a path
     whose identity is no longer new is not filed. Every path left unfiled is named in `excluded` with its reason,
     and every other loose file in the home waits for the next activation's ordinary scan. With a list `notes`, the
-    move machinery's own receipt lines for the batch are added to it, so the caller can relay what activation says."""
+    move machinery's own receipt lines for the batch are added to it, so the caller can relay what activation says.
+
+    THE CHECK AT FILING (f01588146fda) is set here, the one step both routes reach: every file this pass gives a new
+    uid is born with its decision-check state (when the project's named list holds an accepted decision) and its own
+    date and basis (lib/project_check.Filing, handed to the walker's create and the move pass). The receipt gains a
+    `  Decision check:` line after each `Source uid:` line (at most ten, then one line naming the listing command), or
+    one line saying why nothing was marked. With `checks`, a `lib.project_check.Tally` the caller keeps for its whole
+    run (bring, which may file several batches), the lines go there instead: the bound and the closing line count
+    across the run, and the caller closes the tally once (`Tally.close()`) and prints its lines."""
     project, agent = home, actor_slug
     inbox = project / "01-inbox"
     check_folder = partial(_check_folder, studio, project)
@@ -254,16 +273,23 @@ def file_project(studio: Path, home: Path, actor_uid: str, actor_slug: str, run_
                 excluded.update({path: str(exc) for path in only})
             return str(exc)  # this project cannot tell what is held: it files nothing this time, and says so
         freshen = _tool('tropo-rebuild-index').freshen_many
+        minted = []  # (path, uid, label) of every file the move pass gave a new uid, for the `Source uid:` lines
+        from lib.project_check import Filing
+        # Reads the named list's files; writes no list. With a caller's tally (bring's run), the bound of ten and the
+        # closing line hold across all of the caller's passes, and the caller closes it once.
+        checking = Filing(studio, work_project, agent, tally=checks)
         if only is None:
             allowed, move_receipt = pair_move.apply(
                 studio, project, walker, freshen,
-                actor=agent, writable_homes=[project])
+                actor=agent, writable_homes=[project], minted=minted, source_fields=checking.fields)
         else:
             allowed, move_receipt = _authorized(studio, project, walker, actor_uid, agent, only,
-                                                {} if excluded is None else excluded)
+                                                {} if excluded is None else excluded, minted,
+                                                source_fields=checking.fields)
             if notes is not None:
                 notes.extend(move_receipt)
         args.intake_files = set(allowed)
+        args.source_fields = checking.fields
         created, already, _, failed, _, refusal = walker.ingest_files(
             args, studio, check_folder=check_folder)
         if refusal:
@@ -273,7 +299,9 @@ def file_project(studio: Path, home: Path, actor_uid: str, actor_slug: str, run_
         expected = {}
         changed = set()
         refreshed = []
+        reopened = []  # checked sources whose content changed in this pass (f01588146fda; Argus A225 ruling 3)
         deferred = []
+        created_uids = {}  # the uid of each file this pass filed, for the receipt's `Source uids:` line
         pending_indexes = set()
         from lib.import_apply import refresh_source, source_refresh_view, SourceChanged
         refresh_entries = [_front((studio / name).parent / ".tropo-studio" / ((studio / name).name + ".tropo.md"))
@@ -311,11 +339,15 @@ def file_project(studio: Path, home: Path, actor_uid: str, actor_slug: str, run_
                     walker.write_rendered_projection(path, patch_context_text(raw.decode(), before, after))
                 entry = _front(sidecar)
                 changed.add(entry["uid"])
+            if name in new_files:
+                created_uids[name] = entry["uid"]
             if name not in new_files:
                 if entry["uid"] in refresh_visible:
                     try:
                         if refresh_source(studio, source, walker, queue_indexes, actor=agent, view=refresh_view):
                             refreshed.append(name)
+                            if entry.get("decision_check") == "checked" and checking.state_of(entry["uid"]) != "checked":
+                                reopened.append(entry["uid"])  # its content changed: a new version to check
                     except SourceChanged as exc:
                         deferred.append(f"{name}: {exc}")
             for header in (entry, folder):
@@ -351,8 +383,6 @@ def file_project(studio: Path, home: Path, actor_uid: str, actor_slug: str, run_
                 raise ValueError(f"index refresh pending for {', '.join(sorted(refresh))}: {exc}") from exc
             if status:
                 raise ValueError(f"index refresh pending for {', '.join(sorted(refresh))}")
-        if failed:
-            raise ValueError(f"failed inbox files: {failed}")
         receipt = f"{relative}: filed {len(created)}, already governed {len(already)}"
         receipt += f", refreshed {len(refreshed)}"
         if refreshed:
@@ -361,6 +391,26 @@ def file_project(studio: Path, home: Path, actor_uid: str, actor_slug: str, run_
             receipt += "\n  Deferred: " + "; ".join(deferred)
         if created:
             receipt += "\n  Filed locally (uncommitted): " + ", ".join(created)
+        # New lines with their own prefix: the lines the activation tests pin (`project inbox:`, `Filed locally`, ...)
+        # are untouched. The check of a filed source names it by uid (f0153ce5da7f, Argus A224 evt 3638, and his gate
+        # evt 3648: every file that gets a new uid in a pass is a source, its kind recorded). One line per file, then:
+        # `  Source uid: <uid> <kind>  <path>`. The uid is the hex word after "Source uid: ", the kind is the word
+        # after it (`filed` for a file the walker filed; `copy`, `revision-candidate` or `new` for one the move pass
+        # minted), and the path is everything after the two spaces that follow, so a machine splits it whatever the
+        # name holds.
+        for name in created:
+            if name in created_uids:
+                receipt += f"\n  Source uid: {created_uids[name]} filed  {name}"
+                receipt += checking.line(created_uids[name])
+        for name, uid, label in minted:
+            receipt += f"\n  Source uid: {uid} {label}  {name}"
+            receipt += checking.line(uid)
+        for uid in reopened:
+            receipt += checking.line(uid)
+        receipt += checking.closing()  # '' with a caller's tally: the caller closes it after its last pass
         if move_receipt:
             receipt += '\n  ' + '\n  '.join(move_receipt)
+        # The same message as before; what this pass did file rides with it (f015fd5ec9ab).
+        if failed:
+            raise PartlyFiled(f"failed inbox files: {failed}", receipt, failed)
         return receipt

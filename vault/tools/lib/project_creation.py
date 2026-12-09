@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import io
 import os
 from pathlib import Path
@@ -26,8 +27,31 @@ def fault(point):
         raise RuntimeError('interrupted project operation: ' + point)
 
 
+#: A home folder named from the title is capped (task f015783af23a): the board
+#: path projects/<name>/<name>-board.md carries the name twice, and a Studio
+#: extracted under Downloads on Windows has about 199 units for it. 60 leaves
+#: room for the files people drop in the inbox. A typed --slug and an existing
+#: home are never changed.
+HOME_NAME_MAX = 60
+HOME_NAME_DIGEST = 8
+
+
+def title_home_name(title):
+    """The home folder name a title gives a new project, capped to HOME_NAME_MAX.
+
+    A capped name keeps the title's start and ends in a digest of the full
+    title, so two long titles that start alike get different homes. A name
+    that is still taken is refused by check_home, which asks for --slug.
+    """
+    name = re.sub(r'[^a-z0-9]+', '-', title.lower()).strip('-')
+    if len(name) <= HOME_NAME_MAX:
+        return name
+    digest = hashlib.sha256(title.encode('utf-8')).hexdigest()[:HOME_NAME_DIGEST]
+    return name[:HOME_NAME_MAX - HOME_NAME_DIGEST - 1].rstrip('-') + '-' + digest
+
+
 def home_path(root, title, slug=None):
-    name = slug if slug is not None else re.sub(r'[^a-z0-9]+', '-', title.lower()).strip('-')
+    name = slug if slug is not None else title_home_name(title)
     if not name or not re.fullmatch(r'[a-z0-9]+(?:-[a-z0-9]+)*', name):
         raise ValueError('supply --slug with a nonempty lowercase name separated by hyphens')
     home = root / 'projects' / name
@@ -250,9 +274,18 @@ def new_project(root, title, parent, slug, distinct, actor, author, renderer, in
         raise ValueError('project parent is unavailable')
     prepared = mint.prepare_birth('project', title=title, author=author, studio_root=root,
                                   fill={'member_of': [parent]})
-    freshen(root, [prepared.uid], {prepared.path: prepared.text.encode()}, create=True)
+    # Dev-spec f0152774be54 AC3: the project is born with its decision list, a list of kind decisions that is a
+    # member of it, and names that list in its `decision_list` field. One transaction births both, so a project never
+    # exists without the field naming its list, and the field never names a list that does not exist.
+    from lib import project_decisions
+    project_text, decisions = project_decisions.prepare_with_new_list(root, prepared.uid, prepared.text, author=author)
+    freshen(root, [prepared.uid, decisions.uid],
+            {prepared.path: project_text.encode(), decisions.path: decisions.text.encode()}, create=True)
+    project_decisions.create_data_file(root, decisions.uid)
     index = renderer.source_index(root)
-    return adopt_project(root, prepared.uid, home.name, actor, author, renderer, index)
+    result = adopt_project(root, prepared.uid, home.name, actor, author, renderer, index)
+    result['decision_list'] = decisions.uid
+    return result
 
 
 def adopt_project(root, uid, slug, actor, author, renderer, index):

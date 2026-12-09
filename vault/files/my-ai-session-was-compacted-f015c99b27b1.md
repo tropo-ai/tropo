@@ -52,7 +52,7 @@ remembers.
 Tell the agent to continue, with this exact sentence. It is written for the agent, so paste it
 as it is:
 
-> If this agent session was compacted or auto-compacted, or you no longer remember completing boot, do not activate and never run `born`. Run `python3 vault/tools/tropo-compact-continue.py --agent <slug>` before any other work.
+> If this agent session was compacted or auto-compacted, or your context opens with a summary of an earlier part of this same session, do not activate and never run `born`. Run `python3 vault/tools/tropo-compact-continue.py --agent <slug>` before any other work.
 
 `<slug>` is the agent's short name in lowercase, the name of its folder under `agents/`. For
 Darin it is `darin`.

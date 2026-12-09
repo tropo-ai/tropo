@@ -73,6 +73,9 @@ THE ROW VOCABULARY, every name optional except item_id, every name fixed:
   item_change_context WRITTEN BY THE TOOL — never typed (what that change's write knew)
   item_close_reason WRITTEN BY THE TOOL — never typed (why the row finished: done/drop --reason)
   item_handle     what a waiting row waits on: an sa activation record or a boot-run folder
+  item_accepted_at WRITTEN BY THE TOOL — never typed (a decisions list: when the decision came into force)
+  item_superseded_at WRITTEN BY THE TOOL — never typed (a decisions list: when a replacement ended it)
+  item_change_log WRITTEN BY THE TOOL — never typed (a decisions list: each change's pointer-only record)
 
 A row NEVER stores the record's own facts. item_owner, item_size, item_due_date and
 item_status deliberately shadow a record field so this list can hold a different

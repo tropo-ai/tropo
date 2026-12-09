@@ -1376,6 +1376,40 @@ def release_page_lines(root=None):
             % (len(waiting), ', '.join('%d %s' % (n, state) for state, n in sorted(counts.items())))]
 
 
+def root_guidance_lines(root=None):
+    """The root CLAUDE.md and AGENTS.md advisory: one line per file whose project-filing block is
+    missing or outdated, and where the owner's agent finds the edit; nothing when both are current.
+
+    Read-only and local, so it reports in an offline Studio and in one already on the current
+    release. Added after the signature, attention and emit decisions, like release_page_lines, so
+    it moves none of them or the exit code. It never edits a root file."""
+    try:
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+        from lib import root_guidance as _root_guidance
+        root = pathlib.Path(root) if root else pathlib.Path(__file__).resolve().parents[2]
+        return _root_guidance.advisory_lines(root)
+    except Exception as exc:  # noqa: BLE001 - never take the status report down
+        return ['  [WARN] root guidance could not be checked (%s: %s); this is NOT an all-clear'
+                % (type(exc).__name__, exc)]
+
+
+def unfiled_files_lines(root=None, actor=None):
+    """The unfiled-files warning: one entry per project whose folder holds files nobody has filed, each with the
+    one command that files them (`tropo-project.py --as <actor> continue "<project>"`); nothing when there are none.
+
+    Read-only and local (it walks project folders and looks for each file's companion record; it never files, moves
+    or writes anything), so it reports offline. Added after the signature, attention and emit decisions, like
+    root_guidance_lines, so it moves none of them or the exit code."""
+    try:
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+        from lib import unfiled_files as _unfiled_files
+        root = pathlib.Path(root) if root else pathlib.Path(__file__).resolve().parents[2]
+        return _unfiled_files.advisory_lines(root, actor)
+    except Exception as exc:  # noqa: BLE001 - never take the status report down
+        return ['  [WARN] unfiled files could not be checked (%s: %s); this is NOT an all-clear'
+                % (type(exc).__name__, exc)]
+
+
 def signature_sections(sections):
     """Drop nightly display ages without hiding verdicts, commits or errors."""
     result = {}
@@ -1433,6 +1467,12 @@ def report_uninitialised(args):
     _release_lines = release_page_lines(ROOT)       # f015075f4be2 AC7: present only when a page is not current
     if _release_lines:
         sections.append(('release pages', _release_lines))
+    _root_lines = root_guidance_lines(ROOT)         # present only when a root file lacks the current block
+    if _root_lines:
+        sections.append(('root guidance', _root_lines))
+    _unfiled_lines = unfiled_files_lines(ROOT, args.as_agent)  # a fresh Studio is this path: the warning must reach it
+    if _unfiled_lines:
+        sections.append(('unfiled files', _unfiled_lines))
     if args.json:
         print(json.dumps({'uninitialised': True, 'sections': {t: ls for t, ls in sections}}, indent=1))
         return 0
@@ -1550,6 +1590,12 @@ def main():
         _release_lines = release_page_lines(ROOT)
         if _release_lines:
             sections = sections + [('release pages', _release_lines)]
+        _root_lines = root_guidance_lines(ROOT)
+        if _root_lines:
+            sections = sections + [('root guidance', _root_lines)]
+        _unfiled_lines = unfiled_files_lines(ROOT, args.as_agent)
+        if _unfiled_lines:
+            sections = sections + [('unfiled files', _unfiled_lines)]
     except Exception as exc:  # read-only report preparation; never turn corrupt ops into silent identity
         return identity_before_ops_error('FATAL: studio-ops report failed (%s: %s)' %
                                          (type(exc).__name__, exc))

@@ -42,6 +42,7 @@ import contextlib
 import io
 import json
 from pathlib import Path
+import shlex
 import sys
 from urllib.parse import urlsplit
 
@@ -55,9 +56,10 @@ from lib.work_graph import patch_context_text, source_relations, plan_work_conte
 from lib.viewer_projection import Viewer
 
 
-def resolve_project(root, token, renderer, index):
+def project_candidates(token, index):
+    """Every project the token names: the project with that uid, else each whose folder or title it is."""
     if token in index and index[token].get("type") == "project":
-        return token
+        return [token]
     matches = []
     for uid, item in index.items():
         if item.get("type") != "project":
@@ -65,12 +67,17 @@ def resolve_project(root, token, renderer, index):
         home = item.get("original_path") or ""
         if token in {home, Path(home).name, str(item.get("title", ""))}:
             matches.append(uid)
+    return matches
+
+
+def resolve_project(root, token, renderer, index):
+    matches = project_candidates(token, index)
     if len(matches) != 1:
         raise ValueError("project must name one governed project UID, folder or title")
     return matches[0]
 
 
-def actor_identity(root, requested, index):
+def actor_identity(root, requested, index, roadmap=None):
     # Principal aliases and the sole-human default are the ordinary resolver.
     # A bound project agent is also an established actor in activation intake.
     if requested:
@@ -79,7 +86,59 @@ def actor_identity(root, requested, index):
             row = governed_path.identifiers_as_text(dict(snapshot.frontmatter), snapshot.frontmatter_text)
             if requested in {row.get("uid"), row.get("agent")}:
                 return str(row["uid"]), str(row.get("agent") or row["uid"])
-    return _tool("tropo-roadmap").resolve_actor(root, requested)
+    return (roadmap or _tool("tropo-roadmap")).resolve_actor(root, requested)
+
+
+def principals_named(roadmap, root, name):
+    """The uids of the principals this name belongs to. Its `name`, and the title the founder mint writes
+    ("<name> — Founder"), are compared as names (`name_key`). Its `slug` and `slug_aliases` are keys, matched as typed
+    (case aside): a slug drops letters outside a-z, so read as a name it would let "Jos Ruiz" answer for José Ruiz. The
+    slug "founder" is the mint's placeholder for a name with no such letters, and is nobody's."""
+    from lib.project_decisions import name_key
+    wanted, as_founder = name_key(name), name_key(f"{name} — Founder")
+    found = []
+    for fm in roadmap._principals(root):
+        aliases = fm.get("slug_aliases") or []
+        keys = [fm.get("slug"), *(aliases if isinstance(aliases, list) else [aliases])]
+        if (name.casefold() in {str(key).casefold() for key in keys if key and str(key) != "founder"}
+                or (fm.get("name") and name_key(fm.get("name")) == wanted)
+                or name_key(fm.get("title")) == as_founder):
+            found.append(str(fm.get("uid") or "").strip())
+    return found
+
+
+def standalone_studio(root):
+    """True only when the access authority says this Studio is standalone; anything else, an error included, is not."""
+    from lib.viewer_projection import ViewerProjection
+    try:
+        return ViewerProjection.from_repo_root(root).authority_revision() == "standalone"
+    except Exception:  # noqa: BLE001 - an authority that cannot answer admits no bare name
+        return False
+
+
+def answering_identity(root, requested, index):
+    """Who answers a proposal, for `accept` and `decline` only (f0152774be54 AC7: the actor is a name given with
+    --as): (viewer, slug). First the record every verb resolves; else the one principal the name belongs to;
+    else, in a standalone Studio only, the name itself, with no record behind it. A uid that resolves to nothing, and a
+    name several principals share, stay refused."""
+    roadmap = _tool("tropo-roadmap")
+    try:
+        return actor_identity(root, requested, index, roadmap)
+    except roadmap.JudgmentFailure:
+        name = str(requested or "").strip()
+        if not name or governed_path.is_governed_uid_shape(name):
+            raise
+        found = principals_named(roadmap, root, name)
+        if len(found) > 1:
+            raise roadmap.JudgmentFailure(f"--as {name!r} matches several principals ({', '.join(sorted(found))}). "
+                                          "Name one by its UID.")
+        if found:
+            return found[0], name
+        if not standalone_studio(root):
+            raise roadmap.JudgmentFailure(f"--as {name!r} matches no principal's name or slug here, and a name "
+                                          "without a record answers only in a Studio confirmed standalone. If there "
+                                          "is a record, give its uid. Nothing was written.")
+        return name, name
 
 
 def require_writable(root, record, actor, slug, index, *, sidecar=None, home=None):
@@ -256,6 +315,187 @@ def new_then_bring(root, args, renderer):
     return code
 
 
+def refresh_board(root, project, renderer, slug,
+                  words=lambda: ("the decision IS recorded", "Do not record it again.")):
+    """After something is saved to the project (a decision, a proposal, a check): render its board and say how that
+    went, apart from the save. A failure never reads as a failed save, because doing it again would write it twice
+    (Argus A226, 8 December 2026). `words` is asked only after a failure: (what IS saved, what to do and not do)."""
+    try:
+        with contextlib.redirect_stdout(sys.stderr):  # the receipt stays the last line of stdout
+            renderer.render_local_board(root, project)
+    except (Exception, SystemExit) as exc:
+        saved, again = words()
+        print(f"WARN: {saved}; the project board was not refreshed ({exc}). Redraw it with:\n"
+              f"  python3 vault/tools/tropo-project.py --as {shlex.quote(slug)} board {project}\n{again}",
+              file=sys.stderr)
+        return "not refreshed"
+    return "refreshed"
+
+
+#: The `checked` outcomes under which a source's receipt is saved.
+_RECEIPT_SAVED = ("checked", "already checked", "not marked")
+
+
+def settle_index(root, items):
+    """A board redraw repairs lagging index rows, so each source is reported as it stands now, not as it stood before
+    the redraw. A row that still lags, or cannot be looked at, stays pending."""
+    from lib import project_check
+    for item in items:
+        if item.get("index") != "pending":
+            continue
+        try:
+            follows = project_check.index_follows(root, item["source"])
+        except Exception:  # noqa: BLE001 - unreadable is still pending
+            follows = False
+        if follows:
+            item["index"] = "refreshed"
+            item["said"] = (f"{item['source']}: checked; its index row, behind after the write, is refreshed now")
+
+
+def checked_words(root, items):
+    """What a failed redraw says after `checked`, source by source: saved, still pending, or not checked at all."""
+    settle_index(root, items)
+    saved = [item for item in items if item.get("outcome") in _RECEIPT_SAVED]
+    clean = ", ".join(item["source"] for item in saved if item.get("index") != "pending")
+    pending = ", ".join(item["source"] for item in saved if item.get("index") == "pending")
+    refused = ", ".join(item["source"] for item in items if item.get("outcome") not in _RECEIPT_SAVED)
+    again = []
+    if clean:
+        again.append(f"Do not check {clean} again.")
+    if pending:
+        again.append(f"Run the same checked command again for {pending}: its index row is still pending.")
+    if refused:
+        again.append(f"NOT checked: {refused}. Run the worksheet again for a current fingerprint; redrawing the board "
+                     "does not check it.")
+    return f"the check IS recorded for {', '.join(item['source'] for item in saved)}", " ".join(again)
+
+
+def run_decisions(root, args, renderer):
+    """`decisions <project> show [--json]` and `record --text --owner [--why]` (f0152774be54)."""
+    from lib import project_decisions
+    try:
+        index = renderer.source_index(root)
+        # The caller, resolved as every other verb resolves it; its read access to the project and its list is
+        # checked before any row is read or written (Argus A225's ruling 4).
+        # accept and decline also take a person by name, with or without a record (AC7).
+        answering = args.decisions_verb in {"accept", "decline"}
+        viewer, slug = (answering_identity if answering else actor_identity)(root, args.actor, index)
+        # The name is resolved among the projects THIS CALLER may see only: a hidden project and a name that
+        # matches nothing get the one refusal, naming only what the caller typed, and a hidden project sharing a
+        # title with a visible one changes nothing for this caller (independent reads F4 and R4).
+        seen = project_decisions.visible_among(root, viewer, project_candidates(args.project, index))
+        if not seen:
+            raise project_decisions.DecisionListError(
+                f"project {args.project} {project_decisions.UNAVAILABLE}. Nothing was written.")
+        if len(seen) > 1:
+            raise ValueError("project must name one governed project UID, folder or title")
+        project = seen[0]
+        if args.decisions_verb == "show":
+            result = project_decisions.show(root, project, viewer=viewer, actor=args.actor or slug)
+            print(json.dumps(result, ensure_ascii=False) if args.json else project_decisions.render_text(result))
+            return 0
+        if args.decisions_verb in {"propose", "checked", "check"}:
+            return run_decision_step3(root, args, renderer, project, viewer, slug)
+        if args.decisions_verb in {"accept", "decline"}:
+            return run_decision_step4(root, args, renderer, project, viewer, slug)
+        receipt = project_decisions.record(root, project, text=args.text, owner=args.owner, why=args.why,
+                                           actor=slug, viewer=viewer)
+        receipt["board"] = refresh_board(root, project, renderer, slug)
+        if receipt.get("event_error"):   # AC21: the decision IS recorded and its change event is not: said, exit 1
+            print(receipt["said"])
+        print(json.dumps(receipt, ensure_ascii=False))
+        return 1 if receipt.get("event_error") else 0
+    except Exception as exc:
+        print(f"REFUSED: {exc}", file=sys.stderr)
+        return 1
+
+
+def run_decision_step3(root, args, renderer, project, viewer, slug):
+    """`decisions <project> propose`, `checked` and the check lane's worksheet `check` (f0152774be54 step 3)."""
+    from lib import project_decisions
+    if args.decisions_verb == "check":
+        from lib import project_check
+        argv = [item for uid in args.source for item in ("--source", uid)]
+        argv += ["--unchecked"] if args.unchecked else []
+        return project_check.main(argv + ["--as", args.actor or slug], root=root, project=project)
+    if args.decisions_verb == "propose":
+        outcome = project_decisions.propose(
+            root, project, replaces=args.replaces, text=args.text, source=args.source, first_line=args.first_line,
+            last_line=args.last_line, why=args.why, actor=slug, viewer=viewer, owner=args.owner)
+        if outcome.get("said"):
+            print(outcome["said"])
+        if outcome.get("date_warning"):  # Argus A226: said, and the proposal stands; its owner sees it on show
+            print(f"WARNING: {outcome['date_warning']} Proposal {outcome['row']} is written and waits for that owner, "
+                  f"who sees this chronology with it in `decisions {project} show`.")
+        if outcome.get("receipt_note"):  # Argus A226: filed after its source's check closed; said, and it stands
+            print(f"NOTE: {outcome['receipt_note']}")
+        outcome["board"] = refresh_board(root, project, renderer, slug, lambda: proposed_words(outcome))
+        print(json.dumps(outcome, ensure_ascii=False))
+        # A row written whose required owner message, or change event (AC21), was not: not done, and not REFUSED
+        # either (the row stands).
+        return 1 if outcome.get("message_error") or outcome.get("event_error") else 0
+    if len(args.fingerprint) != len(args.source):
+        raise ValueError("checked needs one --fingerprint for each --source, in the same order (the worksheet prints "
+                         "each source's close command with its fingerprint). Nothing was written.")
+    result = project_decisions.checked(root, project, sources=list(zip(args.source, args.fingerprint)),
+                                       actor=slug, viewer=viewer)
+    if not result.get("decision_list"):
+        print(f"project {project}: {project_decisions.NOT_NAMED}; each receipt names no list, rows or proposals")
+    if any(item.get("outcome") in ("checked", "already checked") for item in result["sources"]):
+        result["board"] = refresh_board(root, project, renderer, slug, lambda: checked_words(root, result["sources"]))
+        settle_index(root, result["sources"])
+    for item in result["sources"]:  # said after the redraw: what is true when the command ends
+        if item.get("said"):
+            print(item["said"])
+        if item.get("receipt_note"):
+            print(f"NOTE: {item['receipt_note']}")
+    print(json.dumps(result, ensure_ascii=False))
+    return 0 if all(item.get("outcome") in ("checked", "already checked", "not marked") and item.get("index") != "pending"
+                    for item in result["sources"]) else 1
+
+
+def settled_words(outcome):
+    """What a failed redraw says after `accept` or `decline`: what IS saved, then what to do about the gesture. With the
+    owner message still open the two recoveries are told apart (Argus A226): the same command answers the message and
+    changes no row; the board command only redraws."""
+    row = outcome.get("row")
+    if outcome.get("outcome") in ("accepted", "already accepted"):
+        verb, saved = "accept", f"proposal {row} IS accepted"
+        if outcome.get("superseded"):
+            saved += f" and decision {outcome['superseded']} IS superseded"
+    else:
+        verb, saved = "decline", f"proposal {row} IS declined"
+    if outcome.get("message_error"):
+        return saved, ("The board command only redraws; it does not answer the owner message. To answer it, run the "
+                       f"same {verb} command again: it changes no row.")
+    return saved, f"Do not {verb} {row} again."
+
+
+def proposed_words(outcome):
+    """What a failed redraw says after `propose`; an unsent owner message is finished by the same propose."""
+    if outcome.get("message_error"):
+        return "the proposal IS recorded", ("The board command only redraws; it does not send the owner message. To "
+                                            "send it, run the same propose command again: it writes no second proposal.")
+    return "the proposal IS recorded", "Do not propose it again."
+
+
+def run_decision_step4(root, args, renderer, project, viewer, slug):
+    """`decisions <project> accept --proposal <row>` and `decline --proposal <row> --reason` (f0152774be54 step 4)."""
+    from lib import project_decisions
+    if args.decisions_verb == "accept":
+        outcome = project_decisions.accept(root, project, proposal=args.proposal, actor=slug, viewer=viewer,
+                                           asserted=args.actor)
+    else:
+        outcome = project_decisions.decline(root, project, proposal=args.proposal, reason=args.reason, actor=slug,
+                                            viewer=viewer, asserted=args.actor)
+    outcome["board"] = refresh_board(root, project, renderer, slug, lambda: settled_words(outcome))
+    print(outcome["said"])  # after the redraw: what is true when the command ends
+    print(json.dumps(outcome, ensure_ascii=False))
+    # Rows changed whose owner message could not be answered, or whose change event (AC21) was not sent: not done,
+    # and not REFUSED either (the rows stand).
+    return 1 if outcome.get("message_error") or outcome.get("event_error") else 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split('---', 2)[-1].strip())
     parser.add_argument("--studio", type=Path, default=Path(__file__).resolve().parents[2])
@@ -321,6 +561,61 @@ def main(argv=None):
     bring.add_argument("--json", action="store_true")
     bring.add_argument("--close-unresolved", metavar="ATTEMPT_ID",
                        help="only at the person's explicit direction: close an unknowable interrupted move, leaving files untouched")
+    resume = sub.add_parser("continue", help="continue one project: file the drops in its inbox, then render its "
+                                             "board; says why any drop is still pending, with the command to retry")
+    resume.add_argument("project")
+    # Dev-spec f0152774be54: a project's decision list. show, record, propose (a change, or a new decision), checked, the check
+    # lane's worksheet (check, f01588146fda), and accept and decline (step 4). No supersede verb: accept supersedes.
+    decisions = sub.add_parser("decisions", help="the project's decision list: show it, or record a decision")
+    decisions.add_argument("project")
+    decision_verbs = decisions.add_subparsers(dest="decisions_verb", required=True)
+    decisions_show = decision_verbs.add_parser("show", help="every decision with its owner, status, reason, "
+                                                            "evidence and in-force period")
+    decisions_show.add_argument("--json", action="store_true")
+    decisions_record = decision_verbs.add_parser(
+        "record", help="one accepted decision; in a project that names no decision list, creates and names it first")
+    decisions_record.add_argument("--text", required=True, help="the decision, in the decider's words")
+    decisions_record.add_argument("--owner", required=True, help="who owns the decision")
+    decisions_record.add_argument("--why", default=None, help="one line of reason")
+    decisions_propose = decision_verbs.add_parser(
+        "propose", help="one proposed change to an accepted decision (--replaces), or one proposed new decision, "
+                        "citing the lines of a filed source; one message to its owner")
+    decisions_propose.add_argument("--replaces", default=None,
+                                   help="the accepted decision row this would replace; omit it to propose a new "
+                                        "decision, citing at most five lines")
+    decisions_propose.add_argument("--owner", default=None,
+                                   help="a new decision's owner (default: the project's owner); not with --replaces")
+    decisions_propose.add_argument("--text", required=True, help="the decision as the source would change it")
+    decisions_propose.add_argument("--source", required=True, help="the filed source's uid")
+    decisions_propose.add_argument("--first-line", required=True, help="the first cited line, as the reader numbers it")
+    decisions_propose.add_argument("--last-line", required=True, help="the last cited line, inclusive")
+    decisions_propose.add_argument("--why", required=True, help="one line of reason")
+    decisions_checked = decision_verbs.add_parser(
+        "checked", help="close the check of a filed source with its receipt, whether or not anything was proposed")
+    decisions_checked.add_argument("--source", action="append", required=True,
+                                   help="a filed source's uid; repeat with its own --fingerprint for several")
+    decisions_checked.add_argument("--fingerprint", action="append", default=[],
+                                   help="the content sha256 the worksheet printed for that source, in the same order")
+    decisions_check = decision_verbs.add_parser(
+        "check", help="lay a filed source beside the project's decisions (read-only), or list unchecked sources")
+    decisions_check.add_argument("--source", action="append", default=[])
+    decisions_check.add_argument("--unchecked", action="store_true")
+    decisions_accept = decision_verbs.add_parser(
+        "accept", help="the proposal's owner or the Studio principal accepts an open proposal: it becomes accepted and "
+                       "the decision it replaces becomes superseded, in one step")
+    decisions_accept.add_argument("--proposal", required=True, help="the proposed row to accept")
+    decisions_decline = decision_verbs.add_parser(
+        "decline", help="the proposal's owner or the Studio principal declines an open proposal, with a reason; the "
+                        "decision it would replace is not changed")
+    decisions_decline.add_argument("--proposal", required=True, help="the proposed row to decline")
+    decisions_decline.add_argument("--reason", required=True, help="why it is declined, in one line")
+    for leaf in (decisions_show, decisions_record, decisions_propose, decisions_checked, decisions_check,
+                 decisions_accept, decisions_decline):
+        # After the verb, as the spec writes the commands; SUPPRESS keeps a --as given before the verb.
+        answers = leaf in (decisions_accept, decisions_decline)
+        leaf.add_argument("--as", dest="actor", default=argparse.SUPPRESS,
+                          help="the name of the person who answered: the decision's owner or the Studio principal"
+                               if answers else "the acting agent or principal")
     args, extras = parser.parse_known_args(argv)
     if extras and args.verb != "bring":
         parser.error("unrecognized arguments: " + " ".join(extras))
@@ -334,8 +629,22 @@ def main(argv=None):
         except Exception as exc:
             print(f"REFUSED: {exc}", file=sys.stderr)
             return 1
+    if args.verb == "continue":
+        # Before the index lock, as bring: a shared checkout syncs first (f015fd5ec9ab).
+        from lib import project_continue
+        try:
+            return project_continue.run_continue(root, args.project, args.actor, resolve_project=resolve_project,
+                                                 renderer=renderer)
+        except Exception as exc:
+            print(f"REFUSED: {exc}", file=sys.stderr)
+            return 1
     if args.verb == "new" and (args.named or args.inferred):
         return new_then_bring(root, args, renderer)
+    if args.verb == "decisions":
+        # Outside the index lock the other verbs hold for their whole run. show takes no lock. record takes the
+        # index lock only when the project names no list (looking again under it before creating one), the list's
+        # own lock for the write, and refreshes the rows index after both.
+        return run_decisions(root, args, renderer)
     try:
         with index_surfaces.index_write_lock(root):
             index = renderer.source_index(root)
@@ -381,7 +690,7 @@ def main(argv=None):
             if args.verb == "board":
                 result = renderer.render_local_board(root, project)
                 print(json.dumps(result))
-                return 0
+                return 1 if result.get("index_pending") else 0  # the board is written; an index row is not yet
             if args.verb == "cite":
                 from lib.project_citations import cite_record
                 actor, slug = actor_identity(root, args.actor, index)

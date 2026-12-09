@@ -5,18 +5,21 @@ uid: f0153dc39b04
 name: list
 type: capsule-definition
 extends: core
-version: '1.0'
+version: '1.1'
+compatible_capsule_versions:
+  - '1.0'
+v1_1_amendment_note: "1.0 -> 1.1, additive: list_kind decisions with its four statuses, and the tool-written item_accepted_at and item_superseded_at, under dev-spec f0152774be54 (locked at Mike's word, 7 December 2026), which names this capsule as committed substrate; asked for at Argus A226's gate on 0149939d38."
 mint_mode: human
 mint_template: vault/capsules/templates/list.template.md
 mint_template_version: '1.1'
-mint_template_sha256: e7bf0cba0a0db4ca8336c6f74e6626cb080f9523972b9b3f18fd52d1738aec76
+mint_template_sha256: 1dcd9e56762a7955d9ba90812ed404aa87abfec6c7ebcd798f339ee346279136
 mint_output_home: vault/files
 tier: os
 author: tropo
 created: 2026-09-20
 created_by: talos-t87
-modified: '2026-09-20'
-modified_by: talos-t87
+modified: '2026-12-08'
+modified_by: talos-t128
 status: active
 enforced_enums:
   state:
@@ -130,6 +133,9 @@ needs and invents none.
 | `item_change_context` | **written by the tool, never typed**: what that change's write knew — `{actor, actor_source, conflict, decision, headline}`, the conflict only when a passed `--basis` differed and the decision only when `--decision` rode the gesture (`f0151830c105`). A re-send of a lost event carries exactly this, never a reconstruction against later state, and only its `actor` may re-send it (Argus A199's route 1585) |
 | `item_close_reason` | **written by the tool, never typed** (v1.102, `f0151830c105`): why the row finished, from `done --reason` or `drop --reason`; `item_why` is kept as it was. Absent when no reason was given, never empty |
 | `item_handle` | what a `waiting` row waits on: the path of the sa activation record (`agents/sa/sa.<class>/activation-log/*.md`) or the `tropo-boot-run.py` run folder or `run.jsonl`. **Set it on a waiting row:** `tropo-list set <list> <row> --field item_status=waiting --field item_handle=<path>` (`f0151830c105`; recovery reads it) |
+| `item_accepted_at` | **written by the tool from the UTC clock, never typed** (`f0152774be54`): on a decisions list, when the decision came into force; written once by `tropo-project.py decisions <project> record` (and, in a later step, by accepting a proposal), kept by every later edit. Absent on a row that never recorded it, and then shown as unknown |
+| `item_superseded_at` | **written by the tool from the UTC clock, never typed** (`f0152774be54`): on a decisions list, when a replacement ended the decision, the same instant that starts its successor. Written by a later step; absent means not recorded, shown as unknown |
+| `item_change_log` | **written by the tool, never typed** (`f0152774be54` AC21): on a decisions list, one record per change of the row, appended in the same file replacement as the change and never rewritten by a later one: list, row, change id, change time, status, the changed field NAMES and the asserted actor, sent as one `tropo.list.row_changed` event with exactly those pointers. Never the decision's words, reason, owner or evidence. A record whose event is missing is re-sent by `tropo-list.py set <list> <row> --as <its actor>` with no field, under the original identity and time |
 
 ### List fields
 
@@ -141,8 +147,8 @@ A list is a governed record, so `uid`, `title`, `owner`, `state`, `member_of` an
 | `list_purpose` | one sentence: what this list is for, so a cold agent knows whether to use it |
 | `list_fields` | the row fields this list uses, in display order; drives the rendered columns |
 | `list_order` | how rows are shown: by `item_rank`, by `item_due_date`, or as added |
-| `list_kind` | `working` for an agent's own working to-do; absent for an ordinary list |
-| `list_statuses` | the ordered statuses this list uses, with the finished ones marked |
+| `list_kind` | `working` for an agent's own working to-do; `decisions` for a project's decision list (`f0152774be54`), named by the project record's `decision_list` field; absent for an ordinary list |
+| `list_statuses` | the ordered statuses this list uses, with the finished ones marked. A `decisions` list has exactly `proposed`, `accepted`, `superseded`, `declined`, and for that kind only `superseded` and `declined` are finished (they leave `show --open`); the shared finished set, `done` and `dropped`, is unchanged for every kind |
 | `list_required_fields` | row fields this list requires, checked at `add` and `set` |
 | `list_custom_fields` | names beyond the shared vocabulary, declared once with meaning and allowed values, under a reserved prefix so they can never collide |
 | `list_status_source` | `item` (default) or `record` — which status moves a graduated row, closing guard rail 2 from the tracker side |
@@ -156,7 +162,8 @@ A list is a governed record, so `uid`, `title`, `owner`, `state`, `member_of` an
 1. **`item_id` is required on every row.** Everything else is optional.
 2. **Tool-written fields are never typed by hand:** `item_added_date`, `item_added_by`,
    `item_done_date`, `item_basis`, `item_changed_at`, `item_change_id`, `item_change_context`,
-   `item_close_reason` (written from `done --reason` or `drop --reason`), `list_groomed_date`.
+   `item_close_reason` (written from `done --reason` or `drop --reason`), `item_accepted_at`,
+   `item_superseded_at` (a decision's in-force period, from the UTC clock), `list_groomed_date`.
    A hand-typed value is a claim the tool did not make, and `--field` refuses each by name.
 3. **The data file is rewritten IN PLACE, in list order** — never appended. Appending is what
    makes two agents' edits merge silently; a rewrite makes a concurrent edit a git conflict a
@@ -176,3 +183,9 @@ A list is a governed record, so `uid`, `title`, `owner`, `state`, `member_of` an
      Only the agent who made the change can re-send it.
    - When the row's unrecorded change holds a decision, a gesture that would change the row
      writes nothing and exits 3 until that change is re-sent (`f0151830c105`, AC3).
+
+## Changelog
+
+| Version | Date | Change | Author |
+|---|---|---|---|
+| 1.1 | 2026-12-08 | Additive: `list_kind: decisions`, its statuses, and the tool-written `item_accepted_at` and `item_superseded_at` (dev-spec `f0152774be54`). Records stamped 1.0 stay valid. | talos-t128 |

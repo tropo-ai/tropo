@@ -1468,6 +1468,9 @@ def render_projection_from_sidecar(
         'availability': 'availability: available',
         'projection_authority': 'projection_authority: derived-only',
         'mount_uid': f'mount_uid: {_yaml_str(mount_uid)}',
+        # The check at filing's scoped receipt is SIDECAR_ONLY (lib/import_pair): the projection is what the index
+        # reads, so it never carries it, even though it copies the rest of the sidecar (f01588146fda).
+        'decision_check_receipt': '',
     }
     if mount_relpath is not None:
         replacements['mount_relpath'] = (
@@ -2110,7 +2113,8 @@ _ImportedPair = namedtuple(
 
 def _create_import_pair(studio_root, source_path, sidecar_path, folder_uid, folder_mirror_action,
                         mount_uid=None, mount_root=None, run_uid='cli-standalone',
-                        executive='cli-user', *, owner, work_project=None, uid=None, relations=None, revision_state=None):
+                        executive='cli-user', *, owner, work_project=None, uid=None, relations=None, revision_state=None,
+                        source_fields=None):
     """The one create of a source file's governed pair, for every create path (importer v2 f0150d693472, AC2).
 
     create-sidecar (and ingest, which creates through it) and the reconcile path's create branch
@@ -2136,8 +2140,15 @@ def _create_import_pair(studio_root, source_path, sidecar_path, folder_uid, fold
 
     tool = f'{TOOL_NAME}-v{TOOL_VERSION}'
     today = now_date()
+    # The check at filing (f01588146fda): a project filing passes `source_fields(source_path, uid)`, which answers the
+    # pair's decision-check state and the source's own date and basis (lib/project_check), so the pair is born with
+    # them, in the one write, never patched on afterwards. Any other create passes none and writes what it always did.
+    checked = dict(source_fields(source_path, uid) or {}) if source_fields else {}
+    unknown = sorted(set(checked) - set(import_pair.CHECK_KEYS))
+    if unknown:
+        raise TypeError(f"source_fields answered keys that are not check keys: {unknown}")
     meta = import_pair.pair_metadata(
-        uid=uid, title=source_path.name, owner=owner, description=description,
+        uid=uid, title=source_path.name, owner=owner, description=description, **checked,
         tags=[], relations=relations or [], scope=import_scope(mount_uid), revision_state=revision_state,
         source_hash=source_hash, hash_function=hash_function, parent=folder_uid, work_project=work_project,
         content_sha256=_plain_sha256(source_path),
@@ -2283,6 +2294,7 @@ def cmd_create_sidecar(args, studio_root):
         mount_uid=mount_uid, mount_root=mount_root,
         run_uid=args.run_uid or 'cli-standalone', executive=args.executive or 'cli-user', owner=owner,
         work_project=getattr(args, 'work_project', None),
+        source_fields=getattr(args, 'source_fields', None),
     )
     source_rel_to_root = str(rel_to_root)
 
@@ -3075,6 +3087,7 @@ def ingest_files(args, studio_root, *, check_folder=None):
                 mount_uid=mount_uid,
                 mount_root=str(mount_root) if mount_root else None,
                 work_project=getattr(args, 'work_project', None),
+                source_fields=getattr(args, 'source_fields', None),
             )
             buf = _io.StringIO()
             refusals_before = len(_INDEX_ROW_REFUSALS)

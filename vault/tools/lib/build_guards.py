@@ -1034,3 +1034,49 @@ def memory_surfaces_problems(build_dir) -> List[str]:
         elif marker not in path.read_text(errors="replace"):
             problems.append("%s ships without %r — the memory-sovereignty rule is not on it" % (rel, marker))
     return problems
+
+
+# ── Windows path budget (task f015783af23a) ──────────────────────────────────
+# Windows' built-in Extract All refused earlier release zips: entries
+# under 00-tropo-nav ran past 260 UTF-16 units once the folder they extract into
+# was prepended. The declared destinations and the budget live in
+# lib/windows_paths.py, which the navigation generator reads too. Both modules
+# are loaded by path here: the release tools load this file by path, so it must
+# not `import lib`.
+
+def _sibling(module_name: str, file_name: str):
+    import importlib.util
+    import sys
+    loaded = sys.modules.get(module_name)
+    if loaded is not None:
+        return loaded
+    spec = importlib.util.spec_from_file_location(module_name, Path(__file__).with_name(file_name))
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _windows_paths():
+    return _sibling("_tropo_windows_paths_for_gate", "windows_paths.py")
+
+
+def replaced_on_upgrade(relative_path: str) -> bool:
+    """True when an upgrade replaces (and so backs up) this box path: it is not
+    Studio state by the applier's own classifier."""
+    exclusions = _sibling("_tropo_package_state_exclusions_for_gate", "package_state_exclusions.py")
+    return not exclusions.is_studio_state(relative_path)
+
+
+def windows_path_problems(build_dir) -> List[str]:
+    """Every box path that does not fit a declared Windows destination; [] is pass.
+
+    Checks every file, directory and link the zip will carry against the first
+    install (Extract All into Downloads), the upgrade image (unzipped into the
+    update staging folder) and, for files an upgrade replaces, the applier's
+    backup copy inside the Studio. Each offending path is named with its length,
+    the destination and the limit.
+    """
+    windows_paths = _windows_paths()
+    return windows_paths.path_problems(
+        windows_paths.tree_entries(build_dir), replaced=replaced_on_upgrade)

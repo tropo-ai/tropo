@@ -5426,7 +5426,7 @@ SLIPS = {
         "ac7_"),
     "d-filing-left-to-the-next-activation": (BRING, [
         ("            project_inbox.file_project(run.root, run.home, run.actor_uid, run.slug, None, only=only,\n"
-         "                                       excluded=excluded, notes=notes)\n",
+         "                                       excluded=excluded, notes=notes, checks=getattr(run, \"checks\", None))\n",
          "            pass  # a slip: the next activation files them\n")],
         "ac1_named_files_move_and_are_filed_at_once"),
     "e-only-the-offender-refused": (BRING, [  # moved in round 3: the fresh named batch is `fresh_named`

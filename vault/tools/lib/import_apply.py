@@ -634,6 +634,13 @@ class ApplyRun:
         mtime = datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         metadata = entry.metadata
         sidecar = import_manifest.holder_of(entry)
+        checks = check_fields(front)  # as the preserved holder keeps them, unless its content changed
+        if _check_version(front) not in (None, self.walker._plain_sha256(source)):
+            # A preserved holder can be a source filed into a project (a manifest naming it: its default for a current
+            # identity is preserve). Changed content: the check of the earlier version does not carry over
+            # (f01588146fda; A225 ruling 3; second independent read F4), as in the two refresh paths.
+            from lib.project_check import fields_for_new_content
+            checks.update(fields_for_new_content(self.studio_root, uid, source, front))
         return import_pair.pair_metadata(
             uid=uid, title=_text(front.get("title")) or source.name, owner=metadata["owner"],
             description=metadata["description"], tags=metadata["tags"], relations=metadata["relations"],
@@ -646,7 +653,7 @@ class ApplyRun:
             entry_relpath=import_pair.entry_path(self.studio_root, uid).relative_to(self.studio_root).as_posix(),
             governance=_text(front.get("governance")) or "tier-1-sidecar", original_styles=front.get("original_styles"),
             status=_text(front.get("status")) or "active", schema_version=front.get("schema_version") or 2, **stamps,
-            **milestone_fields(front))
+            **milestone_fields(front), **checks)
 
     def _preserved_folder_meta(self, entry, uid, stamps) -> dict:
         """A preserved marker's folder record (AC14): the marker's own title, folder name, original path, governance,
@@ -975,6 +982,29 @@ def milestone_fields(front) -> dict:
                 work_project=_text(member_of[1]) if len(member_of) > 1 else None)
 
 
+def _check_version(front):
+    """The content version a pair's check state was set for: its recorded plain sha256 (or a sha256 identity)."""
+    if not (front.get("decision_check") or front.get("source_date_basis")):
+        return None
+    return front.get("content_sha256") or (front.get("source_hash") if front.get("hash_function") == "sha256" else None)
+
+
+def check_fields(front) -> dict:
+    """What a full re-render keeps of the check at filing (f01588146fda): the decision-check state and the source's
+    own date and basis, exactly as the sidecar holds them. Nothing for a pair that carries none, whose re-render is as
+    it was. Without this a re-render drops the state, and every source would read as needing no check."""
+    kept = {}
+    if front.get("decision_check"):
+        kept["decision_check"] = _text(front["decision_check"])
+    if front.get("source_date_basis"):
+        kept["source_date_basis"] = _text(front["source_date_basis"])
+        kept["source_date"] = _text(front.get("source_date")) or None
+    for key in ("decision_check_version", "decision_check_receipt"):  # the closed version and its scoped receipt
+        if front.get(key):
+            kept[key] = _text(front[key])
+    return kept
+
+
 def source_refresh_view(studio, *, uids=None):
     """One persisted index view for a locked intake, never a per-file scan."""
     surface = Path(studio) / "vault/00-index.jsonl"
@@ -1062,6 +1092,12 @@ def refresh_source(studio, source, walker, freshen, *, actor, view=None, mount_r
         updates = {key: front[key] for key in (*SOURCE_FACTS, "modified", "modified_by") if key in front}
     else:
         updates.update(modified=walker.now_date(), modified_by=actor)
+        if mount_root is None and _check_version(front) not in (None, updates["content_sha256"]):
+            # A check belongs to a content version (f01588146fda; Argus A225 ruling 3): the new content is unchecked,
+            # its date read again, through the one atomic pair write, BEFORE the facts below (a crash between the
+            # two leaves it unchecked, the visible direction). A touch or an identical refile never reaches here.
+            from lib.project_check import reset_for_new_content
+            reset_for_new_content(studio, uid, sidecar, record, source)
 
     def indexer(target):
         if mount_root is not None:
@@ -1276,6 +1312,11 @@ class RefreshRun(ApplyRun):
         facts = source_facts(source, self.walker)
         sidecar = source.parent / ".tropo-studio" / f"{source.name}.tropo.md"
         member_of = front.get("member_of") or [None]
+        checks = check_fields(front)
+        if _check_version(front) not in (None, facts["content_sha256"]):
+            # Changed content: the check of the earlier version does not carry over (f01588146fda; A225 ruling 3).
+            from lib.project_check import fields_for_new_content
+            checks.update(fields_for_new_content(self.studio_root, target.uid, source, front))
         return import_pair.pair_metadata(
             uid=target.uid, title=_text(front.get("title")), owner=_text(front.get("owner")),
             description=_text(front.get("description")), tags=front.get("tags") or [],
@@ -1287,7 +1328,7 @@ class RefreshRun(ApplyRun):
             entry_relpath=import_pair.entry_path(self.studio_root, target.uid).relative_to(self.studio_root).as_posix(),
             governance=_text(front.get("governance")), original_styles=front.get("original_styles"),
             status=_text(front.get("status")), schema_version=front.get("schema_version"), **stamps,
-            **milestone_fields(front))
+            **milestone_fields(front), **checks)
 
     def _row_agrees(self, uid: str, entry_file: Path) -> bool:
         index = self.studio_root / "vault" / index_surfaces.CURRENT_INDEX_NAME

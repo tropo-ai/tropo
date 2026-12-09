@@ -152,7 +152,56 @@ def main(argv=None, *, timeouts=None) -> int:
         else:
             print("RECEIPT:")
             print(text)
+        _print_root_guidance(studio)
     return receipt["exit"]
+
+
+#: The human report's heading for owner-file edits; the Update Walk's Step 10 names it.
+OWNER_EDITS_HEADING = "OWNER FILE EDITS (not part of the verdict; act after the walk's receipt checks):"
+
+
+def _owner_trigger_files(studio: Path) -> tuple[list, list]:
+    """The owner files the existing compaction-trigger check fails, read from that check's own
+    findings (tropo-validate's check_compact_continue_trigger_copy, run read-only on the Studio).
+    Returns (files, warnings)."""
+    import importlib.util
+
+    from lib import root_guidance
+    try:
+        name = "tropo_validate_for_owner_edits"
+        validate = sys.modules.get(name)
+        if validate is None:
+            spec = importlib.util.spec_from_file_location(
+                name, Path(__file__).resolve().parent / "tropo-validate.py")
+            validate = importlib.util.module_from_spec(spec)
+            sys.modules[name] = validate  # its dataclasses look their module up here
+            try:
+                spec.loader.exec_module(validate)
+            except BaseException:
+                sys.modules.pop(name, None)
+                raise
+        found, _, _ = validate.check_compact_continue_trigger_copy(studio, customer_mode=True)
+    except Exception as exc:  # noqa: BLE001 -- an advisory never changes the verdict
+        return [], [f"  [WARN] the compaction-trigger lines could not be checked "
+                    f"({type(exc).__name__}: {exc})"]
+    return root_guidance.owner_trigger_files(found, studio), []
+
+
+def _print_root_guidance(studio: Path) -> None:
+    """After the verdict and receipt, in the human report only: name every owner file with a due
+    edit (the filing block, a stale compaction-trigger line) and point at the one playbook note
+    that tells the owner's agent how to offer them. Read-only, and outside the receipt, the JSON
+    and the exit; the validator's FAIL stays as it is."""
+    try:
+        from lib import root_guidance
+        trigger_files, lines = _owner_trigger_files(studio)
+        lines = lines + root_guidance.advisory_lines(studio, trigger_files=trigger_files)
+    except Exception as exc:  # noqa: BLE001 -- an advisory never changes the verdict
+        lines = [f"  [WARN] owner files could not be checked ({type(exc).__name__}: {exc})"]
+    if lines:
+        print()
+        print(OWNER_EDITS_HEADING)
+        print("\n".join(lines))
 
 
 if __name__ == "__main__":

@@ -516,6 +516,24 @@ data:
   implied_moves: ["accept", "start"]    # v1.16; the machine's move ids, [] when none
 ```
 
+### A project's decision check (dev-spec `f0152774be54`, v1.105)
+
+**`tropo.project.decisions_checked`** (registered and documented 2026-12-07 by a builder commissioned by talos-t127, in the same commit as its one writer, `vault/tools/tropo-project.py decisions <project> checked`). The receipt that a filed source was checked against the project's decisions, for one content version of that source, written whether or not a proposal was filed. Lifecycle evergreen; never carried on a message event. It is written only when every reader of the shared event log may know every field and their association; otherwise the same facts are kept as a source-scoped receipt on the source's own record pair, and no identifying event is written (AC9 as amended). The work reference (`data.work`, the project's uid) is REQUIRED, and the seven data keys below are declared in `lib/event_types.REQUIRED_DATA_KEYS`.
+
+```yaml
+type: tropo.project.decisions_checked
+lifecycle: evergreen
+data:
+  work: "<the project's uid>"          # REQUIRED
+  project: "<the project's uid>"
+  source: "<the filed source's uid>"
+  source_sha256: "<the content version checked: the worksheet's fingerprint>"
+  list: "<the project's decision list uid>"   # null when the project names none
+  accepted_rows: ["r1", "r2"]          # the accepted rows at the close, [] when none
+  proposals: ["r7"]                    # open proposals citing this source, [] when none
+  notified: "owner | project-owner | undelivered"   # null when nothing was proposed; a row -> case map when they differ
+```
+
 ### Distillation Usage Capture (v1.10 bounded lock-break)
 
 **`tropo.distill.usage.recorded`** — one append-only capture-now/learn-later

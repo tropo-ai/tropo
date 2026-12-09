@@ -37,8 +37,8 @@ Look up, open and cite governed evidence, as one viewer sees it (dev-spec f0150e
     tropo-evidence.py --as <principal> titles '<regex>'
     tropo-evidence.py --as <principal> within <uid> '<regex>'
     tropo-evidence.py --as <principal> read <uid> <start> [<count>]
-    tropo-evidence.py --as <principal> edges <uid>
-    tropo-evidence.py --as <principal> cite <uid> <start> <end> [--token <token>]
+    tropo-evidence.py --as <principal> edges <uid> [--type <record type>]
+    tropo-evidence.py --as <principal> cite <uid> <start> <end> [--token <token>] [--lines]
 
 Every verb also takes --json.
 
@@ -57,7 +57,10 @@ are FTS5's own (fts5vocab), so they follow the table's tokenizer exactly. Ties g
 printed. --any "a b" is a convenience for '"a" OR "b"'.
 
 TITLES matches a case-insensitive regex against title and path (up to 35, in index order). EDGES lists up to 25
-visible neighbours with their relation and direction.
+visible neighbours with their relation and direction. EDGES --type keeps only neighbours of one record type (an exact,
+case-sensitive match on the index's type), before the cap. With --json, edges also carries `more`: how many visible
+relation rows the cap left out (a neighbour held by two relations counts twice, as the cap counts). The text output
+stays silent about the cap (task f01548b648a3).
 
 WITHIN and READ use the record's readable text:
   * a governed record: its whole file, frontmatter included, so line numbers are the ones the file shows;
@@ -71,7 +74,9 @@ original binary), the extraction hash (for extracted text), the sha256 of the pr
 
 CITE re-reads the span before it vouches for it. It needs no earlier read. Given --token from a read, it also
 refuses unless the source hash, the extraction hash and the slice hash still match that read. It never emits a
-citation it did not just verify.
+citation it did not just verify. CITE --lines also prints the cited lines (at most 65; `lines_more` says how many
+the span holds beyond that), from the same source, after the same viewer, source and token checks, so a source the
+viewer may not read prints no line.
 
 LINKS come from one emitter, lib/evidence_link: a markdown link to the verified absolute path (the original, for an
 imported record), percent-encoded once, never with a fragment. --json also carries that path as data. Span
@@ -784,13 +789,19 @@ def verb_edges(route: Route, args) -> dict:
     neighbours = {(dst if src == args.uid else src) for src, _rel, dst in pairs}
     visible = route.visible(uid for uid in neighbours if uid in rows)
     found = set()
+    kind = getattr(args, "type", None)
     for src, rel, dst in pairs:
         other, direction = (dst, "out") if src == args.uid else (src, "in")
         if other in visible and other in rows:
+            if kind is not None and str(rows[other].get("type") or "") != kind:
+                continue  # --type filters before the cap, on visible rows only
             found.add((str(rel), direction, other))
+    ordered = sorted(found)
+    # `more` counts only rows the viewer may see: how many the 25-row cap left out. The text output never prints it.
     return {"uid": args.uid,
             "rows": [_row(route, other, rows[other], rel=rel, direction=direction)
-                     for rel, direction, other in sorted(found)[:MAX_EDGES]]}
+                     for rel, direction, other in ordered[:MAX_EDGES]],
+            "more": max(0, len(ordered) - MAX_EDGES)}
 
 
 def _source_fields(uid: str, row: dict, source: Source) -> dict:
@@ -886,6 +897,13 @@ def verb_cite(route: Route, args) -> dict:
     out.update({"start": start, "end": end, "source_hash": source.source_hash,
                 "extraction_hash": source.extraction_hash, "slice_sha256": slice_hash})
     out.update(_link_fields(source))
+    if getattr(args, "lines", False):
+        # The lines come from the same `source` that `read` prints from, after the viewer, source and token checks
+        # above have all passed, so a source the viewer may not read never reaches here. Capped as `read` is.
+        shown = min(end, start + READ_MAX - 1)
+        out["lines"] = [{"line": n, "text": source.lines[n - 1][:READ_CUT]} for n in range(start, shown + 1)]
+        if shown < end:
+            out["lines_more"] = end - shown
     return out
 
 
@@ -933,6 +951,12 @@ def render_text(verb: str, payload: dict) -> str:
         if not payload["lines"]:
             out.append("(no matching lines)")
         out.extend(f"{entry['line']} {entry['text']}" for entry in payload["lines"])
+    elif verb == "cite" and payload.get("lines"):  # only with --lines
+        out.extend(f"{entry['line']} {entry['text']}" for entry in payload["lines"])
+        if payload.get("lines_more"):
+            more = payload["lines_more"]
+            out.append(f"({more} more {'line' if more == 1 else 'lines'} in the span {'is' if more == 1 else 'are'} "
+                       f"not printed; --lines prints at most {READ_MAX})")
     return "\n".join(out) + "\n"
 
 
@@ -960,11 +984,16 @@ def build_parser() -> argparse.ArgumentParser:
     read.add_argument("count", type=int, nargs="?")
     edges = verbs.add_parser("edges", parents=[common], help="visible neighbours, 25 rows")
     edges.add_argument("uid")
+    edges.add_argument("--type", metavar="TYPE",
+                       help="keep only neighbours of this record type, before the 25-row cap; --json also says "
+                            "how many visible rows the cap left out (`more`)")
     cite = verbs.add_parser("cite", parents=[common], help="re-read a span and cite it")
     cite.add_argument("uid")
     cite.add_argument("start", type=int)
     cite.add_argument("end", type=int)
     cite.add_argument("--token", help="a token from read; refuses unless the source still matches it")
+    cite.add_argument("--lines", action="store_true",
+                      help="also print the cited lines, through the same viewer check as read (at most 65)")
     return parser
 
 

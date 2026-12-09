@@ -1131,6 +1131,13 @@ BUILD_GUARD_ROSTER = (
      "customer who unzips a box carrying one begins life as the SAME Studio and "
      "their uids collide at the first federation; not recallable once downloaded "
      "(v1.95 Spine A AC1, Mike-ruled 2026-09-05)"),
+    ("build-windows-path-budget", "path-too-long-for-windows",
+     ("extracted_tree",),
+     "every path in the box fits Windows' 260-unit limit (UTF-16 units, the "
+     "terminating NUL included) under each declared destination in "
+     "lib/windows_paths.py: Extract All into Downloads, the upgrade staging "
+     "folder, and the applier's backup copy — earlier release zips held "
+     "navigation paths Windows' own Extract All refused (task f015783af23a)"),
     ("build-shadow-substitutions", "shadow-pair-unfulfilled",
      ("source_tree", "extracted_tree"),
      "every SHADOW designation substituted: twin in the box, source out — a "
@@ -1253,6 +1260,13 @@ def _build_no_studio_identity(context: Dict[str, Any]) -> GateOutcome:
         "build-no-studio-identity",
         build_guards.studio_identity_problems(_tree(context, "extracted_tree")),
         "no studio-identity manifest and no vault-entity record in the box")
+
+
+def _build_windows_path_budget(context: Dict[str, Any]) -> GateOutcome:
+    return _problems_outcome(
+        "build-windows-path-budget",
+        build_guards.windows_path_problems(_tree(context, "extracted_tree")),
+        "every box path fits the declared Windows destinations")
 
 
 def _build_shadow_substitutions(context: Dict[str, Any]) -> GateOutcome:
@@ -1485,6 +1499,18 @@ BUILD_GUARD_FACTS = {
                 "identity-free by construction, so a manual delete hides the "
                 "builder defect rather than fixing it.",
     },
+    "build-windows-path-budget": {
+        "harm": "A Windows user cannot open or extract the release zip with the "
+                "built-in tool (\"The Compressed (zipped) Folder is invalid\"), "
+                "or an upgrade cannot unzip its image, in bytes already "
+                "downloaded.",
+        "result_meaning": "REFUSED: every path over the limit is named with its "
+                          "length in UTF-16 units and the destination it fails "
+                          "under. SKIPPED: no box was supplied.",
+        "cure": "Navigation paths are sized by tropo-rehydrate.py: rebuild the "
+                "box from tools that carry the budget. Any other named path is "
+                "shortened at its source, then the box is rebuilt.",
+    },
     "build-shadow-substitutions": {
         "harm": "A SHADOW-designated source is withheld with no twin shipped in "
                 "its place, so the box has a hole where a document was promised.",
@@ -1651,6 +1677,7 @@ BUILD_GUARD_VERIFIERS = {
     "build-shipped-surfaces": _build_shipped_surfaces,
     "build-no-stale-system-dir": _build_no_stale_system_dir,
     "build-no-studio-identity": _build_no_studio_identity,
+    "build-windows-path-budget": _build_windows_path_budget,
     "build-shadow-substitutions": _build_shadow_substitutions,
     "build-release-harness": _build_release_harness,
     "build-box-self-test": _build_box_self_test,

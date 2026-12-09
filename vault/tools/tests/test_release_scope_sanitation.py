@@ -64,7 +64,7 @@ class ReleaseScopeSanitation(unittest.TestCase):
         self.assertEqual((self.box / "vault/capsules/tropo-task.capsule.md").read_bytes(), task_before)
         bound = self.leg.load_mint_template(self.box, "list")
         self.assertEqual(bound.scaffold.encode(), after)
-        self.assertEqual(bound.capsule_version, "1.0")
+        self.assertEqual(bound.capsule_version, "1.1")
         self.assertEqual(re.findall(rb"<<MINT:[^>]+>>", after), re.findall(rb"<<MINT:[^>]+>>", before))
         snapshot = {p: p.read_bytes() for p in (self.template, self.capsule, self.registry)}
         self.sanitize()

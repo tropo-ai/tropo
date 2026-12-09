@@ -9,7 +9,7 @@ maintained_by: tropo
 ---
 ## Compacted session? Continue — do not activate
 
-> If this agent session was compacted or auto-compacted, or you no longer remember completing boot, do not activate and never run `born`. Run `python3 vault/tools/tropo-compact-continue.py --agent <slug>` before any other work.
+> If this agent session was compacted or auto-compacted, or your context opens with a summary of an earlier part of this same session, do not activate and never run `born`. Run `python3 vault/tools/tropo-compact-continue.py --agent <slug>` before any other work.
 
 **Preserve the operation target.** The bare continuation command uses a valid observed session binding or explains which target is missing. When automatic binding is unavailable, supply this session's issued generation and activation run: `python3 vault/tools/tropo-compact-continue.py --agent <slug> --generation <issued-generation> --activation-run <this-run-directory>`. Reuse the exact target-complete attest command it prints. A newer birth, shared card, resident marker or old snapshot is not proof of which session is calling. If the target cannot be established, keep the result read-only and resolve it before attestation or retirement.
 
@@ -31,5 +31,9 @@ CAPSULE.md may override STUDIO.md defaults. It may not override STUDIO.md
 constraints or TROPO-CONTROL.md invariants.
 
 **New to this vault?** If no specific agent file was provided to you, read `.tropo/concierge/activate.md` — it is your guide for the first session.
+
+<!-- tropo:managed:begin project-filing -->
+**File a document into a project.** For a file the person names, run `python3 vault/tools/tropo-project.py --as <agent> bring "<project>" --named "<path>"`. Use `po` as the concierge, or your own agent slug. For a file you find, preview with `bring --inferred` and get the person’s approval before confirming the move. When the person asks to continue a project, run `python3 vault/tools/tropo-project.py --as <agent> continue "<project>"` to file drops in the project folder, including its inbox. Follow each `Decision check:` command in the receipt. Review the source against the listed decisions, propose where it changes one, then run the worksheet’s `checked` command even if no proposal was needed.
+<!-- tropo:managed:end project-filing -->
 
 Do not modify this file. It is maintained by Tropo through the update pipeline.
