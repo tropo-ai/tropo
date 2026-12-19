@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -276,6 +277,14 @@ class ReleasePlanMint(unittest.TestCase):
             shutil.copy2(ROOT / relative, self.root / relative)
         self.fixture.refresh_registry()
         self.leg = template_leg.load_mint_template(self.root, "release-plan")
+        # The capsule's CURRENT version, read from the copy this fixture just made, never a literal. These cases pinned
+        # "1.9" as the version a plan is minted at, which went red the day the capsule moved to 1.10 (T132, f01521c101a4);
+        # what they mean is "a plan is minted at the capsule's version, and a plan at that version must carry the seven
+        # sections". The literal 1.9 stays only where it is the threshold at which the seven sections began.
+        capsule = (self.root / "vault/capsules/tropo-release-plan.capsule.md").read_text()
+        found = re.search(r"^version: '([^']+)'", capsule, re.M)
+        self.assertIsNotNone(found, "the fixture's release-plan capsule carries no version")
+        self.current = found.group(1)
 
     def test_actual_native_mint_begins_at_design_without_lock_authored_fields(self):
         import json
@@ -296,7 +305,7 @@ class ReleasePlanMint(unittest.TestCase):
         self.assertEqual(fm["status"], "design")
         self.assertEqual(row["status"], "design")
         self.assertEqual(fm["state"], "active")
-        self.assertEqual(fm["capsule_version"], "1.9")
+        self.assertEqual(fm["capsule_version"], self.current)
         self.assertFalse(self.FAN_IN.intersection(fm))
         self.assertFalse({"streams", "gates", "ship_criteria", "sub_systems"}.intersection(fm))
         self.assertIn("REQUIRED:", fm["release_version"])
@@ -307,6 +316,8 @@ class ReleasePlanMint(unittest.TestCase):
     def test_seven_sections_enforced_at_v19_and_v18_same_day_is_grandfathered(self):
         self.assertEqual(self.leg.required_sections(), self.REQUIRED)
         self.assertFalse(self.leg.grandfathers("2026-09-10", "1.9"))
+        self.assertFalse(self.leg.grandfathers("2026-09-10", self.current),
+                         "the capsule's current version must be one that enforces the seven sections")
         self.assertTrue(self.leg.grandfathers("2026-09-10", "1.8"))
         path = self.root / "vault/files" / f"{self.UID}.md"
         stamped = template_leg.stamp(self.leg, uid=self.UID, date="2026-09-10",
@@ -323,7 +334,8 @@ class ReleasePlanMint(unittest.TestCase):
                 findings = check_one.run_generic_mint_checks(self.UID, "release-plan", self.root)
                 self.assertTrue(any("MISSING-SECTION" in f and f"'{heading}'" in f
                                     for f in findings), findings)
-                path.write_text(missing.replace("capsule_version: '1.9'", "capsule_version: '1.8'"))
+                self.assertIn(f"capsule_version: '{self.current}'", missing, "the plan was not stamped at the capsule's version")
+                path.write_text(missing.replace(f"capsule_version: '{self.current}'", "capsule_version: '1.8'"))
                 findings = check_one.run_generic_mint_checks(self.UID, "release-plan", self.root)
                 self.assertFalse(any("MISSING-SECTION" in f for f in findings), findings)
 
@@ -334,13 +346,14 @@ class ReleasePlanMint(unittest.TestCase):
                                     author="stranger", activation_uid=None,
                                     title="An older release plan")
         authored = template_leg.REQUIRED_PLACEHOLDER_RE.sub("Authored content.", stamped)
-        authored = authored.replace("capsule_version: '1.9'", "capsule_version: '2.5'")
+        self.assertIn(f"capsule_version: '{self.current}'", authored, "the plan was not stamped at the capsule's version")
+        authored = authored.replace(f"capsule_version: '{self.current}'", "capsule_version: '2.5'")
         authored = authored.replace("## Ship Gates", "## Historical verification")
         path.write_text(authored)
         self.assertTrue(self.leg.grandfathers("2026-05-20", "2.5"))
         self.assertEqual(check_one.run_generic_mint_checks(self.UID, "release-plan", self.root), [])
         path.write_text(authored.replace("2026-05-20", "2026-09-10")
-                       .replace("capsule_version: '2.5'", "capsule_version: '1.9'"))
+                       .replace("capsule_version: '2.5'", f"capsule_version: '{self.current}'"))
         findings = check_one.run_generic_mint_checks(self.UID, "release-plan", self.root)
         self.assertTrue(any("MISSING-SECTION" in f and "Ship Gates" in f for f in findings), findings)
 

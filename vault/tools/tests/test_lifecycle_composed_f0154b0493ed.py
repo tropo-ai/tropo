@@ -178,7 +178,8 @@ def scenario_composed() -> list:
             v.append("origin lacks the broadcast's event line")
         if s.origin_file(ca.LETTER_REL) != ca.LETTER:
             v.append("origin does not hold the letter, byte for byte")
-        foreign = origin_close_files(s) & {ca.NEIGHBOUR_STREAM_REL, ca.NEIGHBOUR_ENTRY_REL, "neighbour-staged.txt", ca.BRIEF_REL}
+        # f015357f9b6c (R2, 876796e2ee): the close now commits the crew brief it rendered, so 00-crew-brief.md is its own path, not a neighbour's.
+        foreign = origin_close_files(s) & {ca.NEIGHBOUR_STREAM_REL, ca.NEIGHBOUR_ENTRY_REL, "neighbour-staged.txt"}
         if foreign:
             v.append(f"a close commit on origin carries a neighbour's path: {sorted(foreign)}")
         origin_surface = s.origin_file(ca.SURFACE_REL)

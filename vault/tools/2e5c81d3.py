@@ -34,15 +34,31 @@ from pathlib import Path
 import yaml
 
 def resolve_loop(vault_root: Path, loop_uid: str):
-    """Find the loop definition by UID."""
+    """Find the loop definition by UID.
+
+    By the governed resolver, so `<slug>-<uid>.md` is found (v1.106 item 7, task
+    f01566e2bc2a); the bare name when it finds nothing. This replaced a
+    `name.startswith(uid)` scan, which missed every slug-named loop and bound
+    `<uid><more hex>.md`, a different record whose uid begins with this one. Two
+    files claiming the uid refuse: a run is never launched from a guessed loop.
+    """
     loop_file = vault_root / 'vault' / 'files' / f'{loop_uid}.md'
-    if not loop_file.exists():
-        # Search all md files if not found
-        for f in (vault_root / 'vault' / 'files').glob('*.md'):
-            if f.name.startswith(loop_uid):
-                loop_file = f
-                break
-    
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    try:
+        from lib.governed_path import AmbiguousGovernedPath, UnsafeGovernedPath, FrontmatterTooLong, resolve_governed_path
+    except ImportError:  # a copy with no lib/ beside it reads the bare name only
+        found = None
+    else:
+        try:
+            found = resolve_governed_path(loop_uid, vault_root, home='vault/files')
+        except AmbiguousGovernedPath as exc:
+            print(f"Error: Loop {loop_uid} not chosen: {exc}.")
+            sys.exit(1)
+        except (UnsafeGovernedPath, FrontmatterTooLong):
+            found = None
+    if found is not None:
+        loop_file = found
+
     if not loop_file.exists():
         print(f"Error: Loop {loop_uid} not found.")
         sys.exit(1)

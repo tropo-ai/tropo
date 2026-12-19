@@ -151,8 +151,23 @@ from lib import governed_path as gp  # noqa: E402
 # ==========================================================================
 
 def find_projection_file(studio_root, projection_uid):
-    """Return path to vault/files/<projection_uid>.md or raise."""
+    """Return the projection's file in vault/files or raise.
+
+    Found by uid, whatever it is called today (v1.106 item 7, task f01566e2bc2a); the
+    bare `<uid>.md` stays the answer when the resolver finds nothing. Two files claiming
+    the uid refuse by name before anything is written: a working copy is never derived
+    from a projection this tool had to guess at.
+    """
     p = studio_root / 'vault' / 'files' / f'{projection_uid}.md'
+    try:
+        found = gp.resolve_governed_path(str(projection_uid), studio_root, home='vault/files')
+    except gp.AmbiguousGovernedPath as exc:
+        raise SystemExit(f"Projection UID {projection_uid!r} not chosen: {exc}. Rename or "
+                         f"recycle one of them, then extract again.")
+    except (gp.UnsafeGovernedPath, gp.FrontmatterTooLong):
+        found = None
+    if found is not None:
+        p = studio_root / found.relative_to(Path(studio_root).resolve())
     if not p.exists():
         raise SystemExit(f"Projection UID {projection_uid!r} does not resolve "
                          f"({p} not found)")
@@ -852,8 +867,15 @@ def extract_pptx(file_path):
 def write_working_copy(studio_root, uid, projection_uid, title, source_filename,
                       source_hash, hash_function, member_of_uid, owner, body,
                       description='', source_titled=False):
-    """Author the working-copy markdown file at vault/files/<uid>.md."""
-    wc_path = studio_root / 'vault' / 'files' / f'{uid}.md'
+    """Author the working-copy markdown file in vault/files.
+
+    A file that already carries `uid` (a `--working-uid` naming a live record) is written where it is, whatever it is
+    called; two files claiming it raise AmbiguousGovernedPath before anything is written. A new working copy is named
+    by `governed_path.mint_basename` from its title (v1.106 item 7, task f01566e2bc2a): `<slug>-<uid>.md` with the
+    readable-filenames switch on, `<uid>.md` with it off, which is what this always wrote."""
+    files = studio_root / 'vault' / 'files'
+    existing = gp.resolve_governed_path(str(uid), studio_root, home='vault/files')
+    wc_path = files / (existing.name if existing is not None else gp.mint_basename(str(uid), title, studio_root))
     wc_path.parent.mkdir(parents=True, exist_ok=True)
 
     if member_of_uid:
@@ -955,7 +977,8 @@ def append_index_row(studio_root, uid, title, owner, working_copy_path,
         'schema_version': 2,
         'member_of': [member_of_uid] if member_of_uid else [],
         'source_filename': source_filename,
-        'path': f'vault/files/{uid}.md',
+        # The file actually written (bare or `<slug>-<uid>.md`), never a name rebuilt from the uid.
+        'path': Path(working_copy_path).as_posix(),
     }
 
     # Append + fsync per §3.5 step 6 concurrency rule
@@ -1063,6 +1086,17 @@ def main():
     if suffix not in ('.docx', '.pdf', '.md', '.pptx'):
         raise SystemExit(f"Extension {source_path.suffix!r} not yet supported for "
                          f"extraction; supported: .docx, .pdf, .md, .pptx (v1.81)")
+
+    # A --working-uid that two files claim refuses by name here, before the --force archive flip below writes
+    # anything (v1.106 item 7, task f01566e2bc2a): write_working_copy writes into the one file that carries it.
+    if args.working_uid:
+        try:
+            gp.resolve_governed_path(str(args.working_uid), studio_root, home='vault/files')
+        except gp.AmbiguousGovernedPath as exc:
+            raise SystemExit(f"Working-copy UID {args.working_uid!r} not chosen: {exc}. Rename or recycle one of "
+                             f"them, then extract again.")
+        except gp.UnsafeGovernedPath as exc:
+            raise SystemExit(f"Working-copy UID refused: {exc}")
 
     # Precondition 4 — refuse if active working-copy exists (unless --force)
     existing = find_active_working_copy(studio_root, args.projection)

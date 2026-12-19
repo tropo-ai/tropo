@@ -113,8 +113,16 @@ class FeedArtifactTests(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, proc.stderr[-500:])
             self.assertTrue(out.is_file())
             text = out.read_text()
-            self.assertIn("LIBRARIAN FEED", text)
-            self.assertIn("FEED LEDGER", text)
+            # Since 713d59ea40 the flag is served by the current packet path
+            # (lib/orient_context.render_packet_feed), not render_librarian_feed.
+            self.assertIn("# Orient context packet", text)
+            self.assertIn("## Recall inventory", text)
+            self.assertIn(TASK, text)
+            # AC1's substance is the BODIES and the budget accounting, which the inventory alone does not carry
+            # (the independent read, F2): a feed with every body and its accounting removed must not pass.
+            self.assertIn("## Body accounting", text)
+            self.assertIn("## Pruning accounting", text)
+            self.assertIn(f"## [{TASK}](", text, "no body block for the task itself")
 
     def test_contract_header_travels_with_every_feed(self):
         feed = tool.render_librarian_feed(_answer(), 400_000)
@@ -129,7 +137,10 @@ class SkillContractTests(unittest.TestCase):
     def test_skill_exists_and_names_the_flag(self):
         self.assertTrue(SKILL.is_file())
         text = SKILL.read_text()
-        self.assertIn("--for-librarian", text)
+        # d072d44b16 rewrote the skill around the session protocol; the
+        # one-shot --for-librarian recipe is gone from it.
+        self.assertIn("--session-action", text)
+        self.assertIn("librarian-start", text)
         self.assertIn("tropo-orient.py", text)
 
     def test_contract_phrases_verbatim(self):
@@ -139,8 +150,18 @@ class SkillContractTests(unittest.TestCase):
 
     def test_cache_never_memory_and_measurement_log(self):
         text = SKILL.read_text()
-        self.assertIn("cache, never memory", text)
-        self.assertIn("librarian-log.jsonl", text)
+        self.assertIn("never starts a model", text)
+        self.assertIn("outside canonical", text)
+        # The measurement log is now written by the usage library, not by a
+        # skill instruction; its writer must still name the file.
+        # Call the writer's path function rather than grep its source (a comment satisfied the grep): the log is
+        # still named librarian-log.jsonl, under this Studio, for the Studio's own principal.
+        if str(TOOLS) not in sys.path:
+            sys.path.insert(0, str(TOOLS))
+        from lib import orient_usage
+        log = orient_usage._log_path(ROOT, "7b921d17")
+        self.assertEqual(log.name, "librarian-log.jsonl")
+        self.assertIn(str(ROOT), str(log))
 
 
 if __name__ == "__main__":  # pragma: no cover

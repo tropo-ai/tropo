@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.106.0] - 2026-12-18
+
+### Studio upgrades
+- The upgrade diagnostic explains failures and allows Obsidian to update its workspace while the check runs.
+- Upgrades preserve your Studio’s readable-filenames setting, including an explicit opt-out or an absent file.
+- If you installed the night job, run its installer again after upgrading to set `TROPO_STUDIO_PRIMARY` to your Studio’s main folder.
+
+### Added
+- The Start a Project guide walks agents through creating a charter and a to-do list. It asks how you’ll know the project worked and uses goals you already supplied.
+- New Studios give titled records readable filenames such as `budget-review-<id>.md`. Ask your agent to run `tropo-readable-filenames.py status`, `enable` or `disable` to check or change the setting.
+- Task closure reports each criterion under `## Verification` as passed, not yet met, not applicable or unchecked. A pass requires a separate reviewer’s recorded evidence for that task and review round. Missing evidence triggers a warning and leaves the criterion unchecked.
+- Startup status shows how long open requests have waited. A watch can adjust its polling interval. A 30-minute warning requires evidence that both agents are running.
+- A successor receives a startup baseline even when some records are withheld. The baseline identifies the omissions.
+
+### Changed
+- Crew messages, broadcasts and acknowledgements report `SENT (on origin/main)` after delivery or `NOT SENT` with a reason.
+- The download omits three internal release-board files. Updates preserve existing copies and edits.
+- A project’s own marked charter is filed without a decision check. Other README files still follow the usual checks.
+
+### Fixed
+- Startup status handles a Studio that has never run a pipeline.
+- Projects created with `tropo-project.py new` accept imported files.
+- An agent’s private working copy refuses writes when it belongs to another Studio.
+- The first recovery message after an agent’s birth follows the delivery process.
+
+### Known with this release
+- A Studio with the older unversioned filename setting warns at startup until the owner chooses whether to enable readable names. Neither choice renames existing files.
+- Include `vault/events/00-events.jsonl` in the first commit to your private remote. Without it, the first birth reports `NOT SENT` and names the event.
+- Reviewer names are unauthenticated. A helper started by the sole agent in a Studio leaves criteria unchecked. Reopening a task by hand does not start a new review round.
+- The close check reads `## Verification`. Older tasks that use `## Acceptance Criteria` receive a notice and no pass.
+
 ## [1.105.0] - 2026-12-09
 
 ### Studio upgrades
@@ -1006,7 +1037,8 @@ live dashboard: boards/v1.91-release-dashboard.html).
 
 Versions prior to 1.69.0 shipped before Tropo's public release; their detailed history is preserved in the project's internal records.
 
-[Unreleased]: https://github.com/tropo-ai/tropo/compare/v1.105.0...HEAD
+[Unreleased]: https://github.com/tropo-ai/tropo/compare/v1.106.0...HEAD
+[1.106.0]: https://github.com/tropo-ai/tropo/compare/v1.105.0...v1.106.0
 [1.105.0]: https://github.com/tropo-ai/tropo/compare/v1.104.0...v1.105.0
 [1.104.0]: https://github.com/tropo-ai/tropo/compare/v1.103.0...v1.104.0
 [1.103.0]: https://github.com/tropo-ai/tropo/compare/v1.102.0...v1.103.0

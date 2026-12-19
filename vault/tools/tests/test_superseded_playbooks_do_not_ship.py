@@ -39,7 +39,9 @@ class SupersededPlaybooksDoNotShip(unittest.TestCase):
         self.builder = _load_builder(self.vault)
 
     def test_superseded_by_declaration_is_excluded_and_the_rest_ships(self):
-        copied = self.builder.step_3d_copy_vault_playbooks(str(self.box))
+        # The step takes its source tree as an argument (T81, 15 September); patching the module's VAULT_DIR no longer
+        # aims it, and a step that ignored the patch listed the REAL Studio's playbooks here (T133, f01521c101a4).
+        copied = self.builder.step_3d_copy_vault_playbooks(str(self.box), source_tree=str(self.tmp))
         shipped = sorted(p.name for p in (self.box / "vault" / "playbooks").iterdir())
         self.assertEqual(shipped, ["bare.md", "live.md"], shipped)
         self.assertEqual(copied, 2)

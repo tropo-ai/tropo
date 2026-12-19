@@ -187,24 +187,91 @@ def _agent_capsule_uid(root: Path, gp) -> str:
     return uid
 
 
+#: Where an agent's row may sit (f0153318824f). `agents:` is the current home. An upgrade leaves the registry as the
+#: owner has it, so the older two may still be there, and the other readers accept them. Nothing converts the file.
+REGISTRY_SECTIONS = ("agents", "user_agents", "system_agents")
+
+
+class _NoRepeatedKeys(yaml.SafeLoader):
+    """YAML keeps the last of two equal keys without a word; a registry that has two is refused instead."""
+
+
+def _mapping_once(loader, node):
+    seen = set()
+    for key, _ in node.value:
+        if isinstance(key, yaml.ScalarNode):
+            if (key.tag, key.value) in seen:
+                raise CompanionGenesisError(
+                    f"agent registry has a repeated key {key.value!r} on line {key.start_mark.line + 1}"
+                )
+            seen.add((key.tag, key.value))
+    return loader.construct_yaml_map(node)
+
+
+_NoRepeatedKeys.add_constructor("tag:yaml.org,2002:map", _mapping_once)
+
+
+def _rows(registry: dict[str, Any]):
+    for section in REGISTRY_SECTIONS:
+        for key, row in (registry.get(section) or {}).items():
+            if isinstance(row, dict):
+                yield section, str(key), row
+
+
+def _refuse_ambiguous(registry: dict[str, Any]) -> None:
+    """One key in two sections, one party id on two rows, or one companion's name on two rows: nobody can say which
+    is meant. A row speaks as its `party_uid`, else as its key."""
+    companions = {PO_SPEC["slug"], *(spec["slug"] for spec in COMPANIONS)}
+    listed: dict[str, str] = {}
+    spoken: dict[str, str] = {}
+    named: dict[str, str] = {}
+    for section, key, row in _rows(registry):
+        if key in listed:
+            raise CompanionGenesisError(f"agent registry lists {key} in both {listed[key]} and {section}")
+        listed[key] = section
+        party = str(row.get("party_uid") or key)
+        if party in spoken:
+            raise CompanionGenesisError(f"agent registry gives party id {party} to two rows: {spoken[party]} and {key}")
+        spoken[party] = key
+        name = str(row.get("name") or "").casefold()
+        if name in companions:
+            if name in named:
+                raise CompanionGenesisError(f"agent registry has two rows named {name}: {named[name]} and {key}")
+            named[name] = key
+
+
+def _read_registry_text(text: str) -> dict[str, Any]:
+    try:
+        value = yaml.load(text, Loader=_NoRepeatedKeys)
+    except yaml.YAMLError as exc:
+        raise CompanionGenesisError(f"agent registry cannot be read: {exc}") from exc
+    if not isinstance(value, dict):
+        value = {}
+    for section in REGISTRY_SECTIONS:
+        if value.get(section) is not None and not isinstance(value[section], dict):
+            raise CompanionGenesisError(f"agent registry section {section} is not a mapping")
+    if not any(isinstance(value.get(section), dict) for section in REGISTRY_SECTIONS):
+        raise CompanionGenesisError(
+            "agent registry has no agents mapping (`agents:`, or the older `user_agents:` / `system_agents:`)"
+        )
+    _refuse_ambiguous(value)
+    return value
+
+
 def _registry(root: Path) -> tuple[Path, dict[str, Any]]:
     path = root / ".tropo-studio" / "registries" / "agent-registry.yaml"
     if not path.is_file():
         raise CompanionGenesisError(f"agent registry is absent: {path}")
     try:
-        value = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except (OSError, yaml.YAMLError) as exc:
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
         raise CompanionGenesisError(f"agent registry cannot be read: {exc}") from exc
-    if not isinstance(value, dict) or not isinstance(value.get("agents"), dict):
-        raise CompanionGenesisError("agent registry has no top-level agents mapping")
-    return path, value
+    return path, _read_registry_text(text)
 
 
 def _registry_identity(root: Path, slug: str, gp) -> tuple[str, dict[str, Any]] | None:
     _, registry = _registry(root)
-    for key, row in registry["agents"].items():
-        if not isinstance(row, dict):
-            continue
+    for _section, key, row in _rows(registry):
         if str(row.get("name") or "").casefold() != slug.casefold():
             continue
         party_uid = str(row.get("party_uid") or key)
@@ -216,21 +283,48 @@ def _registry_identity(root: Path, slug: str, gp) -> tuple[str, dict[str, Any]] 
     return None
 
 
+def _with_rows(text: str, section: str, additions: list[str]) -> str:
+    """`text` with `additions` at the end of `section`'s block. Only an empty value on the section's own line
+    (`{}`, `~`) is rewritten; a section written out on one line is refused."""
+    lines = text.rstrip().split("\n")
+    headers = [i for i, line in enumerate(lines) if re.match(rf"{section}:(\s|$)", line)]
+    if not headers:
+        return "\n".join([*lines, "", f"{section}:", *additions]) + "\n"
+    start = headers[0]
+    header = re.match(rf"{section}:[ \t]*(\{{[ \t]*\}}|null|Null|NULL|~)?([ \t]+#.*|[ \t]*)$", lines[start])
+    if header is None:
+        raise CompanionGenesisError(
+            f"agent registry writes {section} on one line, so rows cannot be added without rewriting it"
+        )
+    if header.group(1):
+        lines[start] = f"{section}:" + (header.group(2) if header.group(2).strip() else "")
+    end = next((i for i in range(start + 1, len(lines)) if lines[i] and lines[i][0] not in " \t#"), len(lines))
+    if end < len(lines):  # blank lines and margin comments belong to what follows
+        while end - 1 > start and (not lines[end - 1].strip() or lines[end - 1].startswith("#")):
+            end -= 1
+    children = [line for line in lines[start + 1:end] if line.strip() and not line.lstrip().startswith("#")]
+    indent = len(children[0]) - len(children[0].lstrip(" ")) if children else 2
+    rows = [" " * indent + line[2:] if line else line for line in additions]
+    return "\n".join([*lines[:end], *rows, *lines[end:]]) + "\n"
+
+
 def _append_registry_rows(
     root: Path, identities: dict[str, dict[str, str]], specs=COMPANIONS
 ) -> bool:
     path, before = _registry(root)
+    section = "agents" if isinstance(before.get("agents"), dict) else "user_agents"
     existing_names = {
         str(row.get("name") or "").casefold()
-        for row in before["agents"].values()
-        if isinstance(row, dict)
+        for _section, _key, row in _rows(before)
     }
     additions: list[str] = []
+    added: set[str] = set()
     for spec in specs:
         slug = spec["slug"]
         if slug.casefold() in existing_names:
             continue
         identity = identities[slug]
+        added.add(identity["party_uid"])
         additions.extend(
             [
                 "",
@@ -251,14 +345,16 @@ def _append_registry_rows(
         )
     if not additions:
         return False
-    original = path.read_text(encoding="utf-8")
-    updated = original.rstrip() + "\n" + "\n".join(additions) + "\n"
-    try:
-        parsed = yaml.safe_load(updated)
-    except yaml.YAMLError as exc:
-        raise CompanionGenesisError(f"companion registry update would be invalid: {exc}") from exc
-    if not isinstance(parsed, dict) or not isinstance(parsed.get("agents"), dict):
-        raise CompanionGenesisError("companion registry update lost the agents mapping")
+    updated = _with_rows(path.read_text(encoding="utf-8"), section, additions)
+    after = _read_registry_text(updated)
+    rows_before, rows_after = before.get(section) or {}, after.get(section) or {}
+    if (
+        set(after) != set(before) | {section}
+        or any(after[key] != value for key, value in before.items() if key != section)
+        or set(rows_after) != set(rows_before) | added
+        or any(rows_after[key] != row for key, row in rows_before.items())
+    ):
+        raise CompanionGenesisError("companion registry update would change more than it adds; nothing written")
     _atomic_write(path, updated.encode("utf-8"))
     return True
 
@@ -642,9 +738,7 @@ def _emitted_event_uid(stdout: str) -> str:
 def _registry_party_uids(root: Path, gp) -> dict[str, str]:
     _, value = _registry(root)
     resolved: dict[str, str] = {}
-    for key, row in value["agents"].items():
-        if not isinstance(row, dict):
-            continue
+    for _section, key, row in _rows(value):
         name = str(row.get("name") or "").casefold()
         party_uid = str(row.get("party_uid") or key)
         if name and gp.is_governed_uid_shape(party_uid):

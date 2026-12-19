@@ -453,7 +453,16 @@ class TestB3ExtRunEventsPassed(_SandboxedVaultTest):
                 "natural_verdict": "pass", "verification_command_exit_code": 0,
             }),
         ]
+        # 77ec1d61 (c54871a29b, 2026-08-29): since RECEIPT_PARITY_CUTOVER_TS (2026-08-30) a
+        # step_completed carrying only an exit code no longer earns 'verified'; the receipt is
+        # the sole grantor. The shape this test plants (verified by exit code, no receipt, so
+        # the close recomputes it) therefore exists only in a run that PREDATES the cutover,
+        # which is exactly the historical v1.84-era run this regression is about. Stamp every
+        # event with a pre-cutover ts so the fixture is that run, not today's.
+        pre_cutover = "2026-07-10T00:00:00Z"
+        self.assertLess(pre_cutover, eng.RECEIPT_PARITY_CUTOVER_TS)
         for ev in events:
+            ev["ts"] = pre_cutover
             eng.append_event(run_folder, ev)
 
         result = eng.action_complete_workflow("act2", "test-actor")

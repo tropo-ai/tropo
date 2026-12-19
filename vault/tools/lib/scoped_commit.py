@@ -306,6 +306,18 @@ def _unmark(root: Path, marked: list, deadline: float) -> str:
     return f' The intent-to-add marks on {len(marked)} new file(s) were taken back; they are untracked again.'
 
 
+def crew_refusal(root) -> str:
+    """v1.106 item 13: why this tree may not be written from here, or "". Loaded by path, as this module is."""
+    path = Path(__file__).with_name('crew_guard.py')
+    if not path.is_file():
+        return ''
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('tropo_crew_guard', path)
+    guard = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(guard)
+    return guard.refusal(root)
+
+
 def commit_paths(root, paths, message: str, *, lock_wait: float = DEFAULT_LOCK_WAIT_S,
                  dry_run: bool = False, landed_deletions=()) -> CommitResult:
     """Commit exactly `paths` (files or directories) from the working tree.
@@ -322,6 +334,9 @@ def commit_paths(root, paths, message: str, *, lock_wait: float = DEFAULT_LOCK_W
     if top.returncode != 0:
         return CommitResult(REFUSED, f'not a git work tree: {root}')
     root = Path(top.stdout.strip())
+    wrong_studio = crew_refusal(root)
+    if wrong_studio:
+        return CommitResult(REFUSED, wrong_studio + ' Nothing was staged or committed.')
     if _git(root, 'rev-parse', '--verify', '-q', 'HEAD').returncode != 0:
         return CommitResult(REFUSED, 'the repository has no commits yet; make the first one by hand')
     if not dry_run and not (message or '').strip():
@@ -520,6 +535,9 @@ def commit_blobs(root, blobs: dict, message: str, expected_head: str, *,
     if top.returncode != 0:
         return CommitResult(REFUSED, f'not a git work tree: {root}')
     root = Path(top.stdout.strip())
+    wrong_studio = crew_refusal(root)
+    if wrong_studio:
+        return CommitResult(REFUSED, wrong_studio + ' Nothing was staged or committed.')
     if not (message or '').strip():
         return CommitResult(REFUSED, 'a commit message is required')
     head = _git(root, 'rev-parse', '--verify', '-q', f'{expected_head}^{{commit}}')
@@ -797,6 +815,9 @@ def push_fast_forward(root, remote: str = 'origin', branch: str = 'main') -> tup
     Never rebases, merges, retries onto a moved remote, or forces: a shared tree
     is dirty with other agents' work, and integrating is a decision, not a step."""
     root = Path(root)
+    wrong_studio = crew_refusal(root)
+    if wrong_studio:
+        return False, f'not pushed: {wrong_studio}'
     current = _git(root, 'symbolic-ref', '-q', '--short', 'HEAD')
     if current.stdout.strip() != branch:
         return False, f'not pushed: this tree is on {current.stdout.strip() or "a detached HEAD"}, not {branch}'
@@ -859,6 +880,10 @@ def integrate_before_commit(root, remote: str = 'origin', branch: str = 'main') 
     root = Path(root)
     ref = f'{remote}/{branch}'
     out = Integration()
+    wrong_studio = crew_refusal(root)
+    if wrong_studio:
+        out.ok, out.detail = False, wrong_studio + ' Nothing was fetched, staged or committed.'
+        return out
     try:
         fetched = _git(root, 'fetch', '-q', remote, timeout=180)
         problem = '' if fetched.returncode == 0 else _tail(fetched, 160)

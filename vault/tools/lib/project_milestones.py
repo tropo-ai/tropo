@@ -503,7 +503,7 @@ def mark(root, uid, label, actor, slug, index, *, require_writable, freshen):
     preserve_pair(root, target, operation, front, project, folder_uid, scope, slug, walker, freshen,
                   role="milestone", label=label)
     pair_move.append(journal, {"id": operation["id"], "done": True})
-    entry = import_pair.entry_path(root, new_uid)
+    entry = import_pair.entry_path(root, new_uid, title=import_pair.source_slug_title(target.name))
     litter = (_named(target_companion.parent, f".{target_companion.name}.") + _named(entry.parent, f".{entry.name}.")
               if resumed else [])
     import_pair._discard(_staged(target, new_uid) + litter)

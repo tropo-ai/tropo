@@ -993,6 +993,10 @@ def _disagreements(kind: str, rel: str, front: dict, row: dict) -> list:
         found.append(f"the registered record's type is {row.get('type')!r}, not {want!r}")
     registered = row.get("source_path") if kind == "file" else row.get("folder_marker_path")
     expected = rel if kind == "file" else f"{rel}/.tropo-studio/{import_pair.MARKER_NAME}"
+    # A project made with `tropo-project.py new` names its folder as original_path and carries no marker path. The folder
+    # tool reads the one when the other is absent; refusing here meant such a project could not take imports (f015717656eb).
+    if kind == "folder" and not registered and row.get("original_path") == rel:
+        registered = expected
     if registered != expected:
         found.append(f"it is registered to {registered!r}, not {expected!r}")
     if _first(front.get("member_of")) != _first(row.get("member_of")):

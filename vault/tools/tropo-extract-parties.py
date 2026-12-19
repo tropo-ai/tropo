@@ -848,7 +848,10 @@ def fill_record(root: Path, entry: dict, uid: str, rel: str, minted: dict, born:
     if left:
         raise ApplyFailure("fill-failed", f"entry {entry['key']} still names {', '.join(left)}: an entry it refers to "
                                           f"was not minted before it")
-    body = parties_draft.fill_body(raw[end + len("\n---\n"):], entry, minted)
+    try:
+        body = parties_draft.fill_body(raw[end + len("\n---\n"):], entry, minted, parties_draft.SourceLinks(root))
+    except parties_draft.AmbiguousLink as exc:
+        raise ApplyFailure("fill-failed", f"entry {entry['key']} links a record two files claim: {exc}") from None
     data = ("---\n" + yaml.safe_dump(fm, sort_keys=False, allow_unicode=True, default_flow_style=False, width=10 ** 6)
             + "---\n" + body).encode("utf-8")
     temp = path.with_name(path.name + ".tmp")
@@ -1316,11 +1319,46 @@ def _sections(body: str) -> tuple:
     return parts[0], [(parts[index].strip(), parts[index + 1]) for index in range(1, len(parts) - 1, 2)]
 
 
-def _body_defects(kind: str, fields: dict, body: str, template_body: str, snapshot_fields: Optional[dict] = None) -> list:
+#: A markdown link: [label](target).
+_LINK = re.compile(r"\[([^\]\n]+)\]\(([^)\s]+)\)")
+#: The body sections in which a drafted record links the records it cites.
+_LINKING_SECTIONS = ("Sources", "Intent")
+
+
+def _dead_links(root: Path, heading: str, text: str) -> list:
+    """Verify's own read-back of every link to a governed record in one section (task f015f33ce70d), apart from the
+    helper that wrote it. Either name is right, `<uid>.md` or `<slug>-<uid>.md` (the readable-filenames switch named
+    the record when it was minted). Refused, naming it: a link whose file name carries another uid (or none), and a
+    link to a file that does not exist while the record IS filed in vault/files under another name (a link that
+    could have opened). A record with no file in vault/files at all (kept in another governed home, or gone) is linked
+    `<uid>.md` as it always was, and that link is not refused: it never opened, before this check or after.
+    [(code, said)]."""
+    out = []
+    files = Path(root) / "vault" / "files"
+    for label, target in _LINK.findall(text):
+        if not governed_path.is_governed_uid_shape(label):
+            continue
+        anchored = governed_path.parse_anchored_uid(target) if "/" not in target else None
+        if anchored is None or anchored[1] != label:
+            out.append(("dead-link", f"the {heading} section links {label} to {target}, a file name that does not "
+                                     f"carry that uid"))
+        elif not (files / target).is_file():
+            filed = [path.name for path in sorted(files.glob(f"*{label}.md"))
+                     if path.name == f"{label}.md" or path.name.endswith(f"-{label}.md")]
+            if filed:
+                out.append(("dead-link", f"the {heading} section links {label} to {target}, which does not exist; "
+                                         f"the record is filed as {', '.join(filed)}"))
+    return out
+
+
+def _body_defects(kind: str, fields: dict, body: str, template_body: str, snapshot_fields: Optional[dict] = None,
+                  *, root: Path, links) -> list:
     """The body by verify's own reading: the template's opening and its sections, in order, all kept; a section the
     draft does not fill holds exactly the template's text; a section it fills holds what the snapshot drafted (a
     party's description, else its name, under Who; an interaction's summary under What happened; each cited record
-    under Sources). [(code, said)]."""
+    under Sources; a task's source, linked to the file it is named today (`links`), under Intent); and every link to
+    a record opens a file that carries it (`_dead_links`). `links` None: the source's link is not expected (verify has
+    already said two files claim it). [(code, said)]."""
     opening, got = _sections(body)
     template_opening, want = _sections(template_body)
     if [heading for heading, _text in got] != [heading for heading, _text in want] or \
@@ -1333,7 +1371,11 @@ def _body_defects(kind: str, fields: dict, body: str, template_body: str, snapsh
         # Sources section; the Intent names the source, the What to Do holds the words, the Verification names the
         # method the principal reviews it by.
         source = (snapshot_fields or {}).get("source")
-        drafted = {"Intent": [f"[{source}]({source}.md)"] if isinstance(source, str) else [],
+        try:
+            expected = [f"[{source}]({links(source)})"] if isinstance(source, str) and links else []
+        except parties_draft.AmbiguousLink as exc:
+            return [("source-ambiguous", f"the Intent links record {exc.uid}, and {exc}")]
+        drafted = {"Intent": expected,
                    "What to Do": [str((snapshot_fields or {}).get("text") or "")],
                    "Verification": ["**Verification method:** manual"]}
     elif kind == "interaction":
@@ -1350,6 +1392,8 @@ def _body_defects(kind: str, fields: dict, body: str, template_body: str, snapsh
             if wanted not in text:
                 out.append(("missing-field", f"a field the snapshot drafted is missing from the record: the "
                                              f"{heading} section does not hold {_shown(wanted)}"))
+        if heading in _LINKING_SECTIONS:
+            out += _dead_links(root, heading, text)
     return out
 
 
@@ -1472,10 +1516,18 @@ def verify_entry(root: Path, receipt: dict, entry, lines: dict) -> list:
                     f"{what} field `{field}`: the record holds {_shown(fm.get(field))}; the snapshot and the typed-mint "
                     f"envelope say {_shown(expected.get(field))}")
             defect(str(field), code, said, what)
-        for code, said in _body_defects(kind, authored, body, stamped_body, entry.get("fields") or {}):
+        # Task f015f33ce70d: each linked record named as its file is named today, through the draft's own helper; two
+        # files claiming one is said by name, and nothing is compared against a guess.
+        links = parties_draft.SourceLinks(root)
+        try:
+            expected_body = parties_draft.fill_body(stamped_body, entry, uids, links)
+        except parties_draft.AmbiguousLink as exc:
+            expected_body, links = None, None
+            defect("body", "source-ambiguous", f"the body links record {exc.uid}, and {exc}")
+        for code, said in _body_defects(kind, authored, body, stamped_body, entry.get("fields") or {},
+                                        root=root, links=links):
             defect("body", code, said, "authored" if code == "missing-field" else None)
-        expected_body = parties_draft.fill_body(stamped_body, entry, uids)
-        if body != expected_body:
+        if expected_body is not None and body != expected_body:
             defect("body", "altered-field", "the body is not the one the fill writes from the snapshot")
     return out
 

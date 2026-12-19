@@ -596,7 +596,7 @@ class CrossVersionLedgerTests(unittest.TestCase):
 
 class ProcessConcurrencyTests(LedgerCase):
     def test_real_process_flock_race_never_exceeds_daily_ceiling(self):
-        context = multiprocessing.get_context("fork")
+        context = multiprocessing.get_context("spawn")  # never fork: a forked child that opens SQLite crashes Python on macOS (f01521c101a4)
         contenders = 24
         amount = 250_000_000
         barrier = context.Barrier(contenders)
@@ -632,7 +632,7 @@ class ProcessConcurrencyTests(LedgerCase):
                 daily_ceiling_nano_usd=CEILING,
                 day=DAY,
             )
-        context = multiprocessing.get_context("fork")
+        context = multiprocessing.get_context("spawn")  # never fork: a forked child that opens SQLite crashes Python on macOS (f01521c101a4)
         contenders = 24
         amount = 250_000_000
         barrier = context.Barrier(contenders)
@@ -675,7 +675,7 @@ class ProcessConcurrencyTests(LedgerCase):
         self.assertEqual(committed, CEILING)
 
     def test_killed_process_after_atomic_reservation_stays_charged(self):
-        context = multiprocessing.get_context("fork")
+        context = multiprocessing.get_context("spawn")  # never fork: a forked child that opens SQLite crashes Python on macOS (f01521c101a4)
         parent, child = context.Pipe()
         process = context.Process(
             target=_reserve_then_wait,

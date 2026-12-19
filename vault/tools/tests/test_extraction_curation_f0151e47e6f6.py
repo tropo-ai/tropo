@@ -7092,7 +7092,9 @@ class CommitmentsBecomeUnassignedTasks(unittest.TestCase):
                          f"a drafted task is not private: {task.get('extraction_scope')}")
         body = self.body_of(uids["send-the-scope"])
         self.assertIn("Send the draft survey scope by Friday.", body, "the commitment's own words are not in the task")
-        self.assertIn(f"[{SALTMARSH}]({SALTMARSH}.md)", body, "the task's body does not link its source")
+        # The source is filed as saltmarsh-survey-dossier-<uid>.md: the link names that file (task f015f33ce70d).
+        self.assertIn(f"[{SALTMARSH}](saltmarsh-survey-dossier-{SALTMARSH}.md)", body,
+                      "the task's body does not link its source by the file it is named")
 
     def test_a_task_that_names_nobody_is_asked_of_the_batchs_principal_and_one_that_names_an_entity_of_it(self):
         uids, _answer = self.applied(self.draft(), "asked")
@@ -8975,7 +8977,7 @@ CONTROLS = {
     # T115's v2: the body compared with nothing
     "verify-body-not-compared": dict(
         file=EXTRACT_TOOL,
-        edits=[("        if body != expected_body:\n", "        if False:\n")],
+        edits=[("        if expected_body is not None and body != expected_body:\n", "        if False:\n")],
         tests=[f"{_AC15}.test_a_body_edited_after_apply_is_refused"],
         phrases=["a body edited after apply was not refused naming the body"]),
     # T115's v5: a finished receipt line for a key the snapshot lacks is never looked at
@@ -9189,7 +9191,7 @@ CONTROLS = {
     # ruling 10: the type check families are not run before apply
     "mutant-plan-type-checks-skipped": dict(
         file="lib/parties_draft.py",
-        edits=[('        out += type_check_refusals(drafted, {item.get("entry") for item in out}, studio, batch)\n',
+        edits=[('        out += type_check_refusals(drafted, {item.get("entry") for item in out}, studio, batch, links)\n',
                 "        out += []\n")],
         tests=[f"{_AC3}.test_the_person_check_family_runs_before_apply",
                f"{_AC3}.test_the_company_check_family_runs_before_apply",

@@ -996,6 +996,8 @@ def check_fields(front) -> dict:
     kept = {}
     if front.get("decision_check"):
         kept["decision_check"] = _text(front["decision_check"])
+    if front.get("decision_check_exempt"):
+        kept["decision_check_exempt"] = _text(front["decision_check_exempt"])
     if front.get("source_date_basis"):
         kept["source_date_basis"] = _text(front["source_date_basis"])
         kept["source_date"] = _text(front.get("source_date")) or None

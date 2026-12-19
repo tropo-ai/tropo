@@ -94,10 +94,12 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     root = Path(args.studio_root).resolve()
-    runs_dir = root / "vault" / "pipeline-runs"
-    if not runs_dir.is_dir():
-        print(f"no vault/pipeline-runs under {root}", file=sys.stderr)
+    if not (root / "vault").is_dir():
+        print(f"not a Studio (no vault/ folder): {root}", file=sys.stderr)
         return 2
+    # A Studio that has never run a pipeline has no folder yet. That is an answer, not an error
+    # (f015244d3be6): an error here made every startup status of such a Studio say UNAVAILABLE.
+    runs_dir = root / "vault" / "pipeline-runs"
 
     today = datetime.datetime.now(datetime.timezone.utc).date()
     rows = []
@@ -113,11 +115,11 @@ def main(argv: list[str] | None = None) -> int:
             r["bucket"] = "OPEN-RECENT"
         rows.append(r)
 
-    if not rows:
-        print(f"no run journals under {runs_dir}", file=sys.stderr)
-        return 2
     if args.json:
         print(json.dumps(rows, indent=1))
+        return 0
+    if not rows:
+        print(f"no pipeline runs under {runs_dir}")
         return 0
 
     counts = {b: sum(1 for r in rows if r["bucket"] == b)

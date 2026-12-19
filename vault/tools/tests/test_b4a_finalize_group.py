@@ -595,10 +595,8 @@ class B4aFinalizeGroupTests(unittest.TestCase):
     def test_ac11_same_slug_concurrent_finalizers_one_success(self) -> None:
         if not hasattr(multiprocessing, "get_context"):  # pragma: no cover
             self.skipTest("multiprocessing context unavailable")
-        try:
-            ctx = multiprocessing.get_context("fork")
-        except ValueError:  # pragma: no cover - non-fork platforms
-            self.skipTest("fork start method unavailable")
+        # Never fork: a forked child that opens SQLite crashes Python on macOS (f01521c101a4).
+        ctx = multiprocessing.get_context("spawn")
 
         root = self._seed_mike()
         barrier = ctx.Barrier(2)

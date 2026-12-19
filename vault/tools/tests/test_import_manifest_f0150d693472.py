@@ -2063,17 +2063,22 @@ class OnePairWriterOnEveryPath(BatchAndWalkerPairWitness, unittest.TestCase):
             self.assertIn(f"vault/files/an-older-title-{uid}.md", sidecar.read_text(encoding="utf-8"),
                           "the sidecar names an entry path that is not the entry's")
 
-    def test_a_new_entry_keeps_the_bare_uid_name_where_readable_minting_is_on(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            studio = Path(tmp).resolve()
-            (studio / ".tropo-studio").mkdir()
-            (studio / ".tropo-studio" / "readable-filenames.json").write_text(
-                json.dumps({"enabled": True, "schema_version": 1}), encoding="utf-8")
-            uid = "a1b2c3d4e5f8"
-            pair, meta, sidecar = self._pair_in(studio, uid, title="Board pack.md")
-            result = pair.write_pair(studio, sidecar, meta, self.walker._pair_render_helpers())
-            self.assertEqual(Path(result.entry_path), studio / "vault" / "files" / f"{uid}.md",
-                             "a new import entry left the bare-uid name tropo-folder and the mirror links address")
+    def test_a_new_entry_is_named_by_the_readable_filenames_switch(self):
+        """v1.106 item 7, slice 4 (task f01566e2bc2a, Argus 4213): a new entry takes `mint_basename` from its source
+        file's name without the extension; it kept the bare `<uid>.md` before, and still does with the switch off.
+        The sidecar's `Vault projection at` names the file written."""
+        for on, expected in ((True, "board-pack-a1b2c3d4e5f8.md"), (False, "a1b2c3d4e5f8.md")):
+            with self.subTest(switch=on), tempfile.TemporaryDirectory() as tmp:
+                studio = Path(tmp).resolve()
+                (studio / ".tropo-studio").mkdir()
+                if on:
+                    (studio / ".tropo-studio" / "readable-filenames.json").write_text(
+                        json.dumps({"enabled": True, "schema_version": 1}), encoding="utf-8")
+                uid = "a1b2c3d4e5f8"
+                pair, meta, sidecar = self._pair_in(studio, uid, title="Board pack.md")
+                result = pair.write_pair(studio, sidecar, meta, self.walker._pair_render_helpers())
+                self.assertEqual(Path(result.entry_path), studio / "vault" / "files" / expected)
+                self.assertIn(f"Vault projection at `vault/files/{expected}`", sidecar.read_text(encoding="utf-8"))
 
     # -- a writer a stranger's Studio can run -------------------------------- #
 

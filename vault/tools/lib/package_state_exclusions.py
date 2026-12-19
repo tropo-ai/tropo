@@ -301,6 +301,29 @@ ROOT_FREEZE_REASONS: dict[str, str] = {
         "per-machine index and flag to their next commit. New default lines reach "
         "an existing Studio only through vault/tools/tropo-git-defaults.py, which "
         "appends what is missing and never edits a line (task f01576beb22e)",
+    ".tropo-studio/readable-filenames.json":
+        "the owner's own readable-filenames switch: the box ships the default (on, schema_version 1) as the "
+        "starting file of a NEW Studio, and from then on the owner or their agent sets it with "
+        "tropo-readable-filenames.py. A replace would undo their choice (an opt-out flips back on; an opt-in "
+        "written before schema_version existed is replaced by a file that reads off) and a delete would turn it "
+        "off. An existing Studio with the old unversioned file keeps it, is warned at every boot, and its agent "
+        "asks the owner (task f01566e2bc2a, Argus 4192 and 4216: no upgrade rewrite)",
+}
+
+
+#: Files an earlier box shipped that no box carries now, path -> why (v1.106, task
+#: f015dc3a3e55, ruled by Argus A228). THIS LIST IS HALF OF A PAIR. The ship manifest's
+#: DENY rows keep them out of new boxes; on their own those rows would make every
+#: upgrade delete them, because an update removes what the new image stops listing, and
+#: an owner's edits would go with them. Listed here, a Studio that already has one keeps
+#: it. Take a path off this list only with a migration that looks after the copies out there.
+WITHDRAWN_REASONS: dict[str, str] = {
+    "vault/capsules/argo-os-release-board.capsule.md":
+        "the release-board record type: no longer in the download",
+    "vault/capsules/templates/release-board.template.md":
+        "the release-board record's template: no longer in the download",
+    "vault/templates/release-board.page.html":
+        "the release-board page skeleton: no longer in the download",
 }
 
 
@@ -327,7 +350,7 @@ STATE_FILES: frozenset[str] = frozenset(
         ".gemini/settings.json",
         ".cursorrules",
     }
-) | frozenset(F7_STATE_REASONS) | frozenset(A163_IDENTITY_REASONS) | frozenset(ROOT_FREEZE_REASONS)
+) | frozenset(F7_STATE_REASONS) | frozenset(A163_IDENTITY_REASONS) | frozenset(ROOT_FREEZE_REASONS) | frozenset(WITHDRAWN_REASONS)
 
 
 def _normalise(relative_path: str) -> str:
@@ -383,6 +406,10 @@ def why_excluded(relative_path: str) -> str:
     identity = A163_IDENTITY_REASONS.get(normalised)
     if identity:
         return "customer identity (A163 fleet, run-proven on a real apply): %s" % identity
+    withdrawn = WITHDRAWN_REASONS.get(normalised)
+    if withdrawn:
+        return ("%s. A Studio that already has it keeps it: an upgrade never replaces or deletes it, "
+                "so its edits and records stay as they are" % withdrawn)
     frozen = ROOT_FREEZE_REASONS.get(normalised)
     if frozen:
         return "customer-owned root file (shipped once, never replaced or deleted): %s" % frozen

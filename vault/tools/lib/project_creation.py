@@ -240,7 +240,23 @@ def matches(root, title, actor, renderer, index):
     return visible
 
 
+#: What `new` says first, in its help and on its receipt (f015ea409aa1): a plain agent creates a project from the
+#: tool's help alone and never opens Start a Project, so the step it would miss is named where it cannot miss it.
+NEW_SETUP = ('Then finish the setup, Start a Project Step 3 (vault/playbooks/57a87001.md): check for an existing '
+             'charter and to-do list before creating either, then write the charter and give the project its to-do '
+             'list.')
+
+
 def new_project(root, title, parent, slug, distinct, actor, author, renderer, index):
+    """`new`: the project, or the matches that stand in its way. A receipt for a project leads with the setup step;
+    `adopt` and a list of matches say what they always said."""
+    result = _new_project(root, title, parent, slug, distinct, actor, author, renderer, index)
+    if result.get('next'):
+        result['next'] = NEW_SETUP + ' ' + result['next']
+    return result
+
+
+def _new_project(root, title, parent, slug, distinct, actor, author, renderer, index):
     if not title.strip():
         raise ValueError('project name must not be blank')
     candidates = matches(root, title, actor, renderer, index)
@@ -274,6 +290,17 @@ def new_project(root, title, parent, slug, distinct, actor, author, renderer, in
         raise ValueError('project parent is unavailable')
     prepared = mint.prepare_birth('project', title=title, author=author, studio_root=root,
                                   fill={'member_of': [parent]})
+    # Before anything is written: an actor the access authority does not know cannot see the project it is about to
+    # create, and the refusal after the write used to leave a half-made project behind (f01516ae26fd).
+    # The same input the projection builds for this record once it is indexed (SourceGraphSource.record): the scope the
+    # record DECLARES (the project template may stamp one) and the synthesized path, not the path it will sit at.
+    declared = parse_markdown_bytes(prepared.text.encode()).frontmatter.get('extraction_scope')
+    segment = projection.segment_of_new_record(
+        {'uid': prepared.uid, 'extraction_scope': declared or None, 'path': f'vault/files/{prepared.uid}.md'}, root)
+    seen = projection.visible_segments(Viewer(actor)) if segment is not None else None
+    if seen is not None and seen.ok and segment not in seen.value:
+        raise ValueError('the new project would be unavailable to this actor, so nothing was written: the access '
+                         f'authority does not give {actor} the segment the project is born into')
     # Dev-spec f0152774be54 AC3: the project is born with its decision list, a list of kind decisions that is a
     # member of it, and names that list in its `decision_list` field. One transaction births both, so a project never
     # exists without the field naming its list, and the field never names a list that does not exist.

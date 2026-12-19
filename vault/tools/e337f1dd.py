@@ -127,9 +127,35 @@ def parse_frontmatter(content: str) -> dict:
         raise ValueError(f"Frontmatter YAML parse error: {e}")
 
 
+def record_path(uid: str) -> Path:
+    """The file that carries `uid` in vault/files, whatever it is called today.
+
+    v1.106 item 7 (task f01566e2bc2a): a titled mint names a dev-spec
+    `<slug>-<uid>.md`, and the bare join refused it as "does not resolve". The
+    governed resolver answers first; the bare name stays the answer when it finds
+    nothing, so a record that works today still works. Two files claiming the uid
+    (a half-done rename) raise ValueError naming both: an activation is never
+    opened against a record this tool had to guess at.
+    """
+    tools = str(Path(__file__).resolve().parent)
+    if tools not in sys.path:
+        sys.path.insert(0, tools)
+    try:
+        from lib.governed_path import AmbiguousGovernedPath, UnsafeGovernedPath, FrontmatterTooLong, resolve_governed_path
+    except ImportError:  # a copy with no lib/ beside it reads the bare name, as before
+        return VAULT_FILES / f"{uid}.md"
+    try:
+        found = resolve_governed_path(uid, VAULT_FILES.parent.parent, home="vault/files")
+    except AmbiguousGovernedPath as exc:
+        raise ValueError(f"{exc}; rename or recycle one of them, then activate again") from None
+    except (UnsafeGovernedPath, FrontmatterTooLong):
+        found = None
+    return found or VAULT_FILES / f"{uid}.md"
+
+
 def resolve_pipeline(uid: str) -> dict:
     """Load a pipeline template's frontmatter. Returns dict or raises."""
-    path = VAULT_FILES / f"{uid}.md"
+    path = record_path(uid)
     if not path.exists():
         raise ValueError(f"pipeline_uid {uid} does not resolve at {path}")
     fm = parse_frontmatter(path.read_text())
@@ -354,7 +380,7 @@ def open_master_activation_entry(
     """
     if activation_uid is None:
         activation_uid = mint_uid(existing)
-    pipeline_path = VAULT_FILES / f"{pipeline_uid}.md"
+    pipeline_path = record_path(pipeline_uid)
     pipeline_fm = parse_frontmatter(pipeline_path.read_text())
     pipeline_name = pipeline_fm.get("name", "pipeline")
     desc = f"Pipeline activation for {pipeline_name} ({pipeline_uid}) opened by pipeline-activate.py on {TODAY}."
@@ -707,7 +733,11 @@ def main():
         if not re.fullmatch(r"[0-9a-f]{8}(?:[0-9a-f]{4})?", dev_spec_uid):  # accepts-both
             print(f"ERROR: --dev-spec-uid must be 8-hex; got: {dev_spec_uid}", file=sys.stderr)
             sys.exit(3)
-        dev_spec_path = VAULT_FILES / f"{dev_spec_uid}.md"
+        try:
+            dev_spec_path = record_path(dev_spec_uid)
+        except ValueError as exc:
+            print(f"ERROR: --dev-spec-uid {dev_spec_uid!r}: {exc}", file=sys.stderr)
+            sys.exit(1)
         if not dev_spec_path.is_file():
             print(f"ERROR: --dev-spec-uid {dev_spec_uid!r} does not resolve in vault", file=sys.stderr)
             sys.exit(1)
@@ -739,8 +769,11 @@ def main():
             sys.exit(1)
     else:
         # No dev-spec provided — WARN at v1.51, will ERROR at v1.52
-        pipeline_path = VAULT_FILES / f"{pipeline_uid}.md"
-        if pipeline_path.is_file():
+        try:
+            pipeline_path = record_path(pipeline_uid)
+        except ValueError:
+            pipeline_path = None  # resolve_pipeline below refuses it by name
+        if pipeline_path is not None and pipeline_path.is_file():
             pipeline_fm = parse_frontmatter(pipeline_path.read_text())
             if pipeline_fm.get("name") == "dev-pipeline":
                 print("[WARN] dev-pipeline activation without --dev-spec-uid; "

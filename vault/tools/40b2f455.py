@@ -276,8 +276,40 @@ def parse_frontmatter(path):
     return fm, raw_fm, body
 
 
+class TwoFilesClaimUid(Exception):
+    """Two files claim one uid (a half-done rename). The message names both."""
+
+
+def governed_record_path(uid: str, home: Path = None) -> Path:
+    """The file carrying `uid` in vault/files (or `home`), whatever it is called today.
+
+    v1.106 item 7 (task f01566e2bc2a): an activation or unified entry may be named
+    `<slug>-<uid>.md`, and the bare join answered "not found". The governed resolver
+    answers first; the bare name stays the answer when it finds nothing, so an entry
+    that closes today still closes. Two files claiming the uid raise TwoFilesClaimUid:
+    `close` and `update` write through this path, and never into a file they guessed.
+    """
+    from lib.governed_path import AmbiguousGovernedPath, UnsafeGovernedPath, FrontmatterTooLong, resolve_governed_path
+    home = VAULT_FILES if home is None else home
+    root = home.parent.parent
+    try:
+        found = resolve_governed_path(uid, root, home=f"vault/{home.name}")
+    except AmbiguousGovernedPath as exc:
+        raise TwoFilesClaimUid(str(exc)) from None
+    except (UnsafeGovernedPath, FrontmatterTooLong):
+        found = None
+    if found is None:
+        return home / f"{uid}.md"
+    return root / found.relative_to(root.resolve())
+
+
 def scan_activations():
-    """Scan vault for all type: activation entries."""
+    """Scan vault for all type: activation entries.
+
+    The uid is the name's anchored tail, so `<slug>-<uid>.md` answers its uid and not
+    its whole stem (task f01566e2bc2a); a name that anchors none keeps its stem, as before.
+    """
+    from lib.governed_path import uid_of_record
     entries = []
     for p in VAULT_FILES.glob("*.md"):
         parsed = parse_frontmatter(p)
@@ -286,7 +318,7 @@ def scan_activations():
         fm, _, _ = parsed
         if fm.get("type") != "activation":
             continue
-        entries.append((p.stem, fm))
+        entries.append((uid_of_record(p, fm.get("uid")), fm))
     return entries
 
 
@@ -1145,8 +1177,14 @@ def _resolve_agent_identity_path(agent_slug: str) -> Path | None:
             tp_fm, _, _ = parsed
             agent_uid = tp_fm.get("agent_uid")
             if agent_uid:
-                unified_path = VAULT_AGENTS / f"{agent_uid}.md"
-                if unified_path.is_file():
+                try:
+                    unified_path = governed_record_path(str(agent_uid), VAULT_AGENTS)
+                except TwoFilesClaimUid as exc:
+                    # Read-only here, but a guessed card is still a wrong identity: say so,
+                    # and fall through to the legacy status file as an absent entry would.
+                    print(f"WARN: unified entry for {agent_slug} not chosen: {exc}", file=sys.stderr)
+                    unified_path = None
+                if unified_path is not None and unified_path.is_file():
                     return unified_path
     legacy_path = VAULT_ROOT / "agents" / agent_slug / f"{agent_slug}-status.md"
     if legacy_path.is_file():
@@ -1709,7 +1747,8 @@ def _commit_activation_close_with_provenance(
     activation = _activation_record_for_signing(
         activation_uid,
         fm,
-        VAULT_FILES / f"{activation_uid}.md",
+        # The entry this close mutated, whatever it is called (task f01566e2bc2a).
+        intended_paths[0] if intended_paths else governed_record_path(activation_uid),
     )
     try:
         signed = sign_commit(
@@ -1804,7 +1843,10 @@ def _sync_agent_card_after_close(activation_uid: str, target_status: str) -> str
 
     if target_status != "retired":
         return None  # only the common terminal case; others stay explicit
-    entry = VAULT_FILES / f"{activation_uid}.md"
+    try:
+        entry = governed_record_path(activation_uid)
+    except TwoFilesClaimUid:
+        return None  # which agent this names is not knowable; the card is left alone
     parsed = parse_frontmatter(entry)
     if not parsed:
         return None
@@ -2199,7 +2241,12 @@ def op_close(args):
     if args.closure_reason and args.closure_reason not in VALID_CLOSURE_REASONS:
         print(f"WARN: closure_reason {args.closure_reason!r} not in canonical "
               f"set; allowing anyway", file=sys.stderr)
-    path = VAULT_FILES / f"{args.activation_uid}.md"
+    try:
+        path = governed_record_path(args.activation_uid)
+    except TwoFilesClaimUid as exc:
+        print(f"ERROR: activation entry {args.activation_uid!r} not closed: {exc}. Nothing "
+              f"was written; keep one file, then close again.", file=sys.stderr)
+        sys.exit(1)
     if not path.exists():
         print(f"ERROR: activation entry {args.activation_uid!r} not found", file=sys.stderr)
         sys.exit(1)
@@ -2413,7 +2460,12 @@ def op_update(args):
         print(f"ERROR: {args.field!r} is not a valid frontmatter field", file=sys.stderr)
         sys.exit(1)
     args.field = field_name
-    path = VAULT_FILES / f"{args.activation_uid}.md"
+    try:
+        path = governed_record_path(args.activation_uid)
+    except TwoFilesClaimUid as exc:
+        print(f"ERROR: activation entry {args.activation_uid!r} not updated: {exc}. Nothing "
+              f"was written; keep one file, then update again.", file=sys.stderr)
+        sys.exit(1)
     if not path.exists():
         print(f"ERROR: activation entry {args.activation_uid!r} not found", file=sys.stderr)
         sys.exit(1)

@@ -114,6 +114,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
@@ -380,7 +381,8 @@ def python_version_preflight(
     return False
 
 
-def run_validator(studio_root: Path) -> tuple[Optional[str], Optional[str], int]:
+def run_validator(studio_root: Path, findings_path: Optional[str] = None
+                  ) -> tuple[Optional[str], Optional[str], int]:
     """Invoke tropo-validate.py via subprocess; return (stdout, stderr, returncode).
 
     Passes `--vault-path <studio_root>` explicitly so the validator validates the
@@ -398,7 +400,8 @@ def run_validator(studio_root: Path) -> tuple[Optional[str], Optional[str], int]
     try:
         result = subprocess.run(
             [sys.executable, str(VALIDATOR_PATH),
-             '--vault-path', str(studio_root), '--customer'],
+             '--vault-path', str(studio_root), '--customer',
+             *(['--findings-json', findings_path] if findings_path else [])],
             capture_output=True,
             text=True,
             timeout=VALIDATOR_TIMEOUT_SECONDS,
@@ -591,8 +594,18 @@ def format_human(studio_version: str, parsed: dict, verdict: str) -> str:
     return '\n'.join(lines)
 
 
+def read_findings(path: Optional[str]) -> Optional[list]:
+    """The validator's failing-finding records, or None when there are none to read (said by their absence)."""
+    try:
+        said = json.loads(Path(path).read_text(encoding='utf-8'))
+        return said['failures'] if isinstance(said.get('failures'), list) else None
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return None
+
+
 def format_json(studio_version: str, parsed: dict, verdict: str,
-                exit_code: int, full_output: Optional[str] = None) -> str:
+                exit_code: int, full_output: Optional[str] = None,
+                failures: Optional[list] = None) -> str:
     """Format machine-readable JSON output per spec §3.3 v0.5 shape contract.
 
     R3 absorption (sa.skeptic-078 P1-4): status fields are pure enums; counts
@@ -617,6 +630,8 @@ def format_json(studio_version: str, parsed: dict, verdict: str,
     }
     if full_output is not None:
         payload['full_validator_output'] = full_output
+    if failures is not None:
+        payload['failures'] = failures
     return json.dumps(payload, separators=(',', ':'))
 
 
@@ -701,8 +716,10 @@ def main() -> int:
               'walking up from cwd)', file=sys.stderr)
         return 3
 
-    # Run validator
-    stdout, stderr, return_code = run_validator(studio_root)
+    # Run validator. With --json it also records each failing finding (f0153df2cda2), in a scratch file of ours.
+    findings_dir = tempfile.TemporaryDirectory(prefix='tropo-test-findings-') if args.json else None
+    findings_path = str(Path(findings_dir.name) / 'findings.json') if findings_dir else None
+    stdout, stderr, return_code = run_validator(studio_root, findings_path)
 
     if return_code == 4:
         print(f'ERROR: validator subprocess timeout (>{VALIDATOR_TIMEOUT_SECONDS}s); '
@@ -775,7 +792,7 @@ def main() -> int:
             return AUTO_INIT_FAILED_EXIT
 
         print('Index built. Re-running the health check.', file=sys.stderr)
-        stdout, stderr, return_code = run_validator(studio_root)
+        stdout, stderr, return_code = run_validator(studio_root, findings_path)
 
         if return_code == 4:
             print(f'ERROR: validator subprocess timeout '
@@ -920,7 +937,8 @@ def main() -> int:
     #   default / --quick alone    → human output: TL;DR only
     if args.json:
         full_for_json = stdout if args.verbose else None
-        print(format_json(studio_version, parsed, verdict, exit_code, full_for_json))
+        print(format_json(studio_version, parsed, verdict, exit_code, full_for_json,
+                          failures=read_findings(findings_path)))
     elif args.verbose:
         print(format_human(studio_version, parsed, verdict))
         print()

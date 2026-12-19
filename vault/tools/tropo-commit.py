@@ -193,8 +193,17 @@ def main(argv=None) -> int:
     parser.add_argument('--landed-deletion', action='append', default=[], metavar='PATH',
                         help='a named path whose deletion may already be committed: reported as already '
                              'landed when its most recent change on HEAD is its deletion; repeatable')
+    parser.add_argument('--primary', metavar='FOLDER',
+                        help='in a crew clone: the folder of the Studio this session came from, where the harness does '
+                             'not say it (v1.106 item 13)')
     parser.add_argument('paths', nargs='+', help='files or directories to commit; put them after --')
     args = parser.parse_args(argv)
+    if args.primary:
+        if os.environ.get('TROPO_STUDIO_PRIMARY') not in (None, args.primary):
+            print('REFUSED: --primary and TROPO_STUDIO_PRIMARY name different Studios. Nothing was staged or committed.',
+                  file=sys.stderr)
+            return 1
+        os.environ['TROPO_STUDIO_PRIMARY'] = args.primary  # carried to every layer and child this run starts
 
     cwd = Path.cwd()
     root = Path(args.root).resolve() if args.root else cwd
@@ -288,17 +297,39 @@ def main(argv=None) -> int:
     if result.status in (sc.COMMITTED, sc.PLANNED):
         warn_tropo_governed(root, result.changes, dry_run=result.status == sc.PLANNED)
 
+    # f015b9c72cd2: a commit that carries an event says, as its LAST line, whether the event is on origin.
+    from lib import delivery
+    event = result.status == sc.COMMITTED and any(delivery.STREAM.match(path) for _letter, path in result.changes)
+    sent, said = False, None
     if args.push and result.status == sc.COMMITTED:
         if integration is not None and integration.ahead:
-            # Only a push publishes the earlier commits, so only the push is refused (A218, evt 3478).
-            print('NOT PUSHED: ' + sc.ahead_detail(root, integration), file=sys.stderr)
-            return EXIT_NOT_PUSHED
-        pushed, detail = sc.push_fast_forward(root)
-        print(('PUSHED: ' if pushed else 'NOT PUSHED: ') + detail, file=sys.stdout if pushed else sys.stderr)
-        if not pushed:
-            return EXIT_NOT_PUSHED
+            # Earlier commits travel only under the Studio's grant and only when all are event traffic
+            # (Argus A228); otherwise only the push is refused, as before (A218, evt 3478).
+            if event:
+                sent, said = delivery.deliver(root, result.sha, [result.sha])
+            if sent:
+                print('PUSHED: ' + said)
+            else:
+                print('NOT PUSHED: ' + sc.ahead_detail(root, integration), file=sys.stderr)
+                code = EXIT_NOT_PUSHED
+        else:
+            sent, detail = sc.push_fast_forward(root)
+            print(('PUSHED: ' if sent else 'NOT PUSHED: ') + detail, file=sys.stdout if sent else sys.stderr)
+            if sent:
+                said = delivery.SENT
+            else:
+                said, code = detail, EXIT_NOT_PUSHED
     elif args.push and result.status == sc.NOTHING:
         print('NOT PUSHED: there was nothing to commit, so nothing new to push')
+    failed = code == EXIT_NOT_PUSHED
+    if (event and delivery.has_origin(root)) or failed:
+        sys.stderr.flush()
+        if sent:
+            print(said)
+        else:
+            why = said or ('the push was not asked for' if not args.push else 'see the reason above')
+            print(f"{'NOT SENT' if event else 'NOT PUSHED'}: {why}. This commit is local only. When that is cleared: "
+                  'git fetch origin && git merge --no-edit origin/main && git push origin HEAD:main')
     return code
 
 

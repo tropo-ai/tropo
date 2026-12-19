@@ -21,8 +21,10 @@ from lib.pruning_contract import parse_markdown_bytes
 def visible(studio, actor, pairs):
     from lib import boot_identity
     from lib.viewer_projection import Viewer, ViewerProjection
+    from lib import agent_viewer
     activation = boot_identity.find_activation_file(studio, actor)
-    principal = front(activation).get('agent_uid', actor) if activation else actor
+    principal = agent_viewer.agent_uid_of_activation(activation, actor) if activation else actor
+    principal = agent_viewer.viewer_uid_of_record(studio, principal)   # an agent record uid -> who the authority knows
     result = ViewerProjection.from_repo_root(studio).filter_visible_uids(
         [p['uid'] for p in pairs], Viewer(principal_uid=principal))
     if not result.ok:
@@ -427,7 +429,9 @@ def finish_folder(studio, journal, operation, freshen, writable_homes):
     if not inside(folder, writable_homes) or (not operation['folder_copy'] and not inside(studio / operation['old'], writable_homes)):
         raise ValueError('folder journal is outside writable scope')
     marker = folder / '.tropo-studio/.tropo-folder.md'
-    target = import_pair.entry_path(studio, operation['uid'])
+    # A carried copy's new mirror is named by the switch from its folder's name (slice 4, task f01566e2bc2a); a
+    # mirror already placed by an earlier attempt, or a moved folder's own mirror, is written where it is.
+    target = import_pair.entry_path(studio, operation['uid'], title=folder.name)
     # Render the derived copy off-path, then place it with its new UID already
     # present. Never expose an extra record carrying the original UID.
     rendered = import_pair.location_bytes(operation['record_before'].encode(),
@@ -640,6 +644,9 @@ def apply(studio, project, walker, freshen, *, actor, writable_homes, resolution
             if recovered is not None and front(record).get('decision_check') == 'checked':
                 # The entry follows its rebuilt companion: unchecked, its checked version dropped (f01588146fda).
                 updates.update(decision_check='unchecked', decision_check_version=None)
+            # A charter is one only where it is (f015ea409aa1): moved off its project's README.md, it is due a check.
+            from lib.project_check import exemption_lost
+            updates.update(exemption_lost(studio, meta['uid'], path, front(record)))
             operation = dict(id=uuid.uuid4().hex, uid=meta['uid'], old=meta['original_path'],
                              new=str(path.relative_to(studio)), sidecar=str(previous.relative_to(studio)),
                              sidecar_sha256=hashlib.sha256(prior_bytes).hexdigest(),
@@ -794,7 +801,14 @@ def finish_copy(studio, journal, operation, walker, freshen, writable_homes):
     guard(path, {operation['source_sha256']})
     companion = sidecar(path)
     existing = front(companion)
-    record = import_pair.entry_path(studio, operation['uid'])
+    # A copy's record that exists is used where it is. A missing one whose placed sidecar (the authority) names its
+    # file is written there, so that claim stays true; else it is named as the pair writer names a new record: by
+    # the switch, from the source file's name (slice 4, task f01566e2bc2a).
+    record = import_pair.entry_path(studio, operation['uid'], title=import_pair.source_slug_title(path.name))
+    if not record.exists() and existing.get('uid') == operation['uid']:
+        claimed = import_pair.sidecar_entry_claim(companion, operation['uid'])
+        if claimed is not None:
+            record = record.parent / claimed
     if existing.get('uid') == operation['uid'] and not record.exists():
         # A process can die after placing our authoritative sidecar. Derive the
         # missing projection from it; do not overwrite edits to that authority.

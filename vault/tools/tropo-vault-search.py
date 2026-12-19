@@ -88,7 +88,39 @@ def _real_record_path(uid: str) -> Path:
                         return cand
     except (OSError, ValueError):
         pass
-    return bare
+    return _on_disk(uid, bare)
+
+
+#: One held listing of the governed homes for this run (task f01566e2bc2a).
+_LISTING = []
+
+
+def _on_disk(uid: str, given: Path) -> Path:
+    """`given` when it is a file; else the file carrying `uid` in a governed home,
+    whatever it is called today; else `given`, as before.
+
+    v1.106 item 7 (task f01566e2bc2a): an index built before a record was renamed
+    names a file that is gone, and search printed that dead path. Two files claiming
+    the uid are named on stderr and `given` is printed: search only reads.
+    """
+    if given.is_file():
+        return given
+    try:
+        from lib import governed_path as gp
+    except ImportError:
+        return given
+    try:
+        if not _LISTING:
+            _LISTING.append(gp.GovernedListing(VAULT_ROOT))
+        found = gp.resolve_governed_path(str(uid), VAULT_ROOT, listing=_LISTING[0])
+    except gp.AmbiguousGovernedPath as exc:
+        print(f"note: {uid}: path not chosen: {exc}", file=sys.stderr)
+        return given
+    except (gp.UnsafeGovernedPath, gp.FrontmatterTooLong):
+        return given
+    if found is None:
+        return given
+    return VAULT_ROOT / found.relative_to(VAULT_ROOT.resolve())
 
 def build_haystack(entry: dict) -> str:
     """Flatten all string-valued fields in a vault index entry into one searchable string."""
@@ -216,7 +248,12 @@ def search(query: str, limit: int = 10, *, include_archive: bool = False) -> lis
         })
 
     scored.sort(key=lambda x: -x["score"])
-    return scored[:limit]
+    found = scored[:limit]
+    # A stale index row names a file that was renamed since (task f01566e2bc2a): the
+    # printed path is the file as it is named today. Only the rows printed are looked up.
+    for row in found:
+        row["path"] = str(_on_disk(row["uid"], Path(row["path"])))
+    return found
 
 
 def main():

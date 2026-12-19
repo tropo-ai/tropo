@@ -174,6 +174,11 @@ class MountedFixture:
                 self.root,
                 True,
                 reconcile=True,
+                # Genesis mints a pair with random-prefix uids and appends it
+                # after the sorted rows on the first build; a later full build
+                # sorts it, so row order (and the sealed JSONL hashes) differ
+                # run to run (f0158888d70f). Genesis is not under test here.
+                no_genesis=True,
             )
         )
 

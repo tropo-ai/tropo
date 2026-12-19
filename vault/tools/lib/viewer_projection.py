@@ -890,6 +890,19 @@ class ViewerProjection:
         self._segment_cache[node_uid] = segment
         return segment
 
+    def segment_of_new_record(self, rec: dict, studio_root: Path) -> Optional[str]:
+        """The segment a record that is not in the index yet will derive: the derivation `_segment_of` runs, through the
+        same authority aliases, over a `rec` of `uid` and `path` (relative to `studio_root`). None when it cannot be said:
+        a standalone read never predicts (an unresolvable answer is not a refusal), and neither does a derivation that
+        raises. Lets a writer see, before it writes, that the actor would not see what it is about to create."""
+        if self._standalone_root is not None:
+            return None
+        try:
+            segment = derive_segment(rec, studio_root)
+        except Exception:  # noqa: BLE001 - an unanswerable question refuses nothing
+            return None
+        return self._legacy_segment_aliases.get(segment, segment)
+
     def _rank(self, node_uid: str) -> int:
         cached = self._rank_cache.get(node_uid)
         if cached is not None:

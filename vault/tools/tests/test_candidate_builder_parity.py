@@ -17,6 +17,7 @@ Slow (builds a box, ~1-2 minutes). Run it when the builder or the build's
 exclusion rules change.
 """
 import importlib.util
+import json
 import os
 import shutil
 import subprocess
@@ -146,14 +147,24 @@ class CandidateBoxCarriesNothingTheBuildExcludes(unittest.TestCase):
         return sorted(set(dests))
 
     def test_the_expected_set_is_drawn_from_the_build_tool_and_is_not_empty(self):
-        """Control on the list itself: if D2_FOLDER_MIRROR_FILES is emptied or
-        renamed, the assertion below must not pass vacuously. Seven files, and
-        each one names a real reader: the four AGENTS.md are the validator's
+        """Control on the list itself: if D2_FOLDER_MIRROR_FILES is emptied,
+        shortened or renamed, the assertions below must not pass vacuously. Seven
+        files each name a real reader: the four AGENTS.md are the validator's
         AGENTS_MD_REQUIRED_DIRS check, package.json is `npm test` inside the box,
         CHANGELOG.md is build-changelog-names-version, and the mission-brief slot
-        is a Required:Yes boot read (99341618 Step 2.3 + cf8c3be9 Tier 2)."""
+        is a Required:Yes boot read (99341618 Step 2.3 + cf8c3be9 Tier 2).
+
+        This asserted `len(dests) == 7`, which failed the day the build tool legitimately placed an eighth file,
+        `agents/CAPSULE.md`, the generic agent-folder capsule (db3add0d7b, Argus A180's review). An exact count fails
+        every time the box gains a file, which is not the failure this control exists for; the failure it exists for is
+        the list LOSING one of the seven. So the seven named files must all be present (a floor), and the file added since
+        is named too. Its reader, in the build tool's own words beside the entry: "the existing agents contract requires
+        its ruled folder capsule" (I did not find a validator check that requires it by name). (T132, f01521c101a4)"""
         dests = self._tree_resident_destinations()
-        self.assertEqual(len(dests), 7, dests)
+        seven = {"CHANGELOG.md", "package.json", ".tropo-studio/mission-brief.md", "agents/AGENTS.md",
+                 "channels/AGENTS.md", "context/AGENTS.md", "operating-agreement/AGENTS.md"}
+        self.assertEqual(set(), seven - set(dests), f"the build tool no longer places files with named readers: {dests}")
+        self.assertIn("agents/CAPSULE.md", dests)
         self.assertIn("package.json", dests)
         self.assertIn(".tropo-studio/mission-brief.md", dests)
 
@@ -177,6 +188,29 @@ class CandidateBoxCarriesNothingTheBuildExcludes(unittest.TestCase):
         self.assertTrue(slot.is_file(), "mission-brief boot slot absent from the candidate box")
         body = slot.read_text(encoding="utf-8")
         self.assertIn("<FILL", body, "the shipped mission-brief slot is not the generic template")
+
+    # ── v1.106 item 4 (task f015dc3a3e55): the release-board set stays out ─────
+    # The ship list is proven file by file in test_release_board_stays_out_f015dc3a3e55.py.
+    # This reads what only a built box can show: the registry and the Studio Map it generated.
+
+    def test_the_release_board_set_is_not_in_the_candidate_box(self):
+        withdrawn = ("vault/capsules/argo-os-release-board.capsule.md",
+                     "vault/capsules/templates/release-board.template.md",
+                     "vault/templates/release-board.page.html")
+        for rel in withdrawn:
+            self.assertTrue((self.raw / rel).is_file(), f"premise: {rel} is not in the source at HEAD")
+            self.assertFalse((self.box / rel).exists(), f"{rel} reached the box")
+        self.assertTrue((self.box / "vault/tools/lib/release_board_refresh.py").is_file(),
+                        "the roadmap tools import this; it still ships")
+        types = {entry["type"] for entry in
+                 json.loads((self.box / "vault/capsules/mint-registry.json").read_text(encoding="utf-8"))["types"]}
+        self.assertIn("task", types, "premise: the box carries a generated mint registry")
+        self.assertNotIn("release-board", types)
+        studio_map = (self.box / "boards/po/studio-map.html").read_text(encoding="utf-8")
+        self.assertIn("tropo-release.capsule.md", studio_map, "premise: the box Map lists capsules")
+        self.assertNotIn("release-board.capsule.md", studio_map)
+        self.assertEqual([], [rel for rel in (p.relative_to(self.box).as_posix() for p in _walk(self.box))
+                              if "argo-os" in rel.lower()], "a path in the box names the vendor's Studio")
 
 
 if __name__ == "__main__":

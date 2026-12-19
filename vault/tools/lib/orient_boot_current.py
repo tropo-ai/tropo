@@ -145,9 +145,12 @@ def _skipped(diagnostics, uid, stage, error):
 
     Warn-safe (deb77758): a record that fails to read, parse or resolve is a
     per-record diagnostic, never a refusal of every other record in scope.
-    A skip that is not named here would be a silent gate.
+    A skip that is not named here would be a silent gate. Returns the reason, so
+    the caller can list the record as withheld (f01559e62309).
     """
-    diagnostics.append(f'record {uid} skipped at {stage}: {type(error).__name__}: {error}')
+    reason = f'skipped at {stage}: {type(error).__name__}: {error}'
+    diagnostics.append(f'record {uid} {reason}')
+    return reason
 
 
 def principal_for(root, agent):
@@ -230,7 +233,11 @@ def _unindexed_message(root, unindexed, known_count) -> str:
     return ' '.join(parts)
 
 
-def _scope_records(root, agent, principal, projection, viewer, include_uids=(), excluded=None):
+def _scope_records(root, agent, principal, projection, viewer, include_uids=(), excluded=None,
+                   withheld=None, followed=None):
+    """The records in scope. `withheld` collects {uid: reason} for every record skipped by
+    name; `followed` collects {target: followers} for every declared hop taken."""
+    withheld = {} if withheld is None else withheld
     # Strict surfaces certify enumeration; current bodies are captured separately.
     all_rows = index_surfaces.load_index_records(root, include_archive=True,
         require_complete_union=True)
@@ -310,7 +317,7 @@ def _scope_records(root, agent, principal, projection, viewer, include_uids=(), 
         except Exception as error:
             # Ownership of an unreadable record is unknown: withhold it, name it.
             rows.pop(uid)
-            _skipped(diagnostics, uid, 'scope source', error)
+            withheld[uid] = _skipped(diagnostics, uid, 'scope source', error)
             continue
         permitted = projection.visible_segments(viewer)
         if not permitted.ok:
@@ -389,6 +396,8 @@ def _scope_records(root, agent, principal, projection, viewer, include_uids=(), 
             reason = _excluded_class(rows[edge.target_uid])
             if reason is None:
                 wanted.add(edge.target_uid)
+                if followed is not None:
+                    followed.setdefault(edge.target_uid, set()).add(uid)
             elif edge.target_uid not in wanted and excluded is not None:
                 # (A uid asked for by name is already wanted, so it is followed and not listed here.)
                 excluded[edge.target_uid] = reason
@@ -430,9 +439,9 @@ def _capture_inventory_locked(root, agent, principal, *, include_uids=(), projec
     root = Path(root).resolve()
     projection = projection or vp.ViewerProjection.from_repo_root(root)
     viewer = vp.Viewer(principal_uid=principal)
-    excluded = {}
+    excluded, withheld, followed = {}, {}, {}
     records, roots, diagnostics, assigned_roots = _scope_records(
-        root, agent, principal, projection, viewer, include_uids, excluded)
+        root, agent, principal, projection, viewer, include_uids, excluded, withheld, followed)
     # One authority accessor for capture, re-check and delivery (f0156e8eb805):
     # standalone mode reads 'standalone'; a damaged footprint keeps today's
     # typed refusal and this diagnostic.
@@ -462,7 +471,7 @@ def _capture_inventory_locked(root, agent, principal, *, include_uids=(), projec
             audience = projection._legacy_segment_aliases.get(derived, derived)
         except Exception as error:
             skipped.add(uid)
-            _skipped(diagnostics, uid, 'inventory source', error)
+            withheld[uid] = _skipped(diagnostics, uid, 'inventory source', error)
             continue
         if audience not in permitted.value:
             # Never retain a now-hidden identifier or count as deletion.
@@ -473,7 +482,7 @@ def _capture_inventory_locked(root, agent, principal, *, include_uids=(), projec
                 raise ValueError('source namespace unavailable')
         except Exception as error:
             skipped.add(uid)
-            _skipped(diagnostics, uid, 'inventory namespace', error)
+            withheld[uid] = _skipped(diagnostics, uid, 'inventory namespace', error)
             continue
         captures[pointer_path] = _hash(pointer_raw)
         captures[Path(source.citation_path)] = source.revision_sha256
@@ -515,7 +524,21 @@ def _capture_inventory_locked(root, agent, principal, *, include_uids=(), projec
                          'at boot and are not inventoried',
                     count=len(excluded), classes=sorted(set(excluded.values())),
                     uids={uid: excluded[uid] for uid in sorted(excluded)}),
-                diagnostics=sorted(diagnostics), captured_at=datetime.now(timezone.utc).isoformat())
+                diagnostics=sorted(diagnostics), captured_at=datetime.now(timezone.utc).isoformat(),
+                # f01559e62309: a record skipped by name is left out of BOTH endpoints. A diagnostic
+                # no skip accounts for is a gap with no name, and nothing is compared over one.
+                withheld={uid: withheld[uid] for uid in sorted(withheld)},
+                gaps=sorted(set(diagnostics) - {f'record {uid} {why}' for uid, why in withheld.items()}),
+                followed={uid: sorted(f for f in followed[uid] if f in inventory or f in withheld)
+                          for uid in sorted(followed) if uid in inventory})
+
+
+def _comparable(inventory):
+    """Whole, or short only of records it names (f01559e62309). Never over an unnamed gap."""
+    if inventory.get('status') == 'complete':
+        return True
+    return (inventory.get('status') == 'partial' and inventory.get('gaps') == []
+            and bool(inventory.get('withheld')) and bool(inventory.get('sources')))
 
 
 def capture_retirement_baseline(root, agent, generation, letter_ref, *, principal=None):
@@ -532,21 +555,27 @@ def capture_retirement_baseline(root, agent, generation, letter_ref, *, principa
         path = root/'agents'/agent/'.tropo-capsule/boot-baselines'/(generation + '.json')
         if path.exists():
             old = json.loads(path.read_text())
-            if any(old.get(k) != v for k, v in binding.items()) or old.get('inventory', {}).get('status') != 'complete':
+            if any(old.get(k) != v for k, v in binding.items()) or not _comparable(old.get('inventory', {})):
                 raise ValueError('existing create-only baseline has incompatible binding')
             current = capture_inventory(root, agent, principal)
-            comparable = lambda value: {k:value.get(k) for k in ('scope','roots','declared_uids','principal','authority_revision','sources')}
-            if comparable(current) != comparable(old['inventory']):
+            # What changes how the baseline will be read: which records were withheld and at which stage,
+            # and, where the stored one says, which were assigned and who led to whom. An older complete
+            # baseline says neither, and is held only to what it does say.
+            keys = ['scope','roots','declared_uids','principal','authority_revision','sources']
+            keys += [k for k in ('assigned_roots','followed') if k in old['inventory']]
+            comparable = lambda value: {**{k:value.get(k) for k in keys},
+                'withheld': {uid: why.split(':', 1)[0] for uid, why in (value.get('withheld') or {}).items()}}
+            if not _comparable(current) or comparable(current) != comparable(old['inventory']):
                 raise ValueError('orphan baseline is no longer current; preserved as unavailable')
             return dict(status='captured', path=str(path.relative_to(root)), sha256=_hash(path.read_bytes()))
         # A baseline is written once, at a retirement, and never again: it waits
         # as long as a boot's first capture does, so a colleague booting in the
         # same minute cannot cost it (sa.skeptic 175, finding 4).
         inventory = capture_inventory(root, agent, principal, wait_seconds=20)
-        if inventory['status'] != 'complete':
-            # Endpoints compare complete inventories only; name what withheld it.
+        if not _comparable(inventory):
+            # Withheld records are listed in the baseline; an unnamed gap, or nothing readable, is not.
             raise ValueError('scoped inventory partial; baseline not written: '
-                             + '; '.join(inventory.get('diagnostics', [])[:3]))
+                             + '; '.join((inventory.get('gaps') or inventory.get('diagnostics', []))[:3]))
         if _hash(letter.read_bytes()) != binding['letter_sha256']:
             raise ValueError('letter changed during capture')
         data = _json({**binding, 'inventory': inventory}).encode()
@@ -559,6 +588,33 @@ def capture_retirement_baseline(root, agent, generation, letter_ref, *, principa
         return dict(status='captured', path=str(path.relative_to(root)), sha256=_hash(data))
     except Exception as error:
         return dict(status='unavailable', reason=str(error))
+
+
+def _withheld_endpoints(old, current):
+    """What cannot be compared: (records either side withheld; records one side reached only through
+    one of those; records whose delta is reported but not certain, because a withheld record may
+    also declare them)."""
+    withheld = set(old.get('withheld') or ()) | set(current.get('withheld') or ())
+    through, unsure = set(), set()
+    # Only a record skipped while scoping has its declared dependencies unread; one skipped at
+    # capture was still followed, so what it no longer leads to really did leave.
+    unread = [{uid for uid, why in (side.get('withheld') or {}).items() if why.startswith('skipped at scope')}
+              for side in (old, current)]
+    for present, absent, missing in ((old, current, unread[1]), (current, old, unread[0])):
+        roots = set(present.get('roots') or ()) | set(present.get('assigned_roots') or ()) | set(present.get('declared_uids') or ())
+        for uid in set(present['sources']) - set(absent['sources']) - set(absent.get('withheld') or ()):
+            followers = set((present.get('followed') or {}).get(uid) or ())
+            if 'followed' not in present and missing & set(present['sources']):
+                # A baseline written before `followed` cannot say who led to this one.
+                raise ValueError('a withheld record may have led to others, and this baseline does not say which')
+            if followers and followers <= missing and uid not in roots:
+                through.add(uid)
+            elif followers & missing:
+                unsure.add(uid)
+    if unread[0] & unread[1]:
+        # Unread on both sides, so neither says what it declares: any arrival or departure may be its.
+        unsure |= (set(old['sources']) ^ set(current['sources'])) - withheld - through
+    return withheld, through, unsure
 
 
 def compare_endpoints(root, agent, predecessor, letter, current, projection, viewer):
@@ -578,13 +634,18 @@ def compare_endpoints(root, agent, predecessor, letter, current, projection, vie
         if any(baseline.get(k) != v for k, v in expected.items()):
             raise ValueError('baseline binding mismatch')
         old = baseline['inventory']
-        if old['status'] != 'complete' or current['status'] != 'complete' or old['scope'] != current['scope'] or old['principal'] != current['principal']:
+        if not _comparable(old) or not _comparable(current) or old['scope'] != current['scope'] or old['principal'] != current['principal']:
             raise ValueError('endpoints are not complete/comparable')
         visible = projection.visible_segments(viewer)
         if not visible.ok:
             raise ValueError('current authority unavailable')
         before = {uid: row for uid, row in old['sources'].items() if row['audience'] in visible.value}
         after = {uid: row for uid, row in current['sources'].items() if row['audience'] in visible.value}
+        # f01559e62309: what either side withheld is out of both, so it never reads as removed or added.
+        withheld, through, unsure = _withheld_endpoints(old, current)
+        for uid in set(withheld) | through:
+            before.pop(uid, None)
+            after.pop(uid, None)
         # If the old UID still exists but its current authority hides it, omit
         # both endpoints. Revocation is never a source removal.
         admitted = set(oc._visible(projection, viewer, before))
@@ -610,10 +671,29 @@ def compare_endpoints(root, agent, predecessor, letter, current, projection, vie
                 after.pop(uid, None)
         if removed_unknown:
             return unavailable('prior source authority or existence is no longer resolvable')
-        return dict(status='complete', semantics='source endpoints; entering scope is not creation',
+        delta = dict(status='complete', semantics='source endpoints; entering scope is not creation',
                     entered_scope=sorted(set(after)-set(before)), left_scope=sorted(set(before)-set(after)),
                     changed=sorted(uid for uid in set(before)&set(after) if any(before[uid].get(k)!=after[uid].get(k)
                         for k in ('namespace','revision_sha256','metadata_sha256','locator'))))
+        if not withheld:
+            return delta
+        # What this capture withheld is already named in its diagnostics. Anything known only
+        # from the baseline is named only while the viewer may still see it; otherwise it is left
+        # out without a trace, like any revoked record, so not even a count tells it existed.
+        named = set(current.get('withheld') or ())
+        earlier = (withheld | through | unsure) - named
+        if earlier:
+            shown = projection.filter_visible_uids(tuple(sorted(earlier)), viewer)
+            if not shown.ok:
+                raise ValueError('current authority unavailable')
+            named |= set(shown.value)
+        if not named & withheld:
+            return delta
+        return {**delta, 'status': 'partial', 'withheld': sorted(named & withheld),
+                'followed_only_through_withheld': sorted(named & through),
+                # Reported above, but whether a withheld record also declares it is unknown.
+                'may_also_follow_from_withheld': sorted(named & unsure),
+                'reason': f'partial: {len(named & withheld)} withheld (named); compared over the rest'}
     except Exception as error:
         return unavailable(str(error))
 
@@ -739,7 +819,7 @@ def orient_current_boot(root, *, agent, generation=None, principal=None, k=8, bo
         # The packet is delivered and says what it could not certify. Nothing
         # is certified on it: the endpoint below compares complete inventories
         # only, and a retirement baseline is a separate capture.
-        stable_fields = ('scope','roots','declared_uids','principal','authority_revision','sources')
+        stable_fields = ('scope','roots','declared_uids','principal','authority_revision','sources','withheld','gaps')
         try:
             rechecked = capture_inventory(root, agent, principal)
             moved = [key for key in stable_fields if current.get(key) != rechecked.get(key)]
@@ -757,8 +837,8 @@ def orient_current_boot(root, *, agent, generation=None, principal=None, k=8, bo
     elif letter['status'] != 'available':
         comparison = dict(status='unavailable', reason='predecessor letter unavailable; the baseline is bound to it',
                           semantics='source endpoints; not intervening history')
-    elif current['status'] != 'complete':
-        comparison = dict(status='unavailable', reason=f"current inventory {current['status']}; endpoints compare complete inventories only",
+    elif not _comparable(current):
+        comparison = dict(status='unavailable', reason=f"current inventory {current['status']}; endpoints compare only when every gap is a named record",
                           semantics='source endpoints; not intervening history')
     else:
         comparison = compare_endpoints(root, agent, predecessor or {}, letter, current, projection, viewer)

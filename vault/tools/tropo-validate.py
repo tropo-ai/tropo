@@ -222,6 +222,35 @@ legacy_home = _importlib_util.module_from_spec(_legacy_home_spec)
 _legacy_home_spec.loader.exec_module(legacy_home)
 
 
+#: One held listing of the governed homes per Studio per run, for `_vault_record`.
+_RECORD_LISTINGS: dict = {}
+
+
+def _vault_record(vault: Path, uid) -> Path:
+    """The file carrying `uid` in vault/files, whatever it is called today.
+
+    v1.106 item 7 (task f01566e2bc2a): a record may be named `<slug>-<uid>.md`, and a
+    check that joined `<uid>.md` skipped it silently or reported it missing. The governed
+    resolver answers first, through one held listing (it is brought current before every
+    use); the bare `vault/files/<uid>.md` is the answer when it finds nothing, so every
+    check reads what it read before for a record that works today. The caller tests
+    existence, as it did. Two files claiming the uid raise
+    `governed_path.AmbiguousGovernedPath`, naming both, and each check reports that
+    rather than reading either.
+    """
+    uid = str(uid)
+    bare = vault / 'vault' / 'files' / f'{uid}.md'
+    real = vault.resolve()
+    listing = _RECORD_LISTINGS.get(real)
+    if listing is None:
+        listing = _RECORD_LISTINGS[real] = governed_path.GovernedListing(real)
+    try:
+        found = governed_path.resolve_governed_path(uid, real, home='vault/files', listing=listing)
+    except (governed_path.UnsafeGovernedPath, governed_path.FrontmatterTooLong):
+        return bare
+    return bare if found is None else vault / found.relative_to(real)
+
+
 def _in_retained_home(path: Path, root: Path) -> bool:
     """True when `path` lies under a retained home, read relative to the Studio root (a directory above the Studio that
     happens to carry the name is not one). The question is lib/legacy_home.in_retained_home's, the one predicate the folder
@@ -1031,6 +1060,19 @@ def _resolve_index_record_path(vault: Path, record: dict) -> Optional[Path]:
     uid = record.get('uid')
     if not isinstance(uid, str) or not uid:
         return None
+    # The row's path is gone (a stale index, a renamed record): the file carrying the uid
+    # in a governed home, whatever it is called today (task f01566e2bc2a), before the bare
+    # names below. Two files claiming the uid raise governed_path.AmbiguousGovernedPath.
+    real = vault.resolve()
+    listing = _RECORD_LISTINGS.get(real)
+    if listing is None:
+        listing = _RECORD_LISTINGS[real] = governed_path.GovernedListing(real)
+    try:
+        found = governed_path.resolve_governed_path(uid, real, listing=listing)
+    except (governed_path.UnsafeGovernedPath, governed_path.FrontmatterTooLong):
+        found = None
+    if found is not None:
+        return vault / found.relative_to(real)
     candidates = (
         vault / 'vault' / 'files' / f'{uid}.md',
         vault / 'vault' / 'agents' / f'{uid}.md',
@@ -1102,7 +1144,16 @@ def check_index_union_integrity(vault: Path) -> tuple[list[str], int, int]:
             )
         else:
             seen[uid] = surface_name
-        if _resolve_index_record_path(vault, record) is None:
+        try:
+            resolved = _resolve_index_record_path(vault, record)
+        except governed_path.AmbiguousGovernedPath as exc:
+            findings.append(
+                f'[ERROR] INDEX-UNION row resolution: {uid!r} from '
+                f'{surface_name}: canonical file not chosen, because {exc} '
+                '(task f01566e2bc2a)'
+            )
+            continue
+        if resolved is None:
             findings.append(
                 f'[ERROR] INDEX-UNION row resolution: {uid!r} from '
                 f'{surface_name} has no backing canonical file '
@@ -1129,6 +1180,21 @@ def _load_template_leg_module():
     return module
 
 
+def _projection_relpath(record: dict) -> str:
+    """The projection file an index row names, when that name carries the row's uid;
+    else the bare `vault/files/<uid>.md`, as before.
+
+    v1.106 item 7 (task f01566e2bc2a): a projection may be named `<slug>-<uid>.md`, and
+    a check that joined the bare name read nothing. The row's own path is read, so the
+    symlink refusal below still applies to the very file the index names.
+    """
+    uid = str(record.get('uid') or '')
+    path = record.get('path')
+    if mounted_projection_trust.projection_path_names_uid(path, uid):
+        return path
+    return f'vault/files/{uid}.md'
+
+
 def _folder_mount_registry(vault: Path) -> dict[str, dict]:
     registry_path = vault / '.tropo-studio' / 'folder-mounts.json'
     try:
@@ -1149,7 +1215,7 @@ def _template_projection_file_matches(vault: Path, record: dict) -> bool:
     uid = str(record.get('uid') or '')
     mount_uid = str(record.get('mount_uid') or '')
     availability = str(record.get('availability') or '')
-    projection = vault / 'vault' / 'files' / f'{uid}.md'
+    projection = vault / _projection_relpath(record)
     try:
         if projection.is_symlink():
             return False
@@ -1253,7 +1319,7 @@ def _template_body_shape_exemption_decision(
         and UID_RE.fullmatch(mount_uid)
         and isinstance(mount, dict)
         and mount.get('state') == 'adopted'
-        and record.get('path') == f'vault/files/{uid}.md'
+        and mounted_projection_trust.projection_path_names_uid(record.get('path'), uid)
         and availability in {'available', 'unavailable', 'ambiguous'}
     ):
         return False, 'projection-ownership-fields-invalid'
@@ -1278,7 +1344,7 @@ def _template_body_shape_exemption_decision(
     )
     try:
         actual_hash = hashlib.sha256(
-            (vault / 'vault' / 'files' / f'{uid}.md').read_bytes()
+            (vault / _projection_relpath(record)).read_bytes()
         ).hexdigest()
     except OSError:
         return False
@@ -1409,7 +1475,10 @@ def check_live_template_body_shape(vault: Path) -> tuple[list[str], int, int]:
                 unavailable_legs.add(entry_type)
                 continue
             verifier_legs[entry_type] = leg
-        instance_path = _resolve_index_record_path(vault, record)
+        try:
+            instance_path = _resolve_index_record_path(vault, record)
+        except governed_path.AmbiguousGovernedPath:
+            instance_path = None  # the union integrity check names both files
         if instance_path is None:
             # The union integrity check owns the ERROR to avoid double-counting.
             continue
@@ -1913,8 +1982,12 @@ def check_uid_cross_references(vault: Path, all_uids: set[str],
         for uid_value, path_parts in hits:
             if uid_value in all_uids:
                 continue  # resolves cleanly (includes self-references)
-            # Triage: real defect vs index-stale (per RC-2 absorption)
-            on_disk = (files_dir / f'{uid_value}.md').is_file()
+            # Triage: real defect vs index-stale (per RC-2 absorption). On disk under
+            # any name (task f01566e2bc2a); two files claiming it are on disk too.
+            try:
+                on_disk = _vault_record(vault, uid_value).is_file()
+            except governed_path.AmbiguousGovernedPath:
+                on_disk = True
             path_str = _format_path(path_parts)
             if on_disk:
                 findings.append(
@@ -2752,6 +2825,10 @@ BOOT_PROCEDURE_SIGNATURE_THRESHOLD = 4
 #: on them would make this guard noise within a week.
 BOOT_SURFACE_ROOTS = (".tropo", ".tropo-studio", "vault/playbooks")
 
+#: f015c50ea967 finding 1: the ignored scratch folder under .tropo holds leftovers (an old copy of a Studio made a
+#: tidy upgrade read FAIL). Nothing there is on the boot path, so this check does not read it.
+BOOT_SURFACE_SKIPPED = ".tropo/flags/"
+
 #: Frontmatter types that declare a file to BE a kernel pointer.
 KERNEL_POINTER_TYPES = ("os-config-pointer", "playbook-pointer")
 
@@ -2791,6 +2868,8 @@ def check_kernel_pointer_stub(vault: Path) -> tuple[list[str], int, int]:
         if not base.is_dir():
             continue
         for path in sorted(base.rglob("*.md")):
+            if path.relative_to(vault).as_posix().startswith(BOOT_SURFACE_SKIPPED):
+                continue
             checked += 1
             try:
                 text = path.read_text(encoding="utf-8", errors="replace")
@@ -2829,6 +2908,8 @@ def check_kernel_pointer_stub(vault: Path) -> tuple[list[str], int, int]:
         if not base.is_dir():
             continue
         for path in sorted(base.rglob("*.md")):
+            if path.relative_to(vault).as_posix().startswith(BOOT_SURFACE_SKIPPED):
+                continue
             try:
                 text = path.read_text(encoding="utf-8", errors="replace")
             except OSError:
@@ -2948,7 +3029,13 @@ def check_canonical_reference_shape(vault: Path) -> tuple[list[str], int, int]:
         governed_uid = fm.get('governed_by')
         if governed_version and governed_uid and isinstance(governed_uid, str):
             if _re.fullmatch(r'[0-9a-f]{8}(?:[0-9a-f]{4})?', governed_uid):  # accepts-both (D5)
-                target = read_vault_entry_from_path(files_dir / f'{governed_uid}.md')
+                try:
+                    target = read_vault_entry_from_path(_vault_record(vault, governed_uid))
+                except governed_path.AmbiguousGovernedPath as exc:
+                    findings.append(
+                        f'  [WARN] {rel} — governed_by {governed_uid}: version not checked, '
+                        f'because {exc} (task f01566e2bc2a)')
+                    target = None
                 if target:
                     canonical_version = target.get('version') or target.get('schema_version')
                     if canonical_version and str(governed_version) != str(canonical_version):
@@ -5174,11 +5261,23 @@ def check_uid_stability_across_tier(vault: Path) -> tuple[list[str], int, int]:
 
         checked += 1
         # Expect a vault projection per governance
+        # A flat projection is found by uid, whatever it is called (task f01566e2bc2a). Two
+        # flat files claiming the uid: for tier 1 that is the finding; for tier 2 either one
+        # is the wrong shape, and the bare name is the one reported, as before.
+        try:
+            flat = _vault_record(vault, uid)
+        except governed_path.AmbiguousGovernedPath as exc:
+            if gov != 'tier-2-vault-native':
+                findings.append(
+                    f'[WARN] {sidecar.relative_to(vault)} — uid {uid}: vault projection not chosen: {exc}')
+                defects += 1
+                continue
+            flat = files_dir / f'{uid}.md'
         if gov == 'tier-2-vault-native':
             proj = files_dir / uid / 'metadata.md'
-            wrong_proj = files_dir / f'{uid}.md'
+            wrong_proj = flat
         else:  # tier-1-sidecar (or unset; default Tier 1)
-            proj = files_dir / f'{uid}.md'
+            proj = flat
             wrong_proj = files_dir / uid / 'metadata.md'
 
         if not proj.is_file():
@@ -5419,7 +5518,14 @@ def check_working_copy_lineage(vault: Path) -> tuple[list[str], int, int]:
             defects += 1
             continue
         projection_uid = m.group(1)
-        projection_path = files_dir / f'{projection_uid}.md'
+        try:  # under any name (task f01566e2bc2a)
+            projection_path = _vault_record(vault, projection_uid)
+        except governed_path.AmbiguousGovernedPath as exc:
+            findings.append(
+                f'[FAIL] {path.relative_to(vault)} — derived_from: {projection_uid!r}: projection not chosen: {exc}'
+            )
+            defects += 1
+            continue
         if not projection_path.exists():
             findings.append(
                 f'[FAIL] {path.relative_to(vault)} — derived_from: {projection_uid!r} does not resolve (dangling lineage)'
@@ -5466,7 +5572,10 @@ def check_working_copy_sidecar_equivalence(vault: Path) -> tuple[list[str], int,
         if not m:
             continue  # check_working_copy_lineage already flagged this
         projection_uid = m.group(1)
-        projection_path = files_dir / f'{projection_uid}.md'
+        try:  # under any name (task f01566e2bc2a)
+            projection_path = _vault_record(vault, projection_uid)
+        except governed_path.AmbiguousGovernedPath:
+            continue  # check_working_copy_lineage already named both files
         if not projection_path.exists():
             continue  # check_working_copy_lineage already flagged this
         try:
@@ -9374,6 +9483,7 @@ def check_compact_continue_trigger_copy(vault: Path, customer_mode: bool = False
     total_checked = 0
     defects = 0
 
+    _TRIGGER_DEFECTS.clear()  # f0153df2cda2: this run's, beside the return value others rely on
     trigger, surfaces, error = _load_compact_continue_contract(vault)
     if error:
         return ([f'[FAIL] Compact-Continue trigger contract unreadable: {error}'], 0, 1)
@@ -9434,6 +9544,14 @@ def check_compact_continue_trigger_copy(vault: Path, customer_mode: bool = False
         group = by_file[key]
         resolved, path = group['resolved'], group['path']
         total_checked += 1  # one per resolved file
+        # f0153df2cda2: what each defect is, for a reader that must not guess it from the sentence. A link alone
+        # proves nothing about drift, so it is its own cause (Argus A228).
+        linked = path.resolve() != vault.resolve() / resolved
+        owner_file = bool(recipient and psx.is_studio_state(resolved))
+        def _note(cause, _resolved=resolved, _owner=owner_file, _linked=linked):
+            _TRIGGER_DEFECTS.append({'check': 'compact-continue-trigger', 'kind': 'finding', 'path': _resolved,
+                                     'owner_file': _owner, 'cause': 'linked' if _linked else cause,
+                                     'message': findings[-1]})
         others = [rel for rel in group['declared'] if rel != resolved]
         label = resolved
         if others:
@@ -9451,6 +9569,7 @@ def check_compact_continue_trigger_copy(vault: Path, customer_mode: bool = False
                 f'[FAIL] {label} — declared Compact-Continue surface is missing; a '
                 f'harness listed in TRIGGER_SURFACES with no file delivers no trigger{cause}'
             )
+            _note('missing')
             defects += 1
             continue
         resolved_surfaces.add(resolved)
@@ -9458,6 +9577,7 @@ def check_compact_continue_trigger_copy(vault: Path, customer_mode: bool = False
             text = path.read_text(errors='replace')
         except OSError as exc:
             findings.append(f'[FAIL] {label} — unreadable: {exc}{cause}')
+            _note('unreadable')
             defects += 1
             continue
         if wanted not in _normalize_trigger_text(text):
@@ -9467,6 +9587,7 @@ def check_compact_continue_trigger_copy(vault: Path, customer_mode: bool = False
                 f'vault/tools/tropo-compact-continue.py; wording drift here means '
                 f'a compacted session gets different instructions per harness{cause}'
             )
+            _note('trigger-line-differs')
             defects += 1
 
     # Routing: no surface may send a compacted session to birth/activation.
@@ -9526,6 +9647,10 @@ def check_compact_continue_trigger_copy(vault: Path, customer_mode: bool = False
                 continue
             break
 
+    known = {record['message'] for record in _TRIGGER_DEFECTS}
+    _TRIGGER_DEFECTS.extend({'check': 'compact-continue-trigger', 'kind': 'finding', 'path': None,
+                             'owner_file': False, 'cause': 'routing', 'message': line}
+                            for line in findings if line.startswith('[FAIL]') and line not in known)
     return findings, total_checked, defects
 
 
@@ -9797,6 +9922,23 @@ def check_studio_memory_tier(vault: Path) -> tuple[list[str], int]:
     return [f'[WARN] {path.relative_to(vault)} current tier differs from its rendering in {len(rows)} row(s) '
             f'({", ".join(str(u) for u in rows[:5])}): a hand edit or a writer that bypassed the renderer; '
             f'run python3 vault/tools/tropo-memory-tier.py render'], 1
+
+def check_readable_filenames_switch(vault: Path) -> tuple[list[str], int]:
+    """Task f01566e2bc2a slice 5: the readable-filenames switch file, read by the one parser the writers use.
+
+    WARN, never FAIL, and only for the problem states (legacy-on, future-schema, malformed, unreadable):
+    the file says something the writers do not do, or cannot be read. absent, on, off and legacy-off (an
+    owner's opt-out in the old form) are silent PASS. The finding names the file, what it means for new
+    records and the exact command; nothing here changes the file. Returns (findings, warnings)."""
+    try:
+        from lib import governed_path as _gp
+        flag = _gp.read_readable_flag(vault)
+        warning = _gp.readable_flag_warning(flag)
+    except Exception as e:  # noqa: BLE001 - a check that cannot run says so, never a pass
+        return [f'[WARN] readable-filenames switch could not be checked: {type(e).__name__}: {e}'], 1
+    if warning:
+        return [f'[WARN] {warning}'], 1
+    return [f'[PASS] readable-filenames switch: {flag.state} (readable names {"on" if flag.enabled else "off"})'], 0
 
 def check_boot_derivation_fresh(vault: Path) -> tuple[list[str], int, int]:
     """v1.70 S3.5.2 — Drift-gate for compressed boot artifacts.
@@ -15182,6 +15324,37 @@ def emit_validator_run_completed(
     return exit_code
 
 
+#: f0153df2cda2: what the trigger check knows about each failing line it found, kept beside its return value, whose
+#: shape others rely on. `write_findings` turns a run's failing lines into records a reader can classify.
+_TRIGGER_DEFECTS: list = []
+_TRIGGER_COUNT_LINE = re.compile(r"^\[FAIL\] \d+ surface\(s\) checked; (\d+) trigger defect\(s\) detected$")
+
+
+def _finding_records(printed_lines) -> list:
+    """One record for every failing finding of this run, printed or cut from a capped section: what the trigger check
+    knows about its own, the count line of its section, and every other line as unclassified, saying what it said."""
+    known = {record["message"].strip(): record for record in _TRIGGER_DEFECTS}
+    records = []
+    for line in (said.strip() for said in printed_lines):
+        note = known.get(line)
+        if note is None:
+            count = _TRIGGER_COUNT_LINE.match(line)
+            note = {"check": "compact-continue-trigger" if count else "unclassified",
+                    "kind": "summary" if count else "finding", "path": None, "owner_file": False,
+                    "cause": "section-count" if count else "unclassified"}
+            if count:
+                note["count"] = int(count.group(1))
+        records.append(dict(note, message=line, printed=True))
+    printed = {record["message"] for record in records}
+    records += [dict(note, message=line, printed=False) for line, note in known.items() if line not in printed]
+    return records
+
+
+def write_findings(path, printed_lines) -> None:
+    Path(path).write_text(json.dumps({"schema": "tropo.validator-findings/1",
+                                      "failures": _finding_records(printed_lines)}), encoding="utf-8")
+
+
 class _EnumerableTee:
     """v1.91 S1 AC3 (0a0e94d1; Argus F-01): the summary is DERIVED from the
     printed lines, not maintained as a parallel counter. Every fail-class
@@ -15201,12 +15374,14 @@ class _EnumerableTee:
         self.warn_lines = 0
         self.pass_lines = 0
         self.lines = []  # the run's own output, which the Debt line counts (f0152564d217)
+        self.failed = []  # each counted failing line, stripped: what --findings-json records
 
     def _consume(self, line):
         self.lines.append(line)
         stripped = line.lstrip()
         if stripped.startswith("[ERROR]") or stripped.startswith("[FAIL]"):
             self.fail_lines += 1
+            self.failed.append(line.strip())
         elif stripped.startswith("[WARN]"):
             self.warn_lines += 1
         elif stripped.startswith("[PASS]"):
@@ -15313,6 +15488,8 @@ def main() -> int:
                              'ONLY for a complete census with zero violations and an empty '
                              'baseline. Violations or stale baseline rows exit 1; malformed or '
                              'incomplete evaluation exits 2.')
+    parser.add_argument('--findings-json', metavar='PATH', dest='findings_json',
+                        help='f0153df2cda2: also write one record per failing finding, capped or not, to PATH')
     parser.add_argument('--no-emit', action='store_true', dest='no_emit',
                         help='f01511bac2fe: run every check and print exactly as usual, but '
                              'skip the single tropo.validator.run.completed event. For test '
@@ -16836,6 +17013,16 @@ def main() -> int:
         print(line)
     if smt_warnings:
         total_warnings += smt_warnings
+    else:
+        total_passes += 1
+
+    # --- The readable-filenames switch reads as it says (f01566e2bc2a slice 5; WARN) ---
+    print('\n--- Readable-Filenames Switch (task f01566e2bc2a slice 5; WARN) ---')
+    rfs_findings, rfs_warnings = check_readable_filenames_switch(vault)
+    for line in rfs_findings:
+        print(line)
+    if rfs_warnings:
+        total_warnings += rfs_warnings
     else:
         total_passes += 1
 
@@ -18834,6 +19021,8 @@ def main() -> int:
     print('=' * 70)
 
     validator_status = 0 if d_fail == 0 else 1
+    if args.findings_json:
+        write_findings(args.findings_json, _enum_tee.failed)
     return emit_validator_run_completed(
         passed=d_pass,
         failed=d_fail,

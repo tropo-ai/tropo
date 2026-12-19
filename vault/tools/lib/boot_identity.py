@@ -421,6 +421,33 @@ def _read(path: Path) -> Optional[str]:
         return None
 
 
+def governed_record(root: Path, uid: Any, home: str) -> Tuple[Optional[Path], str, Optional[str]]:
+    """(path, Studio-relative name, problem) for the record carrying `uid` in `home`.
+
+    v1.106 item 7 (task f01566e2bc2a): a record may be named `<slug>-<uid>.md`, so
+    the governed resolver answers first, and the bare `<home>/<uid>.md` stays the
+    answer when it finds nothing, so a file that boots today still boots. Two files
+    claiming the uid (a half-done rename) choose neither: the path is None, and
+    `problem` says which files claim the uid, for the caller to report.
+    """
+    root = Path(root)
+    bare = "{}/{}.md".format(home, uid)
+    try:
+        from lib import governed_path
+    except ImportError:  # a partial toolchain reads the bare name, as before
+        return root / bare, bare, None
+    try:
+        found = governed_path.resolve_governed_path(str(uid), root, home=home)
+    except governed_path.AmbiguousGovernedPath as exc:
+        return None, bare, str(exc)
+    except (governed_path.UnsafeGovernedPath, governed_path.FrontmatterTooLong):
+        found = None
+    if found is None:
+        return root / bare, bare, None
+    rel = found.relative_to(root.resolve()).as_posix()
+    return root / rel, rel, None
+
+
 def _rel(path: Path, root: Path) -> str:
     try:
         return str(path.relative_to(root))
@@ -472,14 +499,16 @@ def resolve_soul(vault_root: Path, slug: str) -> Resolution:
     # --- Shape A -----------------------------------------------------------
     agent_uid = fm.get("agent_uid")
     if agent_uid:
-        entry = root / "vault" / "agents" / "{}.md".format(agent_uid)
-        text = _read(entry)
-        if text is None:
+        entry, entry_rel, problem = governed_record(root, agent_uid, "vault/agents")
+        text = None if problem else _read(entry)
+        if problem:
+            tried.append(("A", "agent_uid: {} -> {}".format(agent_uid, problem)))
+        elif text is None:
             tried.append(
                 (
                     "A",
-                    "agent_uid: {} -> vault/agents/{}.md is unreadable/absent".format(
-                        agent_uid, agent_uid
+                    "agent_uid: {} -> {} is unreadable/absent".format(
+                        agent_uid, entry_rel
                     ),
                 )
             )
@@ -487,7 +516,7 @@ def resolve_soul(vault_root: Path, slug: str) -> Resolution:
             found = extract_section(text, SOUL_TITLES)
             if found is None:
                 tried.append(
-                    ("A", "vault/agents/{}.md has no §Soul section".format(agent_uid))
+                    ("A", "{} has no §Soul section".format(entry_rel))
                 )
             else:
                 heading, body = found
@@ -506,7 +535,7 @@ def resolve_soul(vault_root: Path, slug: str) -> Resolution:
                             else STATUS_RESOLVED
                         ),
                         shape="A",
-                        source="vault/agents/{}.md".format(agent_uid),
+                        source=entry_rel,
                         section=section,
                         text=body,
                         placeholders=find_placeholders(body),
@@ -514,7 +543,7 @@ def resolve_soul(vault_root: Path, slug: str) -> Resolution:
                         activation_file=act_rel,
                     )
                 tried.append(
-                    ("A", "§Soul in vault/agents/{}.md is empty".format(agent_uid))
+                    ("A", "§Soul in {} is empty".format(entry_rel))
                 )
     else:
         tried.append(("A", "activation declares no agent_uid:"))
@@ -543,9 +572,11 @@ def resolve_soul(vault_root: Path, slug: str) -> Resolution:
     # addressed by uid, and silas's soul is `## 4. SOUL` inside it.
     charter_uid = fm.get("charter_uid")
     if charter_uid:
-        rel = "vault/files/{}.md".format(charter_uid)
-        ctext = _read(root / rel)
-        if ctext is None:
+        cpath, rel, problem = governed_record(root, charter_uid, "vault/files")
+        ctext = None if problem else _read(cpath)
+        if problem:
+            tried.append(("D", "charter_uid: {} -> {}".format(charter_uid, problem)))
+        elif ctext is None:
             tried.append(
                 ("D", "charter_uid: {} -> {} is unreadable/absent".format(charter_uid, rel))
             )

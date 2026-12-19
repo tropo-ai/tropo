@@ -49,7 +49,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import clone_instance, event_identity, tool_log  # the writer id, stream names, Rule 16
+from . import clone_instance, event_identity, root_guidance, tool_log  # the writer id, stream names, Rule 16, owner files
 from .governed_path import is_governed_uid_shape  # the uid shape's one home
 
 SCHEMA = "tropo.post-upgrade-diagnostic/1"
@@ -119,6 +119,9 @@ INVENTORY_SCOPE = ("every regular file under the live Studio outside every .git 
                    "accepts (Rule 16); a symlink is recorded by its link text and never followed")
 #: Where event streams live: the only place an append-only growth can be an INFO.
 STREAMS_PREFIX = event_identity.STREAMS_REL.as_posix() + "/"
+#: f0153df2cda2: Obsidian rewrites these while it is open. They stay in the inventory; a change of their content
+#: alone, a regular file before and after, is said and not judged. No other path gains this.
+WINDOW_FILES = (".obsidian/workspace.json", ".obsidian/workspace-mobile.json")
 
 _UNIFIED_AGENT = re.compile(r"^agent:\s*(.+)$", re.MULTILINE)
 _UNIFIED_PARTY = re.compile(r"^party_uid:\s*(\S+)\s*$", re.MULTILINE)
@@ -494,6 +497,111 @@ def preflight(ctx: _Context) -> dict:
     return _result("PREFLIGHT", FAIL, None, f"exit {record['exit']}: not ready", runs)
 
 
+TRIGGER_CHECK = "compact-continue-trigger"
+NAMED_FAILURES = 20  # how many the detail spells out; all of them are classified first
+_RECORD_KINDS = ("finding", "summary")
+
+
+def _records(doc) -> list | None:
+    """The instrument's failing-finding records, or None unless they are complete and well formed: one printed record
+    for every failure it counted. Anything less proves nothing, so nothing is excused (Argus A228)."""
+    found = doc.get("failures")
+    if not isinstance(found, list):
+        return None
+    for record in found:
+        if not (isinstance(record, dict) and isinstance(record.get("check"), str) and record.get("kind") in _RECORD_KINDS
+                and isinstance(record.get("message"), str) and isinstance(record.get("cause"), str)
+                and isinstance(record.get("owner_file"), bool)
+                and (record.get("path") is None or isinstance(record.get("path"), str))):
+            return None
+        if record["kind"] == "summary" and type(record.get("count")) is not int:
+            return None
+    printed = sum(1 for record in found if record.get("printed", True))
+    return found if printed == doc.get("validator_failed") else None
+
+
+def _owner_drift(copy: Path, record: dict):
+    """("due" | "review", why) when this finding is drift of the trigger line in a readable owner file that no update
+    writes; None for everything else. A link is never followed to qualify: it proves no drift."""
+    path = record.get("path")
+    if not (record["check"] == TRIGGER_CHECK and record["owner_file"] and record["cause"] == "trigger-line-differs"
+            and path and not Path(path).is_absolute() and ".." not in Path(path).parts):
+        return None
+    if root_guidance.is_linked(copy, path):
+        return None
+    try:
+        text = (Path(copy) / path).read_text(encoding="utf-8")
+        if path.endswith(".json"):
+            json.loads(text)
+    except (OSError, UnicodeDecodeError, ValueError):
+        return None
+    why = root_guidance._trigger_disposition(copy, path)
+    return ("due" if why == root_guidance.OUTDATED_TRIGGER else "review", why)
+
+
+def _name_failure(failing: dict, record: dict) -> None:
+    """One entry for each check and path, keeping everything said about it. A finding with no path is told apart by
+    what it said."""
+    key = (record["check"], record["path"] or record["message"])
+    entry = failing.setdefault(key, {"check": record["check"], "path": record["path"], "messages": []})
+    if record["message"] not in entry["messages"]:
+        entry["messages"].append(record["message"])
+
+
+def _named(entry: dict) -> str:
+    said = entry["messages"][0].split("] ", 1)[-1][:160]
+    if entry["path"]:
+        return f"{entry['path']} [{entry['check']}]"
+    return said if entry["check"] == "unclassified" else f"[{entry['check']}] {said}"
+
+
+def _red_substrate(copy: Path, doc: dict, counts: str, runs: list) -> dict:
+    """A red health check fails the upgrade unless every failing finding is proved owner drift and the trigger check's
+    own count agrees with what it reported (f0153df2cda2). Every record is classified before anything is shortened."""
+    records = _records(doc)
+    if records is None:
+        return _result("SUBSTRATE", FAIL, None, f"RED: {counts}; the failing checks were not reported completely, "
+                       "so nothing is excused", runs, owner_edits=[], manual_review=[])
+    drift, failing, summaries, reported = {}, {}, [], 0
+    for record in records:
+        if record["kind"] == "summary":
+            summaries.append(record)
+            continue
+        reported += record["check"] == TRIGGER_CHECK
+        found = _owner_drift(copy, record)
+        if found:
+            drift[record["path"]] = found
+        else:
+            _name_failure(failing, record)
+    counted = [record["count"] for record in summaries if record["check"] == TRIGGER_CHECK]
+    adds_up = counted == ([reported] if reported or counted else [])
+    # A count line is not a failing check of its own: it is named only when nothing else here explains it.
+    explained = {entry["check"] for entry in failing.values()} | ({TRIGGER_CHECK} if drift else set())
+    for record in summaries:
+        if record["check"] not in explained:
+            _name_failure(failing, record)
+    due = [{"path": path, "why": why} for path, (bucket, why) in sorted(drift.items()) if bucket == "due"]
+    review = [{"path": path, "why": why} for path, (bucket, why) in sorted(drift.items()) if bucket == "review"]
+    waiting = "; ".join(part for part in (
+        "owner edits waiting: " + ", ".join(e["path"] for e in due) if due else "",
+        "manual review: " + ", ".join(f"{e['path']} ({e['why']})" for e in review) if review else "") if part)
+    why_not = []
+    if failing:
+        named = [_named(entry) for entry in failing.values()]
+        more = f"; and {len(named) - NAMED_FAILURES} more" if len(named) > NAMED_FAILURES else ""
+        why_not.append(f"{len(named)} failing: " + "; ".join(named[:NAMED_FAILURES]) + more)
+    if not adds_up:
+        why_not.append(f"the trigger check's counts do not add up ({counted} counted, {reported} reported)")
+    if not failing and not drift:
+        why_not.append("no failing check was reported, so nothing is excused")
+    if why_not:
+        detail = f"RED: {counts}; " + "; ".join(why_not) + (f"; also {waiting}" if waiting else "")
+        return _result("SUBSTRATE", FAIL, None, detail, runs, owner_edits=due, manual_review=review,
+                       failing=list(failing.values()))
+    return _result("SUBSTRATE", PASS, None, f"PASS, with {waiting}; {counts}", runs,
+                   owner_edits=due, manual_review=review)
+
+
 def substrate(ctx: _Context) -> dict:
     record = ctx.run("tropo-test.py", ["--json", "--no-auto-init"], "SUBSTRATE")
     runs = [record]
@@ -520,7 +628,7 @@ def substrate(ctx: _Context) -> dict:
                            f"warning(s), carried")
         return out
     if verdict == "red":
-        return _result("SUBSTRATE", FAIL, None, f"RED: {counts}", runs)
+        return _red_substrate(ctx.copy, doc, counts, runs)
     named = _SUBSTRATE_EXITS.get(record["exit"], "no verdict in its JSON")
     return _result("SUBSTRATE", UNAVAILABLE, None,
                    f"tropo-test exit {record['exit']}: {named}", runs)
@@ -719,13 +827,18 @@ def compare_inventories(studio: Path, before: dict, after: dict, party) -> dict:
     append-only growth of a stream that is not the diagnostic's own (INFO); with no resolved
     actor any stream append is UNAVAILABLE, actor-unresolved."""
     own, own_why = own_stream(studio, party)
-    changed, appends = [], []
+    changed, appends, windows = [], [], []
     for rel in sorted(set(before) | set(after)):
         old, new = before.get(rel), after.get(rel)
         if old == new:
             continue
         kind = "added" if old is None else "removed" if new is None else "changed"
         entry = {"path": rel, "change": kind, "before": old, "after": new}
+        if rel in WINDOW_FILES and kind == "changed" and "sha256" in old and "sha256" in new:
+            entry.update(verdict=PASS, reason=None, why="Obsidian's window state changed (INFO)")
+            windows.append(rel)
+            changed.append(entry)
+            continue
         if rel.startswith(STREAMS_PREFIX) and rel.endswith(".jsonl") and _append_only(studio, rel, old, new):
             if party is None:
                 entry.update(verdict=UNAVAILABLE, reason="actor-unresolved",
@@ -750,7 +863,8 @@ def compare_inventories(studio: Path, before: dict, after: dict, party) -> dict:
         reason = None
         detail = (f"unchanged but {len(appends)} sibling stream append(s)" if appends else "unchanged")
     return {"verdict": verdict, "reason": reason, "detail": detail, "changed": changed,
-            "info_stream_appends": appends, "own_stream": own, "own_stream_why": own_why}
+            "info_stream_appends": appends, "info_window_files": windows, "own_stream": own,
+            "own_stream_why": own_why}
 
 
 def diagnose(studio, *, actor=None, tool_path=None, timeouts=None, parent_env=None) -> dict:
@@ -800,7 +914,7 @@ def _interrupted_inventory(before) -> dict:
             "after_sha256": None, "file_count_before": len(before) if before is not None else None,
             "file_count_after": None, "actor_party_uid": None, "verdict": None, "reason": None,
             "detail": "not taken: the diagnostic was interrupted", "changed": [],
-            "info_stream_appends": [], "own_stream": None, "own_stream_why": None}
+            "info_stream_appends": [], "info_window_files": [], "own_stream": None, "own_stream_why": None}
 
 
 def _interrupted_primitives(primitives, signal_name: str, during: str) -> list:
@@ -951,6 +1065,8 @@ def _diagnose(studio, *, actor=None, tool_path=None, timeouts=None, parent_env=N
     receipt["primitives"] = primitives
     for primitive in primitives:
         receipt["info"].extend(primitive["info"])
+    for window in receipt["inventory"].get("info_window_files") or []:
+        receipt["info"].append(f"LIVE: {window} changed during the run (Obsidian's window state; not judged)")
     for grown in receipt["inventory"].get("info_stream_appends") or []:
         receipt["info"].append(f"LIVE: {grown['path']} grew from {grown['bytes_before']} to "
                                f"{grown['bytes_after']} bytes, append only: a sibling's work, not "
@@ -967,7 +1083,10 @@ def _diagnose(studio, *, actor=None, tool_path=None, timeouts=None, parent_env=N
 def render(receipt: dict) -> str:
     """One verdict line, six primitive lines, a LIVE STUDIO line when the live inventory is not
     PASS, any INFO and OMITTED lines, and the boundary."""
-    lines = [f"POST-UPGRADE DIAGNOSTIC: {receipt['verdict']} (exit {receipt['exit']})"]
+    waiting = [words for key, words in (("owner_edits", "owner edits waiting"), ("manual_review", "manual review"))
+               if receipt["verdict"] == PASS and any(p.get(key) for p in receipt["primitives"])]
+    lines = [f"POST-UPGRADE DIAGNOSTIC: {receipt['verdict']}{', with ' + ' and '.join(waiting) if waiting else ''} "
+             f"(exit {receipt['exit']})"]
     for p in receipt["primitives"]:
         why = f" [{p['reason']}]" if p.get("reason") else ""
         lines.append(f"  {p['id']:<10} {p['verdict']:<11}{why} {p.get('detail') or ''}".rstrip())

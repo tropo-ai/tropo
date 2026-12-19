@@ -270,9 +270,23 @@ def discriminate_slug_state(studio_root, slug):
     """
     binary_path = studio_root / TEMPLATES_RELPATH / f'{slug}.docx'
 
-    # Walk vault/files/ for an active docx-template entry with this slug
+    md_file, head = find_registered_template(studio_root, slug)
+    existing_uid = _uid_in_head(md_file, head) if md_file is not None else None
+
+    if existing_uid:
+        return ('registered', existing_uid)
+    if binary_path.exists():
+        return ('binary-present-but-unregistered', None)
+    return ('clean', None)
+
+
+def find_registered_template(studio_root, slug):
+    """(file, head) of the active docx-template entry with this slug in vault/files, or (None, None).
+
+    The one walk behind `discriminate_slug_state`, kept apart so that --force can hand the
+    archive step the file this walk found instead of looking it up a second time by uid
+    (v1.106 item 7, task f01566e2bc2a): a writer writes the file its reader found."""
     vault_files = studio_root / 'vault' / 'files'
-    existing_uid = None
     if vault_files.exists():
         for md_file in vault_files.glob('*.md'):
             try:
@@ -281,22 +295,15 @@ def discriminate_slug_state(studio_root, slug):
                 if (f'type: docx-template' in head
                         and f'slug: "{slug}"' in head
                         and 'state: active' in head):
-                    existing_uid = md_file.stem
-                    break
+                    return md_file, head
                 # Also handle unquoted slug
                 if (f'type: docx-template' in head
                         and re.search(rf'^slug:\s*{re.escape(slug)}\s*$', head, re.MULTILINE)
                         and 'state: active' in head):
-                    existing_uid = md_file.stem
-                    break
+                    return md_file, head
             except (OSError, UnicodeDecodeError):
                 continue
-
-    if existing_uid:
-        return ('registered', existing_uid)
-    if binary_path.exists():
-        return ('binary-present-but-unregistered', None)
-    return ('clean', None)
+    return None, None
 
 
 # ==========================================================================
@@ -568,14 +575,56 @@ def append_journal(studio_root, event):
         os.fsync(f.fileno())
 
 
-def archive_predecessor_template(studio_root, predecessor_uid, successor_uid):
+def _uid_in_head(md_file, head):
+    """The uid a template entry answers to: its header's when its file name carries that uid,
+    else the stem, as before (task f01566e2bc2a).
+
+    The stem alone was `<slug>-<uid>` for a slug-named entry, which then went into the
+    journal and the index flip as if it were a uid. An entry whose header names no uid, or
+    names one its file name does not carry (a copied entry nobody re-uid'd), keeps the
+    stem: that is what this tool answered before, and it archived the file it had found."""
+    declared = re.search(r'^uid:\s*["\']?([^"\'\s]+)["\']?\s*$', head, re.MULTILINE)
+    if not declared:
+        return md_file.stem
+    uid = declared.group(1)
+    name = md_file.name
+    suffix = f'-{uid}.md'
+    if name == f'{uid}.md' or (name.endswith(suffix) and len(name) > len(suffix)):
+        return uid
+    return md_file.stem
+
+
+def template_entry_path(studio_root, uid):
+    """The template entry carrying `uid` in vault/files, whatever it is called today.
+
+    v1.106 item 7 (task f01566e2bc2a): the bare join skipped a slug-named predecessor
+    silently, so `--force` left it active. The governed resolver answers first; the bare
+    name stays the answer when it finds nothing. Two files claiming the uid raise
+    SystemExit naming both, and main() asks before anything is written.
+    """
+    from lib import governed_path as gp
+    bare = studio_root / 'vault' / 'files' / f'{uid}.md'
+    try:
+        found = gp.resolve_governed_path(str(uid), studio_root, home='vault/files')
+    except gp.AmbiguousGovernedPath as exc:
+        raise SystemExit(f"Predecessor template {uid} not chosen: {exc}. Rename or recycle "
+                         f"one of them, then register again.")
+    except (gp.UnsafeGovernedPath, gp.FrontmatterTooLong):
+        return bare
+    return bare if found is None else studio_root / found.relative_to(Path(studio_root).resolve())
+
+
+def archive_predecessor_template(studio_root, predecessor_uid, successor_uid, predecessor_file=None):
     """When --force re-registers an existing slug: flip predecessor to state:archived.
 
     Per docx-template.capsule v1.0 Governance Rule 4 (multiple versions via
     supersedes: chain). Predecessor entry's state field flips to 'archived'
     atomically; the successor entry declares `supersedes: <predecessor-uid>`.
+
+    `predecessor_file` is the file `find_registered_template` found; it is the file
+    written. Only a caller with no such file asks for it by uid (task f01566e2bc2a).
     """
-    entry_path = studio_root / 'vault' / 'files' / f'{predecessor_uid}.md'
+    entry_path = predecessor_file if predecessor_file is not None else template_entry_path(studio_root, predecessor_uid)
     if not entry_path.exists():
         return
     text = entry_path.read_text()
@@ -685,6 +734,11 @@ def main():
                 f"Per arch-spec §3.6 precondition 3."
             )
         predecessor_uid = existing_uid
+        # The file the slug walk found is the file to archive. Two files claiming the
+        # predecessor's uid stop here, before the binary or the new entry is written
+        # (task f01566e2bc2a).
+        predecessor_file, _ = find_registered_template(studio_root, args.name)
+        template_entry_path(studio_root, predecessor_uid)
         print(f"WARN: --force overrides registered slug '{args.name}' (predecessor: {existing_uid})",
               file=sys.stderr)
     elif slug_state == 'binary-present-but-unregistered':
@@ -761,7 +815,7 @@ def main():
         # If --force overrode a predecessor: flip its state to archived
         slug_collision_resolution = None
         if predecessor_uid:
-            archive_predecessor_template(studio_root, predecessor_uid, template_uid)
+            archive_predecessor_template(studio_root, predecessor_uid, template_uid, predecessor_file)
             slug_collision_resolution = 'overwritten'
         elif slug_state == 'binary-present-but-unregistered':
             slug_collision_resolution = 'overwritten'

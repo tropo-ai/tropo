@@ -64,7 +64,7 @@ class OneBadRecordDoesNotWithholdTheRest(BootFixture):
         self.assertIn('record 12340001 dependencies withheld', str(boot['diagnostics']))
         self.assertEqual('partial', boot['current_inventory_status'])
 
-    def test_every_skip_is_named_and_a_partial_inventory_never_writes_a_baseline(self):
+    def test_every_skip_is_named_and_listed_in_the_baseline(self):
         from lib import orient_boot_current as boot
         inventory = boot.capture_inventory(self.root, 'sage', '7b921d17')
         self.assertEqual('partial', inventory['status'])
@@ -75,8 +75,21 @@ class OneBadRecordDoesNotWithholdTheRest(BootFixture):
         letter.parent.mkdir(parents=True)
         letter.write_text('# Handoff\nA real letter.\n')
         result = boot.capture_retirement_baseline(self.root, 'sage', 'G1', 'agents/sage/transfers/G1.md')
+        self.assertEqual('captured', result['status'], result)
+        written = json.loads((self.root/result['path']).read_text())['inventory']
+        self.assertEqual(['abcd0002'], list(written['withheld']))
+
+    def test_an_unnamed_gap_never_writes_a_baseline(self):
+        from lib import orient_boot_current as boot
+        (self.root/'vault/files/12340001.md').write_text(
+            '---\nuid: 12340001\ntitle: Numeric uid work\ntype: task\nstatus: active\nstate: active\nowner: sage\n---\nNumeric.\n')
+        self.command('tropo-rebuild-index.py', '--vault-path', str(self.root), '--apply', '--skip-rehydrate')
+        letter = self.root/'agents/sage/transfers/G1.md'
+        letter.parent.mkdir(parents=True)
+        letter.write_text('# Handoff\nA real letter.\n')
+        result = boot.capture_retirement_baseline(self.root, 'sage', 'G1', 'agents/sage/transfers/G1.md')
         self.assertEqual('unavailable', result['status'])
-        self.assertIn('abcd0002', result['reason'])
+        self.assertIn('12340001 dependencies withheld', result['reason'])
         self.assertFalse((self.root/'agents/sage/.tropo-capsule/boot-baselines/G1.json').exists())
 
 
@@ -89,6 +102,12 @@ class IndexAndSourceNormalFormsAgree(BootFixture):
         (self.root/'vault/files/abcd0003.md').write_text(
             '---\nuid: abcd0003\ntitle: Dependency note\ntype: note\nstatus: active\nowner: other\n'
             'member_of:\nrefs:\n  - 12345678\n---\nDependency note body.\n')
+        # 8adbfb1bfe (whole-source disclosure) declines a source whose structured
+        # reference targets are not in the index or not visible to the viewer, so
+        # the numeric ref must name a real, visible record for the normal-form
+        # check below to reach the comparison it is about.
+        (self.root/'vault/files/12345678.md').write_text(
+            '---\nuid: 12345678\ntitle: Numeric ref target\ntype: note\nstatus: active\nowner: sage\n---\nTarget body.\n')
         self.work.write_text(self.work.read_text().replace('owner: sage', 'owner: sage\ndepends_on: [abcd0003]'))
         self.command('tropo-rebuild-index.py', '--vault-path', str(self.root), '--apply', '--skip-rehydrate')
 

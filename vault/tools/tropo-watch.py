@@ -238,6 +238,30 @@ def tip(studio: Path, remote: str, branch: str) -> Optional[str]:
     return cp.stdout.strip() or None
 
 
+def curve(studio, args, party):
+    """`--curve` (f015f1a8d513): one JSON line, from the events this folder holds; fetch and drain first."""
+    from lib import delivery, listening
+    try:
+        answer = listening.plan(studio, args.slug, party, args.generation, interval=args.interval,
+                                turn_costs_minutes=args.harness == 'codex',
+                                unsent=delivery.unsent_events(studio, args.remote, args.branch))
+    except Exception as exc:  # noqa: BLE001 - an unreadable bus is an error, never a long quiet sleep
+        print(f'tropo-watch: the curve could not be computed ({type(exc).__name__}: {exc})', file=sys.stderr)
+        return ERROR
+    print(json.dumps(answer, sort_keys=True))
+    return WOKE
+
+
+def unsent_late(studio, args):
+    """`lib.delivery.overdue` for this watcher, or None; a check that cannot run is said, never silent."""
+    try:
+        from lib import delivery
+        return delivery.overdue(studio, args.slug, args.remote, args.branch)
+    except Exception as exc:  # noqa: BLE001 - the watch for incoming events goes on
+        print(f'tropo-watch: the unsent check did not run ({type(exc).__name__}: {exc})')
+        return None
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     p = argparse.ArgumentParser(
         prog='tropo-watch',
@@ -248,7 +272,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     p.add_argument('--as', dest='slug', required=True, help='your agent slug, e.g. talos')
     p.add_argument('--generation', help=('YOUR OWN generation, e.g. T93 if you are talos T93; then a message '
                                          'from your party signed by any other generation (a predecessor) wakes you'))
-    p.add_argument('--interval', type=float, default=60.0, help='seconds between polls (floor 30; default 60)')
+    p.add_argument('--interval', type=float, default=None, help='seconds between polls (floor 30; default 60)')
+    p.add_argument('--curve', action='store_true',
+                   help=('for a wake that costs a model turn: print, as one JSON line, how long to sleep before the next '
+                         'check on your listen curve, and exit; the background watch does not need it'))
+    p.add_argument('--harness', default=None, help='with --curve: codex skips the one-minute phase')
     p.add_argument('--max', default='2h', help='give up after this long: seconds, or 90m, 2h (default 2h)')
     p.add_argument('--flash', action='store_true', help='also wake on any crew broadcast with severity flash')
     p.add_argument('--broadcasts', action='store_true',
@@ -282,7 +310,9 @@ def _watch(args) -> int:
         print(f'tropo-watch: {who}', file=sys.stderr)
         return ERROR
     party, root = who
-    interval = args.interval
+    if args.curve:
+        return curve(studio, args, party)
+    interval = 60.0 if args.interval is None else args.interval
     if interval < INTERVAL_FLOOR:
         print(f'tropo-watch: --interval {interval:g} is below the 30 s floor; polling every 30 s')
         interval = INTERVAL_FLOOR
@@ -316,6 +346,14 @@ def _watch(args) -> int:
                 print(f'next: fetch, integrate, then drain: python3 vault/tools/tropo-check-events.py --as {args.slug}')
                 return WOKE
             last = current
+        if not args.once:  # f015b9c72cd2: a send that was blocked moves nothing on origin, so ask this folder
+            late = unsent_late(studio, args)
+            if late:
+                print('tropo-watch: WOKE — NOT SENT in this folder for over 3 minutes: '
+                      + ', '.join(f'{name} {count}' for name, count in sorted(late.items())) + ' message(s).')
+                print('next: each sender sends their own (tropo-commit.py --push on their stream file); this watch '
+                      'pushes nothing')
+                return WOKE
         if args.once:
             print(f'tropo-watch: nothing for {args.slug} up to {last[:10]}')
             return NOTHING

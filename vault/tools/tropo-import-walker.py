@@ -946,11 +946,24 @@ def _build_mirror_members_section(studio_root, folder_uid):
         return "\n## Members\n\n(No governed members yet.)\n"
 
     lines = ["\n## Members\n", "| UID | Title | Type |", "|---|---|---|"]
+    listing = import_pair.governed_path.GovernedListing(studio_root)
     for m in members:
         uid = m['uid']
         title = m['title'].replace('|', '\\|')
-        lines.append(f"| [{uid}]({uid}.md) | {title} | {m['type']} |")
+        lines.append(f"| [{uid}]({_member_file_name(studio_root, uid, listing)}) | {title} | {m['type']} |")
     return "\n".join(lines) + "\n"
+
+
+def _member_file_name(studio_root, uid, listing=None):
+    """The link target of a member in a folder mirror's Members table: the member's file as it is named today, bare
+    or `<slug>-<uid>.md` (v1.106 item 7, task f01566e2bc2a), so the link opens. `<uid>.md` when no file carries the
+    uid, when two do (a display link refuses nothing; the writers refuse by name), or when it cannot be read."""
+    gp = import_pair.governed_path
+    try:
+        found = gp.resolve_governed_path(str(uid), Path(studio_root), home='vault/files', listing=listing)
+    except (gp.AmbiguousGovernedPath, gp.UnsafeGovernedPath, gp.FrontmatterTooLong, ValueError):
+        found = None
+    return found.name if found is not None else f"{uid}.md"
 
 
 def _mirror_origin_block(mount_uid, mount_relpath):
@@ -1039,7 +1052,7 @@ def write_folder_mirror(studio_root, folder_uid, folder_name, original_path,
                         availability='available', created=None,
                         created_by=None, modified=None, modified_by=None,
                         schema_version=2, *, owner):
-    """Author a vault-resident folder-marker MIRROR at vault/files/<folder-uid>.md.
+    """Author a vault-resident folder-marker MIRROR at vault/files/<folder-uid>.md (or `<slug>-<uid>.md`, see below).
 
     Per arch-spec 5a89297a §3.5.5 Amendment 1 v0.5 (closes "I'm blind without it" gap):
     every folder governed by Tropo gets a vault mirror co-written with the on-disk
@@ -1054,8 +1067,11 @@ def write_folder_mirror(studio_root, folder_uid, folder_name, original_path,
     Returns the path to the .tmp file (NOT the final mirror path).
     The caller is responsible for the atomic-rename step.
     """
-    mirror_path = studio_root / 'vault' / 'files' / f'{folder_uid}.md'
-    mirror_tmp = studio_root / 'vault' / 'files' / f'{folder_uid}.md.tmp'
+    # v1.106 item 7 (task f01566e2bc2a): a mirror that carries the uid already is written where it is, under any
+    # name; a new one is named by the switch (`<folder-slug>-<uid>.md` on, `<uid>.md` off), through the pair writer's
+    # one resolver. Two files claiming the uid raise before anything is written.
+    mirror_path = import_pair.entry_path(studio_root, folder_uid, title=folder_name)
+    mirror_tmp = mirror_path.with_name(mirror_path.name + '.tmp')
     mirror_path.parent.mkdir(parents=True, exist_ok=True)
 
     content = render_folder_mirror(
@@ -1085,6 +1101,26 @@ INGEST_EXIT_INDEX_ROWS_UNWRITTEN = 3
 _INDEX_ROW_CURE = 'python3 vault/tools/tropo-rebuild-index.py --reconcile --apply'
 
 
+def _row_naming_a_slug_named_entry(studio_root, row):
+    """The row, with `path` set when its entry is named `<slug>-<uid>.md` (v1.106 item 7, task f01566e2bc2a).
+
+    These rows never carried a `path` (a row without one is read as `vault/files/<uid>.md`, which was always right
+    for a bare entry). With the switch on the entry is `<slug>-<uid>.md` and that fallback names a file that does not
+    exist (the independent read's F2), so the row says where the file is. A bare entry's row is left exactly as it
+    was: no `path`, the same bytes as before. A uid no file carries, or two files carry, is left alone too."""
+    uid = row.get('uid')
+    if not uid or row.get('path'):
+        return row
+    gp = import_pair.governed_path
+    try:
+        found = gp.resolve_governed_path(str(uid), Path(studio_root), home='vault/files')
+    except (gp.AmbiguousGovernedPath, gp.UnsafeGovernedPath, gp.FrontmatterTooLong, ValueError):
+        return row
+    if found is None or found.name == f"{uid}.md":
+        return row
+    return dict(row, path=found.relative_to(Path(studio_root).resolve()).as_posix())
+
+
 def _route_index_row(studio_root, row):
     """Write one index row through the sealed writer, never a raw append.
 
@@ -1101,6 +1137,7 @@ def _route_index_row(studio_root, row):
     returns False. The row is not lost: a full reconcile derives it from vault/files/.
     L1 f015e7123ab1, re-derived from MindBridge 9d1cb10.
     """
+    row = _row_naming_a_slug_named_entry(studio_root, row)
     try:
         index_surfaces.route_record(studio_root, row)
         return True
@@ -2017,7 +2054,7 @@ def _ensure_import_folder(studio_root, parent_folder, mount_uid=None, mount_root
             )
             folder_mirror_action = 'authored'
             print(f"Authored folder marker: {marker_path} (uid: {folder_uid})", file=sys.stderr)
-            print(f"Authored folder mirror: vault/files/{folder_uid}.md", file=sys.stderr)
+            print(f"Authored folder mirror: {Path(mirror_final).relative_to(studio_root).as_posix()}", file=sys.stderr)
         except Exception as e:
             # Ordered-write cleanup: delete the .tmp file if it exists
             if mirror_tmp and Path(mirror_tmp).exists():
@@ -2069,7 +2106,8 @@ def _ensure_import_folder(studio_root, parent_folder, mount_uid=None, mount_root
                     owner=owner,
                 )
                 folder_mirror_action = 'retro-filled'
-                print(f"Retro-filled folder mirror: vault/files/{folder_uid}.md (existing marker UID)", file=sys.stderr)
+                print(f"Retro-filled folder mirror: {Path(mirror_final).relative_to(studio_root).as_posix()} "
+                      f"(existing marker UID)", file=sys.stderr)
             except Exception as e:
                 if mirror_tmp and Path(mirror_tmp).exists():
                     try:

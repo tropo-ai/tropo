@@ -391,6 +391,10 @@ def _independent_validator_probe(bundle: Path) -> subprocess.CompletedProcess:
     )
     environment = dict(os.environ)
     environment["PYTHONDONTWRITEBYTECODE"] = "1"
+    # validator imports `lib.*` from vault/tools; a -c probe does not have it on the path
+    environment["PYTHONPATH"] = os.pathsep.join(
+        [str(TOOLS)] + ([environment["PYTHONPATH"]] if environment.get("PYTHONPATH") else [])
+    )
     return subprocess.run(
         [sys.executable, "-c", code, str(VALIDATOR_SOURCE), str(bundle)],
         cwd=ROOT,
@@ -416,6 +420,10 @@ def _independent_url_matrix_probe(urls: list[str]) -> subprocess.CompletedProces
     )
     environment = dict(os.environ)
     environment["PYTHONDONTWRITEBYTECODE"] = "1"
+    # validator imports `lib.*` from vault/tools; a -c probe does not have it on the path
+    environment["PYTHONPATH"] = os.pathsep.join(
+        [str(TOOLS)] + ([environment["PYTHONPATH"]] if environment.get("PYTHONPATH") else [])
+    )
     return subprocess.run(
         [
             sys.executable,
@@ -445,6 +453,10 @@ def _full_validator_contract_probe(vault: Path) -> subprocess.CompletedProcess:
     )
     environment = dict(os.environ)
     environment["PYTHONDONTWRITEBYTECODE"] = "1"
+    # validator imports `lib.*` from vault/tools; a -c probe does not have it on the path
+    environment["PYTHONPATH"] = os.pathsep.join(
+        [str(TOOLS)] + ([environment["PYTHONPATH"]] if environment.get("PYTHONPATH") else [])
+    )
     environment["GIT_OPTIONAL_LOCKS"] = "0"
     return subprocess.run(
         [sys.executable, "-c", code, str(VALIDATOR_SOURCE), str(vault)],
@@ -1618,7 +1630,10 @@ class CliFilesystemAndBindingTests(unittest.TestCase):
                 self.assertFalse(output.exists())
 
     def test_normal_cli_requires_main_attached_and_equal_origin_main(self) -> None:
-        for plant in ("feature", "detached", "ahead"):
+        # S1 AC2 (0a0e94d1, 2026-08-23): a detached HEAD pinned to origin/main
+        # is accepted by design; only a detached HEAD that is not origin/main
+        # (here: ahead of it) is refused, by the HEAD == origin/main check.
+        for plant in ("feature", "detached", "detached-ahead", "ahead"):
             with self.subTest(plant=plant), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary).resolve()
                 cli = _copy_cli_fixture(root)
@@ -1633,6 +1648,26 @@ class CliFilesystemAndBindingTests(unittest.TestCase):
                 elif plant == "detached":
                     subprocess.run(
                         ["git", "checkout", "-q", "--detach", "HEAD"],
+                        cwd=root,
+                        check=True,
+                        capture_output=True,
+                    )
+                elif plant == "detached-ahead":
+                    subprocess.run(
+                        ["git", "checkout", "-q", "--detach", "HEAD"],
+                        cwd=root,
+                        check=True,
+                        capture_output=True,
+                    )
+                    (root / "ahead.txt").write_text("ahead\n", encoding="utf-8")
+                    subprocess.run(
+                        ["git", "add", "ahead.txt"],
+                        cwd=root,
+                        check=True,
+                        capture_output=True,
+                    )
+                    subprocess.run(
+                        ["git", "commit", "-qm", "detached ahead of origin"],
                         cwd=root,
                         check=True,
                         capture_output=True,
@@ -1662,8 +1697,12 @@ class CliFilesystemAndBindingTests(unittest.TestCase):
                     ],
                     root,
                 )
+                if plant == "detached":
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertFalse(output.exists())
+                    continue
                 self.assertEqual(result.returncode, 2)
-                if plant == "ahead":
+                if plant in ("ahead", "detached-ahead"):
                     self.assertIn("HEAD to equal origin/main", result.stderr)
                 else:
                     self.assertIn("checked-out branch main", result.stderr)
@@ -1904,6 +1943,10 @@ class IndependentValidatorTests(unittest.TestCase):
             )
             environment = dict(os.environ)
             environment["PYTHONDONTWRITEBYTECODE"] = "1"
+            # validator imports `lib.*` from vault/tools; a -c probe does not have it on the path
+            environment["PYTHONPATH"] = os.pathsep.join(
+                [str(TOOLS)] + ([environment["PYTHONPATH"]] if environment.get("PYTHONPATH") else [])
+            )
             result = subprocess.run(
                 [
                     sys.executable,

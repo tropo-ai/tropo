@@ -847,6 +847,11 @@ class WarmSession(RecallFixture):
             self.assertEqual({b['source_kind'] for b in result['blocks']},{'governed-body'})
 
     def test_cross_process_reopens_json_and_rebuilds_source_mapping(self):
+        if sys.platform=='darwin':
+            # The child below opens the SQLite store. On macOS a forked child that opens SQLite crashes
+            # Python and puts a crash dialog in front of the person; the child is a closure over this
+            # fixture, so it cannot simply move to spawn. Runs on Linux; the spawn cure is f01521c101a4.
+            self.skipTest('fork plus SQLite crashes Python on macOS (f01521c101a4); runs on Linux')
         self.warm()
         context=multiprocessing.get_context('fork')
         recv,send=context.Pipe(duplex=False)

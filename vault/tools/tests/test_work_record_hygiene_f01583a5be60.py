@@ -11,6 +11,7 @@ import subprocess
 import sys
 import textwrap
 import unittest
+from datetime import date, timedelta
 from pathlib import Path
 
 TOOL = Path(__file__).resolve().parents[1] / 'tropo-work-record-hygiene.py'
@@ -64,7 +65,7 @@ class HygieneCheckTest(unittest.TestCase):
                                 closed_at="'2026-09-01'", state='done',
                                 modified="'2026-09-01'"),
             'live.md': rec('live', type='task', status='active', state='active',
-                           modified="'2026-09-20'"),
+                           modified=f"'{(date.today() - timedelta(days=15)).isoformat()}'"),
             # type-native settled statuses are not open claims (archived article ≠ defect)
             'article.md': rec('article', type='kb-article', status='published',
                               state='archived', modified="'2026-08-01'"),

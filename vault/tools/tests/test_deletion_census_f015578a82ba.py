@@ -81,12 +81,15 @@ def deletion_range() -> tuple[str, str]:
     before the landing; that is the pre-deletion commit, and the merge itself is
     the post-deletion one.
     """
-    merge = git("log", "--merges", "--format=%H", "-n", "50").split()
+    # Select by the spec uid in the merge subject, over all history. A fixed
+    # "last 50 merges" window slides off the deletion merge as main grows
+    # (it is ~1300 merges back by 2026-12).
+    # Anchored to the merge subject ("Land f015578a82ba: ..."): a later merge whose message merely names the spec
+    # would otherwise be taken for the deletion (the independent read, F4).
+    merge = git("log", "--merges", "--format=%H", "--grep=^Land f015578a82ba").split()
     for sha in merge:
-        subject = git("log", "-1", "--format=%s", sha)
-        if "f015578a82ba" in subject or "deletion" in subject.lower():
-            return git("rev-parse", f"{sha}^1").strip(), sha
-    raise AssertionError("no deletion merge commit found in the last 50 merges")
+        return git("rev-parse", f"{sha}^1").strip(), sha
+    raise AssertionError("no merge commit naming f015578a82ba found in history")
 
 
 class AC2TheDeletionRemovesMoreThanTheNewProgramAdded(unittest.TestCase):

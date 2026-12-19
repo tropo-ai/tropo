@@ -113,6 +113,43 @@ def _find_in_index(uid: str) -> str | None:
     return None
 
 
+def _record_file(uid: str) -> str | None:
+    """The file carrying `uid` in a governed home, whatever it is called today, or None.
+
+    v1.106 item 7 (task f01566e2bc2a). Two files claiming the uid stop the publish by
+    name (exit 4): a pipeline is never run from a definition this tool had to guess at.
+    """
+    from lib import governed_path as gp
+    try:
+        found = gp.resolve_governed_path(uid, VAULT_ROOT)
+    except gp.AmbiguousGovernedPath as exc:
+        print(f'Error: pipeline UID {uid!r} not chosen: {exc}', file=sys.stderr)
+        sys.exit(4)
+    except (gp.UnsafeGovernedPath, gp.FrontmatterTooLong):
+        return None
+    return None if found is None else str(found)
+
+
+def _extractable_file(uid: str) -> str | None:
+    """The file `extract_by_uids` reads for `uid`: the one carrying it in vault/files, whatever it is called today,
+    else the bare name (the caller's "not found" branch then fires, as before).
+
+    v1.106 item 7, slice 3 (task f01566e2bc2a). A slug-named record was skipped without a word, so a publish left it
+    out of its output; the shipped `what-is-tropo-<uid>.md` was one. Two files claiming the uid are named on stderr and
+    the uid is skipped: a publication is never built from a file this tool had to guess at.
+    """
+    from lib import governed_path as gp
+    bare = os.path.join(VAULT_ROOT, 'vault', 'files', f'{uid}.md')
+    try:
+        found = gp.resolve_governed_path(str(uid), VAULT_ROOT, home='vault/files')
+    except gp.AmbiguousGovernedPath as exc:
+        print(f'note: {uid}: not extracted: {exc}', file=sys.stderr)
+        return None
+    except (gp.UnsafeGovernedPath, gp.FrontmatterTooLong):
+        return bare
+    return bare if found is None else str(found)
+
+
 def load_pipeline_def(arg: str) -> dict:
     """
     Load a publish.pipeline.md definition from a vault UID or direct file path.
@@ -124,9 +161,11 @@ def load_pipeline_def(arg: str) -> dict:
     if is_governed_uid_shape(arg):
         # UID lookup
         file_path = _find_in_index(arg)
-        if not file_path:
-            # Fallback: try vault/files/<uid>.md directly
-            file_path = os.path.join(VAULT_ROOT, 'vault', 'files', f'{arg}.md')
+        if not file_path or not os.path.exists(file_path):
+            # Fallback: the file carrying the uid, whatever it is called today (a stale
+            # index row names a renamed file; task f01566e2bc2a), else vault/files/<uid>.md.
+            file_path = _record_file(arg) or file_path or os.path.join(
+                VAULT_ROOT, 'vault', 'files', f'{arg}.md')
         if not os.path.exists(file_path):
             print(f'Error: pipeline UID {arg!r} not found in vault index or vault/files/', file=sys.stderr)
             sys.exit(4)
@@ -309,7 +348,9 @@ def extract_by_uids(pipeline_def: dict, uids: list[str], verbose: bool = False) 
     """
     extracted: dict[str, str | None] = {}
     for uid in uids:
-        file_path = os.path.join(VAULT_ROOT, 'vault', 'files', f'{uid}.md')
+        file_path = _extractable_file(uid)
+        if file_path is None:
+            continue  # two files claim the uid: said by name above, and neither is read
         if not os.path.exists(file_path):
             if verbose:
                 print(f'  ✗ {uid} — vault file not found')

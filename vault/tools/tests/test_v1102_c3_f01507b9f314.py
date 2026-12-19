@@ -465,6 +465,15 @@ class AttestKeepsThePosition(C3Case):
 
 class EveryMessageShown(C3Case):
 
+    def fixture(self, **kwargs):
+        """f015389f50fe (talos-t135, 2026-12-16): these cases plant other agents' events unsent in the shared log, and
+        the attest broadcast may not take them to origin without the Studio's carry grant (Argus A228,
+        evt_b51c083be28ac6fe_00004140). They are about what an attest shows, so their Studio grants it."""
+        fx = super().fixture(**kwargs)
+        grant = fx.root / ".tropo-studio" / "delivery.json"
+        grant.write_text('{"carry_unsent_event_commits": true}\n', encoding="utf-8")
+        return fx
+
     def test_attest_consumes_nothing(self):
         fx = self.fixture()
         first = self.plant(fx, text="the first message")

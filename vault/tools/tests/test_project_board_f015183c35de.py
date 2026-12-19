@@ -548,7 +548,7 @@ def test_hold_reconcile_never_ingests_generated_board(fx):
     assert not (fx.project / '.tropo-studio' / (board(fx).name + '.tropo.md')).exists()
 
 
-def test_hold_bad_project_does_not_stop_other_boards_or_change_legacy_slug(fx):
+def test_hold_bad_project_does_not_stop_other_boards_and_a_slug_named_one_without_a_home_gets_its_board(fx):
     renderer = _tool('81e168d6')
     cli(fx, 'board', P)
     damaged = board(fx).read_bytes().replace(renderer.PRESERVED.encode(), b'broken', 1)
@@ -561,7 +561,10 @@ def test_hold_bad_project_does_not_stop_other_boards_or_change_legacy_slug(fx):
     renderer.render_all_boards(True)
     assert board(fx).read_bytes() == damaged
     assert (fx.sibling / (fx.sibling.name + '-board.md')).exists()
-    assert not (renderer.NAV_ACTIVE / 'legacy-slug-project/board.md').exists()
+    # v1.106 item 7 (task f01566e2bc2a, Mike's ruling r17) changed this on purpose: a
+    # slug-named project with no projects/ home now gets the navigation board a bare-named
+    # one always got. Until then this line asserted the board was absent.
+    assert (renderer.NAV_ACTIVE / 'legacy-slug-project/board.md').exists()
 
 
 def test_hold_ambiguous_member_and_missing_ancestor_fail_safely(fx):

@@ -286,6 +286,13 @@ class VisibilityTests(unittest.TestCase):
 
 class ComposedPathTests(unittest.TestCase):
     def _route_call(self, fixture: MountedFixture, database: Path) -> subprocess.CompletedProcess:
+        # f0152a0e62ae: skip, naming why, when `node --import tsx` cannot run
+        # here (a fresh clone or a capture without tropo-app/node_modules).
+        reason = _load(
+            "w5_tsx_runtime", TOOLS / "tests" / "tsx_runtime.py"
+        ).unavailable_reason(ROOT / "tropo-app")
+        if reason:
+            self.skipTest(reason)
         # The TS harness below does `import "next/server"`, a bare specifier tsx/node
         # resolves by walking up from the harness FILE's own directory looking for
         # node_modules -- cwd (set to tropo-app on the subprocess.run below) is not
@@ -362,11 +369,26 @@ try:
             }
             for span in block.spans
         ]
+        # The route (tropo-app/app/api/orient/route.ts, since 13 Sep 2026)
+        # accepts only a source packet: packet_version 1 and an `evidence`
+        # object with every field it checks. `read` rides beside it and is
+        # what the route echoes back, so the citation assertions below still
+        # test the same thing (f015cc6e8aa1).
         print(json.dumps({
-            "ok": True,
-            "task": anchored["uid"],
-            "task_title": record["title"],
-            "items": spans,
+            "packet_version": 1,
+            "evidence": {
+                "anchor": {"uid": anchored["uid"]},
+                "blocks": [],
+                "inventory": [],
+                "scope": {},
+                "snapshot": {},
+                "recall": {},
+                "chunking": {},
+                "ranking": {},
+                "pruning": {},
+                "body_states": [],
+                "diagnostics": [],
+            },
             "read": {"status": "read", "spans": spans},
         }))
     finally:

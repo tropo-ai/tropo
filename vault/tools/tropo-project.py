@@ -80,12 +80,15 @@ def resolve_project(root, token, renderer, index):
 def actor_identity(root, requested, index, roadmap=None):
     # Principal aliases and the sole-human default are the ordinary resolver.
     # A bound project agent is also an established actor in activation intake.
+    # An agent acts as the identity the access authority knows (lib/agent_viewer.py, the one rule; f01516ae26fd): the
+    # agent principal its `party_uid` names, in a Studio whose authority is installed; otherwise its record uid.
+    from lib import agent_viewer
     if requested:
-        for path in (root / "vault/agents").glob("*.md"):
+        for path in sorted((root / "vault/agents").glob("*.md")):
             snapshot = parse_markdown_bytes(path.read_bytes())
             row = governed_path.identifiers_as_text(dict(snapshot.frontmatter), snapshot.frontmatter_text)
             if requested in {row.get("uid"), row.get("agent")}:
-                return str(row["uid"]), str(row.get("agent") or row["uid"])
+                return agent_viewer.viewer_uid(root, row), str(row.get("agent") or row["uid"])
     return (roadmap or _tool("tropo-roadmap")).resolve_actor(root, requested)
 
 
@@ -109,11 +112,8 @@ def principals_named(roadmap, root, name):
 
 def standalone_studio(root):
     """True only when the access authority says this Studio is standalone; anything else, an error included, is not."""
-    from lib.viewer_projection import ViewerProjection
-    try:
-        return ViewerProjection.from_repo_root(root).authority_revision() == "standalone"
-    except Exception:  # noqa: BLE001 - an authority that cannot answer admits no bare name
-        return False
+    from lib import agent_viewer
+    return agent_viewer.standalone_studio(root)
 
 
 def answering_identity(root, requested, index):
@@ -504,7 +504,8 @@ def main(argv=None):
     board = sub.add_parser("board")
     board.add_argument("project")
     from lib.project_bring import NAMED_MEANS
-    new = sub.add_parser("new", description=NAMED_MEANS)
+    from lib.project_creation import NEW_SETUP
+    new = sub.add_parser("new", help="create a project. " + NEW_SETUP, description=NEW_SETUP + " " + NAMED_MEANS)
     new.add_argument("title")
     new.add_argument("--member-of")
     new.add_argument("--slug")
@@ -747,4 +748,10 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    try:
+        from lib import tool_run  # v1.106 item 13: this tool writes records and has no run wrapper
+    except ImportError:  # no Studio lib/ beside this copy
+        tool_run = None
+    if tool_run:
+        tool_run.guard(__file__)
     raise SystemExit(main())

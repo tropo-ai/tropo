@@ -163,11 +163,20 @@ class PairingTableDerivedTests(unittest.TestCase):
         self.assertFalse(unknown,
                          "a writer emits classes outside the closed vocabulary: %s" % unknown)
 
-    def test_verify_only_invoked_has_a_writer_and_is_vocabulary(self) -> None:
-        self.assertIn("tropo.release.verify_only_invoked", re_ev.RELEASE_EVENTS)
+    def test_verify_only_invoked_is_a_historical_class_and_the_publisher_journals_it_in_the_saga(self) -> None:
+        """This asserted that the publisher's source spells the full class and so "journals through the class". It stopped
+        being true at AC9 (T84, 2026-09-18): the vocabulary itself marks the class `historical`, because the writer that
+        emitted it left with the pipeline path and `cmd_verify_only` no longer resolves a run to journal against. What the
+        publisher does now is append a saga-journal entry under the short name. So the test pins the state the vocabulary
+        documents: the class is still known (old events carry it), it says no live writer emits it, and the verify-only
+        path still records its invocation in the saga journal. If either half changes, this goes red and says which
+        (T132, f01521c101a4)."""
+        contract = re_ev.RELEASE_EVENTS["tropo.release.verify_only_invoked"]
+        self.assertEqual("historical", contract.writers_expected,
+                         "the vocabulary claims a live writer for verify_only_invoked, but the publisher only journals it")
         pub = (TOOLS / "tropo-publish-release.py").read_text()
-        self.assertIn('"tropo.release.verify_only_invoked"', pub,
-                      "the verify-only path journals through the class")
+        self.assertIn('journal.append("verify_only_invoked"', pub,
+                      "the verify-only path no longer records its invocation in the release saga journal")
 
 
 if __name__ == "__main__":

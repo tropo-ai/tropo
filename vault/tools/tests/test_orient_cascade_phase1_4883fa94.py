@@ -22,6 +22,7 @@ import json
 import socket
 import subprocess
 import sys
+import types
 import unittest
 from pathlib import Path
 
@@ -92,15 +93,41 @@ class DrawAndOrderTests(unittest.TestCase):
         self.assertGreater(answer["ranked_total"], 12)
 
     def test_display_is_governed_ranker_order_not_a_post_sort(self):
-        answer = _live_answer()
-        distances = [it["distance"] for it in answer["items"]
-                     if isinstance(it.get("distance"), int)]
-        # Under the governed ranker, this root's top-12 interleaves 1-hop and
-        # 2-hop members. A restored distance-primary post-sort makes the
-        # sequence monotonically non-decreasing — and turns this red.
-        self.assertNotEqual(distances, sorted(distances),
-                            "display order is distance-monotonic: an "
-                            "orchestration post-sort has been restored")
+        # FROZEN FIXTURE. This used to read the live studio's top-12 for b1e7a2c3 and
+        # expect 1-hop and 2-hop members to interleave; the studio's neighbourhood grew
+        # (45 one-hop nodes now) until all twelve are 1 hop away, and the claim "the
+        # display keeps the ranker's order" went unobserved while the test went red.
+        # The ranker's verdict is now planted: a fixed sequence that interleaves 1-hop
+        # and 2-hop members, with scores falling. What orient() must do is show exactly
+        # that order. A distance-primary post-sort turns it red whatever the studio holds.
+        planted = [(f"0000000{n:x}", d, 1.0 - n / 100)
+                   for n, d in enumerate([1, 2, 1, 2, 2, 1, 1, 2, 1, 2, 1, 1])]
+        self.assertNotEqual([d for _, d, _ in planted], sorted(d for _, d, _ in planted))
+
+        def item(uid, distance, score):
+            return types.SimpleNamespace(
+                uid=uid,
+                ranked_member=types.SimpleNamespace(score=score),
+                circle_member=types.SimpleNamespace(relation="walk-hop-from",
+                                                    distance=distance))
+
+        fake = types.SimpleNamespace(
+            ok=True, error=None,
+            value=types.SimpleNamespace(
+                items=[item(*row) for row in planted], reference_observations=()))
+        real = tool.distiller.orient_deterministic
+        tool.distiller.orient_deterministic = lambda *a, **kw: fake
+        try:
+            answer = tool.orient("b1e7a2c3", 12, VIEWER)
+        finally:
+            tool.distiller.orient_deterministic = real
+        self.assertTrue(answer["ok"], answer)
+        self.assertEqual([it["uid"] for it in answer["items"]],
+                         [uid for uid, _, _ in planted],
+                         "display order is not the governed ranker's: an "
+                         "orchestration post-sort has been restored")
+        distances = [it["distance"] for it in answer["items"]]
+        self.assertNotEqual(distances, sorted(distances))
 
     def test_explicit_draw_budget_flag_widens_the_contest(self):
         answer = tool.orient("b1e7a2c3", 5, "7c017d1f", draw_budget=64)

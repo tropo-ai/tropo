@@ -306,8 +306,8 @@ class OneProjectionFeedsTheRenderAndTheFingerprint(unittest.TestCase):
             built: "list[dict]" = []
             real_build = render_map.build_projection
 
-            def spy(root):
-                projection = real_build(root)
+            def spy(root, **mode):
+                projection = real_build(root, **mode)
                 built.append(projection)
                 return projection
 
@@ -572,18 +572,43 @@ class TheCompositionIsTheIndexersOwn(unittest.TestCase):
             node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "rebuild_index"
         )
 
-    def _called_names(self) -> "list[str]":
+    @staticmethod
+    def _calls_in(function: ast.FunctionDef) -> "list[str]":
         return [
             name for _l, _c, name in sorted(
                 (node.lineno, node.col_offset, node.func.id)
-                for node in ast.walk(self.rebuild)
+                for node in ast.walk(function)
                 if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
             )
         ]
 
+    def _called_names(self) -> "list[str]":
+        return self._calls_in(self.rebuild)
+
     def test_the_collectors_are_rebuild_index_s_own_sequence(self) -> None:
-        """Mutation: drop any entry from SOURCE_COLLECTORS."""
-        calls = [name for name in self._called_names() if re.fullmatch(r"collect_\w+_records", name)]
+        """Mutation: drop any entry from SOURCE_COLLECTORS.
+
+        Since 49a02bb7cc (talos T81, f01509d2252a) rebuild_index() no longer lists
+        sources 2-14 itself: it calls collect_remaining_records(), which owns that
+        enumeration (source 1 and the genesis mint stay in rebuild_index). The
+        indexer's sequence is therefore rebuild_index's own collector calls with
+        that one call replaced, in place, by the collector calls inside it.
+        """
+        tree = ast.parse(INDEXER.read_text(encoding="utf-8"))
+        remaining = next(
+            node for node in tree.body
+            if isinstance(node, ast.FunctionDef) and node.name == "collect_remaining_records"
+        )
+        pattern = r"collect_\w+_records"
+        expanded: "list[str]" = []
+        for name in self._called_names():
+            if name == "collect_remaining_records":
+                expanded += [n for n in self._calls_in(remaining) if re.fullmatch(pattern, n)]
+            elif re.fullmatch(pattern, name):
+                expanded.append(name)
+        calls = expanded
+        self.assertIn("collect_remaining_records", self._called_names(),
+                      "rebuild_index no longer goes through the seam; re-aim this guard")
         self.assertEqual(tuple(calls), ("collect_vault_files_records",) + render_map.SOURCE_COLLECTORS)
 
     def test_rebuild_index_dedupes_through_the_shared_function(self) -> None:

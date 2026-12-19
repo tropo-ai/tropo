@@ -47,6 +47,26 @@ def _load_governed_path():
 is_governed_uid_shape = _load_governed_path().is_governed_uid_shape
 
 
+def projection_path_names_uid(path: Any, uid: str) -> bool:
+    """True when an index row's `path` names the vault projection of `uid`: exactly
+    `vault/files/<uid>.md` or `vault/files/<slug>-<uid>.md` with a non-empty slug.
+
+    v1.106 item 7 (task f01566e2bc2a): the equality test with the bare name refused a
+    projection renamed to its readable name as "projection-path-mismatch". The uid is
+    the record's own (its header, through the index row), never one read from the
+    name, so a team-segment uid such as `abcd-12345678` is matched whole.
+    """
+    if not isinstance(path, str) or not uid:
+        return False
+    home, sep, name = path.rpartition('/')
+    if home != 'vault/files' or not sep:
+        return False
+    if name == f'{uid}.md':
+        return True
+    suffix = f'-{uid}.md'
+    return name.endswith(suffix) and len(name) > len(suffix)
+
+
 def _load_legacy_home():
     """Load the co-located retained-home predicate (lib/legacy_home) the way ``_load_governed_path`` loads its sibling, for the same reason: this
     module can be exec'd by file path after ``sys.modules['lib']`` names another package."""
@@ -302,7 +322,7 @@ def verify_available_projection_binding(
     declared_authority = record.get('projection_authority')
     if declared_authority is not None and declared_authority != 'derived-only':
         return invalid('projection-authority-not-derived-only')
-    if record.get('path') != f'vault/files/{uid}.md':
+    if not projection_path_names_uid(record.get('path'), uid):
         return invalid('projection-path-mismatch')
     if not isinstance(mount, dict):
         return invalid('mount-unregistered')

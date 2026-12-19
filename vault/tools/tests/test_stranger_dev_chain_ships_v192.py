@@ -280,8 +280,15 @@ class TheSkillShipsAndItsCommandsResolve(unittest.TestCase):
         """Teeth, run rather than asserted. Plants a real argo-reference tool
         path (not fabricated) and confirms the check refuses it."""
         argo_ref_tool = next(
+            # The index row order is not stable (a rebuild reorders it), and
+            # some argo-reference "tool" rows point at a .md record, which the
+            # fenced-command regex (a python script operand) cannot express.
+            # Plant the first row that is a runnable .py path, not just the
+            # first row.
             (e["path"] for e in self.index.values()
-             if e.get("type") == "tool" and e.get("extraction_scope") == "argo-reference"),
+             if e.get("type") == "tool"
+             and e.get("extraction_scope") == "argo-reference"
+             and SCRIPT_INVOCATION_RE.match(f"python3 {e.get('path')} --help")),
             None,
         )
         if argo_ref_tool is None:

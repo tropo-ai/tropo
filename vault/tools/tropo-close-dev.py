@@ -37,8 +37,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 # 3d430852 (close-dev row): spec read/write resolve via the authority — a
-# bare-path write-back on a slug-named record forks or misses it post-D7;
-# the completion report's filename routes through mint_basename.
+# bare-path write-back on a slug-named record forks or misses it post-D7.
+# The completion report is a crew pipeline record and stays bare: it is
+# written to the file that already carries its uid, else to `<uid>.md`; it
+# does not go through mint_basename (v1.106 item 7, Argus 4213).
 import importlib.util as _ilu
 _gp_spec = _ilu.spec_from_file_location(
     "_close_dev_governed_path", Path(__file__).resolve().parent / "lib" / "governed_path.py")

@@ -22,8 +22,47 @@ calling orchestration script (build-release.py / build-web-content.py) for now;
 v1.44+ engineering cleanup may pull the full dispatch table here.
 """
 
+import importlib.util
 import os
 import re
+import sys
+
+#: The Studio's governed resolver per Studio root, loaded by file path (None when absent).
+_GOVERNED_PATH = {}
+
+
+def _governed_file(uid, vault_root, home):
+    """The file carrying `uid` in `home`, whatever it is called today, or None.
+
+    v1.106 item 7 (task f01566e2bc2a). Only a governed home is searched, and only a
+    file whose header declares `uid` is returned. Two files claiming the uid are named
+    on stderr and neither is returned, so the caller's missing-file branch fires.
+    """
+    key = str(vault_root)
+    if key not in _GOVERNED_PATH:
+        module = None
+        path = os.path.join(vault_root, 'vault', 'tools', 'lib', 'governed_path.py')
+        if os.path.isfile(path):
+            try:
+                spec = importlib.util.spec_from_file_location('_ship_extract_governed_path', path)
+                module = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(module)
+            except Exception:  # noqa: BLE001 - no resolver: the bare names, as before
+                module = None
+        _GOVERNED_PATH[key] = module
+    gp = _GOVERNED_PATH[key]
+    if gp is None or home not in gp.GOVERNED_HOMES:
+        return None
+    try:
+        found = gp.resolve_governed_path(uid, vault_root, home=home)
+    except gp.AmbiguousGovernedPath as exc:
+        print(f'note: {uid}: source not chosen: {exc}', file=sys.stderr)
+        return None
+    except (gp.UnsafeGovernedPath, gp.FrontmatterTooLong):
+        return None
+    if found is None:
+        return None
+    return os.path.join(vault_root, os.path.relpath(str(found), os.path.realpath(vault_root)))
 
 
 def resolve_source_path(entry, vault_root):
@@ -46,10 +85,29 @@ def resolve_source_path(entry, vault_root):
         missing-file branch fires.
     """
     if 'path' in entry:
-        return os.path.join(vault_root, entry['path'])
+        declared = os.path.join(vault_root, entry['path'])
+        if os.path.exists(declared):
+            return declared
+        # A stale path (task f01566e2bc2a): the record the path's own name anchors, in
+        # the same governed home, under whatever name it carries today. Never the
+        # entry's uid: a wrapper's path names another record, and that uid would bind
+        # the wrapper itself.
+        home, name = os.path.split(entry['path'])
+        stem = name[:-3] if name.endswith('.md') else None
+        tails = [stem] if stem else []
+        if stem and '-' in stem:
+            tails.append(stem.rpartition('-')[2])
+        for uid in tails:
+            found = _governed_file(uid, vault_root, home)
+            if found:
+                return found
+        return declared
     canonical = os.path.join(vault_root, 'vault', 'files', f"{entry['uid']}.md")
     if os.path.exists(canonical):
         return canonical
+    found = _governed_file(str(entry['uid']), vault_root, 'vault/files')
+    if found:
+        return found
     # Fallback: scan Studio-root for *.md whose frontmatter uid matches.
     # Cheap because Studio-root has < 20 .md files; no caching needed at this scale.
     for fname in os.listdir(vault_root):

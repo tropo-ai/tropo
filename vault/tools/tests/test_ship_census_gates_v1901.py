@@ -46,31 +46,57 @@ class SchemaShipsTests(unittest.TestCase):
             schema.mkdir(parents=True)
             (schema / "tool-telemetry-registry.json").write_text("{}\n")
             (schema / "one-prompt-release-scorecard.schema.json").write_text("{}\n")
+            # A file only THIS fixture has: the step takes its source tree as an argument now (T81, 15 September), so
+            # the test passes the fixture as `source_tree`. Patching the module's root used to be how a test aimed
+            # the step, and a step that ignored the patch copied the REAL Studio's schema (which happens to hold the
+            # first two files too): green for the wrong tree. This file can only arrive from the fixture
+            # (T133, f01521c101a4).
+            (schema / "only-in-this-fixture.schema.json").write_text("{}\n")
+            # "Wholesale" means every file, not every .json one (second read, F2): a non-JSON file must ship too, and
+            # the listing below is unfiltered.
+            (schema / "README-in-this-fixture.md").write_text("notes\n")
             build_dir = Path(tmp) / "build"
             (build_dir / "vault").mkdir(parents=True)
-            with mock.patch.object(builder.tropo_roots, "VAULT_DIR",
-                                   str(studio / "vault")):
-                with mock.patch.object(builder, "DRY_RUN", False):
-                    copied = builder.step_3j_copy_vault_schema(str(build_dir))
-            shipped = sorted(p.name for p in (build_dir / "vault" / "schema").glob("*.json"))
+            with mock.patch.object(builder, "DRY_RUN", False):
+                copied = builder.step_3j_copy_vault_schema(str(build_dir), source_tree=str(studio))
+            shipped = sorted(p.name for p in (build_dir / "vault" / "schema").iterdir())
             self.assertEqual(
                 shipped,
-                ["one-prompt-release-scorecard.schema.json",
+                ["README-in-this-fixture.md",
+                 "one-prompt-release-scorecard.schema.json",
+                 "only-in-this-fixture.schema.json",
                  "tool-telemetry-registry.json"],
                 "vault/schema did not ship wholesale — F1, the import-time "
                 "registry the shipped suites need")
-            self.assertEqual(copied, 2)
+            self.assertEqual(copied, 4)
+
+    def test_schema_step_with_no_source_tree_reads_the_studio_root_at_call_time(self) -> None:
+        """The release build's own main() calls this step with no source tree (second read, F3): the default is the
+        Studio root, resolved when the step runs, not when the module loads."""
+        builder = _load_builder()
+        with tempfile.TemporaryDirectory() as tmp:
+            studio = Path(tmp) / "studio"
+            schema = studio / "vault" / "schema"
+            schema.mkdir(parents=True)
+            (schema / "only-in-this-fixture.schema.json").write_text("{}\n")
+            build_dir = Path(tmp) / "build"
+            (build_dir / "vault").mkdir(parents=True)
+            with mock.patch.object(builder.tropo_roots, "STUDIO_ROOT", str(studio)), \
+                    mock.patch.object(builder, "DRY_RUN", False):
+                copied = builder.step_3j_copy_vault_schema(str(build_dir))
+            self.assertEqual(copied, 1)
+            self.assertEqual([p.name for p in (build_dir / "vault" / "schema").iterdir()],
+                             ["only-in-this-fixture.schema.json"])
 
     def test_absent_source_schema_dir_refuses_loudly(self) -> None:
         builder = _load_builder()
         with tempfile.TemporaryDirectory() as tmp:
             studio = Path(tmp) / "studio"
             (studio / "vault").mkdir(parents=True)
-            with mock.patch.object(builder.tropo_roots, "VAULT_DIR",
-                                   str(studio / "vault")):
-                with self.assertRaises(SystemExit) as caught:
-                    builder.step_3j_copy_vault_schema(str(Path(tmp) / "build"))
+            with self.assertRaises(SystemExit) as caught:
+                builder.step_3j_copy_vault_schema(str(Path(tmp) / "build"), source_tree=str(studio))
             self.assertIn("vault/schema", str(caught.exception))
+            self.assertIn(str(studio), str(caught.exception), "the refusal names a different tree than the one given")
 
 
 class ShippedTestsCollectGateTests(unittest.TestCase):
@@ -122,6 +148,10 @@ class SanitiserSparesItselfTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             victim = Path(tmp) / "tropo-build-release.py"
             victim.write_text(source_text, encoding="utf-8")
+            # Step 10 now runs the template leg over the box's capsules first and refuses a box with no capsule
+            # directory ("capsule directory is missing at vault/capsules"): the fixture box has an empty one, so
+            # the step reaches the sanitiser this test is about (T133, f01521c101a4).
+            (Path(tmp) / "vault" / "capsules").mkdir(parents=True)
             with mock.patch.object(builder, "DRY_RUN", False):
                 builder.step_10_sanitize_argo_identity(str(tmp))
             shipped = victim.read_text(encoding="utf-8")

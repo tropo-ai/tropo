@@ -354,6 +354,18 @@ def walk_breadcrumb(
     return list(reversed(chain))  # root-first for breadcrumb display
 
 
+def _crumb_target(puid: str, ledger: Dict[str, dict]) -> str:
+    """The link target of a parent in the breadcrumb: its file as the index names it (`<uid>.md`, or `<slug>-<uid>.md`
+    when the switch named it so), else `<uid>.md` as before (v1.106 item 7, task f01566e2bc2a, the independent read's F1).
+    A row `path` is trusted only when its file name carries this uid: a name for another record, or none, is not."""
+    path = (ledger.get(puid) or {}).get("path")
+    if isinstance(path, str) and path.endswith(".md"):
+        name = path.rsplit("/", 1)[-1]
+        if name == f"{puid}.md" or (name.endswith(f"-{puid}.md") and len(name) > len(f"-{puid}.md")):
+            return name
+    return f"{puid}.md"
+
+
 def build_breadcrumb_block(
     fm: dict,
     filepath: Path,
@@ -395,7 +407,7 @@ def build_breadcrumb_block(
     crumbs: List[str] = []
     for puid, ptitle in chain:
         short = ptitle if len(ptitle) <= 40 else ptitle[:37] + "..."
-        crumbs.append(f"[{short}]({puid}.md)")
+        crumbs.append(f"[{short}]({_crumb_target(puid, ledger)})")
     self_display = own_title if len(own_title) <= 60 else own_title[:57] + "..."
     crumbs.append(f"**{self_display}**")
 

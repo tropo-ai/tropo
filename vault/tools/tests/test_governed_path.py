@@ -530,12 +530,15 @@ _MUTATIONS = [
     ("explicit whitespace class swapped for native \\s", LIB,
      '_WS = r"[ \\t\\n\\r\\f\\v\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]"',
      '_WS = r"\\s"'),
+    # Re-aimed with f01566e2bc2a slice 5: the reader became read_readable_flag, which names a
+    # state for every file, and the verdict is `state == "on"`. Reading open is any failure state
+    # (absent, unreadable, malformed) counted as enabled; the bool plant drops the bool test.
     ("feature flag reads open instead of closed", LIB,
-     "    except (OSError, ValueError):\n        return False",
-     "    except (OSError, ValueError):\n        return True"),
+     '        return FlagState(name == "on", name, str(path), reason, raw)',
+     '        return FlagState(name in ("on", "absent", "unreadable", "malformed"), name, str(path), reason, raw)'),
     ("flag accepts a boolean schema_version (bool==1 divergence)", LIB,
-     "    if isinstance(schema, bool) or not isinstance(schema, (int, float)):\n        return False",
-     "    if False:\n        return False"),
+     "    return not isinstance(schema, bool) and isinstance(schema, (int, float)) and schema == 1",
+     "    return isinstance(schema, (int, float)) and schema == 1"),
     ("home may be a symlink as long as it lands under root", LIB,
      "        if real_home != real_root / rel:",
      "        if real_home != real_root and real_root not in real_home.parents:"),

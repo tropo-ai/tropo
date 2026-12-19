@@ -4,6 +4,7 @@ from __future__ import annotations
 import ast
 import importlib.util
 import json
+import re
 import sqlite3
 import sys
 import tempfile
@@ -28,6 +29,10 @@ from lib.viewer_projection import (  # noqa: E402
 
 USAGE = "tropo.distill.usage.recorded"
 TEAM = "a0000001"
+# The projection adds the VAULT CODE mounted under a reachable group, never the group
+# uid (argus-a168 ruling a-prime, 2026-09-03); a segment-stamped event carries a derived
+# segment, so the team's events carry the team's vault code and the fixture mounts it.
+TEAM_VAULT = "team1"
 PRIVATE_ALICE = "a0000002"
 PRIVATE_BOB = "a0000003"
 ALICE = "11111111"
@@ -84,6 +89,19 @@ def _event(sequence: int, event_type: str, *, segment: str | None = None) -> dic
     return event
 
 
+class _Binding:
+    vault_uid = TEAM_VAULT
+    resolved_audience_group_uid = TEAM
+
+
+class _MountedTeam:
+    """Audience-context double: ``mounts`` is a PROPERTY returning a tuple, like the real one."""
+
+    @property
+    def mounts(self) -> tuple:
+        return (_Binding(),)
+
+
 def _projection() -> ViewerProjection:
     def row(uid: str, members: tuple[str, ...], wider: tuple[str, ...]) -> dict:
         return {
@@ -113,17 +131,19 @@ def _projection() -> ViewerProjection:
         revision="fixture",
     )
     graph = InMemoryGraphSource((), {}, {})
-    return ViewerProjection.from_resolver(graph, authority)
+    return ViewerProjection.from_resolver(
+        graph, authority, audience_context=_MountedTeam()
+    )
 
 
 class EventUsageVisibilityTests(unittest.TestCase):
     def setUp(self) -> None:
         self.events = [
             _event(1, "tropo.message.sent"),
-            _event(2, USAGE, segment=TEAM),
+            _event(2, USAGE, segment=TEAM_VAULT),
             _event(3, USAGE, segment=PRIVATE_ALICE),
             _event(4, USAGE, segment=PRIVATE_ALICE),
-            _event(5, USAGE, segment=TEAM),
+            _event(5, USAGE, segment=TEAM_VAULT),
             _event(6, "tropo.message.sent"),
             _event(7, "tropo.message.sent"),
         ]
@@ -336,7 +356,13 @@ class EventUsageVisibilityTests(unittest.TestCase):
         capsule = (ROOT / "vault" / "capsules" / "tropo-events.capsule.md").read_text(
             encoding="utf-8"
         )
-        self.assertIn("version: '1.10'", capsule)
+        # The bounded one-type amendment arrived at v1.10; the capsule has moved on
+        # (v1.16 at 4ac819f05b) and keeps the v1.10 note. Pin "at least 1.10 and the
+        # v1.10 amendment still on record", not the version the capsule happened to be.
+        version = re.search(r"^version: '(\d+)\.(\d+)'$", capsule, re.MULTILINE)
+        self.assertIsNotNone(version, "capsule carries no quoted version line")
+        self.assertGreaterEqual((int(version.group(1)), int(version.group(2))), (1, 10))
+        self.assertIn("v1_10_amendment_note:", capsule)
         self.assertIn("I approve the bounded events", capsule)
         self.assertIn(USAGE, capsule)
 

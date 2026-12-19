@@ -9,9 +9,8 @@ one did: that is AC7's cold reader.
 
 Run:      PYTHONPATH=.:vault/tools python3 -B vault/tools/tests/test_rule_trigger_f015dcf61b39.py <Class> -v
 Controls: python3 -B vault/tools/tests/test_rule_trigger_f015dcf61b39.py --control <name>
-          (drop-mapped-line, digest-line-loses-arrow, pin-body-edited, regex-reader, rebuild-from-tier-current,
-          skill-hand-appends, ratified-row-moved, a-47th-row). Each runs the positive first (126 if it fails), then
-          its class under the named regression, and returns that run's failing status.
+          (the CONTROLS dict below is the list; run a bad name for the names). Each runs the positive first (126 if it
+          fails), then its class under the named regression, and returns that run's failing status.
 D1 (Metis G154, evt_18a966e2925916eb_00001986): RatifiedAdditionKept holds the tier to its one ratified
 addition plus the frozen 45; MembershipFrozen and the skill-step test read the frozen 45 (frozen_input_studio).
 
@@ -20,6 +19,8 @@ fixtures/frozen_tier_f015093c1119/ (byte copies from git at 83d62608c, where thi
 MANIFEST.json, asserted by FrozenTierBytes). Before, every pin Mike ratified changed the live files and turned eight of these tests
 red, and each release capture had to triage them again. The one live read left is deliberate and named: the digest (DIGEST), which
 is the thing AC1 and AC2 test, and the skill and the two curator copies (SKILL, CURATORS), which are the writers AC5 tests.
+One more read, added by f01518e54ed1: the committed event stream named by a ratified addition's or an amendment's `review` id
+(committed_event). Streams are append-only, so it cannot drift the way the live reads above could.
 """
 from __future__ import annotations
 
@@ -61,7 +62,10 @@ CANDIDATES = FIXTURES / "candidate_lines_v7_f015dcf61b39.json"
 PIN_BODIES = FIXTURES / "pin_bodies_f015dcf61b39.json"
 INVENTORY_SHA = "40b4f4ce85d08b43920f1efed0223833cc5b311125f77625b69cdb4a6e48bf37"
 MAP_SHA = "09b584fc4950c3e6f4f4a720a12aedebc29fd548b2193b4f01a64ec44e18890a"
-CANDIDATES_SHA = "b5e92f68302f4a8c16ccbcc6ceb90e904d30ef98d9cf44a31a89b322c1094832"
+# D05.01 only was re-pinned on 2026-12-14 (T132, f0159d83b69e) to the wording Argus A224 gave the live digest at 3642584b77
+# (f0156db766f2): the digest is read live, so that edit turned this file and test_rule_trigger_frozen_input red until the one
+# line here moved with it. The fixture's `digest_sha256` is still the original candidate digest's: the reviewed map pins it.
+CANDIDATES_SHA = "24613b07725b15f725bfd129cc6b2e4f17d28322e9427cec5e939309704f138d"
 BASELINE_SHA = "37431501136e05663b3ba7538fd3288eb0fb8c9378e21b382524877e521045c3"
 DIGEST = ROOT / ".tropo" / "boot-digest.md"
 FROZEN_TIER = FIXTURES / "frozen_tier_f015093c1119"     # f015093c1119: the tier index and the entries it names, never the live ones
@@ -78,6 +82,71 @@ SKILL = ROOT / "vault" / "skills" / "tropo-memory-write.md"
 CURATORS = (ROOT / "agents/sa/sa.memory-curator/sa.memory-curator.md", ROOT / "vault/session-agents/50c0bdce.md")
 CLI = TOOLS / "tropo-memory-tier.py"
 OLD_CURATOR_RULE = "as a curated pointer index of `tier: current` entries"
+
+# f01518e54ed1 (Argus A228, evt_b51c083be28ac6fe_00004066, option 1). The digest and Metis's reviewed map were frozen with 69
+# digest lines; the digest has been edited since, and each edit turned this file red until somebody moved a fixture by hand. What
+# is ratified after the freeze is now NAMED here, exact, with the authority that ratified it and the event of the review. The
+# reviewed 69 stay the reviewed 69. A digest line in neither place is a stranger; a second addition needs its own entry.
+# `review` is the event id of the reviewer's answer; None means nobody has reviewed it, and a test below fails on None.
+RATIFIED_DIGEST_ADDITIONS = (
+    {
+        "id": "R1",
+        "line": "- **The recovery has attested** → post the check-in the tool drafts (`--check-in`, then `--check-in --next \"<action>\" --send`): you are back, your next actions, is anything waiting on you. Ordinary work goes on; nothing irreversible (retire, publish, delete or recycle, or push into another agent's work) until someone answers or 30 minutes after it goes out. An offer, a list of options or a summary that quotes one is not the principal's word to retire ([f0153bb9806c](../vault/files/compaction-recovery-a-compacted-agent-posts-its-next-f0153bb9806c.md), Mike 2026-10-24).",
+        # The reviewed wording, pinned. Rewording the line now takes a hand on a third place (this hash) as well as the digest
+        # and the line above, so it cannot happen by one edit; it does not stop a person who edits all three, which is why
+        # the review event is checked too. A reworded line needs a fresh review and a new hash.
+        "sha256": "6641f4c7516f003a34672e7460f3ece795d7c5c91c73e1da28334c0b27f0580e",
+        "authority": "Mike, 2026-10-24 direction and 2026-10-25 yes to the wording (f0153bb9806c); landed by Argus A219 at c4d6488020 on 2026-11-27",
+        "review": "evt_18a966e2925916eb_00002832",     # Metis G162: 'Ratified: the check-in line, on Mike's yes of 25 October, added at c4d6488020'
+    },
+)
+# The reviewed map is frozen bytes (MAP_SHA). Where the digest changed ON PURPOSE and the map's account of one item is no longer
+# true, the correction is laid over it here, named, instead of editing the reviewed file. D13's frozen trigger is "compacted or
+# auto-compacted session OR FORGOTTEN BOOT COMPLETION"; A224 (3642584b77, f0156db766f2) removed the second half from D05.01 on purpose.
+MAP_AMENDMENTS = (
+    {
+        "item_id": "D13",
+        "disposition": "retained-partial",
+        "missing": ["forgotten boot completion (the trigger 'or you no longer remember completing boot')"],
+        "authority": "Argus A228, evt_b51c083be28ac6fe_00004066: D13 is partial against the frozen trigger; forgotten boot alone was deliberately removed. Reason: A224's 3642584b77 (f0156db766f2): the old trigger matched every brand-new agent, so the cut was deliberate",
+        "review": "evt_18a966e2925916eb_00002832",     # Metis G162: 'D13 to retained-partial, missing forgotten boot completion: OK'
+    },
+)
+EVENT_ID = re.compile(r"^evt_[0-9a-f]{16}_[0-9]+$")
+
+
+def committed_event(event_uid) -> dict:
+    """The committed event with this uid, or {} when there is none. A review is only a review if the event it names is
+    there, came from the reviewer's source and is about THIS work: a well-formed id nobody sent passes a shape check, and
+    any other event from the same reviewer passes a sender check. Event streams are append-only and committed, so this
+    read is stable (unlike the live reads this file stopped making)."""
+    if not isinstance(event_uid, str) or not EVENT_ID.match(event_uid):
+        return {}
+    path = ROOT / "vault" / "events" / "streams" / f"{event_uid.split('_')[1]}.jsonl"
+    if not path.is_file():
+        return {}
+    with path.open(encoding="utf-8") as fh:
+        for line in fh:
+            if event_uid in line:
+                try:
+                    event = json.loads(line)
+                except ValueError:
+                    continue
+                if event.get("event_uid") == event_uid:
+                    return event
+    return {}
+
+
+def review_problem(entry: dict, work_uid: str) -> str:
+    """'' when `entry['review']` names a committed event from Metis's source about `work_uid`, else why not."""
+    event = committed_event(entry.get("review"))
+    if not event:
+        return f"{entry.get('review')!r} is not a committed event: nobody has reviewed this"
+    if event.get("source") != "/agents/metis":
+        return f"{entry['review']} was sent from {event.get('source')!r}, not by Metis"
+    if (event.get("data") or {}).get("work") != work_uid:
+        return f"{entry['review']} is about {(event.get('data') or {}).get('work')!r}, not about {work_uid}"
+    return ""
 
 
 def frozen_tier_absent_reason():
@@ -435,6 +504,18 @@ def entry_rule_lines(uid: str):
     return [r.strip() for r in ([rule] if isinstance(rule, str) else rule)]
 
 
+def amended_map(raw: dict) -> dict:
+    """The reviewed map with MAP_AMENDMENTS laid over it: a copy, so the reviewed bytes are never changed. An amendment
+    names an item the map holds and changes only its disposition and what it lost."""
+    out = json.loads(json.dumps(raw))
+    by_item = {m["item_id"]: m for m in out["mappings"]}
+    for a in MAP_AMENDMENTS:
+        assert a["item_id"] in by_item, f"amendment names {a['item_id']}, which the reviewed map does not hold"
+        by_item[a["item_id"]]["disposition"] = a["disposition"]
+        by_item[a["item_id"]]["missing"] = list(a["missing"])
+    return out
+
+
 def line_is_in_the_new_content(line: dict, inventory: dict, digest: str) -> str:
     """'' when a candidate line is present in what the slice lands, else why it is not. A digest line is a whole
     line of the digest; a pin line is the nth `rule:` line of the entry behind that tier row; `orig` is a row the
@@ -464,7 +545,8 @@ class ObligationMapComplete(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.inventory = load(INVENTORY)
-        cls.mapping = load(OBLIGATION_MAP)
+        cls.raw_mapping = load(OBLIGATION_MAP)           # Metis's reviewed bytes, as accepted
+        cls.mapping = amended_map(cls.raw_mapping)       # with the named amendments laid over (MAP_AMENDMENTS)
         cls.candidates = load(CANDIDATES)
         cls.lines = {ln["id"]: ln for ln in cls.candidates["lines"]}
         cls.digest = new_digest()
@@ -522,6 +604,26 @@ class ObligationMapComplete(unittest.TestCase):
                         linked |= (ENTRIES / f"{uid}.md").is_file() and f"entries/{uid}.md" in index
                 self.assertTrue(linked, f"{m['item_id']}: no mapped line leads to its full text")
 
+    def test_d13_is_partial_against_its_frozen_trigger_and_the_amendment_is_reviewed(self):
+        """f01518e54ed1: D13's frozen trigger is 'Compacted/auto-compacted session or forgotten boot completion'. The
+        digest line it maps to no longer says the second half (A224 removed it on purpose), so the map must not call D13
+        fully retained. The loss is named; the amendment carries its authority and the event id of the review."""
+        item = next(i for i in self.inventory["items"] if i["id"] == "D13")
+        self.assertIn("forgotten boot", item["trigger"], "D13's frozen trigger no longer names forgotten boot: the amendment is moot")
+        d13 = next(m for m in self.mapping["mappings"] if m["item_id"] == "D13")
+        self.assertEqual("retained-partial", d13["disposition"])
+        self.assertTrue(any("forgotten boot" in lost for lost in d13["missing"]))
+        # the LIVE digest line D13 maps to, not the candidate fixture's copy of it (they are equal today, but only the digest can drift)
+        live = [ln for ln in self.digest.splitlines() if ln.startswith("- **Compaction or forgotten boot**")]
+        self.assertEqual(1, len(live), "the digest holds no single line D13 maps to")
+        self.assertNotIn("no longer remember completing boot", live[0], "the digest line says forgotten boot again: drop the amendment")
+        self.assertEqual(1, len(MAP_AMENDMENTS))
+        for a in MAP_AMENDMENTS:
+            with self.subTest(amendment=a["item_id"]):
+                self.assertTrue(a["authority"].strip(), "no authority named")
+                self.assertRegex(a["review"] or "", EVENT_ID, "the review event id is missing: nobody has reviewed this amendment")
+                self.assertEqual("", review_problem(a, "f01518e54ed1"), "this amendment has no review")
+
     def test_a_partly_retained_item_says_what_it_lost_and_nothing_else_does(self):
         for m in self.mapping["mappings"]:
             with self.subTest(item=m["item_id"]):
@@ -542,6 +644,9 @@ class ObligationMapComplete(unittest.TestCase):
                                             sum(i.endswith(".orig") for i in ids)))
         self.assertEqual(len(ids), len(set(ids)))
         self.assertEqual({"retained": 168, "retained-partial": 9, "historical": 22, "at-need": 17, "discharged": 1},
+                         dict(Counter(m["disposition"] for m in self.raw_mapping["mappings"])))
+        # f01518e54ed1: with the one named amendment (D13, retained to retained-partial) laid over the reviewed counts
+        self.assertEqual({"retained": 167, "retained-partial": 10, "historical": 22, "at-need": 17, "discharged": 1},
                          dict(Counter(m["disposition"] for m in self.mapping["mappings"])))
         self.assertEqual(217, len(self.mapping["mappings"]))
         for key in ("P01.2", "P30.1", "P30.2", "D11.08"):
@@ -572,11 +677,33 @@ class DigestShape(unittest.TestCase):
         """Nothing is added to the digest unmapped: each non-blank line of its body is one of the reviewed 69
         digest lines, or structure (the title, a section heading, a rule). Fixture-side: the 69 lines."""
         fixture = {ln["text"].strip() for ln in load(CANDIDATES)["lines"] if ln["id"].startswith("D")}
+        ratified = {a["line"].strip() for a in RATIFIED_DIGEST_ADDITIONS}
         body = [ln.strip() for ln in digest_body(new_digest()).split("\n") if ln.strip()]
-        strangers = [ln[:90] for ln in body if ln not in fixture and not ln.startswith("#") and ln != "---"]
-        self.assertEqual([], strangers, "digest lines the reviewed candidate does not hold")
+        strangers = [ln[:90] for ln in body if ln not in fixture and ln not in ratified and not ln.startswith("#") and ln != "---"]
+        self.assertEqual([], strangers, "digest lines neither the reviewed candidate nor a named ratified addition holds")
         self.assertEqual(set(), fixture - set(body), "reviewed digest lines missing from the digest")
+        self.assertEqual(set(), ratified - set(body), "a ratified addition is missing from the digest")
+        for line in ratified | fixture:
+            self.assertEqual(1, body.count(line), f"a digest line appears more than once: {line[:70]}")
         self.assertEqual(69, len(fixture))
+
+    def test_a_ratified_addition_is_named_exact_and_reviewed(self):
+        """f01518e54ed1: an addition that holds up this file's check is a record, not a loophole. Each carries an id, the
+        exact line, the authority that ratified it and the event id of the review; there is exactly one today (a second
+        moves this number with its own entry); and none repeats a reviewed line or breaks the rule shape."""
+        reviewed = {ln["text"].strip() for ln in load(CANDIDATES)["lines"] if ln["id"].startswith("D")}
+        ids = [a["id"] for a in RATIFIED_DIGEST_ADDITIONS]
+        self.assertEqual(1, len(RATIFIED_DIGEST_ADDITIONS))
+        self.assertEqual(len(ids), len(set(ids)))
+        for a in RATIFIED_DIGEST_ADDITIONS:
+            with self.subTest(addition=a["id"]):
+                self.assertTrue(a["authority"].strip(), "no authority named")
+                self.assertRegex(a["review"] or "", EVENT_ID, "the review event id is missing: nobody has reviewed this line")
+                self.assertEqual("", review_problem(a, "f01518e54ed1"), "this line has no review")
+                self.assertEqual(a["sha256"], hashlib.sha256(a["line"].encode("utf-8")).hexdigest(),
+                                 "the line no longer matches the wording that was reviewed: it needs a fresh review and a new hash")
+                self.assertRegex(a["line"], DIGEST_RULE)
+                self.assertNotIn(a["line"].strip(), reviewed)
 
     def test_the_size_is_reported(self):
         size = len(digest_body(new_digest()).encode("utf-8"))
@@ -777,6 +904,32 @@ def _digest_without(line_id: str) -> str:
     return "".join(kept)
 
 
+def _digest_with_the_ratified_line_reworded() -> str:
+    """Someone rewords the ratified check-in line in the digest and forgets its named entry: one word changed."""
+    whole = DIGEST.read_text(encoding="utf-8")
+    line = RATIFIED_DIGEST_ADDITIONS[0]["line"]
+    assert whole.count(line) == 1, "the control needs the ratified line in the digest exactly once"
+    return whole.replace(line, line.replace("Ordinary work goes on", "Ordinary work carries on"), 1)
+
+
+def _reword_the_entry_and_the_digest_together() -> None:
+    """Someone rewords the ratified line in the digest AND in its entry so the two still match, and leaves the reviewed hash."""
+    original = RATIFIED_DIGEST_ADDITIONS[0]["line"]
+    reworded = original.replace("Ordinary work goes on", "Ordinary work carries on")
+    whole = DIGEST.read_text(encoding="utf-8")
+    assert reworded != original and whole.count(original) == 1, "the control needs the ratified line in the digest exactly once"
+    globals()["RATIFIED_DIGEST_ADDITIONS"] = tuple(dict(a, line=reworded) for a in RATIFIED_DIGEST_ADDITIONS)
+    globals()["new_digest"] = lambda: whole.replace(original, reworded, 1)
+
+
+def _digest_with_the_ratified_line_twice() -> str:
+    """Someone pastes the ratified check-in line a second time: every line is a known one, so only a count notices."""
+    whole = DIGEST.read_text(encoding="utf-8")
+    line = RATIFIED_DIGEST_ADDITIONS[0]["line"]
+    assert whole.count(line) == 1
+    return whole.replace(line, line + "\n" + line, 1)
+
+
 def _digest_with_a_stranger_line() -> str:
     """The new digest with one prose rule nobody mapped, added right after the title."""
     whole = DIGEST.read_text(encoding="utf-8")
@@ -818,6 +971,26 @@ CONTROLS = {
         "entry_rule_lines", _entry_rules_changed("f0154869c23e", lambda lines: lines + ["**You add a rule nobody reviewed** → it is not in the reviewed lines."]))),
     # The digest gains a prose line the reviewed candidate does not hold.
     "extra-unmapped-digest-line": ("DigestShape", lambda: globals().__setitem__("new_digest", _digest_with_a_stranger_line)),
+    # f01518e54ed1: someone rewords the ratified check-in line and forgets the named entry: the line is a stranger, the entry has no line.
+    "ratified-line-reworded": ("DigestShape", lambda: globals().__setitem__("new_digest", _digest_with_the_ratified_line_reworded)),
+    # f01518e54ed1: someone names a review event nobody sent (a well-formed id): the entry has no review.
+    "review-event-made-up": ("DigestShape", lambda: globals().__setitem__(
+        "RATIFIED_DIGEST_ADDITIONS", tuple(dict(a, review="evt_0000000000000000_1") for a in RATIFIED_DIGEST_ADDITIONS))),
+    # f01518e54ed1: someone points the review at a REAL Metis event about a different task (her box ruling): a sender check alone passes it.
+    "review-event-other-work": ("DigestShape", lambda: globals().__setitem__(
+        "RATIFIED_DIGEST_ADDITIONS", tuple(dict(a, review="evt_18a966e2925916eb_00002827") for a in RATIFIED_DIGEST_ADDITIONS))),
+    # f01518e54ed1: someone points the review at a real event about THIS task that Metis did not send (the review request itself).
+    "review-event-from-another-sender": ("DigestShape", lambda: globals().__setitem__(
+        "RATIFIED_DIGEST_ADDITIONS", tuple(dict(a, review="evt_77d684f9bd08c49c_00000007") for a in RATIFIED_DIGEST_ADDITIONS))),
+    # f01518e54ed1: someone points the D13 amendment's review at a real Metis event about a different task.
+    "amendment-review-other-work": ("ObligationMapComplete", lambda: globals().__setitem__(
+        "MAP_AMENDMENTS", tuple(dict(a, review="evt_18a966e2925916eb_00002827") for a in MAP_AMENDMENTS))),
+    # f01518e54ed1: someone pastes the ratified line twice: each line is a known one, so only a count catches it.
+    "ratified-line-duplicated": ("DigestShape", lambda: globals().__setitem__("new_digest", _digest_with_the_ratified_line_twice)),
+    # f01518e54ed1: someone rewords the entry AND the digest to match, and leaves the reviewed hash: the wording is no longer the reviewed one.
+    "ratified-entry-reworded-with-the-digest": ("DigestShape", lambda: _reword_the_entry_and_the_digest_together()),
+    # f01518e54ed1: someone drops the D13 amendment: the map calls D13 fully retained again against a line that lost half its trigger.
+    "d13-amendment-dropped": ("ObligationMapComplete", lambda: globals().__setitem__("MAP_AMENDMENTS", ())),
     # AC1: one line the map points at is gone from the digest; the check fails naming the inventory item.
     "drop-mapped-line": ("ObligationMapComplete", lambda: globals().__setitem__("new_digest", _digest_without_a_mapped_line)),
     # AC2: one rule line has lost its arrow.

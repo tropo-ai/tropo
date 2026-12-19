@@ -720,8 +720,29 @@ def _load_entries(vault, wanted_type: str) -> list:
 
 
 def _instance_path(vault, uid: str):
+    """The file carrying `uid`: the governed resolver first, across every governed home, then the bare name in the five
+    homes as before.
+
+    v1.106 item 7, slice 3 (task f01566e2bc2a): `tropo-check-one` skipped the release-plan checks for a titled,
+    slug-named plan, and said nothing. The resolver comes FIRST so that two files claiming the uid, a bare one and a
+    slug-named twin, or one in each of two homes, are seen as two: a bare name tried first would pick the bare file and
+    never notice (Argus's hold on `b92ab58e84`). Two files are not chosen (None): a check is never run on a file this
+    lookup had to guess at, and the validator's index-union check names the pair. The bare names stay the fallback,
+    which also covers the two homes the resolver does not know (`capsules`, `tools`) and a hand-written file whose
+    header names no uid."""
     from pathlib import Path  # noqa: PLC0415
 
+    from lib import governed_path  # noqa: PLC0415
+
+    root = Path(vault).resolve()
+    try:
+        found = governed_path.resolve_governed_path(str(uid), root)
+    except governed_path.AmbiguousGovernedPath:
+        return None
+    except (governed_path.UnsafeGovernedPath, governed_path.FrontmatterTooLong):
+        found = None
+    if found is not None:
+        return Path(vault) / found.relative_to(root)
     for folder in ("files", "capsules", "playbooks", "skills", "tools"):
         candidate = Path(vault) / "vault" / folder / f"{uid}.md"
         if candidate.is_file():

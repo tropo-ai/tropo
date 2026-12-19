@@ -80,8 +80,39 @@ def _source_items(rel: str, folds: bool) -> dict:
     return items
 
 
-def _list_rows(uid: str) -> dict:
-    rows = _read_jsonl(REPO / "vault" / "lists" / f"{uid}.jsonl")
+#: The lists AS THE MIGRATION LEFT THEM (3766a36bee for the build queue, 1000b9593a for
+#: the working to-do), frozen beside this file. The live lists are working lists: Metis
+#: re-ranks and closes rows in them every session (21a8c0ea15 dropped b9 and b10 at Mike's
+#: word), so a field-by-field comparison with the live list measures her work since, not
+#: the migration. The migration's fidelity is a fact about the migration commit.
+FROZEN = Path(__file__).resolve().parent / "fixtures" / "list_migration_f0152f241971"
+
+
+#: The fields the working lists' tools legitimately change after the migration: Metis re-ranks every session
+#: (`item_rank`) and closes rows at Mike's word (`item_status`; 21a8c0ea15 dropped b9 and b10). The LIVE comparison below
+#: skips exactly these and nothing else, so field loss in the live list is still seen, and the control the locked AC8 names
+#: (it drops `w6.item_depends_on` from the live list) still turns the suite red. The migration's own values for these two
+#: are checked against the frozen copy.
+WORKING_FIELDS = ("item_rank", "item_status")
+
+
+def _field_loss(src: dict, rows: dict, ignore=()) -> list:
+    lost = []
+    for item_id, item in sorted(src.items()):
+        row = rows.get(item_id, {})
+        for field, value in item.items():
+            if field in ignore:
+                continue
+            if field not in row:
+                lost.append(f"{item_id}.{field} MISSING from the list row")
+            elif row[field] != value:
+                lost.append(f"{item_id}.{field} differs: source={value!r} list={row[field]!r}")
+    return lost
+
+
+def _list_rows(uid: str, frozen: bool = False) -> dict:
+    base = FROZEN if frozen else REPO / "vault" / "lists"
+    rows = _read_jsonl(base / f"{uid}.jsonl")
     return {r.get("item_id"): r for r in rows if r.get("item_id")}
 
 
@@ -98,7 +129,7 @@ class BuildQueueHoldsItsSource(unittest.TestCase):
         self.assertEqual(missing, [], f"items in the source with no list row: {missing}")
 
     def test_every_field_of_every_item_survives_with_its_value(self):
-        """The criterion itself. Field by field, never a count and never a substring.
+        """The criterion itself, against the list as the migration left it (FROZEN). Field by field, never a count and never a substring.
 
         A substring proxy is not hypothetical here: metis-g143's second cut compared
         against `json.dumps`, which escapes the section sign to \\u00a7, so a
@@ -106,8 +137,9 @@ class BuildQueueHoldsItsSource(unittest.TestCase):
         not exist. One reader, two representations.
         """
         lost = []
+        migrated = _list_rows(BUILD_QUEUE[0], frozen=True)
         for item_id, item in sorted(self.src.items()):
-            row = self.rows.get(item_id, {})
+            row = migrated.get(item_id, {})
             for field, value in item.items():
                 if field not in row:
                     lost.append(f"{item_id}.{field} MISSING from the list row")
@@ -115,6 +147,11 @@ class BuildQueueHoldsItsSource(unittest.TestCase):
                     lost.append(f"{item_id}.{field} differs: "
                                 f"source={value!r} list={row[field]!r}")
         self.assertEqual(lost, [], "\n".join(["field loss in the build queue:"] + lost))
+
+    def test_the_live_list_loses_no_field_beyond_the_working_fields(self):
+        """The live list, field by field, skipping only what people change on purpose (WORKING_FIELDS)."""
+        lost = _field_loss(self.src, self.rows, ignore=WORKING_FIELDS)
+        self.assertEqual(lost, [], "\n".join(["field loss in the live build queue:"] + lost))
 
     def test_the_count_matches_too_but_it_is_not_the_evidence(self):
         self.assertEqual(len(self.rows), len(self.src))
@@ -141,8 +178,9 @@ class MetisWorkingListHoldsItsSource(unittest.TestCase):
 
     def test_every_field_of_every_folded_item_survives_with_its_value(self):
         lost = []
+        migrated = _list_rows(METIS_TODO[0], frozen=True)
         for item_id, item in sorted(self.src.items()):
-            row = self.rows.get(item_id, {})
+            row = migrated.get(item_id, {})
             for field, value in item.items():
                 if field not in row:
                     lost.append(f"{item_id}.{field} MISSING from the list row")
@@ -150,6 +188,11 @@ class MetisWorkingListHoldsItsSource(unittest.TestCase):
                     lost.append(f"{item_id}.{field} differs: "
                                 f"source={value!r} list={row[field]!r}")
         self.assertEqual(lost, [], "\n".join(["field loss in the working to-do:"] + lost))
+
+    def test_the_live_list_loses_no_field_beyond_the_working_fields(self):
+        """The live list, field by field, skipping only what people change on purpose (WORKING_FIELDS)."""
+        lost = _field_loss(self.src, self.rows, ignore=WORKING_FIELDS)
+        self.assertEqual(lost, [], "\n".join(["field loss in the live working to-do:"] + lost))
 
     def test_rows_beyond_the_source_are_tool_added_and_identified_by_id(self):
         """Excluded by ID, never by count: a row added with the tool after migration

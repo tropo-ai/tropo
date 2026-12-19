@@ -665,6 +665,20 @@ def render_table(title: str, rows: list, columns: list, null_result: str) -> str
     return "\n".join(out)
 
 
+def record_href(uid: str) -> str:
+    """The board's link to a record in vault/files, under the name the file has today (v1.106 item 7, task f01566e2bc2a).
+    The bare name when the resolver finds nothing or cannot choose, which is what every link said before."""
+    name = f"{uid}.md"
+    try:
+        from lib.governed_path import resolve_governed_path
+        found = resolve_governed_path(uid, VAULT_FILES.parent.parent, home="vault/files")
+        if found is not None:
+            name = found.name
+    except Exception:  # noqa: BLE001 - a board never fails over one link
+        pass
+    return f"../../../vault/files/{name}"
+
+
 def render_list_with_links(title: str, items: list, null_result: str) -> str:
     out = [f"## {title}", ""]
     if not items:
@@ -674,7 +688,7 @@ def render_list_with_links(title: str, items: list, null_result: str) -> str:
     for item in items:
         uid = item.get("uid", "")
         t = item.get("title", uid)
-        out.append(f"- [{t}](../../../vault/files/{uid}.md)")
+        out.append(f"- [{t}]({record_href(uid)})")
     out.append("")
     return "\n".join(out)
 
@@ -737,8 +751,8 @@ def render_hello_tropo_board(project_uid: str, project_fm: dict, index: dict) ->
         "",
         f"*{description}*",
         "",
-        f"**Project:** [{project_uid}](../../../vault/files/{project_uid}.md)",
-        f"**Status board:** kernel default [`project-board`](../../../vault/files/{KERNEL_PROJECT_BOARD_UID}.md)",
+        f"**Project:** [{project_uid}]({record_href(project_uid)})",
+        f"**Status board:** kernel default [`project-board`]({record_href(KERNEL_PROJECT_BOARD_UID)})",
         "",
         "## State at a glance",
         "",
@@ -807,10 +821,13 @@ def render_all_boards(apply: bool) -> list:
         except Exception as exc:
             print(f"[WARN] project board: {uid}: {exc}", file=sys.stderr)
             continue
-        # Exact legacy routing: a slug-named project without a projects/ home
-        # did not get a navigation board before this feature.
+        # A project without a projects/ home gets a navigation board, read from the
+        # file the resolver found above, whatever it is called (v1.106 item 7, task
+        # f01566e2bc2a). The bare name is read only when the resolver found nothing,
+        # which keeps a bare file whose frontmatter does not carry its uid working as
+        # it did. Two files claiming the uid raised above and render no board.
         try:
-            project_fm = parse_frontmatter(VAULT_FILES / f"{uid}.md")
+            project_fm = parse_frontmatter(resolved or VAULT_FILES / f"{uid}.md")
             if not project_fm:
                 continue
             title = project_fm.get("title", uid)

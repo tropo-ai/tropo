@@ -1,4 +1,5 @@
 {
   "enabled": true,
-  "note": "3d430852: the shipped default \u2014 colleague boxes boot with readable filenames ON (Mike-ruled 2026-08-29)."
+  "schema_version": 1,
+  "note": "3d430852: the shipped default — colleague boxes boot with readable filenames ON (Mike-ruled 2026-08-29). schema_version 1 added in v1.106 (task f01566e2bc2a, Mike r17): without it this file read as OFF in every box. An existing Studio's own copy is never rewritten by an upgrade; see tropo-readable-filenames.py."
 }

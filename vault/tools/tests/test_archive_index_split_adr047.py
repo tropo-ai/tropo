@@ -297,7 +297,17 @@ class ArchiveIndexSplitTests(unittest.TestCase):
                 mock.patch.object(
                     orient_module.vp.ViewerProjection,
                     "from_repo_root",
-                    return_value=object(),
+                    # orient() calls visibility_report(), which calls
+                    # projection.filter_visible_uids(uids, viewer) and reads .ok and
+                    # .value; a bare object() raised AttributeError. This stand-in makes
+                    # every uid visible, which the title round trip under test assumes
+                    # (the same stand-in test_tropo_orient_reference_observations uses;
+                    # T133, f01521c101a4).
+                    return_value=SimpleNamespace(
+                        filter_visible_uids=lambda uids, viewer: SimpleNamespace(
+                            ok=True, value=list(uids)
+                        )
+                    ),
                 ),
                 mock.patch.object(
                     orient_module,

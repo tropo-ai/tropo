@@ -490,6 +490,16 @@ def primary_checkout():
         return ['  primary checkout: state NOT READ (%s: %s)' % (type(exc).__name__, str(exc)[:80])], []
 
 
+def section_requests(shown=None):
+    """f015f1a8d513: every request still waiting for its reply, with its id and age; all of them when `shown` is full."""
+    try:
+        from lib import listening
+        lines = listening.age_lines(ROOT, limit=None if shown == 'full' else 10)
+    except Exception as exc:  # noqa: BLE001 - a check that cannot look says so
+        lines = ['  open requests: NOT READ (%s: %s)' % (type(exc).__name__, str(exc)[:80])]
+    return 'open requests (waiting for a reply)', lines
+
+
 def section_git():
     def g(*a):
         return subprocess.run(['git', '-C', ROOT] + list(a), capture_output=True, text=True).stdout.strip()
@@ -502,6 +512,13 @@ def section_git():
         '  HEAD %s | origin/main %s | ahead %s / behind %s (as of last fetch — core makes no network calls)' % (head, origin, ahead, behind),
         '  last commit: %s' % subj,
     ]
+    try:  # f015b9c72cd2: a message that never left is named here, whoever wrote it
+        from lib import delivery
+        unsent = delivery.unsent_line(ROOT)
+        if unsent:
+            lines.append(unsent)
+    except Exception as exc:  # noqa: BLE001 - a check that cannot look says so
+        lines.append('  unsent events: NOT CHECKED (%s: %s)' % (type(exc).__name__, str(exc)[:80]))
     lines += primary_checkout()[0]
     return 'git state (local vs origin at last fetch)', lines
 
@@ -728,10 +745,18 @@ def pipeline_run_freshness_lines():
     Runs are never written — visibility only, per the task and f015053eb8c7 §384."""
     import subprocess as _sp
     try:
+        # --studio-root is named: the census defaults to the folder status happens to be run from.
         r = _sp.run([_sys.executable, _os.path.join(ROOT, 'vault', 'tools',
-                                                    'tropo-pipeline-run-freshness.py'), '--json'],
+                                                    'tropo-pipeline-run-freshness.py'), '--json',
+                     '--studio-root', str(ROOT)],
                     capture_output=True, text=True, timeout=120)
+        if r.returncode != 0:
+            said = (r.stderr.strip() or r.stdout.strip()).splitlines()
+            return ['  pipeline runs: freshness UNAVAILABLE (exit %d: %s) — NOT an all-clear'
+                    % (r.returncode, said[-1][:120] if said else 'it said nothing')]
         rows = json.loads(r.stdout)
+        if not rows:
+            return ['  pipeline runs: none in this Studio']
         buckets = {}
         for row in rows:
             buckets[row.get('bucket')] = buckets.get(row.get('bucket'), 0) + 1
@@ -1023,6 +1048,11 @@ def rehearsal_line(report, why=''):
     unreadable report is NOT REPORTED and is never read as done. There is no
     default green: a status this line does not know is printed as itself with
     its next action, which is the vocabulary's own rule — no silent success.
+
+    One case is said quietly (f0159e57fd79): a nightly build, which has no
+    release run and never enables agent execution. Its rehearsal is owed at a
+    release's adoption, so a daily ACTION REQUIRED asked for nothing anyone
+    could do. Any other reason, or a release run, stays loud.
     """
     if not isinstance(report, dict) or not report:
         return ('  candidate rehearsal: NOT REPORTED (%s) -- the lane kept no trigger '
@@ -1038,6 +1068,11 @@ def rehearsal_line(report, why=''):
     if status == 'REFUSED':
         return '  candidate rehearsal: !! REFUSED (%s) -- %s' % (
             report.get('reason') or '?', nxt or 'see the lane')
+    detail = report.get('host_detail')
+    if (status == 'ACTION_REQUIRED' and mode == 'UNCLASSIFIED'
+            and isinstance(detail, dict) and detail.get('reason') == 'execution-not-enabled'):
+        return ("  candidate rehearsal: not run on nightly builds -- owed at a release's "
+                "adoption, on Mike's word")
     return '  candidate rehearsal: %s on the %s lane -- %s' % (
         status.replace('_', ' '), mode, nxt or 'see the lane')
 
@@ -1410,6 +1445,25 @@ def unfiled_files_lines(root=None, actor=None):
                 % (type(exc).__name__, exc)]
 
 
+def readable_flag_lines(root=None):
+    """The readable-filenames switch warning (task f01566e2bc2a, slice 5): one line when the switch
+    file is in a problem state (legacy-on, future-schema, malformed, unreadable), naming the file,
+    what it means for new records and the exact command; nothing for absent, on, off or legacy-off.
+
+    Read-only, through the one parser (lib/governed_path.read_readable_flag), so it says what the
+    writers do. Added after the signature, attention and emit decisions, like unfiled_files_lines,
+    so it moves none of them or the exit code. A warning, never a block."""
+    try:
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+        from lib import governed_path as _gp
+        root = pathlib.Path(root) if root else pathlib.Path(__file__).resolve().parents[2]
+        warning = _gp.readable_flag_warning(_gp.read_readable_flag(root))
+    except Exception as exc:  # noqa: BLE001 - never take the status report down
+        return ['  [WARN] the readable-filenames switch could not be checked (%s: %s); this is NOT an all-clear'
+                % (type(exc).__name__, exc)]
+    return ['  [WARN] ' + warning] if warning else []
+
+
 def signature_sections(sections):
     """Drop nightly display ages without hiding verdicts, commits or errors."""
     result = {}
@@ -1462,6 +1516,7 @@ def report_uninitialised(args):
         _guarded('nightly candidate lane', section_nightly),
         _guarded('pinned evidence', section_pinned_evidence),
         _guarded('auto-emit', section_auto_emit),
+        _guarded('open requests', section_requests, args.requests),
         _guarded('recent bus digest', section_bus),
     ]
     _release_lines = release_page_lines(ROOT)       # f015075f4be2 AC7: present only when a page is not current
@@ -1473,6 +1528,9 @@ def report_uninitialised(args):
     _unfiled_lines = unfiled_files_lines(ROOT, args.as_agent)  # a fresh Studio is this path: the warning must reach it
     if _unfiled_lines:
         sections.append(('unfiled files', _unfiled_lines))
+    _flag_lines = readable_flag_lines(ROOT)         # a fresh Studio from the skeleton is this path
+    if _flag_lines:
+        sections.append(('readable filenames', _flag_lines))
     if args.json:
         print(json.dumps({'uninitialised': True, 'sections': {t: ls for t, ls in sections}}, indent=1))
         return 0
@@ -1492,6 +1550,8 @@ def main():
                      help='agent slug (e.g. vela) — scopes the work-management section to open items owned by or assigned to this agent; omit for the studio-wide fallback')
     ap.add_argument('--board', choices=('counts', 'full'), default='counts',
                      help='counts (default, the boot shape) or full (every open item with its title)')
+    ap.add_argument('--requests', choices=('oldest', 'full'), default='oldest',
+                    help='oldest (default: the ten oldest open requests) or full (all of them, with ids)')
     args = ap.parse_args()
 
     # F7: empty substrate is FATAL — never a silent all-clear. But a FRESH BOX
@@ -1553,7 +1613,8 @@ def main():
         sections = [
             ('studio-ops schedule state', ops_lines),
             section_crew(), section_git(), (_disk_title, _disk_lines), section_work(args.as_agent, args.board), section_meta(),
-            section_nightly(), section_identity(), section_pinned_evidence(), section_auto_emit(), section_bus(),
+            section_nightly(), section_identity(), section_pinned_evidence(), section_auto_emit(), section_requests(args.requests),
+            section_bus(),
         ]
 
         # F9: signature over SUBSTANCE with all growing quantities (ages, ago-text)
@@ -1596,6 +1657,9 @@ def main():
         _unfiled_lines = unfiled_files_lines(ROOT, args.as_agent)
         if _unfiled_lines:
             sections = sections + [('unfiled files', _unfiled_lines)]
+        _flag_lines = readable_flag_lines(ROOT)
+        if _flag_lines:
+            sections = sections + [('readable filenames', _flag_lines)]
     except Exception as exc:  # read-only report preparation; never turn corrupt ops into silent identity
         return identity_before_ops_error('FATAL: studio-ops report failed (%s: %s)' %
                                          (type(exc).__name__, exc))

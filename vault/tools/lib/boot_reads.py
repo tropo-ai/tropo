@@ -16,7 +16,7 @@ import secrets
 import shlex
 import subprocess
 import sys
-from .boot_identity import find_activation_file, parse_frontmatter, extract_section
+from .boot_identity import find_activation_file, parse_frontmatter, extract_section, governed_record
 
 SCHEMA = 1
 MARKER = re.compile(r'<!--\s*tropo-boot-read\s+(\{.*?\})\s*-->')
@@ -275,13 +275,22 @@ def manifest_for(root, manifest=None, agent=None):
         if not activation:
             raise ValueError('no activation file for ' + agent + ' (looked in agents/' + agent + '/)')
         fm = parse_frontmatter(activation.read_text())
+        # The entry and the charter are found by uid, whatever they are called (v1.106 item 7,
+        # task f01566e2bc2a). Two files claiming one uid raise, naming both: a boot list is
+        # never taken from a file chosen by guess.
+        def record(uid, home):
+            path, _rel, problem = governed_record(root, uid, home)
+            if problem:
+                raise ValueError(problem)
+            return path
+
         candidates = []
         if fm.get('agent_uid'):
-            candidates.append(root / 'vault/agents' / (fm['agent_uid'] + '.md'))
+            candidates.append(record(fm['agent_uid'], 'vault/agents'))
         if fm.get('charter_file'):
             candidates.append(root / relative(root, fm['charter_file']))
         if fm.get('charter_uid'):
-            candidates.append(root / 'vault/files' / (fm['charter_uid'] + '.md'))
+            candidates.append(record(fm['charter_uid'], 'vault/files'))
         candidates.append(root / 'agents' / agent / 'agent-boot.extension.md')
         path = next((p for p in candidates if p.is_file() and
                      extract_section(p.read_text(), ('boot-extension',))), None)

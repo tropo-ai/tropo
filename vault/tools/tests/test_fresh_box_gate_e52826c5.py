@@ -284,7 +284,6 @@ class TemplateCorpusShipsTests(BuiltBoxCase):
     def test_relocating_subtrees_are_not_shipped_twice(self):
         """Skips are real: root-docs and the skeletons relocate elsewhere."""
         for skipped in (
-            "vault/templates/root-docs",
             "vault/templates/agents-skeleton",
             "vault/templates/.tropo-studio-skeleton",
         ):
@@ -293,6 +292,17 @@ class TemplateCorpusShipsTests(BuiltBoxCase):
                 f"{skipped} shipped under templates AND relocates elsewhere — two "
                 f"copies of the same bytes at different paths",
             )
+        # f015fb16887b (v1.95 Spine A AC8, 5 Sep 2026): ONE declared file ships under root-docs on purpose — the Studio Map's Resources input,
+        # which the in-box render refuses without. The folder is still a skip for every other root-docs file (they relocate to the root).
+        shipped = sorted(
+            p.relative_to(self.box("vault/templates/root-docs")).as_posix()
+            for p in self.box("vault/templates/root-docs").rglob("*") if p.is_file()
+        )
+        self.assertEqual(
+            shipped, ["studio-map-resources.md"],
+            "vault/templates/root-docs ships anything but the one declared Studio Map resources file — "
+            "two copies of the same bytes at different paths",
+        )
 
     def test_removing_the_corpus_artifact_empties_the_templates_in_the_box(self):
         """Mutation: the packaging weld, not the prose, is what ships them."""
@@ -843,13 +853,13 @@ class PortablePackageTests(BuiltBoxCase):
         """
         candidate = load_candidate_builder()
         box = self.portable_box()
-        files, before_sha = candidate.digest_tree(box)
+        files, before_sha, _content = candidate.digest_tree(box)  # ef9f378d25 / a6d19e1c6e (8 Sep 2026): a third value, the reproducible content SHA
         self.assertTrue(files, "the digest covers nothing")
 
         planted = box / "vault" / "00-index.sqlite"
         planted.write_bytes(b"SQLite format 3\x00pretend-a-machine-local-database")
         try:
-            after_files, after_sha = candidate.digest_tree(box)
+            after_files, after_sha, _after_content = candidate.digest_tree(box)
             self.assertIn("vault/00-index.sqlite", after_files,
                           "a shipped file is outside the digest")
             self.assertNotEqual(before_sha, after_sha,

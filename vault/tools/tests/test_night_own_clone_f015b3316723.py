@@ -115,6 +115,11 @@ class Fixture:
         self.studio = self.root / 'studios' / Path(*parts)
         self.studio.parent.mkdir(parents=True)
         self.clone(self.studio)
+        # f0155e5606f1 (talos-t135, 2026-12-16): the job in its own clone is told which Studio it serves by its launch
+        # settings, so the fixture has that primary beside `.crew/`.
+        self.primary = self.root / 'studios' / 'argo-os'
+        if parts[0] == '.crew':
+            self.clone(self.primary)
         self.other = self.root / 'other'
         self.clone(self.other)
         self.seen = self.root / 'seen.txt'
@@ -168,6 +173,8 @@ class Fixture:
                     'TROPO_NIGHT_STUDIO': str(self.studio), 'NIGHT_TEST_RACE': race, 'NIGHT_TEST_OTHER': str(self.other),
                     'NIGHT_TEST_SEEN': str(self.seen), 'NIGHT_TEST_PUSHES': str(self.pushes),
                     'NIGHT_TEST_SHARD': self.shard_rel or ''})
+        env.pop('TROPO_BOOT_READ_ROOT', None)  # a launchd job has no harness session
+        env['TROPO_STUDIO_PRIMARY'] = str(self.primary)
         out = io.StringIO()
         with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(sys, 'argv', [str(SCRIPT)]):
             night = load_subject()
@@ -343,7 +350,9 @@ class OwnClone(unittest.TestCase):
     def test_an_unreachable_origin_is_named_and_not_fatal(self):
         w = Fixture(self)
         w.learn_shard()
-        w.git(w.studio, 'remote', 'set-url', 'origin', str(w.root / 'nowhere.git'))
+        # both, as when a server is down: the clone and its primary still name the same origin (f0155e5606f1)
+        for folder in (w.studio, w.primary):
+            w.git(folder, 'remote', 'set-url', 'origin', str(w.root / 'nowhere.git'))
         code, out = w.run_night()
         self.assertEqual(code, 0, out)
         self.assertIn('fetch failed', out)

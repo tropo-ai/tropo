@@ -818,13 +818,37 @@ def read_subsystems(root: Path) -> "list[dict[str, str]]":
     return subsystems_of(governed_records(root))
 
 
-def build_projection(root: Path) -> "dict":
+def withdrawn_from_box() -> "frozenset[str]":
+    """The paths no box carries although a source Studio still has them:
+    lib/package_state_exclusions.WITHDRAWN_REASONS, the one list the build and
+    the applier read. Loaded by path, as the indexer is; a missing module
+    REFUSES, because a box view that quietly listed them would be wrong."""
+    path = TOOLS_DIR / "lib" / "package_state_exclusions.py"
+    spec = importlib.util.spec_from_file_location("tropo_render_studio_map_exclusions", path)
+    if not path.is_file() or spec is None or spec.loader is None:
+        raise RenderInputError(
+            f"the box exclusion list is not beside this tool ({path.name}); --box cannot "
+            "tell which records a box leaves out"
+        )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return frozenset(module.WITHDRAWN_REASONS)
+
+
+def build_projection(root: Path, box: bool = False) -> "dict":
     """The ONE in-memory projection the stable sections render from and the
     fingerprint hashes: the subsystem hubs (uid, title, home, path), the
     per-hub counts (hub_counts), and the capsule rows (capsule_rows). Relative
     paths, stable order, the same bytes for the same tree on every machine,
-    whatever state that machine's index is in."""
+    whatever state that machine's index is in.
+
+    `box=True` (a --box render) leaves out what no box carries. Inside a box
+    those files are absent anyway; over a source Studio they are present and a
+    box view must not list or count them (f015dc3a3e55)."""
     records = governed_records(root)
+    if box:
+        withdrawn = withdrawn_from_box()
+        records = [row for row in records if str(row.get("path")) not in withdrawn]
     subsystems = subsystems_of(records)
     return {
         "subsystems": subsystems,
@@ -1752,7 +1776,7 @@ def _render(
     )
     # ONE projection, computed once, handed to the visual, the derived
     # sections and the fingerprint alike (f015bd6183c8).
-    projection = build_projection(Path(root)) if root is not None else None
+    projection = build_projection(Path(root), box=box) if root is not None else None
     subsystems = projection["subsystems"] if projection is not None else None
     resources_path = (Path(root) / RESOURCES_REL) if root is not None else None
     counts = projection["counts"] if (projection is not None and subsystems) else {}
@@ -1908,7 +1932,7 @@ def main(argv: "list[str] | None" = None) -> int:
             )
             return 1
         try:
-            projection = build_projection(root)
+            projection = build_projection(root, box=args.box)
             is_stale, rendered_fp, current_fp = check_staleness(
                 output_path, source_path, resources_path, projection, root=root
             )

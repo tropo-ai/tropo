@@ -297,6 +297,89 @@ def _load_legacy_home():
 legacy_home = _load_legacy_home()
 
 
+def _load_governed_path():
+    """lib/governed_path, the one resolver from a uid to the file carrying it, loaded by path like legacy_home above."""
+    name = "_tropo_governed_path_for_folder"
+    if name in sys.modules:
+        return sys.modules[name]
+    spec = importlib.util.spec_from_file_location(name, str(SCRIPT_DIR / "lib" / "governed_path.py"))
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+governed_path = _load_governed_path()
+
+
+def _projection_file(root: Path, uid: str, listing=None, title=None) -> Path:
+    """The file carrying `uid` in vault/files, whatever it is called today; a new name when none does.
+
+    v1.106 item 7 (task f01566e2bc2a): a projection renamed `<slug>-<uid>.md` was read as missing, and a repair then
+    wrote a second file beside it. The governed resolver answers first (one `listing` for a loop over many uids). When
+    it finds nothing the answer is the bare `<uid>.md` for a reader (no `title`), so a mount that works today still
+    works; a writer passes the slug source as `title`, and the new file is named by `governed_path.mint_basename`
+    (`<slug>-<uid>.md` with the readable-filenames switch on, `<uid>.md` off: slice 4). Two files claiming the uid
+    raise FolderMountError naming both: every caller here goes on to write, move or refuse.
+    """
+    files = Path(root) / "vault" / "files"
+    bare = files / f"{uid}.md"
+    new = bare if title is None else files / governed_path.mint_basename(str(uid), title, Path(root))
+    try:
+        found = governed_path.resolve_governed_path(str(uid), Path(root), home="vault/files", listing=listing)
+    except governed_path.AmbiguousGovernedPath as exc:
+        raise FolderMountError(
+            f"projection {uid} not chosen: {exc}. Rename or recycle one of them, then run this again."
+        ) from None
+    except (governed_path.UnsafeGovernedPath, governed_path.FrontmatterTooLong):
+        return bare
+    return new if found is None else files / found.name
+
+
+def _projection_listing(root: Path):
+    """One held listing of the governed homes, for a loop resolving many projection uids."""
+    return governed_path.GovernedListing(Path(root))
+
+
+def _member_links(mirror: Path) -> dict:
+    """{member uid: the file its Members link names} in a folder mirror as it stands, for each link whose target is a
+    name that carries that uid. Empty when the mirror does not exist or cannot be read."""
+    try:
+        text = Path(mirror).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return {}
+    return {uid: target
+            for uid, target in re.findall(r"^\| \[([^\]]+)\]\(([^)/]+)\) \|", text, flags=re.MULTILINE)
+            if _names_uid(Path(target), uid)}
+
+
+def _claimed_projection_name(sidecar: Path, uid: str) -> Optional[str]:
+    """The file name a sidecar says its projection has (`Vault projection at \\`vault/files/<name>\\``), when that
+    name is one that carries `uid` (`<uid>.md` or `<slug>-<uid>.md`); else None. The pair writer's one reading of
+    that claim (`import_pair.sidecar_entry_claim`)."""
+    return walker.import_pair.sidecar_entry_claim(sidecar, uid)
+
+
+def _names_uid(path: Path, uid: str) -> bool:
+    """True when the file's name carries `uid`: `<uid>.md` or `<slug>-<uid>.md`. A name proposes; the header decides."""
+    name = Path(path).name
+    suffix = f"-{uid}.md"
+    return name == f"{uid}.md" or (name.endswith(suffix) and len(name) > len(suffix))
+
+
+def _staged_uid(projection: Path, raw: bytes) -> str:
+    """The uid staged bytes declare, else the name's (`uid_of_record`): the header wins over the file name."""
+    declared = None
+    try:
+        split = governed_path.split_frontmatter(raw.decode("utf-8", errors="replace"))
+    except governed_path.FrontmatterTooLong:
+        split = None
+    if split is not None:
+        match = re.search(r"^uid:[ \t]*['\"]?([^'\"\s]+)['\"]?[ \t]*$", split[0], re.MULTILINE)
+        declared = match.group(1) if match else None
+    return governed_path.uid_of_record(projection, declared)
+
+
 def _live_rglob(folder: Path, pattern: str) -> list:
     """`folder.rglob(pattern)` without anything under a retained home.
 
@@ -600,7 +683,8 @@ def _recover_unmount_move_intent(root: Path) -> None:
         digest = str(entry.get("sha256") or "")
         if (
             source.parent != (root / "vault" / "files").resolve()
-            or not re.fullmatch(r"[0-9a-f]{8}(?:[0-9a-f]{4})?\.md", source.name)
+            # bare, or `<slug>-<uid>.md`, which unmount now recycles too (task f01566e2bc2a)
+            or not re.fullmatch(r"(?:[^/]+-)?[0-9a-f]{8}(?:[0-9a-f]{4})?\.md", source.name)
             or recycle_dir not in destination.parents
             or not destination.name.startswith(source.stem)
             or destination.suffix != ".md"
@@ -1196,10 +1280,22 @@ def require_mount_identity(
     name: str,
     actor: str,
 ) -> None:
-    """Adopt gate: identity must resolve; repair via ensure if missing."""
-    path = _mount_identity_path(root, mount_uid)
+    """Adopt gate: identity must resolve; repair via ensure if missing.
+
+    The identity is found under whatever name it carries today (v1.106 item 7, task
+    f01566e2bc2a). One renamed by hand and not yet indexed is not re-staged: ensure
+    writes the bare name, which would put a second file beside it, so the gate refuses
+    and names the cure. Two files claiming the uid refuse by name.
+    """
+    path = _projection_file(root, mount_uid)
     if path.is_file() and _index_resolves_uid(root, mount_uid):
         return
+    if path.is_file() and path != _mount_identity_path(root, mount_uid):
+        raise FolderMountError(
+            f"mount identity {mount_uid!r} is at {path} but does not resolve in the index; "
+            "rebuild the index (tropo-rebuild-vault.py), then adopt again. Re-staging it here "
+            "would write a second file claiming the same uid."
+        )
     # Migration / crash-recovery path: re-stage through the canonical writer.
     ensure_mount_identity(root, mount_uid, name, actor)
 
@@ -1490,9 +1586,12 @@ def _is_verified_mount_projection(
     raw: dict,
 ) -> bool:
     """Accept current derived-only or the complete live legacy projection proof."""
-    uid = projection.stem
+    # The uid is the header's, and the name must carry it, bare or `<slug>-<uid>.md`
+    # (task f01566e2bc2a). The stem alone refused every renamed projection.
+    uid = governed_path.uid_of_record(projection, front.get("uid"))
     if (
         not re.fullmatch(r"[0-9a-f]{8}(?:[0-9a-f]{4})?", uid)
+        or not _names_uid(projection, uid)
         or str(front.get("uid") or "") != uid
         or str(front.get("mount_uid") or "") != mount_uid
     ):
@@ -1596,14 +1695,15 @@ def _mount_projection_authority(
                 continue
             if str(front.get("mount_uid") or "") != mount_uid:
                 continue
-            uid = projection.stem
+            uid = governed_path.uid_of_record(projection, front.get("uid"))  # header first (task f01566e2bc2a)
             if _is_verified_mount_projection(projection, front, mount_uid, raw):
                 authority.setdefault(uid, _projection_ownership_metadata(front))
             else:
                 suspects.add(uid)
 
+    listing = _projection_listing(root)
     for uid in tuple(authority):
-        projection = files / f"{uid}.md"
+        projection = _projection_file(root, uid, listing)  # under any name (task f01566e2bc2a)
         if not projection.exists():
             continue
         try:
@@ -1676,8 +1776,9 @@ def _migrate_legacy_registry_in_memory(root: Path, data: dict) -> None:
 
 def _projection_hashes(root: Path, uids: Iterable[str]) -> dict[str, str]:
     hashes = {}
+    listing = _projection_listing(root)
     for uid in sorted(set(uids)):
-        path = Path(root) / "vault" / "files" / f"{uid}.md"
+        path = _projection_file(root, uid, listing)  # under any name (task f01566e2bc2a)
         if path.is_file():
             hashes[uid] = hashlib.sha256(path.read_bytes()).hexdigest()
     return hashes
@@ -2120,10 +2221,12 @@ def _freshen_projection_index(
     registry_bytes: Optional[bytes] = None,
 ) -> int:
     """Advance all touched UIDs through the canonical cross-surface writer."""
+    # The uid each staged file declares, not its stem: a projection kept under its
+    # readable name is `<slug>-<uid>.md` (task f01566e2bc2a).
     uids = {
-        projection.stem
-        for projection in staged
-        if re.fullmatch(r"[0-9a-f]{8}(?:[0-9a-f]{4})?", projection.stem)
+        uid
+        for uid in (_staged_uid(projection, raw) for projection, raw in staged.items())
+        if re.fullmatch(r"[0-9a-f]{8}(?:[0-9a-f]{4})?", uid)
     }
     if not uids:
         return 0
@@ -2142,11 +2245,19 @@ def _freshen_projection_index(
             if registry_bytes is not None
             else ()
         )
+        # A projection or mirror written new under its readable name (slice 4, task f01566e2bc2a) is declared
+        # create-only, so the index writer pairs its uid to the staged `<slug>-<uid>.md` by the uid the staged bytes
+        # declare instead of assuming `<uid>.md`. Once one is declared, the writer needs every new file in the batch
+        # declared (bare ones too). When every new file is bare (the switch off) nothing is declared and the call is
+        # the one it always was.
+        created = [projection for projection in staged if not projection.exists()]
+        named = any(projection.name != f"{_staged_uid(projection, staged[projection])}.md" for projection in created)
         code = index_writer.freshen_many(
             uids,
             Path(root),
             source_replacements=staged,
             companion_replacements=companions,
+            **({"require_absent_sources": created} if named else {}),
         )
     else:
         code = _rebuild_after_refused_batch(root, staged, first_surface=True)
@@ -2179,8 +2290,10 @@ def _assert_projection_destination(
     # matching location field is what proves this is the mount's own projection
     # rather than an unrelated entry. See the twin gate in
     # _preflight_mount_uid_collisions (metis-g99 2026-08-02, first real mount).
+    existing_uid = str(existing.get("uid") or "")
     same_authority = (
-        str(existing.get("uid") or "") == projection.stem
+        # The header's uid, carried by the name bare or `<slug>-<uid>.md` (task f01566e2bc2a).
+        bool(existing_uid) and _names_uid(projection, existing_uid)
         and str(existing.get("mount_uid") or "") == mount_uid
         and (
             authoritative_uid
@@ -2198,7 +2311,7 @@ def _assert_projection_destination(
     if not same_authority:
         raise FolderMountError(
             "UID_COLLISION: authoritative mount "
-            f"{mount_uid} claims {projection.stem}, but {projection} is not its "
+            f"{mount_uid} claims {governed_path.uid_of_record(projection)}, but {projection} is not its "
             "derived-only projection"
         )
 
@@ -2280,8 +2393,10 @@ def _preflight_mount_uid_collisions(
                     marker.parent.parent.relative_to(folder).as_posix(),
                 )
             )
+    listing = _projection_listing(root)
     for uid, mount_relpath in claims:
-        projection = root / "vault" / "files" / f"{uid}.md"
+        # Under any name; two files claiming the uid refuse here, before any write (task f01566e2bc2a).
+        projection = _projection_file(root, uid, listing)
         if not projection.is_file():
             continue
         existing = walker.parse_frontmatter(projection)
@@ -2382,8 +2497,9 @@ def _render_marker_mirror(
         ]
         for row in rows:
             escaped_title = row["title"].replace("|", "\\|")
+            # The member's projection as it is named, bare or `<slug>-<uid>.md` (task f01566e2bc2a).
             lines.append(
-                f"| [{row['uid']}]({row['uid']}.md) | "
+                f"| [{row['uid']}]({row.get('file') or row['uid'] + '.md'}) | "
                 f"{escaped_title} | {row['type']} |"
             )
         members_section = "\n".join(lines) + "\n"
@@ -2432,8 +2548,12 @@ def _repair_projections(
     if not files.is_dir():
         return stats
     staged: dict[Path, bytes] = {}
+    staged_uids: dict[Path, str] = {}
     file_snapshots: dict[Path, Optional[bytes]] = {}
     member_rows: dict[str, list[dict]] = {}
+    # Each projection is repaired in the file that carries its uid today, bare or
+    # `<slug>-<uid>.md`, never into a second file beside it (task f01566e2bc2a).
+    listing = _projection_listing(root)
 
     def record_render(
         uid: str,
@@ -2492,6 +2612,7 @@ def _repair_projections(
                 }
             )
         staged[projection] = expected.encode("utf-8")
+        staged_uids[projection] = uid
 
     for sidecar in sorted(_live_rglob(folder, ".tropo-studio/*.tropo.md")):
         front = walker.parse_frontmatter(sidecar)
@@ -2512,7 +2633,16 @@ def _repair_projections(
             mount_root=folder,
             availability=availability,
         )
-        projection = files / f"{uid}.md"
+        # An existing projection is repaired where it is. One that is missing is written where its sidecar, the
+        # authority, says it lives (`Vault projection at`), so the sidecar's claim stays true; one no sidecar names
+        # is named by the switch from its source file's name, the pair writer's slug source (slice 4, task
+        # f01566e2bc2a).
+        projection = _projection_file(root, uid, listing, title=walker.import_pair.source_slug_title(
+            front.get("source_filename") or source.name))
+        if not projection.is_file():
+            claimed = _claimed_projection_name(sidecar, uid)
+            if claimed is not None:
+                projection = files / claimed
         canonical_current = _current_canonical_render(
             sidecar, projection, source, front, folder, mount_uid, expected,
         )
@@ -2533,6 +2663,7 @@ def _repair_projections(
                 "type": str(front.get("type") or "external-artifact"),
                 "created": str(front.get("created") or ""),
                 "sidecar": sidecar,
+                "file": projection.name,  # the Members link opens the projection as it is named
             })
         if not source.is_file():
             stats["orphan_sidecars"].append({
@@ -2553,8 +2684,16 @@ def _repair_projections(
             key=lambda row: (row["created"], row["uid"]),
         )
         expected = _render_marker_mirror(root, folder, mount_uid, marker, front, rows)
+        mirror = _projection_file(root, uid, listing, title=str(front.get("title") or marker.parent.parent.name))
+        # A Members link that names its member's file as it was named before a rename (bare, or another
+        # `<slug>-<uid>.md`) is expected drift, not a hand edit: the tamper verdict compares against the render
+        # with the links the mirror holds, and the repair still writes the links as the files are named today.
+        linked = _member_links(mirror)
+        as_linked = [dict(row, file=linked.get(row["uid"], row["file"])) for row in rows]
+        canonical_mirror = (_render_marker_mirror(root, folder, mount_uid, marker, front, as_linked)
+                            if as_linked != rows else None)
 
-        def older_mirror(marker=marker, rows=rows):
+        def older_mirror(marker=marker, rows=as_linked):
             with walker.legacy_scalar_reading():
                 older_rows = [
                     dict(row, title=_member_title(
@@ -2568,7 +2707,7 @@ def _repair_projections(
 
         before_repaired = stats["repaired"]
         try:
-            record_render(uid, files / f"{uid}.md", expected, None, older_mirror)
+            record_render(uid, mirror, expected, canonical_mirror, older_mirror)
         except Exception:
             _restore_file_snapshots(file_snapshots)
             raise
@@ -2581,7 +2720,7 @@ def _repair_projections(
             registry_raw.get("projection_uids") or (),
         )
         for projection, raw in staged.items():
-            projected_hashes[projection.stem] = hashlib.sha256(raw).hexdigest()
+            projected_hashes[staged_uids[projection]] = hashlib.sha256(raw).hexdigest()
         registry_raw["projection_hashes"] = projected_hashes
     try:
         stats["index_updated"] = _freshen_projection_index(
@@ -2594,23 +2733,34 @@ def _repair_projections(
     except Exception:
         _restore_file_snapshots(file_snapshots)
         raise
+    sidecar_uids = {
+        str(walker.parse_frontmatter(path).get("uid") or "")
+        for path in (
+            *_live_rglob(folder, ".tropo-studio/*.tropo.md"),
+            *_live_rglob(folder, ".tropo-studio/.tropo-folder.md"),
+        )
+    }
     for projection in sorted(files.glob("*.md")):
-        if projection.stem not in {
-            str(walker.parse_frontmatter(path).get("uid") or "")
-            for path in (
-                *_live_rglob(folder, ".tropo-studio/*.tropo.md"),
-                *_live_rglob(folder, ".tropo-studio/.tropo-folder.md"),
-            )
-        }:
-            continue
-        front = walker.parse_frontmatter(projection)
+        # A bare name as before; a `<slug>-<uid>.md` name when its header declares that
+        # uid (task f01566e2bc2a).
+        uid = projection.stem
+        if uid not in sidecar_uids:
+            anchored = governed_path.parse_anchored_uid(projection.name)
+            if not anchored or anchored[0] is None or anchored[1] not in sidecar_uids:
+                continue
+            uid = anchored[1]
+            front = walker.parse_frontmatter(projection)
+            if str(front.get("uid") or "") != uid:
+                continue
+        else:
+            front = walker.parse_frontmatter(projection)
         if front.get("availability") != AVAILABILITY_AVAILABLE:
             continue
         for field in ("source_path", "source_sidecar", "folder_marker_path"):
             target = front.get(field)
             if target and not Path(str(target)).exists():
                 stats["unresolved"].append(
-                    {"uid": projection.stem, "field": field, "points_at": str(target)}
+                    {"uid": uid, "field": field, "points_at": str(target)}
                 )
     return stats
 
@@ -2643,10 +2793,16 @@ def _mark_mount_projections_unavailable(
         str(uid) for uid in authoritative_uids
         if re.fullmatch(r"[0-9a-f]{8}(?:[0-9a-f]{4})?", str(uid))
     }
+    # Each projection is read and rewritten in the file that carries its uid today, bare
+    # or `<slug>-<uid>.md` (task f01566e2bc2a); `uid_of` keeps the uid, since the stem
+    # of a readable name is not one.
+    listing = _projection_listing(root)
+    uid_of: dict[Path, str] = {}
     for uid in sorted(owned_uids):
-        projection = files / f"{uid}.md"
+        projection = _projection_file(root, uid, listing)
         if not projection.is_file():
             continue
+        uid_of[projection] = uid
         front = walker.parse_frontmatter(projection)
         if (
             str(front.get("uid") or "") != uid
@@ -2687,9 +2843,9 @@ def _mark_mount_projections_unavailable(
             staged[projection] = expected.encode("utf-8")
             repaired += 1
         affected.append({
-            "uid": projection.stem,
+            "uid": uid,
             "name": str(
-                front.get("source_filename") or front.get("title") or projection.stem
+                front.get("source_filename") or front.get("title") or uid
             ),
             "availability": availability,
         })
@@ -2697,13 +2853,13 @@ def _mark_mount_projections_unavailable(
     changed = [
         projection
         for projection in touched
-        if str(projection.stem) in {
+        if uid_of[projection] in {
             item["uid"] for item in tampered
         }
         or hashlib.sha256(
             staged.get(projection, projection.read_bytes())
         ).hexdigest()
-        != str(projection_hashes.get(projection.stem) or "")
+        != str(projection_hashes.get(uid_of[projection]) or "")
     ]
     staged_changed = {
         projection: staged[projection]
@@ -2712,7 +2868,7 @@ def _mark_mount_projections_unavailable(
     }
     projected_hashes = dict(projection_hashes)
     for projection, raw in staged_changed.items():
-        projected_hashes[projection.stem] = hashlib.sha256(raw).hexdigest()
+        projected_hashes[uid_of[projection]] = hashlib.sha256(raw).hexdigest()
     if registry_raw is not None:
         registry_raw["projection_hashes"] = projected_hashes
         registry_raw["availability"] = availability
@@ -3119,9 +3275,15 @@ def _unmount_locked(root, mount_uid: str, *, unmounted_by=None) -> dict:
             "the registry and all index surfaces are untouched"
         )
     owned_projections: list[Path] = []
+    # Recycled from the file that carries each uid today, bare or `<slug>-<uid>.md`
+    # (task f01566e2bc2a); `projection_uid` keeps the uid the stem no longer is.
+    # Two files claiming one uid refuse here, before anything moves.
+    projection_uid: dict[Path, str] = {}
+    listing = _projection_listing(root)
     if files.is_dir():
         for uid in sorted(authoritative_uids):
-            projection = files / f"{uid}.md"
+            projection = _projection_file(root, uid, listing)
+            projection_uid[projection] = uid
             if not projection.is_file():
                 continue
             try:
@@ -3244,12 +3406,12 @@ def _unmount_locked(root, mount_uid: str, *, unmounted_by=None) -> dict:
             if intent_path is not None:
                 _recover_unmount_move_intent(root)
             raise
-        recycled = [projection.stem for projection in owned_projections]
+        recycled = [projection_uid[projection] for projection in owned_projections]
         if planned_moves:
             with (recycle_dir / "recycle.log").open("a", encoding="utf-8") as log:
                 for source, destination in planned_moves:
                     log.write(
-                        f"{_now()}\tuid:{source.stem}\treason:unmounted folder "
+                        f"{_now()}\tuid:{projection_uid[source]}\treason:unmounted folder "
                         f"{mount_uid} ({raw.get('name', '?')})"
                         f"\tmoved_from:{source.relative_to(root)}"
                         f"\tmoved_to:{destination.relative_to(root)}\n"
@@ -3262,11 +3424,11 @@ def _unmount_locked(root, mount_uid: str, *, unmounted_by=None) -> dict:
     else:
         for projection in owned_projections:
             result = subprocess.run(
-                [sys.executable, str(SCRIPT_DIR / "tropo-recycle.py"), projection.stem,
+                [sys.executable, str(SCRIPT_DIR / "tropo-recycle.py"), projection_uid[projection],
                  "--reason", f"unmounted folder {mount_uid} ({raw.get('name', '?')})"],
                 capture_output=True, text=True, cwd=str(root),
             )
-            (recycled if result.returncode == 0 else failed).append(projection.stem)
+            (recycled if result.returncode == 0 else failed).append(projection_uid[projection])
 
     # Refuse to half-forget. A registry entry dropped while its projections
     # still point at it leaves governed entries referencing a mount nobody can

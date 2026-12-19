@@ -10,7 +10,7 @@ owner: talos
 domain: "Close a governed task by the task capsule's own lifecycle move: one front-matter write stamping closed_at from the tool's clock, closed_by, evidence and a fresh close_change_id, an index refresh, then one tropo.task.closed event naming the task as its work."
 transport: cli
 implementation_kind: python-script
-cli_command: "python3 vault/tools/tropo-close-task.py <uid> --resolution done|rejected|cancelled --as <agent> [--verifier V] [--approver A] [--evidence REF]... [--note TEXT]"
+cli_command: "python3 vault/tools/tropo-close-task.py <uid> --resolution done|rejected|cancelled --as <agent> [--verifier V] [--approver A] [--evidence REF]... [--note TEXT] [--verdicts FILE] | <uid> --show-criteria | <uid> --record-verdicts FILE --as <checker> [--to AGENT]"
 script_path: vault/tools/tropo-close-task.py
 destructive: false
 governance_category: work-management
@@ -84,7 +84,9 @@ sys.path.insert(0, str(STUDIO / "vault" / "tools"))
 # be imported stops this tool before it reads or writes anything (Argus A202's ruling RB8).
 sys.path.insert(0, str(STUDIO / ".tropo" / "scripts"))
 from lib._identity import _get_principal_class, _resolve_principal_uid  # noqa: E402
+from lib._identity import _is_active_principal, _load_fm  # noqa: E402
 from lib import event_identity, event_types, governed_path, release_pages_signal  # noqa: E402
+from lib import task_checks  # noqa: E402
 from lib.lifecycle_machine import parse_capsule_lifecycle_machine  # noqa: E402
 
 import yaml  # noqa: E402
@@ -101,7 +103,11 @@ EVENT_KEYS = ("work", "resolution", "closed_at", "closed_by", "verifier", "appro
               "note", "headline", "close_change_id", "implied_moves")
 #: What the generated section stores, one JSON-encoded value per line (item 1).
 SECTION_KEYS = ("close_change_id", "move", "implied_moves", "resolution", "closed_at", "closed_by",
-                "verifier", "approver", "evidence", "note", "headline")
+                "verifier", "approver", "evidence", "note", "headline",
+                # v1.106 item 9 (f01596a5e382): the criteria as read, what checked them, one
+                # recorded verdict per criterion, and one sentence per gap. The record only: the
+                # event carries none of it but the counts and the checker, in its headline.
+                "checks", "criteria", "verdicts", "check_gaps")
 #: The gates of the moves a done close may imply, and what each records (f0158ee57013 option 2):
 #: acceptance-record appends the closer's accepted_by record; processor-start needs a live record
 #: as its processor, and where none is live the closer's record is appended as that processor.
@@ -859,6 +865,172 @@ def gate_warnings(move, front: dict, verifier, approver, evidence: list) -> list
     return warnings
 
 
+# ── the checks (v1.106 item 9, f01596a5e382; lib/task_checks.py) ─────────────
+
+def read_receipt(path):
+    """(receipt, its sha256), or (None, None) when no --verdicts was given. A receipt file that
+    is missing or unreadable is a bad argument: refused, nothing written. A readable receipt
+    with any defect is not refused here: the close records each line it cannot prove unchecked."""
+    if not path:
+        return None, None
+    try:
+        return task_checks.load_receipt(path)
+    except task_checks.ReceiptUnreadable as exc:
+        raise Refusal(f"--verdicts: {exc}.")
+
+
+def _people():
+    return task_checks.People(STUDIO, _load_fm, _is_active_principal, door_party)
+
+
+def check_criteria(uid, crit, round_now, resolution, note, receipt, receipt_sha, doer_list) -> dict:
+    return task_checks.evaluate(
+        studio=STUDIO, uid=uid, crit=crit, round_now=round_now, resolution=resolution, note=note,
+        receipt=receipt, receipt_sha=receipt_sha, doer_list=doer_list, people_factory=_people,
+        door_party=door_party, governed_path=governed_path, event_identity=event_identity,
+        closing_session=this_session())
+
+
+def this_session():
+    """A hash of this harness session's id, read as lib/tool_log reads it, or None."""
+    from lib import tool_log
+    return task_checks.session_hash(*tool_log.session_key(os.environ))
+
+
+def checks_line(checks: dict) -> str:
+    counts = checks["counts"]
+    told = ", ".join(f"{counts[key]} {key}" for key in counts)
+    return (f"checks: {checks['outcome']} ({told}; criteria {checks['criteria_kind']}, round "
+            f"{checks['round']}); the record's generated section names each gap")
+
+
+def task_for_checks(uid: str):
+    """(path, text, front matter, body) of a task, or a Refusal."""
+    path = resolve_record(uid)
+    text = path.read_text(encoding="utf-8")
+    lines, rest = split_record(text)
+    front = parse_front_matter(lines)
+    if front.get("type") != "task":
+        raise Refusal(f"{uid} is a {front.get('type')!r}, not a task; this tool closes tasks only")
+    return path, text, front, rest
+
+
+def show_criteria(args) -> int:
+    """--show-criteria: the criteria as the close will read them, numbered, with their digest,
+    the review round and the receipt a checker writes. Writes nothing."""
+    uid = args.uid
+    _path, text, front, rest = task_for_checks(uid)
+    crit = task_checks.read_criteria(rest)
+    round_now = len(sections(text)) + 1
+    print(f"{uid}: {front.get('title') or ''}")
+    print(f"criteria: {crit['kind']}, digest {crit['digest']}, review round {round_now}")
+    if crit["why"]:
+        print(f"  no criterion: {crit['why']}. A done close records no pass.")
+    for c in crit["criteria"]:
+        first, *more = c["text"].split("\n")
+        if c["method"] in task_checks.METHODS:      # the label already says it
+            first = first.partition(":")[2].strip()
+        print(f"  {c['n']}. [{c['method']}] {first}")
+        for line in more:
+            print(f"     {line}")
+    actor = args.as_agent or os.environ.get("TROPO_AGENT")
+    doer_list = task_checks.doers(front, actor) if actor else task_checks.doers(front, "")[1:]
+    print("may not check it (they did the work): "
+          + (", ".join(f"{name} ({role})" for role, name in doer_list) or "nobody named yet")
+          + ("" if actor else "; the closer is added at the close"))
+    print("A receipt (--verdicts FILE, JSON) must carry the task, this digest and this round, the "
+          "checker, the review kind, how they were dispatched, what they looked at (each file with "
+          "its sha256, each commit with its full id) and one verdict per criterion:")
+    print(json.dumps(task_checks.skeleton(uid, crit, round_now), indent=2, ensure_ascii=False))
+    print(f"The checker records it as themselves before the close: python3 vault/tools/"
+          f"tropo-close-task.py {uid} --record-verdicts FILE --as <checker>")
+    return 0
+
+
+def record_review(args) -> int:
+    """--record-verdicts: the checker records their receipt, as themselves, as a message on
+    their own stream: the act a close later traces the receipt to. Counts and hashes only; no
+    criterion or reason text goes on the bus. Refuses a receipt that is not this task's, this
+    round's or these criteria's, or not the --as agent's own."""
+    uid, actor = args.uid, args.as_agent or os.environ.get("TROPO_AGENT")
+    _path, text, front, rest = task_for_checks(uid)
+    party = check_actor(actor)
+    if str(front.get("status") or "") == closed_state(task_machine()):
+        raise Refusal(f"{uid} is closed; a review is recorded before its close (a reopen starts "
+                      f"a new round)")
+    receipt, receipt_sha = read_receipt(args.record_verdicts)
+    crit = task_checks.read_criteria(rest)
+    round_now = len(sections(text)) + 1
+    problems = task_checks.binding_problems(receipt, uid, crit, round_now)
+    if isinstance(receipt, dict):
+        if receipt.get("review") != "party":
+            problems.append(f"the review is {receipt.get('review')!r}: only a party review is "
+                            f"recorded (a delegated one goes to the close as it is)")
+        people = _people()
+        if task_checks.checker_party(people, receipt.get("checker"), door_party) != party:
+            problems.append(f"the receipt's checker {receipt.get('checker')!r} is not {actor}: a "
+                            f"checker records only their own receipt")
+        doer = task_checks.same_as_doer(people, actor, task_checks.doers(front, "")[1:])
+        if doer:
+            warn(f"{actor} is the {doer[0]} ({doer[1]}), who did the work: the close will record "
+                 f"this review unchecked")
+        for role, name in task_checks.doers(front, "")[1:]:
+            if not people.known(name):      # said now, not only after the close
+                warn(f"the {role} {name!r} resolves to nobody in this Studio: the close will record "
+                     f"this review unchecked, because it cannot be told from you")
+        _sha, unbound = task_checks.result_binding(STUDIO, receipt.get("looked_at"), governed_path)
+        for reason in unbound:
+            warn(f"{reason}: the close will record a pass from this receipt unchecked")
+    if problems:
+        raise Refusal("the receipt cannot be recorded: " + "; ".join(problems) + ".")
+    # Who hears that a review was recorded. A newly minted task has no owner, so a missing one must
+    # never stop a checker: whoever it was asked of, then asked by, then the checker.
+    people = _people()
+    named = [args.to] if args.to else [front.get("owner"), front.get("requested_of"),
+                                       front.get("requested_by"), actor]
+    to_party = next((found for found in (task_checks.checker_party(people, str(name), door_party)
+                                         for name in named if name) if found), None)
+    if to_party is None:
+        raise Refusal(f"--to {args.to!r} does not resolve at the emit door")
+    to = args.to or people.slug_of_party(to_party) or to_party
+    counts = task_checks.counts_of(receipt.get("verdicts"))
+    result_sha, _unbound = task_checks.result_binding(STUDIO, receipt.get("looked_at"), governed_path)
+    told = ", ".join(f"{counts[key]} {key}" for key in task_checks.VERDICTS)
+    data = {"from": actor, "to": str(to), "headline": f"Review of {uid} recorded",
+            "body": f"Review of task {uid}, round {round_now}, recorded through tropo-close-task.py: "
+                    f"{len(crit['criteria'])} criteria, {told}. Receipt sha256 {receipt_sha[:16]}.",
+            "reply_required": False, "work": uid,
+            task_checks.REVIEW_KEY: {"task": uid, "criteria_digest": crit["digest"],
+                                     "round": round_now, "receipt_sha256": receipt_sha,
+                                     "session_sha256": this_session(),
+                                     "result_sha256": result_sha, "counts": counts}}
+    argv = [sys.executable, "-B", str(STUDIO / "vault" / "tools" / "tropo-emit-event.py"),
+            "--type", task_checks.REVIEW_MESSAGE, "--source", f"/agents/{actor}", "--as", actor,
+            "--lifecycle", "evergreen", "--subject", to_party, "--work", uid,
+            "--data", json.dumps(data, ensure_ascii=False)]
+    try:
+        done = subprocess.run(argv, capture_output=True, text=True, timeout=120)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        print(f"REFUSED: the review of {uid} is not recorded ({type(exc).__name__}: {exc})",
+              file=sys.stderr)
+        return EVENT_NOT_RECORDED_EXIT
+    try:
+        emitted = json.loads(done.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        emitted = {}
+    event_uid = emitted.get("event_uid") or emitted.get("id")
+    if not event_uid:
+        print(f"REFUSED: the review of {uid} is not recorded: "
+              f"{(done.stderr or done.stdout).strip()[-400:]}", file=sys.stderr)
+        return EVENT_NOT_RECORDED_EXIT
+    print(f"{uid}: review recorded as {actor}, {event_uid} (receipt sha256 {receipt_sha[:16]}, "
+          f"{told})")
+    if done.returncode != 0:
+        print((done.stderr or "").strip()[-400:], file=sys.stderr)
+        return EVENT_NOT_RECORDED_EXIT
+    return 0
+
+
 # ── the close ───────────────────────────────────────────────────────────────
 
 def utc_now() -> datetime:
@@ -870,9 +1042,12 @@ def close_change_id(uid: str, instant: str, resolution: str, closed_by: str) -> 
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:12]
 
 
-def headline_for(uid: str, resolution: str, closed_by: str, title) -> str:
+def headline_for(uid: str, resolution: str, closed_by: str, title, checks: str = "") -> str:
+    """The close's one line. `checks` is the review summary, counts and the checker only, given
+    when a receipt was: the event's eleven keys are locked (f0153c38450b), so the summary rides
+    in the headline, before the title, where a 120-character reader still sees it."""
     folded = re.sub(r"\s+", " ", str(title or "")).strip()
-    return f"{uid} closed {resolution} by {closed_by}: {folded}"
+    return f"{uid} closed {resolution} by {closed_by}{checks}: {folded}"
 
 
 def section_text(values: dict) -> str:
@@ -998,6 +1173,7 @@ def close(args) -> int:
         return matching_close(uid, path, text, front, resolution, actor, party)
     implied = implied_moves(machine, status, resolution)
     move = find_move(machine, implied[-1].to_state if implied else status, resolution)
+    receipt, receipt_sha = read_receipt(args.verdicts)
 
     # One clock: the acceptance records' dates and closed_at are the same instant's.
     now = utc_now()
@@ -1016,6 +1192,14 @@ def close(args) -> int:
         warn(text_line)
     for text_line in acceptors["warnings"]:
         warn(text_line)
+    crit = task_checks.read_criteria(rest)
+    checked = check_criteria(uid, crit, len(sections(text)) + 1, resolution, args.note, receipt,
+                             receipt_sha, task_checks.doers(executors, actor))
+    if args.verdicts and resolution != IMPLYING_RESOLUTION:
+        warn(f"--verdicts is not used on a {resolution} close: no verdicts are asked, and each "
+             f"criterion is recorded not_applicable")
+    for text_line in checked["warnings"]:
+        warn(text_line)
 
     closed_at = now.strftime("%Y-%m-%dT%H:%M:%SZ")
     change_id = close_change_id(uid, now.strftime("%Y-%m-%dT%H:%M:%S.%fZ"), resolution, actor)
@@ -1024,7 +1208,10 @@ def close(args) -> int:
         "implied_moves": [step.move_id for step in implied], "resolution": resolution,
         "closed_at": closed_at, "closed_by": actor, "verifier": args.verifier,
         "approver": args.approver, "evidence": evidence, "note": args.note,
-        "headline": headline_for(uid, resolution, actor, front.get("title")),
+        "headline": headline_for(uid, resolution, actor, front.get("title"),
+                                 checked["headline_part"]),
+        "checks": checked["checks"], "criteria": crit["criteria"],
+        "verdicts": checked["verdicts"], "check_gaps": checked["check_gaps"],
     }
     fields = {"status": closed_state(machine), "resolution": resolution, "closed_at": closed_at,
               "closed_by": actor}
@@ -1048,6 +1235,7 @@ def close(args) -> int:
           f"(close_change_id {change_id})"
           + (f", after the implied moves {', '.join(values['implied_moves'])}" if implied else "")
           + (", the closer recorded as the acceptor" if acceptors["recorded"] else ""))
+    print(checks_line(checked["checks"]))
 
     index_ok = refresh_index(uid)
     event_uid, error = emit_close(actor, event_data(uid, values))
@@ -1073,7 +1261,8 @@ def main(argv=None) -> int:
                     "record is completed. The event and the record's generated section name the "
                     "implied moves, and the success line says whether the closer was recorded.")
     parser.add_argument("uid", help="the task's uid")
-    parser.add_argument("--resolution", required=True, choices=("done", "rejected", "cancelled"))
+    parser.add_argument("--resolution", choices=("done", "rejected", "cancelled"),
+                        help="required to close; not with --show-criteria or --record-verdicts")
     parser.add_argument("--as", dest="as_agent",
                         help="the closing agent (else TROPO_AGENT); a done close from new, or from "
                              "accepted with no live acceptor, records it as the acceptor")
@@ -1081,8 +1270,27 @@ def main(argv=None) -> int:
     parser.add_argument("--approver", help="stored verbatim, as typed")
     parser.add_argument("--evidence", action="append", help="a reference, stored verbatim; repeatable")
     parser.add_argument("--note", help="stored verbatim; may carry a newline")
+    parser.add_argument("--verdicts", metavar="FILE",
+                        help="the checker's review receipt (JSON). Each criterion of the task's "
+                             "## Verification is recorded pass, not_yet or not_applicable only "
+                             "where the receipt proves it, else unchecked; never blocks the close")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--show-criteria", action="store_true",
+                       help="print the criteria, their digest, the review round and the receipt "
+                            "to write; writes nothing")
+    modes.add_argument("--record-verdicts", metavar="FILE",
+                       help="as the checker (--as), record your receipt before the close: one "
+                            "message on your own stream, counts and hashes only")
+    parser.add_argument("--to", help="with --record-verdicts: who the review goes to (default: "
+                                     "the task's owner, else who it was asked of or by)")
     args = parser.parse_args(argv)
+    if not (args.show_criteria or args.record_verdicts or args.resolution):
+        parser.error("the following arguments are required: --resolution")
     try:
+        if args.show_criteria:
+            return show_criteria(args)
+        if args.record_verdicts:
+            return record_review(args)
         return close(args)
     except Refusal as exc:
         print(f"REFUSED: {exc} Nothing was written.", file=sys.stderr)

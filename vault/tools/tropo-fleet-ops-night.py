@@ -30,6 +30,10 @@ acts beyond the ratified disk rule (repair, gardener). Those stay word-gated for
 Safety: single-lock (no overlap), per-leg timeouts, session check before commit legs,
 every refusal named in the log line instead of silently skipped. Disable:
   launchctl bootout gui/$(id -u)/com.tropo.fleet-ops-night && rm ~/Library/LaunchAgents/com.tropo.fleet-ops-night.plist  <!-- portability:exempt — the literal disable command a human types; a derived path would be useless here -->
+
+Running from its own clone, the job's launch settings must set TROPO_STUDIO_PRIMARY to the Studio's primary folder
+(EnvironmentVariables in the plist). Without it the job does not run: it says REFUSED on stderr and writes nothing
+(v1.106 item 13).
 """
 import json
 import os
@@ -119,6 +123,21 @@ def is_own_clone(studio):
     return tuple(os.path.abspath(studio).split(os.sep)[-2:]) == OWN_CLONE
 
 
+def _say_it_is_the_job(studio):
+    """v1.106 item 13. In its own clone the job says it is the job, so what it sends as an agent is not taken for that
+    agent in another's folder."""
+    if is_own_clone(studio):
+        os.environ['TROPO_CREW_JOB'] = OWN_CLONE[1]
+
+
+def _crew_refusal(studio):
+    """WHICH Studio the job serves comes from its launch settings, TROPO_STUDIO_PRIMARY, never from the clone."""
+    _say_it_is_the_job(studio)
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from lib import scoped_commit
+    return scoped_commit.crew_refusal(studio)
+
+
 def _git(studio, *args, timeout=60):
     """(returncode, stdout, stderr), apart: git prints gc warnings on stderr, and a commit count read from the joined text is a lie."""
     try:
@@ -204,6 +223,9 @@ def push_bookkeeping(studio):
 
     The job's own clone has no morning session and no co-resident: it fetches, replays its own commits on origin/main and pushes
     ONCE more, so one lost race no longer freezes it (f015b3316723)."""
+    wrong_studio = _crew_refusal(studio)
+    if wrong_studio:
+        return 'push: refused, left local (%s)' % _one_line(wrong_studio)
     rcp, outp = sh(['git', 'push', 'origin', 'HEAD:main'], cwd=studio)
     if rcp == 0:
         return 'pushed'
@@ -328,6 +350,13 @@ def main():
     if refusal:
         print(refusal[1], file=sys.stderr if refusal[0] else sys.stdout)
         return refusal[0]
+    # Before settle, fetch, census, telemetry or any write (Argus A228, 4152): the folder the job is TOLD to work in,
+    # which need not be the one this script sits in. It also says it is the job, before any child tool runs.
+    wrong_studio = _crew_refusal(STUDIO)
+    if wrong_studio:
+        print('REFUSED: %s The job takes its Studio from TROPO_STUDIO_PRIMARY in its launch settings. Nothing was '
+              'written.' % wrong_studio, file=sys.stderr)
+        return 1
     state = lock_state()
     if state == 'live':
         stamp('SKIP: a live night run holds the lock (' + LOCK + ')')
@@ -361,7 +390,7 @@ def main():
             notes.append('LOW DISK ALARM: %.1f GB free (< %.0f) — crew flash emitted' % (free_gb, LOW_DISK_GB))
             sh([sys.executable, os.path.join(STUDIO, 'vault', 'tools', 'tropo-emit-event.py'),
                 '--type', 'tropo.broadcast.crew', '--as', 'vela', '--source', '/agents/vela',
-                '--lifecycle', 'evergreen',
+                '--lifecycle', 'evergreen', '--no-push',  # a tool's send never pushes (f015389f50fe)
                 '--data', json.dumps({
                     'headline': 'LOW DISK: %.1f GB free — sweeps ran; person call may be needed' % free_gb,
                     'severity': 'flash',

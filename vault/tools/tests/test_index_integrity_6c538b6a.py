@@ -458,6 +458,35 @@ class EscapedTitleProjectionTests(unittest.TestCase):
                 broken.read_text().split('---', 2)[1], broken)
             self.assertEqual(title, "Recoverable Title")
 
+    @staticmethod
+    def _raw_get_scalar(fm_text, key):
+        """The pre-fix reader, verbatim: a double-quoted value ended at the FIRST closing quote, escaped or not, with no
+        decode (`end = value.find('"', 1); return value[1:end]`)."""
+        m = re.search(rf'^{key}:\s*(.*)$', fm_text, re.M)
+        if not m:
+            return None
+        value = m.group(1).rstrip()
+        if value.startswith('"'):
+            end = value.find('"', 1)
+            if end > 0:
+                return value[1:end]
+        return value
+
+    def test_the_product_keeps_the_escaped_title_when_get_scalar_is_the_pre_fix_reader(self):
+        """The part of the plant that can fail from a PRODUCT change (the independent read, F1): put the pre-fix reader
+        into the product's own get_scalar and the derived title must still be exact, because the YAML branch of
+        _derived_row_title carries it. If a change makes the title depend on get_scalar alone (the old derivation), this
+        goes red: the local plant below cannot."""
+        with tempfile.TemporaryDirectory() as t:
+            root = Path(t)
+            path = self._file(root, "1a83a7ab",
+                              'title: "\\"Import your work\\" — Get-Started onboarding '
+                              'step (RT3 draft, for Metis G86)"')
+            fm = path.read_text().split('---', 2)[1]
+            with mock.patch.object(self.rb, "get_scalar", self._raw_get_scalar):
+                derived = self.rb._derived_row_title(fm, path)
+            self.assertEqual(derived, self.ESCAPED)
+
     def test_restoring_raw_get_scalar_reds_the_escaped_title(self):
         """Negative plant A149 specified — the pre-fix derivation, verbatim."""
         with tempfile.TemporaryDirectory() as t:
@@ -467,9 +496,14 @@ class EscapedTitleProjectionTests(unittest.TestCase):
                               'step (RT3 draft, for Metis G86)"')
             fm = path.read_text().split('---', 2)[1]
 
+            # d59e8448e4 (f015e63ea47d, 6 Oct 2026) made the indexer's own get_scalar decode a double-quoted value, so calling it no longer
+            # reproduces the pre-fix corruption. The plant carries the pre-fix reader itself (see _raw_get_scalar). This plant is a check on
+            # the FIXTURE (the title really is one the old reader corrupts); the product is guarded by the next test.
+            raw_get_scalar = self._raw_get_scalar
+
             def pre_fix(fm_text, filepath):
                 for key in ('title', 'agent_name', 'name'):
-                    value = (self.rb.get_scalar(fm_text, key) or '').strip()
+                    value = (raw_get_scalar(fm_text, key) or '').strip()
                     if value:
                         return value
                 return filepath.stem

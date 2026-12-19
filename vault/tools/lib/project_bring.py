@@ -1439,12 +1439,15 @@ def actor_of(root, requested):
     """(uid, slug, kind) of the verified acting identity. An agent is its vault/agents record; a person is resolved
     as the ordinary resolver does, and their slug is the alias they acted under, or their first slug-shaped alias,
     or their uid: never the display name, which the walker's owner check refuses."""
-    from lib import import_owner
+    from lib import agent_viewer, governed_path, import_owner
     if requested:
         for path in sorted((root / "vault/agents").glob("*.md")):
-            row = parse_markdown_bytes(path.read_bytes()).frontmatter
+            snapshot = parse_markdown_bytes(path.read_bytes())
+            row = governed_path.identifiers_as_text(dict(snapshot.frontmatter), snapshot.frontmatter_text)
             if requested in {row.get("uid"), row.get("agent")} and row.get("type") == "agent":
-                return str(row["uid"]), str(row.get("agent") or row["uid"]), "agent"
+                # The uid here is whose VISIBILITY applies (project_inbox.file_project); the slug is the owner. One rule
+                # for who an agent is to the authority: lib/agent_viewer.py (f01516ae26fd).
+                return agent_viewer.viewer_uid(root, row), str(row.get("agent") or row["uid"]), "agent"
     uid, _display = _tool("tropo-roadmap").resolve_actor(root, requested)
     from lib import governed_path
     path = governed_path.resolve_governed_path(uid, root)

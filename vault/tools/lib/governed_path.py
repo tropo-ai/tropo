@@ -292,6 +292,15 @@ def parse_anchored_uid(filename: str) -> tuple[str | None, str] | None:
     return None
 
 
+def uid_of_record(path: Path | str, declared: object = None) -> str:
+    """The uid a record answers to: what its header declares, else the name's anchored tail, else its stem. The header
+    wins because a team-segment uid (`abcd-12345678`) is itself a valid uid whose name also reads as slug + uid."""
+    if declared is not None and str(declared).strip():
+        return str(declared).strip().strip("\"'")
+    anchored = parse_anchored_uid(Path(path).name)
+    return anchored[1] if anchored else Path(path).stem
+
+
 def _validate_uid(uid: str) -> None:
     """The single UID gate, called by every public entry point in this module.
 
@@ -406,24 +415,52 @@ def _reject_nonstandard(token: str):
 
 
 def readable_minting_enabled(studio_root: Path | str) -> bool:
-    """The one flag reader, fail-closed.
+    """The one flag verdict, fail-closed: `read_readable_flag(root).enabled`.
 
     Missing, unreadable, malformed, or non-boolean all mean False. Writers
     consult this; resolvers never do, because a resolver that stopped
     understanding readable names when the flag went false would strand every
     file already minted under it — the flag disables MINTING, never resolution.
     """
-    try:
-        text = (Path(studio_root) / FLAG_PATH).read_text(encoding="utf-8")
-        # parse_constant fires on NaN/Infinity, which json.loads accepts by
-        # default in Python and rejects in JSON.parse. Left alone, the two
-        # adapters would disagree about a malformed flag.
-        raw = json.loads(text, parse_constant=_reject_nonstandard)
-    except (OSError, ValueError):
-        return False
-    if not isinstance(raw, dict):
-        return False
-    schema = raw.get("schema_version")
+    return read_readable_flag(studio_root).enabled
+
+
+#: The switch's command, as a person or an agent runs it from the Studio folder.
+FLAG_TOOL = "python3 vault/tools/tropo-readable-filenames.py"
+
+#: Every state `read_readable_flag` names, in the order `status` documents them.
+FLAG_STATES: tuple[str, ...] = (
+    "absent", "on", "off", "legacy-on", "legacy-off", "future-schema", "malformed", "unreadable",
+)
+
+#: The states that warn (status, validate, mint-id). Not `absent`, `on`, `off`, or
+#: `legacy-off`: the last is an owner's opt-out in the old form, and it means what it says.
+FLAG_PROBLEM_STATES = frozenset({"legacy-on", "future-schema", "malformed", "unreadable"})
+
+#: The states `enable` and `disable` refuse: the file holds something this version cannot
+#: read, so writing over it would lose it. The owner moves it aside, or asks who set it.
+FLAG_REFUSED_STATES = frozenset({"future-schema", "malformed", "unreadable"})
+
+_BARE_NAMES = "new records are named by number only"
+
+
+class FlagState(NamedTuple):
+    """What the readable-filenames switch says, and why (task f01566e2bc2a, slice 5)."""
+
+    #: The verdict writers act on: True only for state `on`. Exactly what the reader
+    #: before this one returned, for every file (a test holds the two side by side).
+    enabled: bool
+    #: One of FLAG_STATES.
+    state: str
+    #: The switch file's path, whether or not it exists.
+    path: str
+    #: The state in plain words, with what it means for the owner's new records.
+    reason: str
+    #: The parsed JSON object, or None when there is none (absent, unreadable, malformed).
+    raw: "dict | None"
+
+
+def _schema_is_one(schema: object) -> bool:
     # Reject bool explicitly: `True == 1` in Python because bool subclasses
     # int, so a plain `== 1` accepts `schema_version: true` where TypeScript's
     # `=== 1` rejects it. That was a genuine divergence.
@@ -435,9 +472,121 @@ def readable_minting_enabled(studio_root: Path | str) -> bool:
     # actually implement is: a number equal to 1, and never a boolean.
     # (Argus A145 asked for an integer type check; caught by the 1.0 vector
     # failing in TypeScript, which is the shared-vector file doing its job.)
-    if isinstance(schema, bool) or not isinstance(schema, (int, float)):
-        return False
-    return raw.get("enabled") is True and schema == 1
+    return not isinstance(schema, bool) and isinstance(schema, (int, float)) and schema == 1
+
+
+def read_readable_flag(studio_root: Path | str) -> FlagState:
+    """THE parser of the readable-filenames switch: its verdict, its state, and why.
+
+    One reader for every surface (the writers' verdict, `tropo-readable-filenames.py`,
+    the boot status, the validator, the mint), so no two of them can read one file two
+    ways. Fail-closed: only `on` (a JSON object, `schema_version` a number equal to 1 and
+    never a boolean, `enabled` exactly true) enables. The other states tell apart what
+    the old reader folded into one False, so a file that says on and reads as off can be
+    named (the shipped skeleton's `{"enabled": true}` with no schema_version: legacy-on).
+
+    Classification order: absent, unreadable, malformed (not UTF-8, not JSON, NaN or
+    Infinity, not an object), future-schema (a `schema_version` present and not the
+    number 1, before anything else in the file is judged, because a newer form may mean
+    `enabled` differently), malformed (`enabled` present and not true or false), then
+    on / off with schema_version 1, legacy-on / legacy-off without one. A missing
+    `enabled` reads as off.
+    """
+    path = Path(studio_root) / FLAG_PATH
+
+    def state(name: str, reason: str, raw: "dict | None" = None) -> FlagState:
+        return FlagState(name == "on", name, str(path), reason, raw)
+
+    try:
+        os.lstat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return state("absent", f"There is no switch file, so {_BARE_NAMES} (the default).")
+    except OSError as exc:
+        return state("unreadable", f"The switch file cannot be reached ({exc.strerror or exc}), "
+                                   f"so it reads as off and {_BARE_NAMES}.")
+    try:
+        text = path.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        return state("malformed", f"The switch file is not text (it is not UTF-8), so it reads as off "
+                                  f"and {_BARE_NAMES}.")
+    except IsADirectoryError:
+        return state("unreadable", f"There is a folder where the switch file should be, so it reads as "
+                                   f"off and {_BARE_NAMES}.")
+    except PermissionError:
+        return state("unreadable", f"The switch file is there but this account may not read it, so it "
+                                   f"reads as off and {_BARE_NAMES}.")
+    except OSError as exc:
+        return state("unreadable", f"The switch file is there but cannot be read ({exc.strerror or exc}), "
+                                   f"so it reads as off and {_BARE_NAMES}.")
+    try:
+        # parse_constant fires on NaN/Infinity, which json.loads accepts by
+        # default in Python and rejects in JSON.parse. Left alone, the two
+        # adapters would disagree about a malformed flag.
+        raw = json.loads(text, parse_constant=_reject_nonstandard)
+    except ValueError as exc:
+        what = ("it uses NaN or Infinity, which JSON does not allow"
+                if "non-standard JSON constant" in str(exc) else "it is not valid JSON")
+        return state("malformed", f"The switch file cannot be read as a setting ({what}), so it reads "
+                                  f"as off and {_BARE_NAMES}.")
+    if not isinstance(raw, dict):
+        kind = {list: "a list", str: "a string", bool: "true or false", type(None): "null"}.get(
+            type(raw), "a number")
+        return state("malformed", f"The switch file holds {kind}, not a setting, so it reads as off "
+                                  f"and {_BARE_NAMES}.")
+    if "schema_version" in raw and not _schema_is_one(raw["schema_version"]):
+        shown = json.dumps(raw["schema_version"])
+        return state("future-schema", f"The switch file has schema_version {shown}, a form this version "
+                                      f"of Tropo does not read (a newer version may have written it), so "
+                                      f"it reads as off and {_BARE_NAMES}.", raw)
+    if "enabled" in raw and not isinstance(raw["enabled"], bool):
+        shown = json.dumps(raw["enabled"])
+        return state("malformed", f"The switch file's enabled is {shown}, not true or false, so it reads "
+                                  f"as off and {_BARE_NAMES}.", raw)
+    on = raw.get("enabled") is True
+    if "schema_version" in raw:
+        if on:
+            return state("on", "The switch is on, so a new record with a title is named after it "
+                               "(for example budget-review-<id>.md).", raw)
+        if "enabled" not in raw:
+            return state("off", f"The switch file does not say on, so {_BARE_NAMES}.", raw)
+        return state("off", f"The switch is off, so {_BARE_NAMES}.", raw)
+    if on:
+        return state("legacy-on", f"The switch file says readable names are on, but this version reads "
+                                  f"it as off because it has no schema_version (an older form), so "
+                                  f"{_BARE_NAMES}.", raw)
+    return state("legacy-off", f"The switch file says readable names are off, in an older form (no "
+                               f"schema_version), so {_BARE_NAMES}.", raw)
+
+
+def readable_flag_cures(flag: FlagState) -> "list[tuple[str, str]]":
+    """The exact recovery commands for a problem state, as (command, what it does), run from
+    the Studio folder; [] for every other state."""
+    if flag.state not in FLAG_PROBLEM_STATES:
+        return []
+    if flag.state == "legacy-on":
+        return [(f"{FLAG_TOOL} enable", "turn readable names on, as the file asks (they have not been on until now)"),
+                (f"{FLAG_TOOL} disable", "keep them off, and make the file say so")]
+    aside = f"mv -n {FLAG_PATH} {FLAG_PATH}.aside"
+    return [(aside, "move the file aside (it is kept, not deleted)"),
+            (f"{FLAG_TOOL} enable", "then turn readable names on"),
+            (f"{FLAG_TOOL} disable", "or turn them off")]
+
+
+def readable_flag_warning(flag: FlagState) -> "str | None":
+    """One line for the boot status, the validator and the mint, or None when the state is
+    not a problem. Names the file, says what the state means for new records, and gives the
+    exact commands, addressed so an agent asks the owner and runs them on the owner's yes."""
+    if flag.state not in FLAG_PROBLEM_STATES:
+        return None
+    if flag.state == "legacy-on":
+        ask = (f"Ask the owner; on their yes run `{FLAG_TOOL} enable` to turn readable names on, as the file asks "
+               f"(they have not been on until now), or `{FLAG_TOOL} disable` to keep them off and make the file say so.")
+    else:
+        who = ("Ask the person who set it, or update Tropo; if the owner wants this version to decide, "
+               if flag.state == "future-schema" else "Nothing will overwrite it. Ask the owner; on their yes ")
+        ask = (f"{who}move it aside with `mv -n {FLAG_PATH} {FLAG_PATH}.aside`, then run `{FLAG_TOOL} "
+               f"enable` or `{FLAG_TOOL} disable`.")
+    return f"{FLAG_PATH} ({flag.state}): {flag.reason} {ask} Check with `{FLAG_TOOL} status`."
 
 
 class FrontmatterSplit(NamedTuple):

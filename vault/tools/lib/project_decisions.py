@@ -892,14 +892,19 @@ def _agent_identity(root: Path, name: str):
         return None
     for path in sorted((Path(root) / "vault" / "agents").glob("*.md")):
         try:
-            front = _front(path)
+            snapshot = parse_markdown_bytes(path.read_bytes(), path)
+            front = governed_path.identifiers_as_text(dict(snapshot.frontmatter), snapshot.frontmatter_text)
         except Exception:  # noqa: BLE001 - an identity that cannot be read names nobody
             continue
         if str(front.get("agent") or "") == name and front.get("uid"):
             uid = str(front["uid"])
             party = str(front.get("party_uid") or "")
             address = party if governed_path.is_governed_uid_shape(party) else uid
-            return {"name": name, "viewer": uid, "address": address}
+            from lib import agent_viewer
+            # `viewer` is who the access authority knows this agent as (the one rule, lib/agent_viewer.py), so an agent
+            # answering as itself and an owner written as the agent's name compare like with like (f01516ae26fd).
+            return {"name": name, "viewer": agent_viewer.viewer_uid(root, {"uid": uid, "party_uid": party}),
+                    "address": address, "record": uid}
     return None
 
 
@@ -1867,8 +1872,11 @@ def _answers_to(root: Path, owner, *, actor, viewer, asserted) -> bool:
         return True
     try:
         agent = _agent(root, name)
+        mine = _agent(root, str(actor or "").strip())       # the answering agent's own record uid and address are it too
     except Exception:  # noqa: BLE001 - an owner that cannot be resolved is not this actor
         return False
+    if mine and same(name) in {same(value) for value in (mine.get("record"), mine.get("address")) if value}:
+        return True
     return bool(agent) and str(agent["viewer"]) == str(viewer)
 
 

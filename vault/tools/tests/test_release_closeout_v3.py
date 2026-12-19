@@ -766,6 +766,20 @@ class ReplayReadsAClosedV3Release(_V3Studio):
         self.assertEqual(sorted(p.name for p in self.run_dir.iterdir()), before,
                          "recognition authors no state file for a never-bootstrapped run")
 
+    def test_a_replay_whose_run_record_disagrees_is_not_recognised(self):
+        """Seed agreement (Argus A228, f015b65d77e8): a run with no state file is recognised only while its record
+        agrees with the publisher closure, the same check the persisted path makes."""
+        self.publish_on_bus()
+        self.close(actor=OWNER_PARTY)
+        self.journal().unlink()
+        record = self.files / f"{RUN}.md"
+        text = record.read_text(encoding="utf-8")
+        self.assertEqual(text.count("status: complete"), 1, "the fixture's run record moved")
+        record.write_text(text.replace("status: complete", "status: active"), encoding="utf-8")
+        result = self.engine.recognize_release_close(self.run_dir)
+        self.assertFalse(result["recognized"], result)
+        self.assertIn("does not agree with publisher closure", result["diagnostic"])
+
     def test_the_publisher_close_replays_complete(self):
         self.publish_on_bus()
         self.close(actor="tropo-publish-release.py")

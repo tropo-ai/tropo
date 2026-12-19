@@ -13,8 +13,9 @@ THE FIXTURE IS THE TOOL'S OWN OUTPUT. A box-shaped Studio here is a scratch dire
 this Studio's tools, scripts and capsules. Step 0b (`tropo-rebuild-index.py --apply`) gives it
 an identity and an index, and the real CLI, `tropo-mint-id.py --founder "Ada Lovelace"` run
 from inside it, writes the founder. There are two: one carrying the shipped skeleton's
-`readable-filenames.json` (which mints `<uid>.md` today, because the skeleton flag has no
-schema_version; task f01566e2bc2a), and one with readable minting on (which mints
+`readable-filenames.json` as every box shipped it before v1.106 (frozen below; it mints `<uid>.md`,
+because that flag has no schema_version, task f01566e2bc2a: what every EXISTING Studio holds), and one
+with readable minting on (which mints
 `<slug>-<uid>.md`, as this Studio does). Every other principal a case needs is derived from
 the founder's minted text by named, counted edits, so no case rests on a hand-written record.
 
@@ -62,7 +63,9 @@ import yaml
 TOOLS = Path(__file__).resolve().parents[1]
 STUDIO = TOOLS.parents[1]
 IDENTITY = STUDIO / ".tropo" / "scripts" / "lib" / "_identity.py"
-SKELETON_FLAG = STUDIO / "vault" / "templates" / ".tropo-studio-skeleton" / "readable-filenames.json"
+#: The flag file every box shipped before v1.106 slice 6 (the default flip), byte for byte. The live skeleton now says on,
+#: so the bare box takes this frozen copy: an existing Studio that still holds the old file.
+OLD_SHIPPED_FLAG = b'{\n  "enabled": true,\n  "note": "3d430852: the shipped default \\u2014 colleague boxes boot with readable filenames ON (Mike-ruled 2026-08-29)."\n}\n'
 
 FOUNDER = "Ada Lovelace"
 FOUNDER_SLUG = "ada-lovelace"
@@ -155,7 +158,7 @@ class BoxStudio:
         if readable:
             flag.write_text('{"enabled": true, "schema_version": 1}\n', encoding="utf-8")
         else:
-            shutil.copy2(SKELETON_FLAG, flag)
+            flag.write_bytes(OLD_SHIPPED_FLAG)
         boot = _run(self.root, "vault/tools/tropo-rebuild-index.py", "--apply", "--skip-rehydrate",
                     "--vault-path", ".")
         if boot.returncode != 0 or not (self.root / ".tropo" / "studio-identity.md").is_file():

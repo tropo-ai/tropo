@@ -23,8 +23,12 @@ block, its content-class policy and its link form) when they are called. There i
 walker's `_yaml_str`, and a caller that patches it on the walker reaches every byte rendered here.
 
 WHERE THE ENTRY LIVES is resolved through `lib.governed_path`: an entry that already carries the uid, under any slug,
-is written where it is; a new entry takes the untitled governed name `<uid>.md`, which is where the walker's entries
-have always been and where the folder mirror's Members links and the folder-mount tool address them.
+is written where it is, whatever the readable-filenames switch says now (nothing is renamed); two files claiming the
+uid raise `AmbiguousGovernedPath` before anything is staged. A NEW entry takes `governed_path.mint_basename` (v1.106
+item 7, task f01566e2bc2a, Argus 4213): `<slug>-<uid>.md` with the switch on, `<uid>.md` with it off. The slug source
+is the source file's name without its extension for a projection (`source_slug_title`), and the folder record's
+title, which is the folder's name, for a folder mirror. The folder mirror's Members links name each member's file as
+it is named.
 
 TAGS AND RELATIONS (phase 3, Talos T110's ruling 1) are the capsule's existing optional fields, rendered from the dict:
 tags as a block list; a relation as {rel, to, note}, the shape the indexer reads as an edge. None of either renders
@@ -76,7 +80,7 @@ PAIR_KEYS = (
     "work_project", "content_sha256",
     "derived_from", "version_role", "milestone_label", "revision_state",
     "decision_check", "source_date", "source_date_basis",  # the check at filing (f01588146fda): CHECK_KEYS
-    "decision_check_version", "decision_check_receipt",
+    "decision_check_version", "decision_check_receipt", "decision_check_exempt",
     "declared_audience",    # a milestone's: the audience fields (extraction_scope, segment*, access*) its source's sidecar DECLARES, copied as written; none renders nothing
     "source_filename", "source_size_bytes", "source_mtime",
     "sidecar_source_path",  # the source, relative to the sidecar (`../<name>`): what the sidecar's source_path holds
@@ -326,6 +330,41 @@ def default_entry_relpath(uid: str) -> str:
     return f"{ENTRY_HOME}/{governed_path.governed_filename(uid, None)}"
 
 
+def source_slug_title(source_filename):
+    """The slug source of a projection: its source file's name without the extension ("Plant Sale Plan.md" gives
+    "Plant Sale Plan"; the title the entry carries keeps the extension, which would slug to `plant-sale-planmd`).
+    A name that is all extension (".env") is kept whole. None when there is no name."""
+    if not source_filename:
+        return None
+    name = Path(str(source_filename)).name
+    return Path(name).stem or name
+
+
+def sidecar_entry_claim(sidecar, uid: str):
+    """The entry file name a sidecar says its entry has (its `Vault projection at \\`vault/files/<name>\\`` line), when
+    that name carries `uid` (`<uid>.md` or `<slug>-<uid>.md`); else None. For a writer re-creating a missing entry
+    from its sidecar: the sidecar is the authority, and writing where it points keeps its claim true."""
+    try:
+        text = Path(sidecar).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    match = re.search(rf"^Vault projection at `{re.escape(ENTRY_HOME)}/([^`/]+)`", text, flags=re.MULTILINE)
+    if match is None:
+        return None
+    name, suffix = match.group(1), f"-{uid}.md"
+    if name == f"{uid}.md" or (name.endswith(suffix) and len(name) > len(suffix)):
+        return name
+    return None
+
+
+def _entry_slug_source(meta: dict):
+    return source_slug_title(meta.get("source_filename"))
+
+
+def _mirror_slug_source(meta: dict):
+    return meta.get("title") or meta.get("source_folder_name")
+
+
 def _title(meta: dict) -> str:
     return meta["title"] or meta["source_filename"]
 
@@ -374,10 +413,13 @@ def _version_lines(meta, quote, *, sidecar=True):
 #: `decision_check_version` is the content sha256 of the version whose check was closed, and
 #: `decision_check_receipt` the source-scoped durable receipt of that close when the ordinary event could not carry it
 #: (f0152774be54 AC9 as amended), kept as one JSON text on the source's own sidecar, under the source's own access.
+#: `decision_check_exempt: charter` records that a filing which would have marked the source did not, because it is
+#: the project's own charter (f015ea409aa1; Argus A228): without it a charter that later loses its line could not be
+#: told from a file that was never due a check.
 #: The receipt is SIDECAR_ONLY: the entry never renders it, so no index row carries it (the indexer reads entries,
 #: never `.tropo-studio/` sidecars; second independent read F6).
 CHECK_KEYS = ("decision_check", "source_date", "source_date_basis", "decision_check_version",
-              "decision_check_receipt")
+              "decision_check_receipt", "decision_check_exempt")
 SIDECAR_ONLY = ("decision_check_receipt",)
 
 
@@ -388,6 +430,8 @@ def _check_lines(meta, quote, *, sidecar=True):
     lines = ""
     if meta.get("decision_check"):
         lines += f"decision_check: {_bare_or_quoted(meta['decision_check'], quote)}\n"
+    if meta.get("decision_check_exempt"):
+        lines += f"decision_check_exempt: {_bare_or_quoted(meta['decision_check_exempt'], quote)}\n"
     if meta.get("source_date_basis"):
         date = meta.get("source_date")
         lines += "source_date: " + (quote(str(date)) if date else "null") + "\n"
@@ -456,7 +500,8 @@ Vault projection at `{entry_relpath}` (Tier 1).
 
 
 def render_entry(meta: dict, helpers: RenderHelpers) -> str:
-    """The entry, `vault/files/<uid>.md`: derived from the sidecar, never edited by hand."""
+    """The entry, `vault/files/<uid>.md` or `<slug>-<uid>.md` (`entry_path`): derived from the sidecar, never edited
+    by hand."""
     _refuse_unrenderable(meta)
     quote = helpers.quote
     title = _title(meta)
@@ -549,6 +594,8 @@ def entry_index_row(meta: dict, helpers: RenderHelpers) -> dict:
             row[key] = meta[key]
     if meta.get("decision_check"):
         row["decision_check"] = meta["decision_check"]
+    if meta.get("decision_check_exempt"):
+        row["decision_check_exempt"] = meta["decision_check_exempt"]
     if meta.get("source_date_basis"):
         row["source_date"] = meta.get("source_date") or None
         row["source_date_basis"] = meta["source_date_basis"]
@@ -596,14 +643,20 @@ def index_entry(studio_root, meta: dict, helpers: RenderHelpers, route_row):
     return route_row(entry_index_row(meta, helpers))
 
 
-def entry_path(studio_root, uid: str) -> Path:
+def entry_path(studio_root, uid: str, title=None) -> Path:
     """Where the entry for `uid` is written: the file that carries the uid now, under any slug (resolved through
-    governed_path, which reads each candidate's frontmatter and refuses two claimants), else `<uid>.md`."""
+    governed_path, which reads each candidate's frontmatter and refuses two claimants), else a new name.
+
+    The new name is `<uid>.md` for a reader (no `title`), as it always was. A writer passes the slug source as
+    `title`, and a new entry is then named by `governed_path.mint_basename` (`<slug>-<uid>.md` with the switch on,
+    `<uid>.md` with it off). An existing entry always wins, whatever the switch says now."""
     root = Path(studio_root)
     found = governed_path.resolve_governed_path(uid, root, home=ENTRY_HOME)
     if found is not None:
         return root / Path(found).relative_to(root.resolve())
-    return root / default_entry_relpath(uid)
+    if title is None:
+        return root / default_entry_relpath(uid)
+    return root / ENTRY_HOME / governed_path.mint_basename(uid, title, root)
 
 
 def _stage(final: Path, data: bytes) -> Path:
@@ -683,7 +736,7 @@ def write_pair(studio_root, sidecar_path, meta: dict, helpers: RenderHelpers, *,
     """
     studio_root = Path(studio_root)
     sidecar_path = Path(sidecar_path)
-    entry = entry_path(studio_root, meta["uid"])
+    entry = entry_path(studio_root, meta["uid"], title=_entry_slug_source(meta))
     meta = dict(meta, entry_relpath=entry.relative_to(studio_root).as_posix())
     sidecar_bytes = render_sidecar(meta, helpers).encode("utf-8")
     entry_bytes = render_entry(meta, helpers).encode("utf-8")
@@ -937,7 +990,7 @@ def write_folder(studio_root, folder_path, meta: dict, helpers: RenderHelpers, *
     the uid yet. A failure in the index step is raised with the record whole."""
     studio_root = Path(studio_root)
     marker = Path(folder_path) / ".tropo-studio" / MARKER_NAME
-    mirror = entry_path(studio_root, meta["uid"])
+    mirror = entry_path(studio_root, meta["uid"], title=_mirror_slug_source(meta))
     marker_bytes = render_marker(meta, helpers).encode("utf-8")
     mirror_bytes = render_mirror(meta, helpers, members_section).encode("utf-8")
     marker.parent.mkdir(parents=True, exist_ok=True)

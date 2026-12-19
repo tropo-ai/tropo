@@ -50,6 +50,7 @@ except ImportError:  # direct path-load used by tropo-validate.py
 
 try:
     from .governed_path import UID_SHAPES
+    from . import governed_path as _governed_path
 except ImportError:  # direct path-load used by tropo-validate.py
     _gp_path = Path(__file__).resolve().with_name("governed_path.py")
     _gp_spec = importlib.util.spec_from_file_location(
@@ -61,6 +62,7 @@ except ImportError:  # direct path-load used by tropo-validate.py
     sys.modules[_gp_spec.name] = _gp_module
     _gp_spec.loader.exec_module(_gp_module)
     UID_SHAPES = _gp_module.UID_SHAPES
+    _governed_path = _gp_module
 
 try:
     from .normalized_body_hash import normalized_body_sha256, raw_body_sha256
@@ -1329,12 +1331,29 @@ def _path_carries_pruning(path: Path) -> bool:
 
 
 def _direct_uid_candidates(uid: str, vault_root: Path) -> list[Path]:
-    return [
+    """The files a uid may live in when the index cannot say.
+
+    The bare names, as before, and after them the file carrying the uid in vault/files
+    and vault/agents under whatever name it has today (v1.106 item 7, task
+    f01566e2bc2a): a record renamed `<slug>-<uid>.md` was invisible to this fallback.
+    Two files claiming the uid add neither; the bare names stay.
+    """
+    candidates = [
         vault_root / "vault" / "files" / f"{uid}.md",
         vault_root / "vault" / "agents" / f"{uid}.md",
         vault_root / "vault" / "capsules" / f"{uid}.md",
         vault_root / "agents" / f"{uid}.md",
     ]
+    real = vault_root.resolve()
+    for home in ("vault/files", "vault/agents"):
+        try:
+            found = _governed_path.resolve_governed_path(uid, real, home=home)
+        except (_governed_path.AmbiguousGovernedPath, _governed_path.UnsafeGovernedPath,
+                _governed_path.FrontmatterTooLong):
+            continue
+        if found is not None and vault_root / found.relative_to(real) not in candidates:
+            candidates.append(vault_root / found.relative_to(real))
+    return candidates
 
 
 def _indexed_row_check(

@@ -610,7 +610,26 @@ def derive_pipeline_type_hubs(capabilities: list[str]) -> set[str]:
     for cap_uid in capabilities:
         if not (isinstance(cap_uid, str) and len(cap_uid) == 8):
             continue
+        # Under any name (v1.106 item 7, task f01566e2bc2a); the bare name when the
+        # resolver finds nothing. Two files claiming the uid: skipped, with a note.
         cap_path = vault_files_dir / f"{cap_uid}.md"
+        tools = str(Path(__file__).resolve().parent)
+        if tools not in sys.path:
+            sys.path.insert(0, tools)
+        try:
+            from lib import governed_path
+        except ImportError:  # a copy with no lib/ beside it reads the bare name, as before
+            governed_path = None
+        try:
+            found = (None if governed_path is None else
+                     governed_path.resolve_governed_path(cap_uid, VAULT_ROOT, home="vault/files"))
+        except governed_path.AmbiguousGovernedPath as exc:
+            print(f"note: capability {cap_uid} not read: {exc}", file=sys.stderr)
+            continue
+        except (governed_path.UnsafeGovernedPath, governed_path.FrontmatterTooLong):
+            found = None
+        if found is not None:
+            cap_path = found
         if not cap_path.exists():
             continue
         try:

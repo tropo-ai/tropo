@@ -335,6 +335,7 @@ class TestItem2LockGestureIsolatedFixture(unittest.TestCase):
         self.files_dir = self.tmp / "vault" / "files"
         self.files_dir.mkdir(parents=True)
         self._write_pipeline_root()
+        self._write_studio_identity()
         self._redirect_transaction_state()
 
     #: Entries the fixture itself authors as scaffolding. The probes below ask
@@ -372,6 +373,15 @@ class TestItem2LockGestureIsolatedFixture(unittest.TestCase):
                 f"title: {title}\nstatus: active\n---\n\n# {title}\n",
                 encoding="utf-8")
 
+    def _write_studio_identity(self) -> None:
+        """86f033f34b (3d430852 Stage B, 31 Aug 2026): every governed mint is 12-hex COMPOSITE and reads the studio-identity manifest,
+        refusing when it is absent; the lock mints the activation and its root, so the fixture studio needs a genesis identity."""
+        (self.tmp / ".tropo").mkdir()
+        (self.tmp / ".tropo" / "studio-identity.md").write_text(
+            "---\nstudio_id: f0150000abcd\nmint_prefix: f015\ncreated: '2026-01-01'\nminted_by: fixture-setup\n"
+            "hq_registered: false\nschema_version: 1\nentity_name: fixture\n---\n\n# Studio Identity\n",
+            encoding="utf-8")
+
     def _redirect_transaction_state(self) -> None:
         """Keep journals, the workspace lock and containment inside the fixture."""
         sys.path.insert(0, str(Path(lock_dev_spec_mod.__file__).resolve().parent))
@@ -399,6 +409,9 @@ class TestItem2LockGestureIsolatedFixture(unittest.TestCase):
             "title: \"fixture dev-spec\"\n"
             "modified: '2026-01-01'\n"
             "modified_by: fixture-setup\n"
+            # b494ffb179 (S4 AC8, 23 Aug 2026): the lock refuses a spec whose frontmatter carries no `acceptance_criteria:`.
+            "acceptance_criteria:\n"
+            "  - fixture criterion\n"
             "---\n\n# fixture\n",
             encoding="utf-8",
         )

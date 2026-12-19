@@ -568,6 +568,15 @@ def _ship_verdict():
     return ship_verdict
 
 
+def _governed_path():
+    """lib/governed_path, the governed resolver, from beside this generator (task f01566e2bc2a)."""
+    here = str(Path(__file__).resolve().parent)
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    from lib import governed_path
+    return governed_path
+
+
 def ships_in_box(resolver, rec: dict) -> bool:
     """Does the box build ship this tool's record? The ship list's own answer: the resolver the
     build calls on every source path, which weighs the manifest's FILE and folder rows and the
@@ -581,6 +590,7 @@ def collect_tools(vault_root: Path) -> list[dict]:
     if not index.exists():
         return []
     resolver = _ship_verdict().build_resolver(vault_root)
+    listing = _governed_path().GovernedListing(vault_root)      # one listing for every tool record
     out = []
     for line in index.read_text().splitlines():
         if not line.strip():
@@ -594,8 +604,20 @@ def collect_tools(vault_root: Path) -> list[dict]:
             continue
         # Re-read the source file to recover trigger_description + invocation fields not in index
         uid = rec["uid"]
+        # The source under any name, never the index row's remembered path (v1.106 item 7,
+        # task f01566e2bc2a); the bare name when the resolver finds nothing. Two files
+        # claiming the uid: the row keeps its index fields, and a note names both files.
         src = vault_root / "vault" / "files" / f"{uid}.md"
-        if src.exists():
+        try:
+            found = _governed_path().resolve_governed_path(str(uid), vault_root, home="vault/files", listing=listing)
+        except _governed_path().AmbiguousGovernedPath as exc:
+            print(f"note: {uid}: trigger fields not read: {exc}", file=sys.stderr)
+            found, src = None, None
+        except (_governed_path().UnsafeGovernedPath, _governed_path().FrontmatterTooLong):
+            found = None
+        if found is not None:
+            src = vault_root / found.relative_to(vault_root.resolve())
+        if src is not None and src.exists():
             fm = parse_frontmatter(src.read_text())
             if fm:
                 rec["trigger_description"] = fm.get("trigger_description")

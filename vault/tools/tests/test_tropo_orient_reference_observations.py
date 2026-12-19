@@ -45,8 +45,13 @@ class ArchivedUnionMetadataTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
-        self.current = self.root / "00-index.jsonl"
-        self.archive = self.root / "00-archive-index.jsonl"
+        # A Studio-shaped root: orient's `_all_records()` reads the current and archive surfaces through the shipped
+        # union reader at <root>/vault/ (ADR-047), so the two files must sit where that reader looks (T133,
+        # f01521c101a4). Only ROOT is load-bearing for orient(); the INDEX_JSONL and ARCHIVE_INDEX_JSONL patches below
+        # keep the older `_records()` loader (the citation list) pointing at the same files.
+        (self.root / "vault").mkdir()
+        self.current = self.root / "vault" / "00-index.jsonl"
+        self.archive = self.root / "vault" / "00-archive-index.jsonl"
         self.current.write_text(
             json.dumps(
                 {
@@ -86,7 +91,9 @@ class ArchivedUnionMetadataTests(unittest.TestCase):
         )
         result = SimpleNamespace(ok=True, value=orientation)
 
-        with mock.patch.object(cli, "INDEX_JSONL", self.current), mock.patch.object(
+        with mock.patch.object(cli, "ROOT", self.root), mock.patch.object(
+            cli, "INDEX_JSONL", self.current
+        ), mock.patch.object(
             cli, "ARCHIVE_INDEX_JSONL", self.archive
         ), mock.patch.object(
             # orient() now calls visibility_report(), which invokes

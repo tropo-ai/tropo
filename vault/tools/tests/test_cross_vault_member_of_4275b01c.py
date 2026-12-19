@@ -59,10 +59,18 @@ from lib.cross_vault_member_of import (  # noqa: E402
 from lib.gardener import build_illegal_member_of_edge_set  # noqa: E402
 
 
-def _write_index(tmp: Path, records: list[dict]) -> Path:
+# Option G gate (43c988aeec, Mike-ruled 2026-08-28): check_cross_vault_member_of
+# no-ops, announced, while zero live `type: vault` manifests exist. These plants
+# exercise the ARMED check, so the fixture carries one live manifest by default.
+_LIVE_VAULT_MANIFEST = {"uid": "fa17ca11", "type": "vault", "state": "active", "segment": "os"}
+
+
+def _write_index(tmp: Path, records: list[dict], armed: bool = True) -> Path:
     vault_dir = tmp / "vault"
     vault_dir.mkdir(parents=True, exist_ok=True)
     index_path = vault_dir / "00-index.jsonl"
+    if armed:
+        records = [*records, _LIVE_VAULT_MANIFEST]
     with index_path.open("w") as f:
         for rec in records:
             f.write(json.dumps(rec) + "\n")
@@ -91,6 +99,24 @@ class TestCrossVaultMemberOf4275b01c(unittest.TestCase):
     # -----------------------------------------------------------------
     # AC-1: home-vault grounding PASSES.
     # -----------------------------------------------------------------
+    def test_option_g_gate_suspends_the_check_until_a_vault_manifest_exists(self) -> None:
+        """Option G (43c988aeec): with zero live type:vault manifests the check
+        no-ops, announced by an [INFO], and a foreign-primary plant is NOT raised;
+        the first live manifest re-arms it (revival by construction)."""
+        records = [
+            _vault_entity("aaaa1111", "private"),
+            _vault_entity("bbbb2222", "os"),
+            _project("cccc3333", "os", owner="bbbb2222"),
+            _task("dddd4444", "private", member_of=["cccc3333"]),
+        ]
+        _write_index(self.tmp, records, armed=False)
+        findings, checked, violations = check_cross_vault_member_of(self.tmp)
+        self.assertEqual((checked, violations), (0, 0))
+        self.assertTrue(any("SUSPENDED" in f for f in findings), findings)
+        _write_index(self.tmp, records, armed=True)
+        findings, checked, violations = check_cross_vault_member_of(self.tmp)
+        self.assertEqual((checked, violations), (1, 1), findings)
+
     def test_ac1_home_vault_grounding_passes(self) -> None:
         records = [
             _vault_entity("aaaa1111", "private"),
@@ -126,11 +152,22 @@ class TestCrossVaultMemberOf4275b01c(unittest.TestCase):
         ]
         _write_index(self.tmp, records)
         findings, checked, violations = check_cross_vault_member_of(self.tmp)
-        self.assertEqual(checked, 1)
-        self.assertEqual(
-            violations, 0,
-            f"false foreign-primary regression reintroduced — {findings}",
-        )
+        # 3 = the task f0f0f0f0 plus the projects a0a0a0a0 and c0c0c0c0 (both carry
+        # member_of); 'project' joined the checked work-item types at 00d776ae W1.
+        self.assertEqual(checked, 3)
+        # c0c0c0c0 is itself a checked project now, and its ONLY parent is the os
+        # project d0d0d0d0, so it is a TRUE foreign-primary (the house shape Option G
+        # carves around); it is the one and only finding. The regression this plant
+        # guards is a FALSE flag on the chain ABOVE it: a0a0a0a0 and f0f0f0f0 must stay clean.
+        self.assertEqual(violations, 1, findings)
+        errors = [f for f in findings if f.startswith("[ERROR]")]
+        self.assertEqual(len(errors), 1, findings)
+        self.assertIn("c0c0c0c0", errors[0])
+        for clean in ("a0a0a0a0", "f0f0f0f0"):
+            self.assertFalse(
+                any(clean in f for f in findings),
+                f"false foreign-primary regression reintroduced on {clean} — {findings}",
+            )
 
         # Also assert at the classification-function level directly, for a
         # precise (not just count-based) proof.

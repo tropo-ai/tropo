@@ -541,9 +541,16 @@ def other_live_activation_exists(vault_root: Path, uid: str, slug: str) -> str |
     files_dir = vault_root / "vault" / "files"
     if not files_dir.is_dir():
         return None
+    from lib.governed_path import parse_anchored_uid, uid_of_record
     for path in sorted(files_dir.glob("*.md")):
-        if path.stem == uid:
-            continue
+        # The record skips itself under `<uid>.md` or `<slug>-<uid>.md` (task f01566e2bc2a).
+        # The name proposes and the header decides (Metis K3): a file whose header declares
+        # another uid is another record, whatever its name says, and a team-segment uid
+        # (`abcd-12345678`) is the whole stem, though it reads as slug + uid. Only a header
+        # that names no uid leaves the name to say which record this is.
+        anchored = parse_anchored_uid(path.name)
+        named_self = uid in (path.stem, anchored[1] if anchored else None)
+        path_uid = uid_of_record(path)
         try:
             text = path.read_text(encoding="utf-8", errors="replace")
         except OSError:
@@ -551,6 +558,11 @@ def other_live_activation_exists(vault_root: Path, uid: str, slug: str) -> str |
         fm_text = _ACTIVATE._frontmatter_text(text)
         if fm_text is None:
             continue
+        declared = _fm_scalar(fm_text, "uid")
+        if declared == uid or (named_self and not declared):
+            continue
+        if declared:
+            path_uid = uid_of_record(path, declared)
         if _fm_scalar(fm_text, "type") != ENTRY_TYPE:
             continue
         if _fm_scalar(fm_text, "agent") != slug:
@@ -559,11 +571,14 @@ def other_live_activation_exists(vault_root: Path, uid: str, slug: str) -> str |
             continue
         confirmed = read_record(path)
         if confirmed is None:
-            return path.stem  # will not parse and looks live: leave the card alone
+            return path_uid  # will not parse and looks live: leave the card alone
         fm = confirmed[2]
+        path_uid = uid_of_record(path, fm.get("uid"))
+        if path_uid == uid:
+            continue  # the parsed header names the record being retired
         if (str(fm.get("agent") or "").strip() == slug
                 and str(fm.get("status") or "").strip().lower() in NON_TERMINAL_STATUSES):
-            return path.stem
+            return path_uid
     return None
 
 
@@ -826,7 +841,20 @@ def main(argv: list[str] | None = None) -> int:
     findings = ClosureFindings()
     vault_root = Path(args.vault_root).expanduser().resolve()
     uid = args.activation_uid.strip()
-    record_path = vault_root / "vault" / "files" / f"{uid}.md"
+    # Found by uid, whatever the file is called (v1.106 item 7, task f01566e2bc2a); the bare
+    # name when the resolver finds nothing. This tool flips the record it finds, so two
+    # files claiming the uid (a half-done rename) refuse before anything is written.
+    from lib.governed_path import AmbiguousGovernedPath, UnsafeGovernedPath, FrontmatterTooLong, resolve_governed_path
+    try:
+        found = resolve_governed_path(uid, vault_root, home="vault/files")
+    except AmbiguousGovernedPath as exc:
+        print(f"ERROR: activation {uid!r} not retired: {exc}. Nothing was written; keep one "
+              "file, then retire again.", file=sys.stderr)
+        return 2
+    except (UnsafeGovernedPath, FrontmatterTooLong):
+        found = None
+    record_path = (vault_root / found.relative_to(vault_root) if found is not None
+                   else vault_root / "vault" / "files" / f"{uid}.md")
 
     # REFUSAL 1 — nothing to retire. Not a gate on the retirement; an absence of the
     # thing that would be retired.

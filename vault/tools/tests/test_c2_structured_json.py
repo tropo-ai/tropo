@@ -70,6 +70,10 @@ class FixedFormat(unittest.TestCase):
 
     def test_canonical_policy_capability_requires_matching_source_index_and_schema(self):
         fx=PolicyFixture();self.addCleanup(fx.close)
+        # The fixture now mirrors the real policy, which has declared the C2 format since f2982250ff (A180, 13 Sep 2026); start from the
+        # pre-capability shape (source and row both silent) so the test still proves the capability is only read when both agree.
+        fx.mutate(lambda v:v.update(response_formats=[],response_format_schema_sha256=None))
+        fx.policy_row['response_formats']=[];fx.policy_row['response_format_schema_sha256']=None;fx.write_index()
         self.assertEqual(policy.resolve_policy(studio_root=fx.root).response_formats,())
         value,body=fx.frontmatter();cap=[FMT]
         value['response_formats']=cap;value['response_format_schema_sha256']=llm.STAGE_C_SCHEMA_SHA256;fx.write_frontmatter(value,body)

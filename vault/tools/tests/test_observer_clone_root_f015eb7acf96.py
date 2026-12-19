@@ -252,7 +252,10 @@ class CloneStudio(unittest.TestCase):
     def born(self, root):
         out = subprocess.run([sys.executable, str(LINEAGE_TOOL), '--root', str(root), 'born',
                               '--agent', SLUG, '--by', 'mike', '--model', 'test-sleeve'],
-                             capture_output=True, text=True, env=fixture_env(), timeout=60)
+                             # f0155e5606f1 (talos-t135, 2026-12-16): the harness was launched in the primary, as its
+                             # SessionStart hook would say; a crew clone may not be written without that.
+                             capture_output=True, text=True,
+                             env={**fixture_env(), 'TROPO_BOOT_READ_ROOT': str(self.primary)}, timeout=60)
         self.assertEqual(out.returncode, 0, out.stderr)
         return json.loads(out.stdout)['generation']
 
@@ -283,7 +286,10 @@ class CloneStudio(unittest.TestCase):
         base = self.primary.parent
         vela = base / '.crew' / 'vela'
         git(base, 'clone', '-q', str(self.origin), str(vela))
-        gen = self.born(vela)
+        # f0155e5606f1 (talos-t135, 2026-12-16): the guard now refuses a talos birth in vela's folder, so the record this
+        # case needs there is written directly.
+        gen = 'T1'
+        write(vela, f'agents/{SLUG}/lineage.jsonl', json.dumps({'t': 'born', 'gen': gen, 'at': '2026-09-13T01:00:00Z', 'by': 'mike'}) + '\n')
         run = self.activation_run(vela, gen)
         with self.assertRaisesRegex(lt.TargetError, 'observed session/root'):
             lt.bind(vela, SLUG, gen, run)

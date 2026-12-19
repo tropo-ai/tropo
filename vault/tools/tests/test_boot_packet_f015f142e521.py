@@ -283,12 +283,13 @@ class TheInventoryFollowsEdgesOnlyIntoWork(BootFixture):
         self.assertIn('abcd0888', json.dumps(result['endpoint']), 'the comparison has content: the note that changed is named')
         self.assertEqual(1, result['inventory_scope']['excluded_by_design']['count'])
 
-    def test_negative_without_the_ruling_the_baseline_is_never_written_and_the_endpoint_never_runs(self):
+    def test_negative_without_the_ruling_the_kernel_file_is_listed_as_withheld(self):
         from lib import orient_boot_current as boot
         with patch.object(boot, '_excluded_class', lambda row: None):
             result = boot.capture_retirement_baseline(self.root, 'sage', 'G1', self._letter())
-        self.assertEqual('unavailable', result['status'])
-        self.assertIn('abcd0777', result['reason'])
+        self.assertEqual('captured', result['status'], result)
+        written = json.loads((self.root/result['path']).read_text())['inventory']
+        self.assertEqual(['abcd0777'], list(written['withheld']))
 
     def _letter(self):
         letter = self.root/'agents/sage/transfers/G1.md'

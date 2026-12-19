@@ -57,6 +57,8 @@ STATE_KEY = "decision_check"
 UNCHECKED, CHECKED, UNREADABLE = "unchecked", "checked", "text-unreadable"
 STATES = (UNCHECKED, CHECKED, UNREADABLE)
 DATE_KEY, BASIS_KEY = "source_date", "source_date_basis"
+#: The one source a filing does not mark: the project's own charter (f015ea409aa1; f01588146fda AC1 as amended).
+EXEMPT_KEY, CHARTER = "decision_check_exempt", "charter"
 STATED, INFERRED, UNKNOWN = "stated", "inferred", "unknown"
 
 #: At most this many check lines per filing pass; then one line naming the listing command (AC12).
@@ -792,6 +794,51 @@ def record_command(project_uid, actor):
     return f'{PROJECT_TOOL} decisions {project_uid} record --text "<the decision>" --owner <name> --as {actor}'
 
 
+def charter_of(source):
+    """The uid of the project whose own charter the file `source` is, else None. All three must hold: it is exactly
+    `<home>/README.md`; `<home>`'s folder marker is a project's; and the file's front matter says `charter_for`
+    once, as one plain value equal to that project's uid. Anything that cannot be read is not a charter, so it is
+    checked like any other source."""
+    import yaml
+    source = Path(source)
+    marker = source.parent / ".tropo-studio" / ".tropo-folder.md"
+    if source.name != "README.md" or source.is_symlink() or not marker.is_file():
+        return None
+    try:
+        project = _front(marker)
+        lines = source.read_text(encoding="utf-8-sig").splitlines()
+        if project.get("type") != "project" or not lines or lines[0].rstrip() != "---":
+            return None
+        end = next(i for i, line in enumerate(lines[1:], 1) if line.rstrip() == "---")
+        header = yaml.compose("\n".join(lines[1:end]), Loader=yaml.BaseLoader)  # every scalar stays text
+        said = [value.value for key, value in header.value if key.value == "charter_for"]
+    except (OSError, UnicodeError, ValueError, TypeError, AttributeError, StopIteration, yaml.YAMLError):
+        return None
+    uid = str(project.get("uid"))
+    return uid if said == [uid] else None
+
+
+def _due_state(root, uid, source):
+    """`unchecked`, or `text-unreadable` when the file's text cannot be read."""
+    try:
+        relative = Path(source).resolve().relative_to(Path(root).resolve()).as_posix()
+    except ValueError:
+        relative = str(source)
+    return UNCHECKED if readable_text(root, uid, {"source_path": relative}) is not None else UNREADABLE
+
+
+def exemption_lost(root, uid, source, record):
+    """The changes a pair recorded as its project's charter needs once it is edited or moved: nothing while it
+    still is one. Otherwise the record of the exemption goes and the source is due its check. A check state the
+    pair already has always wins and is never set aside."""
+    if not record.get(EXEMPT_KEY) or (not record.get(STATE_KEY) and charter_of(source)):
+        return {}
+    fields = {EXEMPT_KEY: None}
+    if not record.get(STATE_KEY):
+        fields[STATE_KEY] = _due_state(root, uid, source)
+    return fields
+
+
 class Tally:
     """The check lines of one filing RUN, however many passes it makes: one `bring` can finish an open named batch and
     file a fresh one, two filing passes (second independent read F6). The bound of ten and the one closing line (the
@@ -836,13 +883,10 @@ class Filing:
         path = Path(path)
         date, basis = source_date(path)
         fields = {DATE_KEY: date, BASIS_KEY: basis}
-        if self.due:
-            try:
-                relative = path.resolve().relative_to(self.root.resolve()).as_posix()
-            except ValueError:
-                relative = str(path)
-            readable = readable_text(self.root, uid, {"source_path": relative}) is not None
-            fields[STATE_KEY] = UNCHECKED if readable else UNREADABLE
+        if self.due and charter_of(path) == str(self.project):
+            fields[EXEMPT_KEY] = CHARTER
+        elif self.due:
+            fields[STATE_KEY] = _due_state(self.root, uid, path)
         return fields
 
     def state_of(self, uid):
@@ -1230,13 +1274,22 @@ def _principal(root, actor):
     """`--as` is self-asserted, as in the evidence reader and Orient: a principal uid; an agent name resolved as the
     project filing step resolves it (`pair_move.visible`: its activation pointer's `agent_uid`), else by Orient's
     rule; an unresolvable name is a viewer with no group."""
+    from lib import agent_viewer      # an agent record uid is not who the access authority knows (f01516ae26fd)
     if re.fullmatch(r"[0-9a-f]{8}|[0-9a-f]{12}", str(actor)):
-        return str(actor)
+        return agent_viewer.viewer_uid_of_record(Path(root), str(actor))
+    try:
+        # The one resolver every project verb uses: an agent's slug, and a person's name or alias (second and third
+        # read, F11 and F16: `--as mike` was a viewer with no group here while every other verb resolved it).
+        from lib.project_inbox import _tool
+        return str(_tool("tropo-project").actor_identity(Path(root), str(actor), None)[0])
+    except Exception:  # noqa: BLE001 - not a name the project verbs resolve: the older rules below
+        pass
     try:
         from lib import boot_identity
         activation = boot_identity.find_activation_file(Path(root), actor)
-        if activation is not None and _front(activation).get("agent_uid"):
-            return str(_front(activation)["agent_uid"])
+        declared = agent_viewer.agent_uid_of_activation(activation) if activation is not None else ""
+        if declared:
+            return agent_viewer.viewer_uid_of_record(Path(root), declared)
     except Exception:  # noqa: BLE001 - fall through to Orient's rule
         pass
     try:
@@ -1371,13 +1424,9 @@ def fields_for_new_content(root, uid, source, record):
     if record.get(BASIS_KEY) or record.get(STATE_KEY):
         date, basis = source_date(source)
         fields.update({DATE_KEY: date, BASIS_KEY: basis})
+    fields.update(exemption_lost(root, uid, source, record))
     if record.get(STATE_KEY) in STATES:
-        try:
-            relative = Path(source).resolve().relative_to(Path(root).resolve()).as_posix()
-        except ValueError:
-            relative = str(source)
-        readable = readable_text(root, uid, {"source_path": relative}) is not None
-        fields[STATE_KEY] = UNCHECKED if readable else UNREADABLE
+        fields[STATE_KEY] = _due_state(root, uid, source)
     return fields
 
 

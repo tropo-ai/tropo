@@ -1046,43 +1046,120 @@ def fill_frontmatter(fm: dict, entry: dict, uids: dict) -> dict:
     return out
 
 
-def body_sections(entry: dict, uids: dict) -> dict:
+# ---- the link to a cited record (task f015f33ce70d) ------------------------------------------------------------
+class AmbiguousLink(Exception):
+    """More than one file in vault/files claims a record the draft links (a half-done rename). A link names one file,
+    so none is written: the draft is refused and verify refuses, each naming every claimant."""
+
+    def __init__(self, uid: str, names: list) -> None:
+        self.uid, self.names = uid, sorted(names)
+        super().__init__(f"{len(self.names)} files claim record {uid}: {', '.join(self.names)}; a link names one "
+                         f"file, and a guess between them is never written. Keep the one that is the record and set "
+                         f"the other aside, then run this again.")
+
+
+class SourceLinks:
+    """THE LINK HELPER (task f015f33ce70d): `links(uid)` is the file name a drafted record links for the governed
+    record `uid`, the file as it is named TODAY, which is how the readable-filenames switch stood when that record was
+    minted, never how it stands now (a record minted with the switch on keeps `<slug>-<uid>.md` after it is turned
+    off; a bare one keeps `<uid>.md` after it is turned on). The draft (`body_sections`: plan in memory, apply's fill)
+    and verify (its own reading of a task's Intent, and its byte-for-byte comparison) all name a link through it.
+
+    The file on disk decides, through the Studio's one resolver (`governed_path.resolve_governed_path`, home
+    vault/files, the folder a drafted record is written to and links from: every candidate frontmatter-verified). Two
+    files claiming the uid raise AmbiguousLink naming both: never a guess. No file in vault/files (a record kept in
+    another governed home, such as vault/playbooks, or none at all): `<uid>.md`, the bytes the draft always wrote, so
+    such a link is exactly what it was before this helper. A bare record is linked byte for byte as it always was, in
+    either switch state, archived or not (archiving changes a record's state, never its file). The index row's `path`
+    is not consulted: a row can only name a file that is in vault/files (the resolver finds it) or one that is not
+    (the link stays as it was)."""
+
+    def __init__(self, root) -> None:
+        self.root = Path(root)
+        self._named: dict = {}
+
+    def __call__(self, uid: str) -> str:
+        if uid not in self._named:
+            self._named[uid] = self._target(uid)
+        return self._named[uid]
+
+    def _target(self, uid: str) -> str:
+        try:
+            found = governed_path.resolve_governed_path(uid, self.root, home="vault/files")
+        except governed_path.AmbiguousGovernedPath:
+            raise AmbiguousLink(uid, self._claimants(uid)) from None
+        except governed_path.UnsafeGovernedPath:
+            found = None                  # not a uid: no file can carry it, so it is linked as it always was
+        return Path(found).name if found is not None else f"{uid}.md"
+
+    def _claimants(self, uid: str) -> list:
+        """The names of every file in vault/files that carries `uid` in its name and declares it."""
+        files = self.root / "vault" / "files"
+        return [path.name for path in sorted(files.glob(f"*{uid}.md"))
+                if (path.name == f"{uid}.md" or path.name.endswith(f"-{uid}.md"))
+                and governed_path._frontmatter_uid(path) == uid]
+
+
+def linked_refs(kind: str, fields: dict) -> list:
+    """[(path, uid)] of every record a drafted record's body links, in the order it lists them, each uid once: each
+    source it cites and, for an interaction, each linked participant."""
+    out, seen = [], set()
+    for path, uid in source_refs(kind, fields):
+        if isinstance(uid, str) and uid not in seen:
+            seen.add(uid)
+            out.append((path, uid))
+    if kind == "interaction":
+        for index, part in enumerate(fields.get("participants") or []):
+            party = part.get("party") if isinstance(part, dict) else None
+            if isinstance(party, str) and governed_path.is_governed_uid_shape(party) and party not in seen:
+                seen.add(party)
+                out.append((f"participants[{index}].party", party))
+    return out
+
+
+def link_refusals(drafted: list, links: SourceLinks) -> list:
+    """Every record a drafted entry would link that more than one file claims: refused by entry and field, naming each
+    file (task f015f33ce70d). An @key is not linked here: it is not a record yet."""
+    out = []
+    for entry in drafted:
+        for path, uid in linked_refs(entry["type"], entry["fields"]):
+            try:
+                links(uid)
+            except AmbiguousLink as exc:
+                out.append(refusal(entry["entry"], path, "source-ambiguous", str(exc)))
+    return out
+
+
+def body_sections(entry: dict, uids: dict, links: SourceLinks) -> dict:
     """{heading: text} for the template's own sections, from the drafted fields only (nothing is added the draft
     does not hold): who or what happened, from the drafted description or summary; and a link to each record the
-    draft cites (and, for an interaction, each linked participant)."""
+    draft cites (and, for an interaction, each linked participant), to the file it is named today (`links`)."""
     kind, fields = entry["type"], _substituted(entry["fields"], uids)
-    cited = []
-    for _path, uid in source_refs(kind, fields):
-        if isinstance(uid, str) and uid not in cited:
-            cited.append(uid)
-    if kind == "interaction":
-        for part in fields.get("participants") or []:
-            party = part.get("party") if isinstance(part, dict) else None
-            if isinstance(party, str) and governed_path.is_governed_uid_shape(party) and party not in cited:
-                cited.append(party)
-    links = "\n".join(f"- [{uid}]({uid}.md)" for uid in cited) or "- (the draft cites no record)"
     if kind == "task":
         # The task template's own three sections (the task capsule's standard body): the source named and the record
         # said to be an unverified draft; the commitment's own words; how the principal reviews it. Nothing else is
         # added that the draft does not hold.
         source = fields.get("source")
-        link = f"[{source}]({source}.md)" if isinstance(source, str) else "(no source)"
+        link = f"[{source}]({links(source)})" if isinstance(source, str) else "(no source)"
         return {"Intent": ("A commitment found in the source below, drafted as a task. This record is an unverified "
                            f"draft: the principal reviews it against its source before anyone acts on it.\n\nSource: {link}"),
                 "What to Do": str(fields.get("text") or ""),
                 "Verification": ("The principal reviews this draft against its source, then accepts it, re-requests it "
                                  "of the right person, or closes it.\n\n**Verification method:** manual")}
+    cited = [uid for _path, uid in linked_refs(kind, fields)]
+    listed = "\n".join(f"- [{uid}]({links(uid)})" for uid in cited) or "- (the draft cites no record)"
     if kind == "interaction":
-        return {"What happened": str(fields.get("summary") or ""), "Sources": links}
+        return {"What happened": str(fields.get("summary") or ""), "Sources": listed}
     who = fields.get("description") or (f"{fields.get('name')}, drafted from the records below; every statement "
                                         f"here is unverified until the principal reviews it.")
-    return {"Who": str(who), "Sources": links}
+    return {"Who": str(who), "Sources": listed}
 
 
-def fill_body(body: str, entry: dict, uids: dict) -> str:
+def fill_body(body: str, entry: dict, uids: dict, links: SourceLinks) -> str:
     """THE BODY FILL, shared by plan and apply: each of the template's own sections given its text, every other byte
-    kept. A section the template does not hold is left out (the type checks and check-one judge the result)."""
-    for heading, value in body_sections(entry, uids).items():
+    kept. A section the template does not hold is left out (the type checks and check-one judge the result). `links`
+    names each linked record's file as it is named today (raises AmbiguousLink when two files claim one)."""
+    for heading, value in body_sections(entry, uids, links).items():
         pattern = re.compile(rf"(^## {re.escape(heading)}[ \t]*\n)(.*?)(?=^## |\Z)", re.MULTILINE | re.DOTALL)
         match = pattern.search(body)
         if match is not None:
@@ -1090,7 +1167,8 @@ def fill_body(body: str, entry: dict, uids: dict) -> str:
     return body.rstrip("\n") + "\n"
 
 
-def as_apply_would_write(entry: dict, uid: str, stand_ins: dict, studio, executive: str, today: str) -> tuple:
+def as_apply_would_write(entry: dict, uid: str, stand_ins: dict, studio, executive: str, today: str,
+                         links: SourceLinks) -> tuple:
     """(frontmatter, body, frontmatter text) of one drafted record as apply would write it, in memory: the type's own
     template stamped by the minter's own `template_leg.stamp` (the stand-in uid, today, the executive), then THE FILL
     (`fill_frontmatter`, `fill_body`) that apply runs over the minted file. Nothing is written."""
@@ -1100,10 +1178,11 @@ def as_apply_would_write(entry: dict, uid: str, stand_ins: dict, studio, executi
     end = text.find("\n---\n", 3)
     fm_text, body = text[4:end], text[end + len("\n---\n"):]
     fm = fill_frontmatter(yaml.safe_load(fm_text) or {}, entry, stand_ins)
-    return fm, fill_body(body, entry, stand_ins), fm_text
+    return fm, fill_body(body, entry, stand_ins, links), fm_text
 
 
-def type_check_refusals(drafted: list, refused: set, studio, batch: Optional[dict]) -> list:
+def type_check_refusals(drafted: list, refused: set, studio, batch: Optional[dict],
+                        links: Optional[SourceLinks] = None) -> list:
     """Ruling 10: each drafted record, as apply would write it, through its type's own check family (person,
     company, interaction: the same check_record apply's checks run), with a Ctx of the Studio's records and this
     batch's drafts. An ERROR is a plan refusal naming the entry and the check. An entry already refused by plan's
@@ -1112,6 +1191,7 @@ def type_check_refusals(drafted: list, refused: set, studio, batch: Optional[dic
     import importlib
     from lib import interaction_checks
     stand_ins = _stand_ins(drafted, studio)
+    links = links if links is not None else SourceLinks(studio.root)
     executive = str((batch or {}).get("executive") or "unknown")
     today = datetime.date.today().isoformat()
     written, out = {}, []
@@ -1120,7 +1200,9 @@ def type_check_refusals(drafted: list, refused: set, studio, batch: Optional[dic
         if uid is None:
             continue
         try:
-            written[uid] = (entry,) + as_apply_would_write(entry, uid, stand_ins, studio, executive, today)
+            written[uid] = (entry,) + as_apply_would_write(entry, uid, stand_ins, studio, executive, today, links)
+        except AmbiguousLink:
+            continue          # refused by name already (link_refusals); its body cannot be built without a guess
         except Exception as exc:  # the template could not be stamped: apply could not birth it either
             out.append(refusal(entry["entry"], None, "type-check",
                                f"The {entry['type']} template could not be stamped in memory "
@@ -1308,5 +1390,7 @@ def validate_extraction(data: dict, *, source_text=None, studio=None) -> tuple:
                 _task_generated(drafted[-1], principal_uid)
     out += cycle_refusals(edges)
     if studio is not None:
-        out += type_check_refusals(drafted, {item.get("entry") for item in out}, studio, batch)
+        links = SourceLinks(studio.root)
+        out += link_refusals(drafted, links)
+        out += type_check_refusals(drafted, {item.get("entry") for item in out}, studio, batch, links)
     return drafted, out

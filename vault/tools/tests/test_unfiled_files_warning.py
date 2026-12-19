@@ -263,6 +263,9 @@ class TheStatusSection(unittest.TestCase):
         studio = self.studio({"big": {f"f{n}.md": b"x\n" for n in range(3)}})
         for n in range(3):
             self.filed(studio, "big", f"f{n}.md")
+        # Put back the `lib` modules this process held before, not an empty slate: files collected earlier in the same
+        # run bound those module objects at import, and patch them there (f015ad8c77a5).
+        held = {m: sys.modules[m] for m in sys.modules if m == "lib" or m.startswith("lib.")}
         sys.path.insert(0, str(studio / "vault/tools"))
         try:
             from lib import unfiled_files
@@ -272,6 +275,7 @@ class TheStatusSection(unittest.TestCase):
             sys.path.remove(str(studio / "vault/tools"))
             for name in [m for m in sys.modules if m == "lib" or m.startswith("lib.")]:
                 del sys.modules[name]
+            sys.modules.update(held)
         self.assertEqual(1, len(lines), lines)
         self.assertIn("projects/big: more than 2 files, so only the first were checked", lines[0])
 

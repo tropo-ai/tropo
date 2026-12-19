@@ -94,6 +94,24 @@ def test_new_project_and_appointment_activation(fx):
     assert_unique_authorities(fx.root)
 
 
+def test_new_names_the_setup_step_first_and_adopt_does_not(fx):
+    """f015ea409aa1 (Argus A228, evt 4093): a plain agent creates a project from the tool's help alone, so both help
+    texts and the receipt of `new` name the charter and to-do list step; `adopt` and the receipt's keys are as before."""
+    from lib.project_creation import NEW_SETUP
+    fresh = cli(fx, 'new', 'Setup Workshop', '--member-of', PROJECT)
+    again = cli(fx, 'new', 'Setup Workshop')
+    for result in (fresh, again):
+        assert result['next'].startswith(NEW_SETUP + ' Bring in the files'), result['next']
+    adopted = cli(fx, 'adopt', fresh['project'])
+    assert NEW_SETUP not in adopted['next'] and adopted['next'].startswith('Bring in the files')
+    assert set(fresh) - {'decision_list'} == set(adopted)
+    for words in ([], ['new']):
+        shown = subprocess.run([sys.executable, '-B', str(TOOLS / 'tropo-project.py'), *words, '--help'],
+                               capture_output=True, text=True, timeout=120)
+        flat = ' '.join(shown.stdout.split())
+        assert 'Start a Project Step 3' in flat and 'check for an existing charter and to-do list' in flat, flat
+
+
 def test_match_first_repeat_distinct_slug_and_record_only(fx):
     first = cli(fx, 'new', 'Solo Workshop', '--member-of', PROJECT)
     before = snapshot(fx.studio.files)

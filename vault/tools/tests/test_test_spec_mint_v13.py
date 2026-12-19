@@ -531,7 +531,9 @@ class TestSpecV13MintTests(unittest.TestCase):
     def test_transaction_refusal_and_false_zero_raise_before_success(self) -> None:
         for code, expected in (
             (1, "transaction refused"),
-            (0, "exact-row verification failed"),
+            # be09b0e266 (7 Sep 2026): the exact-row check runs INSIDE the freshen transaction (post_write_verify); a freshener that
+            # returns 0 without having run it is refused with this message.
+            (0, "without transactional identity verification"),
         ):
             with self.subTest(code=code):
                 scratch = ScratchMintRoot()
@@ -565,8 +567,10 @@ class TestSpecV13MintTests(unittest.TestCase):
             "_verify_minted_index_row",
             side_effect=RuntimeError("planted verification failure"),
         ):
+            # be09b0e266 (7 Sep 2026) replaced the after-the-fact rollback ("governed birth was rolled back") with one transaction whose
+            # post-write verification failure restores every destination; test_mint_mount_reconciliation pins the same phrase.
             with self.assertRaisesRegex(
-                RuntimeError, "governed birth was rolled back"
+                RuntimeError, "all destinations restored byte-identically"
             ):
                 mint.mint_file(
                     "test-spec",

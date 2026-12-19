@@ -96,6 +96,60 @@ def criterion_graph_declarations(*, freeze_criteria: tuple) -> dict:
     return out
 
 
+#: What historical closure recognition may read from the RAW replay state, and nothing else (Argus A228, f015b65d77e8):
+#: the closure evidence and its diagnostic. `_recognize_from_replay` recognises a closed v3 run that has no state file; it
+#: reads only these two keys, writes nothing, and seed agreement is checked separately. If it ever reads applicability
+#: (`policy_view`, `step_status`, `applicability`) or hands the state to anything that decides new work, it has become a
+#: decision reader and must go through the wrapper like every other.
+REPLAY_ALLOWED_STATE_READS = frozenset({"release_close", "release_close_diagnostic"})
+
+
+def replay_boundary_offenders(function: "ast.FunctionDef") -> list:
+    """Every use of the raw `derive_state(...)` result inside `function` other than `.get(<an allowed key>)` or
+    `[<an allowed key>]`. Passing the state whole to another function, any other key, or an attribute is an offender."""
+    parents = {}
+    for node in ast.walk(function):
+        for child in ast.iter_child_nodes(node):
+            parents[child] = node
+    names = {target.id
+             for node in ast.walk(function)
+             if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call)
+             and isinstance(node.value.func, ast.Name) and node.value.func.id == "derive_state"
+             for target in node.targets if isinstance(target, ast.Name)}
+    offenders = []
+    if not names:
+        offenders.append(f"{function.name} no longer binds the raw replay state to a name this check can follow")
+    # EVERY raw call in the function, not only the first: a second one used in place (handed to a decider, subscripted,
+    # in a lambda, walrus or annotated bind) is followed by no name, so it is named here.
+    for node in ast.walk(function):
+        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "derive_state"):
+            continue
+        bind = parents.get(node)
+        if not (isinstance(bind, ast.Assign) and bind.value is node
+                and all(isinstance(target, ast.Name) for target in bind.targets)):
+            offenders.append(f"line {node.lineno}: a raw replay state that is not bound to a plain name, which this "
+                             "check cannot follow")
+    for node in ast.walk(function):
+        if not (isinstance(node, ast.Name) and node.id in names and isinstance(node.ctx, ast.Load)):
+            continue
+        parent = parents.get(node)
+        key = None
+        if isinstance(parent, ast.Attribute) and parent.value is node and parent.attr == "get":
+            call = parents.get(parent)
+            if isinstance(call, ast.Call) and call.func is parent and call.args \
+                    and isinstance(call.args[0], ast.Constant):
+                key = call.args[0].value
+        elif isinstance(parent, ast.Subscript) and parent.value is node:
+            index = parent.slice
+            index = getattr(index, "value", index) if type(index).__name__ == "Index" else index
+            if isinstance(index, ast.Constant):
+                key = index.value
+        if key not in REPLAY_ALLOWED_STATE_READS:
+            offenders.append(f"line {node.lineno}: the raw replay state is used other than to read "
+                             f"{sorted(REPLAY_ALLOWED_STATE_READS)} (read {key!r})")
+    return offenders
+
+
 class PolicyOverlayCases:
     """AC2, the step 5a half: one bound policy, one derived status, every reader.
 
@@ -1474,9 +1528,47 @@ class PolicyOverlayCases:
                 enclosing = parents.get(enclosing)
             if enclosing is not None and enclosing.name == "_derive_policy_state":
                 continue
+            # 8f6cb4580b (Argus A195): recognising a closed v3 run with no state file reads the replay's closure
+            # evidence and its diagnostic, writes nothing, and never consults applicability. That is allowed ONLY while
+            # it stays inside that boundary: no blanket exemption (Argus A228, f015b65d77e8).
+            if enclosing is not None and enclosing.name == "_recognize_from_replay":
+                broken = replay_boundary_offenders(enclosing)
+                if not broken:
+                    continue
+                offenders.extend(f"_recognize_from_replay left its boundary: {why}" for why in broken)
+                continue
             offenders.append(f"line {node.lineno} in {getattr(enclosing, 'name', '?')}")
         self.assertEqual(offenders, [],
                          "derive_state() reaches a decision without the policy wrapper")
+
+    def test_the_replay_boundary_check_names_a_replay_that_reads_applicability_or_decides(self):
+        """The control for the boundary above: a replay that reads anything but the closure evidence and its diagnostic,
+        or hands the raw state on, is named; the real shape is not."""
+        def fn(body: str):
+            return ast.parse("def _recognize_from_replay(events, result):\n" + body).body[0]
+        good = fn("    state = derive_state(events)\n    e = state.get('release_close')\n"
+                  "    d = state.get('release_close_diagnostic') or 'x'\n    return state['release_close']\n")
+        self.assertEqual(replay_boundary_offenders(good), [])
+        for label, body in (
+                ("applicability", "    state = derive_state(events)\n    return state.get('policy_view')\n"),
+                ("a step's status", "    state = derive_state(events)\n    return state['step_status']\n"),
+                ("the state handed to a decision", "    state = derive_state(events)\n"
+                                                    "    return compute_eligible_steps(state, {})\n"),
+                ("an attribute", "    state = derive_state(events)\n    return state.keys()\n"),
+                ("a computed key", "    state = derive_state(events)\n    return state.get(KEY)\n"),
+                ("no longer bound to a name", "    return derive_state(events).get('release_close')\n"),
+                *((f"a second raw call: {second}", "    state = derive_state(events)\n"
+                                                   "    e = state.get('release_close')\n    " + second + "\n")
+                  for second in ("x = compute_eligible_steps(derive_state(events), {})",
+                                 "x = derive_state(events)['step_status']",
+                                 "derive_state(events).get('policy_view')",
+                                 "x = (raw := derive_state(events))['step_status']",
+                                 "raw: dict = derive_state(events)",
+                                 "raw, y = derive_state(events), None",
+                                 "result['raw'] = derive_state(events)",
+                                 "peek = lambda: derive_state(events)"))):
+            with self.subTest(label):
+                self.assertTrue(replay_boundary_offenders(fn(body)), f"{label} was not named")
 
     # -- Argus's correction 1 (t75-execution-direction.md; skeptic record 147) --
 

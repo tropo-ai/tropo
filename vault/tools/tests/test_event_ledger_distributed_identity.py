@@ -1126,10 +1126,16 @@ print(json.dumps(event))
             self._rebuild_projection(root, tools)
 
             # A divergence the rebuild cannot cure, so the cause persists and
-            # every subsequent read re-detects it.
-            with sqlite3.connect(sqlite_path) as conn:
-                conn.execute("DROP TABLE events")
-                conn.commit()
+            # every subsequent read re-detects it. finding 15 (Argus A228,
+            # evt_b51c083be28ac6fe_00004070): this used to DROP TABLE through a
+            # connection it never closed and call that uncurable; it was only
+            # uncurable because the rebuild unlinked the file under that
+            # connection. A rebuild now repairs in place, so the failure is forced
+            # honestly: the file is corrupt, and the rebuild must report it
+            # (exit 1) and leave it as found.
+            for suffix in ("-wal", "-shm"):
+                Path(str(sqlite_path) + suffix).unlink(missing_ok=True)
+            sqlite_path.write_bytes(b"this is not a SQLite database " * 64)
             cooldown.unlink(missing_ok=True)
 
             first = subprocess.run(

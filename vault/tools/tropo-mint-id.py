@@ -862,11 +862,13 @@ def _registered_agent_generation(
         template_leg.TemplateLegError,
     ) as exc:
         raise RuntimeError(f"agent registry cannot be read for mint provenance: {exc}") from exc
-    agents = value.get("agents") if isinstance(value, dict) else None
-    if not isinstance(agents, dict):
+    # f0153318824f: an upgrade leaves the registry as the owner has it, so the older sections may still hold the rows.
+    sections = [value.get(name) for name in ("agents", "user_agents", "system_agents")] if isinstance(value, dict) else []
+    sections = [section for section in sections if isinstance(section, dict)]
+    if not sections:
         raise RuntimeError("agent registry has no agents mapping for mint provenance")
     lowered = author.casefold()
-    for row in agents.values():
+    for row in (row for section in sections for row in section.values()):
         if not isinstance(row, dict) or row.get("type") != "agent":
             continue
         name = str(row.get("name") or "").strip()
@@ -1375,7 +1377,19 @@ def _resolve_activation_provenance(
             "activation provenance UID must be governed lowercase hex "
             f"of an accepted width {sorted(gp.UID_SHAPES)}")
     index_row = _indexed_activation_row(root, activation_uid)
+    # The activation is found by uid, whatever it is called today (v1.106 item 7, task
+    # f01566e2bc2a); the bare name stays the answer when the resolver finds nothing. Two
+    # files claiming the uid refuse by name: a record is never stamped with provenance
+    # read from a guessed file.
     rel = Path("vault/files") / f"{activation_uid}.md"
+    try:
+        found = gp.resolve_governed_path(activation_uid, root, home="vault/files")
+    except gp.AmbiguousGovernedPath as exc:
+        raise ValueError(f"activation provenance {activation_uid} not chosen: {exc}") from None
+    except (gp.UnsafeGovernedPath, gp.FrontmatterTooLong):
+        found = None
+    if found is not None:
+        rel = found.relative_to(Path(root).resolve())
     path = template_leg._strict_regular_file(
         root, rel, "activation provenance"
     )
@@ -2199,6 +2213,24 @@ def _fill_from_args(args) -> dict:
     return fill
 
 
+def _warn_bare_name_from_switch(title, uid: str, out_path: Path) -> None:
+    """Task f01566e2bc2a slice 5: one stderr line, once per run, when a titled mint was named by
+    number only because the readable-filenames switch file is in a problem state (legacy-on,
+    future-schema, malformed, unreadable). A warning, never a refusal: the record is already
+    written and keeps its name. Silent for a title that yields no slug, for a name that carries
+    the title, and for absent, on, off and legacy-off (an owner's opt-out)."""
+    if not title or not title.strip() or out_path.name != f"{uid}.md":
+        return
+    try:
+        if gp.slug_from_title(title.strip()) is None:
+            return
+        warning = gp.readable_flag_warning(gp.read_readable_flag(VAULT_ROOT))
+    except Exception:  # noqa: BLE001 -- the mint succeeded; a warning must not turn it into a failure
+        return
+    if warning:
+        print(f"WARNING: named {out_path.name}, not after its title. {warning}", file=sys.stderr)
+
+
 def main() -> int:
     p = argparse.ArgumentParser(
         description=(
@@ -2419,6 +2451,7 @@ def main() -> int:
             )
             print(uid)
             print(f"path: {out_path}", file=sys.stderr)
+            _warn_bare_name_from_switch(args.title, uid, out_path)
             if not args.output_dir and out_path.name.endswith(template_leg.CAPSULE_SUFFIX):
                 # f015219a69e7 AC5: the front door says what comes next.
                 try:

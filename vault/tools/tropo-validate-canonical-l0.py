@@ -257,6 +257,31 @@ def load_treed_uids(vault_root: Path) -> set:
     return uids
 
 
+def _governed_source(vault_root: Path, uid: str) -> tuple[Optional[Path], Optional[str]]:
+    """(the file carrying `uid` in vault/files, or None; why it could not be chosen).
+
+    lib/governed_path's resolver, loaded from beside this tool, so `<slug>-<uid>.md` is
+    found (task f01566e2bc2a). None, None when it finds nothing: the caller keeps the
+    bare name. None, reason when two files claim the uid.
+    """
+    tools = str(Path(__file__).resolve().parent)
+    if tools not in sys.path:
+        sys.path.insert(0, tools)
+    try:
+        from lib import governed_path
+    except ImportError:  # a copy with no lib/ beside it reads the bare name, as before
+        return None, None
+    try:
+        found = governed_path.resolve_governed_path(uid, vault_root, home='vault/files')
+    except governed_path.AmbiguousGovernedPath as exc:
+        return None, str(exc)
+    except (governed_path.UnsafeGovernedPath, governed_path.FrontmatterTooLong):
+        return None, None
+    if found is None:
+        return None, None
+    return Path(vault_root) / found.relative_to(Path(vault_root).resolve()), None
+
+
 def classify_missing(vault_root: Path, missing: list[dict[str, Any]]) -> dict[str, list]:
     """Split MISSING canonical L0s by whether the governed source file exists.
 
@@ -279,6 +304,18 @@ def classify_missing(vault_root: Path, missing: list[dict[str, Any]]) -> dict[st
         uid = str(entry.get('uid', ''))
         source = vault_root / 'vault' / 'files' / f'{uid}.md'
         record = dict(entry)
+        # The source under any name (v1.106 item 7, task f01566e2bc2a); the bare name when
+        # the resolver finds nothing. Two files claiming the uid: the source is there, so the
+        # entry is stale, and its source_path names both files rather than one of them.
+        found, problem = _governed_source(vault_root, uid)
+        if problem:
+            record['source_path'] = problem
+            record['indexed'] = uid in indexed
+            record['in_project_tree'] = uid in treed
+            stale.append(record)
+            continue
+        if found is not None:
+            source = found
         if source.is_file():
             record['source_path'] = str(source.relative_to(vault_root))
             record['indexed'] = uid in indexed

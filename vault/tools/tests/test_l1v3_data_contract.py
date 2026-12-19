@@ -247,31 +247,44 @@ class TestA3SegmentDerived(TmpVault):
         # vault_uid:, not uid: — lib/segment.py's read_vault_manifest_uid
         # reads only vault_uid: since 52d7a9b71 (ADR-050 vault-code split).
         # (suite-health 2026-09-03)
+        # The fixture's code must be one the product accepts. These cases wrote an 8-character code, which is the shape of a
+        # GROUP uid (the two grammars are length-disjoint on purpose), so the reader returned None and the segment fell
+        # back to `private`; three cases went red for a fixture mistake, not a behaviour change (T132, f01521c101a4).
+        from lib import audience_context as _ac
+        self.assertRegex(uid, _ac.VAULT_UID_RE, "the fixture's vault code is not a valid vault code")
         mp.write_text(f"---\nvault_uid: {uid}\ntype: vault\n---\n# manifest\n")
 
     def test_read_exposes_derived_segment(self):
-        self._make_manifest("beefcafe")
+        self._make_manifest("beefca")
         rec = {"uid": "12345678", "extraction_scope": "argo-private", "path": "vault/files/12345678.md"}
-        self.assertEqual(rs.read_segment(rec, self.root), "beefcafe")
+        self.assertEqual(rs.read_segment(rec, self.root), "beefca")
+
+    def test_read_never_exposes_a_records_own_segment_field(self):
+        """`read_segment`'s rule is "ALWAYS the derivation, NEVER the record's own `segment` field". The case above hands it
+        a record with no such field, so it could not tell the two apart: a read that preferred the record's own claim
+        passed it (found by mutating the module, T132, f01521c101a4). Here the record claims another vault."""
+        self._make_manifest("beefca")
+        rec = {"uid": "12345678", "extraction_scope": "argo-private", "path": "vault/files/12345678.md", "segment": "deadbe"}
+        self.assertEqual(rs.read_segment(rec, self.root), "beefca")
 
     def test_hand_set_segment_write_is_refused(self):
-        self._make_manifest("beefcafe")
+        self._make_manifest("beefca")
         # a hand-authored segment claiming a DIFFERENT vault must be ignored;
         # the derived value stays authoritative.
         rec = {"uid": "12345678", "extraction_scope": "argo-private",
-               "path": "vault/files/12345678.md", "segment": "deadbeef"}
+               "path": "vault/files/12345678.md", "segment": "deadbe"}
         out = rs.apply_derived_segment(rec, self.root)
         self.assertTrue(out["hand_set_rejected"])
-        self.assertEqual(out["rejected_value"], "deadbeef")
-        self.assertEqual(out["record"]["segment"], "beefcafe")  # forced to derived
+        self.assertEqual(out["rejected_value"], "deadbe")
+        self.assertEqual(out["record"]["segment"], "beefca")  # forced to derived
 
     def test_matching_hand_set_is_not_flagged(self):
-        self._make_manifest("beefcafe")
+        self._make_manifest("beefca")
         rec = {"uid": "12345678", "extraction_scope": "argo-private",
-               "path": "vault/files/12345678.md", "segment": "beefcafe"}
+               "path": "vault/files/12345678.md", "segment": "beefca"}
         out = rs.apply_derived_segment(rec, self.root)
         self.assertFalse(out["hand_set_rejected"])
-        self.assertEqual(out["record"]["segment"], "beefcafe")
+        self.assertEqual(out["record"]["segment"], "beefca")
 
 
 # ── A6: ref-closure query (vault-scoped, exclusion-aware, re-runnable) ───────

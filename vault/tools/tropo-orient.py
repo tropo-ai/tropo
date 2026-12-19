@@ -723,6 +723,29 @@ def _mounted_real_path(rec: Mapping[str, Any]) -> str:
     return str(source) if source.exists() else ""
 
 
+#: One held listing of the governed homes per Studio for this run (task f01566e2bc2a).
+_WHERE_LISTINGS: dict = {}
+
+
+def _governed_where(uid: str) -> str:
+    """The Studio-relative file carrying `uid` in a governed home, whatever it is called
+    today, or "". The Studio is the one FILES lies in, as for the bare check above. Two
+    files claiming the uid are named on stderr and "" is returned: orient only reads
+    (v1.106 item 7, task f01566e2bc2a)."""
+    studio = Path(FILES).parent.parent.resolve()
+    try:
+        listing = _WHERE_LISTINGS.get(studio)
+        if listing is None:
+            listing = _WHERE_LISTINGS[studio] = governed_path.GovernedListing(studio)
+        found = governed_path.resolve_governed_path(str(uid), studio, listing=listing)
+    except governed_path.AmbiguousGovernedPath as exc:
+        print(f"note: {uid}: path not chosen: {exc}", file=sys.stderr)
+        return ""
+    except (governed_path.UnsafeGovernedPath, governed_path.FrontmatterTooLong):
+        return ""
+    return "" if found is None else found.relative_to(studio).as_posix()
+
+
 def _named(item: dict, records: dict, *, reader=None, original_access=None, source_declined=False) -> dict:
     """Name the thing, then cite it from the current + archive union.
 
@@ -773,6 +796,10 @@ def _named(item: dict, records: dict, *, reader=None, original_access=None, sour
     where = "" if withheld else real_source or _text(rec.get("path")).strip()
     if not where and not withheld and (FILES / f"{uid}.md").is_file():
         where = f"vault/files/{uid}.md"
+    if not withheld and not real_source and not (where and (Path(FILES).parent.parent / where).is_file()):
+        # A stale row names a file renamed since, or none (task f01566e2bc2a): the
+        # file as it is named today, when one carries the uid.
+        where = _governed_where(uid) or where
     content_class = _text(rec.get("content_class")).strip() or "unclassified"
     source_bytes = b'' if withheld else None
     if reader is not None:

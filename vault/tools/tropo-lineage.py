@@ -73,7 +73,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from lib.governed_path import UID_HEX_PATTERN, is_governed_uid_shape  # noqa: E402
+from lib.governed_path import (  # noqa: E402
+    UID_HEX_PATTERN, AmbiguousGovernedPath, is_governed_uid_shape, resolve_governed_path)
 # f0154b0493ed step A: the close journal and its reconcilers. Standard library only at
 # import; it reads git only inside its delivery functions, after the lineage append.
 from lib import close_effects  # noqa: E402
@@ -183,6 +184,28 @@ def _retirement_body(root, agent, record, headline):
     return " ".join(sentences)
 
 
+#: tropo-emit-event's exit for "written, not on origin" (its EXIT_NOT_SENT).
+EMIT_WRITTEN_NOT_SENT = 13
+
+
+def _emitted_event_is_written(root, stream, out):
+    """Whether the id the emitter printed is in its stream, or, for a bare-number id (a Studio not yet on streams,
+    which is every shipped box), in the single event log."""
+    for line in reversed((out or "").strip().splitlines()):
+        try:
+            event_id = str(json.loads(line).get("id") or "")
+        except (ValueError, AttributeError):
+            continue
+        if not event_id:
+            continue
+        try:
+            text = (root / (stream or "vault/events/00-events.jsonl")).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return False
+        return f'"{event_id}"' in text
+    return False
+
+
 def _stream_from_emit(out):
     """The event stream file an emit wrote, from the emitter's own printed id.
 
@@ -201,8 +224,76 @@ def _stream_from_emit(out):
     return None
 
 
-def announce(root, agent, record, wrote=None, close=None, reconcile=None):
+def _bare_id_from_emit(out):
+    """The emitter's printed id when it is a bare number: the event is in the one log every sender shares."""
+    for line in reversed((out or "").strip().splitlines()):
+        try:
+            event_id = str(json.loads(line).get("id") or "")
+        except (ValueError, AttributeError):
+            continue
+        if event_id:
+            return event_id if event_id.isdigit() else None
+    return None
+
+
+def _has_remote(root):
+    """A remote named origin is configured, fetched or not. False for a plain folder or a git that cannot answer."""
+    import subprocess  # deliberately local: unreachable until after the append
+    try:
+        return subprocess.run(["git", "remote", "get-url", "origin"], cwd=str(root), capture_output=True,
+                              timeout=10).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def send_birth_line(root, agent, event_id, step):
+    """f015e60ccdee: in a Studio with one shared event log the birth commit does not take the log, so the birth's own
+    broadcast would sit unsent and block this agent's later broadcasts and acks. Once the birth is on origin/main,
+    deliver THAT event through the guarded sender, which refuses to carry anyone else's unsent line. It writes nothing,
+    so a retry sends the same id. Returns a note when the event did not leave, else None; never costs the birth.
+
+    The retry it offers is `send-birth`, never a commit of the log: that would publish every sender's unsent line."""
+    try:
+        if step.get("status") != "pushed":
+            why, once = "the birth itself is not on origin/main", "Once it is"
+        else:
+            from lib import delivery
+            sent, why, _sha = delivery.send_written(root, agent, delivery.SINGLE_LOG, [event_id])
+            if sent:
+                return None
+            once = "Once that is cleared"
+    except Exception as error:  # noqa: BLE001 — never turns a birth into a failure
+        why, once = f"{type(error).__name__}: {error}"[:200], "Once that is cleared"
+    return (f"birth broadcast NOT SENT: {why}. It is written (event {event_id}); do not send it again. {once}, run: "
+            f"python3 vault/tools/tropo-lineage.py send-birth --agent {agent} --id {event_id} (it sends only this "
+            f"event)")
+
+
+def cmd_send_birth(args):
+    """Deliver one already-written birth broadcast from the shared log. Exit 0 sent, 13 not sent (as the emitter)."""
+    root = Path(args.root).resolve()
+    from lib import delivery
+    event = delivery._local(root, delivery.SINGLE_LOG, [args.id]).get(args.id) or {}
+    data = event.get("data") or {}
+    if (event.get("type") != "tropo.broadcast.crew" or event.get("source") != f"/agents/{args.agent}"
+            or data.get("t") != "born"):
+        print(f"NOT SENT: {args.id} is not a birth broadcast of {args.agent} in {delivery.SINGLE_LOG}",
+              file=sys.stderr)
+        return EMIT_WRITTEN_NOT_SENT
+    if not on_main(root):  # before anything is committed: the sender would commit first and refuse after
+        print("NOT SENT: this folder is not on main", file=sys.stderr)
+        return EMIT_WRITTEN_NOT_SENT
+    sent, text, _sha = delivery.send_written(root, args.agent, delivery.SINGLE_LOG, [args.id])
+    print(text if sent else f"NOT SENT: {text}", file=sys.stderr)
+    return 0 if sent else EMIT_WRITTEN_NOT_SENT
+
+
+def announce(root, agent, record, wrote=None, close=None, reconcile=None, shared=None):
     """Tell the crew. AFTER the line is on disk, and it can never affect the birth.
+
+    `shared`, when given, is a list that gains the id of an event written to the one shared log and not sent here.
+    The emitter also answers 0 for a remote this folder has never fetched, where it sees nowhere to send, so the id is
+    taken then too and the caller decides whether there is a remote.
 
     `wrote`, when given, is a list that gains the event stream path the emit wrote, so a
     caller can commit exactly that file (f01562c7263e).
@@ -316,7 +407,7 @@ def announce(root, agent, record, wrote=None, close=None, reconcile=None):
             r = subprocess.run(
                 [sys.executable, str(tool), "--type", "tropo.broadcast.crew",
                  "--source", f"/agents/{agent}", "--as", agent,
-                 "--lifecycle", "evergreen"] + subject_args +
+                 "--lifecycle", "evergreen", "--no-push"] + subject_args +
                 ["--data", json.dumps(payload)],
                 capture_output=True, text=True, timeout=close_effects.emit_timeout(30),
                 cwd=str(root))
@@ -325,7 +416,23 @@ def announce(root, agent, record, wrote=None, close=None, reconcile=None):
                     stream = _stream_from_emit(r.stdout)
                     if stream:
                         wrote.append(stream)
+                bare = _bare_id_from_emit(r.stdout)
+                if bare and shared is not None:
+                    shared.append(bare)
                 return None
+            if r.returncode == EMIT_WRITTEN_NOT_SENT:
+                # f015389f50fe: --no-push ends 13 where there is an origin. The event is written and travels with this
+                # line's own commit; sending it again would post it twice (birth has no duplicate check).
+                stream = _stream_from_emit(r.stdout)
+                if _emitted_event_is_written(root, stream, r.stdout):
+                    if stream and wrote is not None:
+                        wrote.append(stream)
+                    bare = None if stream else _bare_id_from_emit(r.stdout)
+                    if bare and shared is not None:
+                        shared.append(bare)
+                    return None
+                return ("crew broadcast: the emit says it wrote the event (exit 13) but it cannot be found, "
+                        "so whether it landed is unknown; NOT re-sent. lineage is unaffected")
             last = _last_meaningful_line(r.stderr) or _last_meaningful_line(r.stdout) \
                 or f"exit {r.returncode}"
         except Exception as error:  # noqa: BLE001 — never turns a close into a failure
@@ -376,9 +483,10 @@ def current(lines):
 
 
 def resolve_entry(root, agent):
-    """The unified entry at vault/agents/<uid>.md, via the activation pointer's
-    agent_uid:. None when the pointer or the entry is absent — an agent without
-    a card still has a complete lifecycle in the lineage file."""
+    """The unified entry in vault/agents (`<uid>.md` or `<slug>-<uid>.md`), via the
+    activation pointer's agent_uid:. None when the pointer or the entry is absent, or
+    when two files claim the uid — an agent without a card still has a complete
+    lifecycle in the lineage file."""
     pointer = root / "agents" / agent / f"{agent}-activation.md"
     if not pointer.is_file():
         return None
@@ -396,6 +504,17 @@ def resolve_entry(root, agent):
     # to be the same file, reading real content under an unverified name.
     if not m or not is_governed_uid_shape(m.group(1)):
         return None
+    # Found by uid, whatever the file is called (v1.106 item 7, task f01566e2bc2a); the bare
+    # name when the resolver finds nothing. Every caller writes through what this returns
+    # (the card sync, the status note), so two files claiming the uid return None with a
+    # note naming both: neither is written, and the lineage line is unaffected.
+    try:
+        found = resolve_governed_path(m.group(1), Path(root), home="vault/agents")
+    except AmbiguousGovernedPath as exc:
+        print(f"note: unified entry for {agent} not chosen: {exc}", file=sys.stderr)
+        return None
+    if found is not None:
+        return Path(root) / found.relative_to(Path(root).resolve())
     entry = root / "vault" / "agents" / f"{m.group(1)}.md"
     return entry if entry.is_file() else None
 
@@ -517,8 +636,8 @@ def cmd_born(args):
         # carries; without this the entry's model: goes stale on every sleeve change.
         born_fields["model"] = args.model
     sync_entry(root, args.agent, born_fields)
-    wrote = []
-    told = announce(root, args.agent, record, wrote)
+    wrote, shared = [], []
+    told = announce(root, args.agent, record, wrote, shared=shared)
     if told:
         notes.append(told)
     stranded = unmerged_note(root)
@@ -554,6 +673,11 @@ def cmd_born(args):
             carry_tool_log=False, timeout=30, refuse_ahead=True)
         if step["status"] in COMMIT_TROUBLE:
             notes.append(f"birth {step['status']}: {step['detail']}")
+        # f015e60ccdee: after the birth commit, outside its locks; only where this birth pushes, and there is a remote
+        if shared and _has_remote(root):
+            unsent = send_birth_line(root, args.agent, shared[0], step)
+            if unsent:
+                notes.append(unsent)
 
     print(json.dumps({"generation": gen, "agent": args.agent, "notes": notes}))
     for n in notes:
@@ -1330,6 +1454,10 @@ def close_commit_and_push(root, agent, gen, owned_at, message, carry_tool_log=Tr
             return result("pending-decision" if pending else "not-committed",
                           f"{made}; origin/main lacks this close's content at {', '.join(missing)} and "
                           f"there is nothing of it to push" + noted, pending, committed)
+        from lib import scoped_commit  # this push can run with no commit of this run's own (v1.106 item 13)
+        wrong_studio = scoped_commit.crew_refusal(root)
+        if wrong_studio:
+            return result("committed-not-pushed", f"{made}; not pushed: {wrong_studio}" + noted, pending, committed)
         pushed = git("push", "origin", "HEAD:main")
         if pushed.returncode != 0:
             return result("committed-not-pushed",
@@ -1916,6 +2044,11 @@ def main(argv=None):
                    help="on main a birth commits its own files and pushes (fast-forward only); "
                         "this leaves them uncommitted, as before")
     b.set_defaults(fn=cmd_born)
+
+    s = sub.add_parser("send-birth", help="send one written birth broadcast that did not leave (shared event log)")
+    s.add_argument("--agent", required=True)
+    s.add_argument("--id", required=True, help="the event id the birth named")
+    s.set_defaults(fn=cmd_send_birth)
 
     r = sub.add_parser("retire", help="place the letter and close the generation")
     r.add_argument("--agent", required=True)

@@ -422,9 +422,32 @@ class ReconcilerLock:
 # Working-copy + template + projection resolution
 # ==========================================================================
 
+def entry_path(studio_root, uid):
+    """The file carrying `uid` in vault/files, whatever it is called today.
+
+    v1.106 item 7 (task f01566e2bc2a): a working copy, projection or template may be
+    named `<slug>-<uid>.md`, and the bare join answered "not found". The governed
+    resolver answers first; the bare name stays the answer when it finds nothing, so an
+    export that runs today still runs. Two files claiming the uid stop the export by
+    name: it writes into the working copy and the template entry, never into a guess.
+    """
+    bare = studio_root / 'vault' / 'files' / f'{uid}.md'
+    from lib import governed_path as gp
+    try:
+        found = gp.resolve_governed_path(str(uid), studio_root, home='vault/files')
+    except gp.AmbiguousGovernedPath as exc:
+        raise SystemExit(f"{uid}: not chosen, because {exc}. Rename or recycle one of them, "
+                         f"then export again.")
+    except (gp.UnsafeGovernedPath, gp.FrontmatterTooLong):
+        return bare
+    if found is None:
+        return bare
+    return studio_root / found.relative_to(Path(studio_root).resolve())
+
+
 def load_entry(studio_root, uid):
     """Load a vault entry's frontmatter + body. Returns (fm_dict, body_str, path)."""
-    p = studio_root / 'vault' / 'files' / f'{uid}.md'
+    p = entry_path(studio_root, uid)
     if not p.exists():
         raise SystemExit(f"vault/files/{uid}.md not found")
     fm = parse_frontmatter(p)
@@ -1928,8 +1951,11 @@ def main():
 
 
 def _update_template_hash(studio_root, template_uid, new_hash):
-    """Update a docx-template entry's template_binary_hash field after accept-drift."""
-    p = studio_root / 'vault' / 'files' / f'{template_uid}.md'
+    """Update a docx-template entry's template_binary_hash field after accept-drift.
+
+    Into the file as it is named today (task f01566e2bc2a); a slug-named template was
+    skipped silently."""
+    p = entry_path(studio_root, template_uid)
     if not p.exists():
         return
     text = p.read_text()

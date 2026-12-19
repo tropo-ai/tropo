@@ -245,9 +245,12 @@ class Packet:
     # read-shaped command that leaves a permanent journal row must say so.
     wrote: list = field(default_factory=list)
     pointers: dict = field(default_factory=dict)
+    #: why a written broadcast is not on origin; "" when there is nothing to say.
+    broadcast_detail: str = ""
 
     def to_dict(self) -> dict:
         return {
+            **({"broadcast_detail": self.broadcast_detail} if self.broadcast_detail else {}),
             "status": self.status,
             "agent": self.agent,
             "generation": self.generation,
@@ -1384,10 +1387,17 @@ def identity_card(root: Path, slug: str, identity: dict) -> dict:
             if m:
                 entry_uid = m.group(1)
     if entry_uid:
-        entry_rel = f"vault/agents/{entry_uid}.md"
-        card["unified_entry"] = entry_rel
-        entry_path = root / entry_rel
-        if entry_path.is_file():
+        # Found by uid, whatever the file is called (v1.106 item 7, task f01566e2bc2a); the bare
+        # name when the resolver finds nothing. Two files claiming the uid name neither: the
+        # card stays partial and says why, and the read list names no file for the entry.
+        from lib.boot_identity import governed_record
+        entry_path, entry_rel, problem = governed_record(root, entry_uid, "vault/agents")
+        if problem:
+            card["unified_entry_problem"] = problem
+            entry_path = None
+        else:
+            card["unified_entry"] = entry_rel
+        if entry_path is not None and entry_path.is_file():
             efm = _frontmatter(entry_path)
             card["party_uid"] = efm.get("party_uid")
             card["agent_root_uid"] = efm.get("agent_root_uid")
@@ -1480,7 +1490,16 @@ VIEW_REL = "agents/{slug}/.tropo-capsule/boot-view.md"
 def view_declared(root: Path, slug: str, card: dict) -> tuple:
     """(declared, why). True only when the fast path's markers name this agent's view."""
     entry = (card or {}).get("unified_entry")
-    agent_uid = Path(entry).stem if entry else None
+    # The entry may be `<slug>-<uid>.md` (task f01566e2bc2a); its header says which uid it is.
+    agent_uid = None
+    if entry:
+        from lib.governed_path import uid_of_record
+        try:
+            head = (Path(root) / entry).read_text(encoding="utf-8", errors="replace")[:2000]
+        except OSError:
+            head = ""
+        declared = re.search(r"(?m)^uid:\s*(\S+)", head)
+        agent_uid = uid_of_record(entry, declared.group(1) if declared else None)
     try:
         from lib import boot_reads
         _section, items = boot_reads.default_declarations(Path(root), dict(slug=slug, agent_uid=agent_uid))
@@ -1875,7 +1894,7 @@ def refresh_state(root: Path, slug: str, identity, continuation_uid) -> dict:
 # Broadcast — exactly one per continuation UID                                  #
 # --------------------------------------------------------------------------- #
 
-def broadcast_exists(root: Path, continuation_uid: str) -> bool:
+def find_broadcast(root: Path, continuation_uid: str) -> Optional[dict]:
     """Dedupe on ``data.continuation_uid`` in the canonical event union only.
 
     No headline substring or top-level lookalike field can satisfy this: a
@@ -1904,8 +1923,71 @@ def broadcast_exists(root: Path, continuation_uid: str) -> bool:
             continue
         data = event.get("data")
         if isinstance(data, dict) and data.get("continuation_uid") == continuation_uid:
-            return True
-    return False
+            return event
+    return None
+
+
+def broadcast_exists(root: Path, continuation_uid: str) -> bool:
+    return find_broadcast(root, continuation_uid) is not None
+
+
+# f015389f50fe: both senders below WRITE with --no-push (quick, so it can happen under recovery.lock) and PUSH
+# afterwards, outside every lock. The stream line is the record of the operation: a retry finds it by its own key and
+# delivers that event, never a second one.
+
+#: tropo-emit-event's exit for "written, not on origin" (its EXIT_NOT_SENT).
+EMIT_WRITTEN_NOT_SENT = 13
+
+
+def _printed_id(out) -> str:
+    for line in reversed((out or "").strip().splitlines()):
+        try:
+            found = json.loads(line).get("id")
+        except (ValueError, AttributeError):
+            continue
+        if found:
+            return str(found)
+    return ""
+
+
+def _write_event(root: Path, args: list, find) -> tuple[bool, str, str]:
+    """`(written, event_id, detail)` for one emit run with --no-push. `find` looks the event up in the streams by its
+    own key, for a command that did not answer or an exit 13 whose printed id is not there."""
+    from lib import delivery  # noqa: PLC0415
+    try:
+        proc = run(args + ["--no-push"], root, timeout=120)
+    except subprocess.TimeoutExpired:
+        found = find()
+        return bool(found), found, "the emit command did not answer in time"
+    said = (proc.stderr or proc.stdout or "").strip()
+    event_id = _printed_id(proc.stdout)
+    if proc.returncode == 0:
+        return True, event_id, ""
+    if proc.returncode == EMIT_WRITTEN_NOT_SENT:
+        if not delivery.written_stream(root, event_id):
+            event_id = find()
+        if event_id:
+            return True, event_id, said
+    return False, "", said
+
+
+def _confirmed_on_origin(root: Path, event_id: str) -> bool:
+    """Positive proof: this exact event is in origin's copy (as last fetched). Anything missing is False."""
+    from lib import delivery  # noqa: PLC0415
+    relative = delivery.written_stream(root, event_id)
+    return bool(relative) and delivery.on_origin(root, relative, [event_id])
+
+
+def _not_on_origin(root: Path, event_id: str) -> bool:
+    """Written and still owed a push: there is an origin and it is not proven to hold the event. False where there is
+    nowhere to send (no origin) or no id to check."""
+    from lib import delivery  # noqa: PLC0415
+    return bool(event_id) and delivery.has_origin(root) and not _confirmed_on_origin(root, event_id)
+
+
+def _snapshot_mark(snapshot: dict):
+    """Which compaction a snapshot is evidence of, or None."""
+    return (snapshot.get("data") or {}).get("written_at") if snapshot.get("present") else None
 
 
 def emit_broadcast(root: Path, slug: str, packet: Packet, attempt: dict) -> tuple[str, str]:
@@ -1922,7 +2004,13 @@ def emit_broadcast(root: Path, slug: str, packet: Packet, attempt: dict) -> tupl
     observe a compaction and used to claim one on every run — including plain
     resumes, which produced two false crew broadcasts in ten days.
     """
-    if broadcast_exists(root, packet.continuation_uid):
+    def written_id() -> str:
+        return str((find_broadcast(root, packet.continuation_uid) or {}).get("id") or "")
+
+    existing = find_broadcast(root, packet.continuation_uid)
+    if existing is not None:
+        if _not_on_origin(root, existing.get("id")):
+            return "unsent", f"NOT SENT: the broadcast is written ({existing.get('id')}) and not on origin yet"
         return "emitted", "already observed in the event union"
     tool = _tool(root, "tropo-emit-event.py")
     if not tool.is_file():
@@ -1962,7 +2050,8 @@ def emit_broadcast(root: Path, slug: str, packet: Packet, attempt: dict) -> tupl
                  f"detected ({read_claim}); {kind['why']}"
         ),
     }
-    proc = run(
+    written, event_id, detail = _write_event(
+        root,
         [
             sys.executable,
             tool,
@@ -1977,11 +2066,12 @@ def emit_broadcast(root: Path, slug: str, packet: Packet, attempt: dict) -> tupl
             "--data",
             json.dumps(payload),
         ],
-        root,
-        timeout=120,
+        written_id,
     )
-    if proc.returncode != 0:
-        return "pending", (proc.stderr or proc.stdout).strip()[:400]
+    if not written:
+        return "pending", detail[:400]
+    if _not_on_origin(root, event_id):
+        return "unsent", f"NOT SENT: the broadcast is written ({event_id}), not pushed yet"
     return "emitted", ""
 
 
@@ -2144,7 +2234,13 @@ def clear_after_print(root: Path, packet: Packet) -> None:
     lock = acquire_lock(root, packet.agent, packet.generation, activation=activation)
     spool_lock = None
     try:
-        clear_journal(root, packet.agent, packet.generation, activation)
+        journal_file = journal_path(root, packet.agent, packet.generation, activation)
+        try:
+            current = json.loads(journal_file.read_text(encoding="utf-8")).get("continuation_uid")
+        except (OSError, ValueError, AttributeError):
+            current = packet.continuation_uid
+        if current == packet.continuation_uid:
+            clear_journal(root, packet.agent, packet.generation, activation)
         path = spool_path(root, activation)
         # spool.lock around the spool's IO only (ruling 2): from here to the replace or unlink.
         spool_lock, unlocked = acquire_spool_lock(root, activation, wait=SPOOL_LOCK_WAIT)
@@ -2179,8 +2275,170 @@ def clear_after_print(root: Path, packet: Packet) -> None:
             release_lock(lock)
 
 
+#: The recovery events this run wrote that origin has not confirmed (f015389f50fe; Argus A228,
+#: evt_b51c083be28ac6fe_00004140). Its own file, not the journal: the reads complete once, and this outlives them until
+#: origin holds the events. Each entry: {id, continuation_uid, snapshot, kind: attest | crew | message}.
+PENDING_SEND_NAME = "pending-send.json"
+
+
+def pending_path(root: Path, activation: dict) -> Path:
+    return root / activation["path"] / "continuation" / PENDING_SEND_NAME
+
+
+class PendingUnreadable(Exception):
+    """The record of unsent events is there and cannot be trusted. Its bytes are retry evidence: nothing writes over
+    them, and nothing is emitted as if nothing were owed (Argus A228, evt_b51c083be28ac6fe_00004146)."""
+
+
+def read_pending(root: Path, activation: dict) -> list:
+    """The owed events. Only an ABSENT file is empty."""
+    path = pending_path(root, activation)
+    try:
+        entries = json.loads(path.read_text(encoding="utf-8"))["events"]
+        if not isinstance(entries, list) or not all(isinstance(e, dict) and e.get("id") for e in entries):
+            raise ValueError("not a list of events with ids")
+    except FileNotFoundError:
+        return []
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise PendingUnreadable(
+            f"NOT SENT: the record of unsent events cannot be read ({type(exc).__name__}): "
+            f"{path.relative_to(root).as_posix()}. It is left as it is and nothing was written or sent. Repair the file, "
+            "then run --attest again.") from exc
+    return entries
+
+
+def save_pending(root: Path, activation: dict, entries: list) -> None:
+    """Under recovery.lock."""
+    path = pending_path(root, activation)
+    if entries:
+        targets.atomic_write(path, json.dumps({"events": entries}, indent=2, sort_keys=True) + "\n")
+    else:
+        path.unlink(missing_ok=True)
+
+
+def remember_pending(root: Path, activation: dict, added: list) -> None:
+    """Under recovery.lock."""
+    known = {entry["id"] for entry in added}
+    save_pending(root, activation, [e for e in read_pending(root, activation) if e.get("id") not in known] + added)
+
+
+def _deliver_entries(root: Path, slug: str, entries: list) -> dict:
+    """Push written recovery events, with no lock held. {id: (why, unsent commit, file)} for those origin lacks."""
+    from lib import delivery  # noqa: PLC0415
+    owed: dict = {}
+    files: dict = {}
+    for entry in entries:
+        relative = delivery.written_stream(root, entry["id"])
+        if relative is None:
+            owed[entry["id"]] = ("it cannot be found in this folder", "", "")
+        else:
+            files.setdefault(relative, []).append(entry)
+    for relative, batch in files.items():
+        every = [entry["id"] for entry in batch]
+        try:
+            # ONE guarded send for all this run owes in the file, its messages included: a recipient in the batch does
+            # not authorize anyone else's lines (Argus A228, evt_b51c083be28ac6fe_00004145). Ordinary messages sent with
+            # the emit command are delivered as before.
+            sent, why, sha = delivery.send_written(root, slug, relative, every)
+        except Exception as exc:  # noqa: BLE001 - a recovery may not fail on a push
+            sent, why, sha = False, f"delivery failed ({type(exc).__name__}: {exc})"[:240], ""
+        if not sent:
+            owed.update({i: (why, sha, relative) for i in every if not delivery.on_origin(root, relative, [i])})
+    return owed
+
+
+def _confirm_pending(root: Path, slug: str, generation: str, activation: dict, confirmed: set) -> None:
+    """Drop what origin now holds from the record. An attest broadcast that arrived claims its snapshot, if that is
+    still the compaction it announced."""
+    lifecycle = targets.lifecycle_lock(root, slug)
+    lifecycle.__enter__()
+    lock = None
+    try:
+        identity = read_live_generation(root, slug, generation, activation["path"])
+        lock = acquire_lock(root, slug, generation, activation=identity["activation_run"])
+        entries = read_pending(root, activation)
+        mark = _snapshot_mark(read_snapshot(root, slug, identity))
+        for entry in entries:
+            if entry.get("id") in confirmed and entry.get("kind") == "attest" and entry.get("snapshot") == mark:
+                mark_snapshot_consumed(root, slug, entry.get("continuation_uid"), identity)
+        save_pending(root, activation, [e for e in entries if e.get("id") not in confirmed])
+    finally:
+        if lock is not None:
+            release_lock(lock)
+        lifecycle.__exit__(None, None, None)
+
+
+def send_pending(root: Path, slug: str, generation: str, activation: dict) -> Optional[dict]:
+    """Retry what this run still owes origin. None when nothing is pending; else {ids, detail}, where `detail` is empty
+    once everything is on origin. It writes no event, and never raises."""
+    try:
+        entries = read_pending(root, activation)
+    except PendingUnreadable as exc:
+        return {"ids": [], "detail": str(exc)}
+    if not entries:
+        return None
+    ids = [entry["id"] for entry in entries]
+    try:
+        owed = _deliver_entries(root, slug, entries)
+    except Exception as exc:  # noqa: BLE001
+        return {"ids": ids, "detail": f"NOT SENT: the retry failed ({type(exc).__name__}: {exc}). Written "
+                                      f"({', '.join(ids)}); do not send again."[:400]}
+    try:
+        _confirm_pending(root, slug, generation, activation, set(ids) - set(owed))
+    except Exception as exc:  # noqa: BLE001 - what reached origin is sent whatever becomes of the record. A generation
+        # retired while this pushed is inspection only, so its record stays; a live one clears it on a later run.
+        print(f"NOTE: the record of unsent events was not updated ({type(exc).__name__}: {exc})", file=sys.stderr)
+    if not owed:
+        return {"ids": ids, "detail": ""}
+    why = next(iter(owed.values()))[0]
+    return {"ids": sorted(owed), "detail": f"NOT SENT: {why}. Written ({', '.join(sorted(owed))}); do not send again. "
+                                           "Once that is cleared, run --attest again."}
+
+
+def retry_attest(root: Path, slug: str, generation=None, activation_run=None) -> Optional[dict]:
+    """`--attest` with its reads already complete and a send still owed: deliver it. None when this is not that case."""
+    slug = slug.strip().lower()
+    identity = read_live_generation(root, slug, generation, activation_run)
+    generation = str(identity["gen"]).strip()
+    activation = identity["activation_run"]
+    if journal_path(root, slug, generation, activation).is_file():
+        return None
+    try:
+        entries = read_pending(root, activation)
+    except PendingUnreadable as exc:
+        return {"status": "attested", "continuation_uid": "", "broadcast": "unsent", "broadcast_detail": str(exc)}
+    if not entries:
+        return None
+    mark = _snapshot_mark(read_snapshot(root, slug, identity))
+    if mark and all(entry.get("snapshot") != mark for entry in entries):
+        return None  # a newer compaction since: it needs its own continuation, and attest says so
+    outcome = send_pending(root, slug, generation, activation)
+    if outcome is None:  # another run cleared the record: sent only if origin is proven to hold every one
+        arrived = all(_confirmed_on_origin(root, str(entry.get("id"))) for entry in entries)
+        outcome = {"detail": "" if arrived else "NOT SENT: origin does not hold "
+                                                f"{', '.join(str(entry.get('id')) for entry in entries)}"}
+    return {"status": "attested", "continuation_uid": entries[-1].get("continuation_uid"),
+            "broadcast": "unsent" if outcome["detail"] else "emitted", "broadcast_detail": outcome["detail"]}
+
+
 def attest_reads(root: Path, slug: str, generation=None, activation_run=None) -> Packet:
-    """`--attest`: record the reads, then and only then emit the broadcast.
+    """`--attest`: record the reads, write the broadcast, then push it with no lock held (f015389f50fe). The reads are
+    complete once the broadcast is durably written; a send that fails stays NOT SENT and pending."""
+    packet = _attest_locked(root, slug, generation, activation_run)
+    if packet.broadcast == "unsent":
+        written = find_broadcast(root, packet.continuation_uid) or {}
+        outcome = send_pending(root, packet.agent, packet.generation, packet.activation_run)
+        if outcome is None and _confirmed_on_origin(root, str(written.get("id"))):
+            outcome = {"detail": ""}  # another run delivered it and cleared the record
+        if outcome:
+            packet.broadcast_detail = outcome["detail"]
+            if not outcome["detail"]:
+                packet.broadcast = "emitted"
+    return packet
+
+
+def _attest_locked(root: Path, slug: str, generation=None, activation_run=None) -> Packet:
+    """Record the reads, then and only then write the broadcast.
 
     Refuses when there is no continuation journal to attest against — an
     attestation with no continuation behind it is just a broadcast license.
@@ -2253,13 +2511,27 @@ def attest_reads(root: Path, slug: str, generation=None, activation_run=None) ->
             packet.broadcast = "held"
             return packet
 
-        state, detail = emit_broadcast(root, slug, packet, attempt)
+        try:
+            read_pending(root, activation)  # an unreadable record: emit nothing, and keep the journal for a re-run
+            state, detail = emit_broadcast(root, slug, packet, attempt)
+        except PendingUnreadable as exc:
+            state, detail = "unsent", str(exc)
+            packet.broadcast_detail = detail
         packet.broadcast = state
-        if state == "emitted":
+        written = None
+        if state == "unsent" and not packet.broadcast_detail:  # a detail already set is the unreadable record
+            written = find_broadcast(root, packet.continuation_uid)
+        if written is not None:
+            # The durable record, under the lock and before the journal goes: which event, for which compaction.
+            remember_pending(root, activation, [{"id": written.get("id"), "continuation_uid": packet.continuation_uid,
+                                                 "snapshot": _snapshot_mark(snapshot), "kind": "attest"}])
+            packet.broadcast_detail = detail
+        if state == "emitted" or written is not None:
             # Claim the snapshot so a later resume cannot inherit this
             # compaction's evidence and re-announce a compaction that already
             # happened. Stamped only after the broadcast actually lands.
-            mark_snapshot_consumed(root, slug, packet.continuation_uid, identity)
+            if state == "emitted":
+                mark_snapshot_consumed(root, slug, packet.continuation_uid, identity)
             packet.status = "attested"
             # C3 AC3: the journal and the spool are cleared by main, only AFTER this
             # attest's report is printed: a render that fails leaves both for the next
@@ -2963,76 +3235,124 @@ def _build_checkin(root: Path, slug: str, generation: str, packet: "Packet", act
 
 
 def checkin_sent_to(root: Path, continuation_uid: str) -> tuple:
-    """`(subjects, why)`: the subjects this continuation's check-in has already gone to (`*` for the broadcast), read from the event
+    """`(sent, why)`: {subject: event id} this continuation's check-in is already written for (`*` for the broadcast), read from the event
     union by the payload's own `check_in_for` field. Not `continuation_uid`: that key is the attest broadcast's dedupe, and a check-in
     must neither satisfy it nor spoil it. FAILS CLOSED: if the union cannot be read, `why` says so and the caller sends nothing,
     because "I cannot see what was sent" must never read as "nothing was sent" (it posted duplicates when it did)."""
-    sent = set()
+    sent = {}
     try:
         from lib import event_identity  # noqa: PLC0415
         events = event_identity.load_event_union(Path(root))
     except Exception as exc:  # noqa: BLE001
-        return set(), f"the event union could not be read ({type(exc).__name__}: {exc})"[:240]
+        return {}, f"the event union could not be read ({type(exc).__name__}: {exc})"[:240]
     for event in events:
         data = event.get("data") if isinstance(event, dict) else None
         if isinstance(data, dict) and data.get("check_in_for") == continuation_uid:
-            sent.add("*" if event.get("type") == "tropo.broadcast.crew" else str(event.get("subject") or ""))
+            key = "*" if event.get("type") == "tropo.broadcast.crew" else str(event.get("subject") or "")
+            sent.setdefault(key, str(event.get("id") or ""))
     return sent, ""
 
 
 def _emit(root: Path, slug: str, *, event_type: str, lifecycle: str, subject, payload: dict) -> tuple:
+    """`(written, event_id, detail)`: one check-in event, written and not pushed."""
     tool = _tool(root, "tropo-emit-event.py")
     if not tool.is_file():
-        return False, f"{tool} not found"
+        return False, "", f"{tool} not found"
     args = [sys.executable, tool, "--type", event_type, "--source", f"/agents/{slug}", "--as", slug,
             "--lifecycle", lifecycle, "--data", json.dumps(payload)]
     if subject:
         args += ["--subject", subject]
-    proc = run(args, root, timeout=120)
-    if proc.returncode != 0:
-        return False, (proc.stderr or proc.stdout).strip()[:300]
-    return True, (proc.stdout or "").strip().splitlines()[-1] if (proc.stdout or "").strip() else ""
+    written, event_id, detail = _write_event(
+        root, args, lambda: checkin_sent_to(root, payload["check_in_for"])[0].get(subject or "*", ""))
+    return written, event_id, "" if written else detail[:300]
 
 
-def send_checkin(root: Path, slug: str, generation: str, checkin: dict) -> dict:
+def send_checkin(root: Path, slug: str, generation: str, checkin: dict, activation: Optional[dict] = None) -> dict:
     """One direct message to each counterpart with a party uid, then one ordinary crew broadcast. `reply_required` is false:
-    answers are wanted, none is owed. Idempotent per continuation. Each emit's failure is reported, never fatal."""
+    answers are wanted, none is owed. Written once per continuation, under the recovery lock when the run is named; pushed after,
+    with no lock held. A re-run pushes what is written and writes nothing twice. Each failure is reported, never fatal."""
     uid = checkin["continuation_uid"]
-    already, why = checkin_sent_to(root, uid)
-    if why:
-        return {"status": "refused-bus-unreadable", "continuation_uid": uid, "results": [], "why": why, "commit_command": None}
-    draft = checkin["draft"]
-    results, streams = [], []
-    common = {"headline": draft["headline"], "body": draft["body"], "reply_required": False, "check_in_for": uid}
-    sender = f"{slug}-{generation.lower()}"
-    for person in checkin["to"]:
-        if not person.get("uid"):
-            results.append({"to": person["name"], "state": "not-sent", "why": "no party uid known; the broadcast covers them"})
-            continue
-        if person["uid"] in already:
-            results.append({"to": person["name"], "state": "already-sent"})
-            continue
-        ok, detail = _emit(root, slug, event_type="tropo.message.sent", lifecycle="evergreen", subject=person["uid"],
-                           payload={**common, "from": sender, "to": person["name"]})
-        results.append({"to": person["name"], "state": "sent" if ok else "failed", "detail": detail})
-    if "*" in already:
-        results.append({"to": "crew", "state": "already-sent"})
-    else:
-        ok, detail = _emit(root, slug, event_type="tropo.broadcast.crew", lifecycle="ephemeral", subject=None,
-                           payload={**common, "category": "crew-state", "t": "check-in", "agent": slug, "gen": generation,
-                                    "observed_at": _now()})
-        results.append({"to": "crew", "state": "sent" if ok else "failed", "detail": detail})
+    lock = acquire_lock(root, slug, generation, activation=activation) if activation else None
+    try:
+        already, why = checkin_sent_to(root, uid)
+        if why:
+            return {"status": "refused-bus-unreadable", "continuation_uid": uid, "results": [], "why": why,
+                    "commit_command": None}
+        try:
+            if activation:
+                read_pending(root, activation)  # write nothing that could not then be recorded as owed
+        except PendingUnreadable as exc:
+            return {"status": "refused-pending-unreadable", "continuation_uid": uid, "results": [], "why": str(exc),
+                    "commit_command": None}
+        draft = checkin["draft"]
+        results = []
+        common = {"headline": draft["headline"], "body": draft["body"], "reply_required": False, "check_in_for": uid}
+        sender = f"{slug}-{generation.lower()}"
+
+        def one(name, key, **emit):
+            if key in already:
+                results.append({"to": name, "state": "already-sent", "id": already[key]})
+                return
+            written, event_id, detail = _emit(root, slug, **emit)
+            results.append({"to": name, "state": "sent" if written else "failed", "id": event_id, "detail": detail})
+
+        for person in checkin["to"]:
+            if not person.get("uid"):
+                results.append({"to": person["name"], "state": "not-sent", "why": "no party uid known; the broadcast covers them"})
+                continue
+            one(person["name"], person["uid"], event_type="tropo.message.sent", lifecycle="evergreen",
+                subject=person["uid"], payload={**common, "from": sender, "to": person["name"]})
+        one("crew", "*", event_type="tropo.broadcast.crew", lifecycle="ephemeral", subject=None,
+            payload={**common, "category": "crew-state", "t": "check-in", "agent": slug, "gen": generation,
+                     "observed_at": _now()})
+        owed = [{"id": item["id"], "continuation_uid": uid, "snapshot": checkin.get("snapshot"),
+                 "kind": "crew" if item["to"] == "crew" else "message"}
+                for item in results if item.get("id") and _not_on_origin(root, item["id"])]
+        if activation and owed:
+            remember_pending(root, activation, owed)  # under the lock, before any network work
+    finally:
+        if lock is not None:
+            release_lock(lock)
+    command = _push_checkin(root, slug, generation, results, owed, activation)
+    states = {item["state"] for item in results}
+    status = ("sent-with-failures" if "failed" in states else
+              "written-not-sent" if "written-not-sent" in states else
+              "sent" if "sent" in states else "already-sent")
+    return {"status": status, "continuation_uid": uid, "results": results, "commit_command": command}
+
+
+def _push_checkin(root: Path, slug: str, generation: str, results: list, entries: list,
+                  activation: Optional[dict]) -> Optional[str]:
+    """Push what this check-in wrote, now or on an earlier try, along with anything else this run still owes. Marks each
+    result that did not get to origin, and returns the command that sends those, or None when nothing is owed."""
+    from lib import delivery  # noqa: PLC0415
+    mine = {entry["id"] for entry in entries}
+    try:
+        also = [e for e in read_pending(root, activation) if e.get("id") not in mine] if activation else []
+    except PendingUnreadable as exc:  # it stays as it is; this check-in's own events still go
+        print(f"NOTE: {exc}", file=sys.stderr)
+        also = []
+    owed = _deliver_entries(root, slug, entries + also)  # event id -> (why, unsent commit, file)
+    pushed = (mine | {e["id"] for e in also}) - set(owed)
+    if activation and pushed:
+        try:
+            _confirm_pending(root, slug, generation, activation, pushed)
+        except Exception as exc:  # noqa: BLE001 - the events are sent; a later run clears the record
+            print(f"NOTE: sent, but the pending record was not cleared ({type(exc).__name__}: {exc})", file=sys.stderr)
+    owed = {event_id: value for event_id, value in owed.items() if event_id in mine}
     for item in results:
-        match = re.search(r"evt_([0-9a-f]+)_", item.get("detail") or "")
-        if match:
-            streams.append(f"vault/events/streams/{match.group(1)}.jsonl")
-    fresh = [r for r in results if r["state"] == "sent"]
-    failed = [r for r in results if r["state"] == "failed"]
-    status = "already-sent" if results and all(r["state"] in ("already-sent", "not-sent") for r in results) and not fresh else (
-        "sent-with-failures" if failed else "sent")
-    return {"status": status, "continuation_uid": uid, "results": results,
-            "commit_command": ("python3 vault/tools/tropo-commit.py -m \"" + slug + " " + generation + ": post-compaction check-in\" --push -- "
-                     + " ".join(sorted(set(streams)))) if streams else None}
+        if item.get("id") in owed:
+            item["state"] = "written-not-sent"
+            item["detail"] = f"NOT SENT: {owed[item['id']][0]}. Written ({item['id']}); do not send it again."
+        elif item.get("id") in pushed:
+            item["state"] = "sent"
+    if not owed:
+        return None
+    streams = " ".join(sorted({stream for _why, _sha, stream in owed.values()}))
+    lead = delivery.hand_lead("; ".join(why for why, _sha, _stream in owed.values()))
+    if any(sha for _why, sha, _stream in owed.values()):
+        return f"{lead}{delivery.send_advice(root)}  # sends {streams}"
+    return f'{lead}python3 vault/tools/tropo-commit.py --push -m "{slug}: send the check-in" -- {streams}'
 
 
 def checkin_mode(root: Path, slug: str, generation, activation_run, next_actions: list, send: bool, as_json: bool) -> int:
@@ -3091,12 +3411,17 @@ def checkin_mode(root: Path, slug: str, generation, activation_run, next_actions
             print('REFUSED: state your next actions with --next "..." (once per action). The machine drafts the frame; '
                   "the actions are your judgment, and the message is only worth sending if they are yours.", file=sys.stderr)
             return 2
-        outcome = send_checkin(root, slug, generation, checkin)
+        announced = saved.get("snapshot") if isinstance(saved.get("snapshot"), dict) else {}
+        checkin["snapshot"] = _snapshot_mark(announced)  # which compaction this check-in belongs to
+        outcome = send_checkin(root, slug, generation, checkin, activation)
         outcome["draft"] = checkin["draft"]
         outcome["unavailable"] = checkin.get("unavailable") or []
         if outcome["status"] == "refused-bus-unreadable":
             print(f"REFUSED: nothing was sent. {outcome['why']}. Sending without knowing what already went out could post the check-in twice.",
                   file=sys.stderr)
+            return 2
+        if outcome["status"] == "refused-pending-unreadable":
+            print(f"REFUSED: {outcome['why']}", file=sys.stderr)
             return 2
         if as_json:
             print(json.dumps(outcome, indent=2, sort_keys=True))
@@ -3108,7 +3433,7 @@ def checkin_mode(root: Path, slug: str, generation, activation_run, next_actions
                 print(f"  NOT KNOWN: {note} (so a counterpart may be missing above)")
             if outcome.get("commit_command"):
                 print(f"Push it (an event not pushed was not sent):\n  {outcome['commit_command']}")
-        return 0 if outcome["status"] != "sent-with-failures" else 1
+        return {"sent-with-failures": 1, "written-not-sent": EMIT_WRITTEN_NOT_SENT}.get(outcome["status"], 0)
     if as_json:
         print(json.dumps({"status": "drafted", "continuation_uid": packet.continuation_uid, "checkin": checkin}, indent=2, sort_keys=True))
     else:
@@ -3161,6 +3486,14 @@ def continue_session(root: Path, slug: str, generation=None, activation_run=None
     generation = str(identity["gen"]).strip()
     activation = identity["activation_run"]
 
+    # f015389f50fe: retry a send this run still owes BEFORE anything is read, so a fast-forward it needs changes
+    # nothing the report has already offered. What was owed BEFORE the retry still says which compaction is announced.
+    try:
+        announced = read_pending(root, activation)
+    except PendingUnreadable:
+        announced = []  # the retry below says so; a recovery may not fail on it
+    retried = send_pending(root, slug, generation, activation)
+
     prepared_git = git_state(root)
     prepared_events = drain_events(root, slug, local_only=prepared_git['fetch_status'] != 'fetched')
     # C3 AC3: from here on the drain has CONSUMED messages, so every exit shows them. The
@@ -3184,8 +3517,11 @@ def continue_session(root: Path, slug: str, generation=None, activation_run=None
         bounded = _drain_bound(summary, root, slug, generation, activation)
         summary.update(drained_events=bounded["printed"], drained_withheld=bounded["withheld"],
                        drained_born_known=bounded["born_known"], drained_born=bounded["born_text"])
-        return _continue_after_drain(root, slug, generation, identity, activation,
-                                     prepared_git, prepared_events, spool, unlocked)
+        packet = _continue_after_drain(root, slug, generation, identity, activation,
+                                       prepared_git, prepared_events, spool, unlocked, announced)
+        if retried:
+            packet.broadcast_detail = retried["detail"] or f"an earlier send is on origin now ({', '.join(retried['ids'])})"
+        return packet
     except (ContinueRefusal, targets.TargetError) as exc:
         bounded = bounded or _drain_bound(summary, root, slug, generation, activation)
         exc.drained_events = bounded["printed"]
@@ -3231,7 +3567,7 @@ def _print_on_escape(bounded, spool, prepared_events: tuple, root: Path, slug: s
 
 def _continue_after_drain(root: Path, slug: str, generation: str, identity: dict,
                           activation: dict, prepared_git: dict, prepared_events: tuple,
-                          spool: Path, spool_unlocked: str = "") -> Packet:
+                          spool: Path, spool_unlocked: str = "", announced: Optional[list] = None) -> Packet:
     lifecycle = targets.lifecycle_lock(root, slug)
     lifecycle.__enter__()
     lock = None
@@ -3239,7 +3575,19 @@ def _continue_after_drain(root: Path, slug: str, generation: str, identity: dict
         identity = read_live_generation(root, slug, generation, activation['path'])
         lock = acquire_lock(root, slug, generation, activation=activation)
         snapshot = read_snapshot(root, slug, identity)
+        resumed = journal_path(root, slug, generation, activation).is_file()
         journal = load_or_open_journal(root, slug, generation, activation["run_uid"], activation)
+        # f015389f50fe: a broadcast written and unsent when this run began already announces its compaction. The SAME
+        # compaction, seen again after a restart, keeps that uid and so writes no second one; a NEWER one gets its own.
+        mark = _snapshot_mark(snapshot)
+        entries = sorted(announced or [], key=lambda e: e.get("kind") == "attest")  # the attest's own mark wins
+        owed = {e.get("continuation_uid"): e.get("snapshot") for e in entries}
+        if not resumed:
+            same = [uid for uid, at in owed.items() if at == mark]
+            if same:
+                journal["continuation_uid"] = same[-1]
+        elif mark and owed.get(journal["continuation_uid"], mark) != mark:
+            journal["continuation_uid"] = secrets.token_hex(16)
         save_journal(root, slug, generation, journal, activation)
 
         packet = Packet(
@@ -3779,6 +4127,8 @@ def render_human(packet: Packet) -> str:
         lines.append("No attestation on record — run --attest after the reads.")
     lines.append(f"Attest:        {packet.pointers.get('attest_command', '--attest')}")
     lines.append(f"Broadcast:     {packet.broadcast}")
+    if packet.broadcast_detail:
+        lines.append(f"               {packet.broadcast_detail}")
     lines.append(f"Refresh:       {packet.refresh.get('status', 'absent')}")
     if packet.checkin:
         lines.append("")
@@ -3959,6 +4309,16 @@ def main(argv: Optional[list] = None) -> int:
                     root, result.get("agent"), result.get("generation"))
             print(json.dumps(result))
             return 0
+        retried = retry_attest(root, args.agent, args.generation, args.activation_run) if args.attest else None
+        if retried is not None:
+            if args.json:
+                print(json.dumps(retried, indent=2, sort_keys=True))
+            else:
+                print(f"Status:        {retried['status']} (reads completed earlier)")
+                print(f"Broadcast:     {retried['broadcast']}")
+                if retried["broadcast_detail"]:
+                    print(f"               {retried['broadcast_detail']}")
+            return EMIT_WRITTEN_NOT_SENT if retried["broadcast"] == "unsent" else 0
         packet = (
             attest_reads(root, args.agent, args.generation, args.activation_run)
             if args.attest
@@ -4019,7 +4379,8 @@ def main(argv: Optional[list] = None) -> int:
         print(render_human(packet))
     if getattr(packet, "accounted_to_clear", None) is not None:
         clear_after_print(root, packet)  # attested, and only now that it has been printed
-    return 0
+    # f015389f50fe: a broadcast written and not on origin ends 13, as the emit command and the check-in do.
+    return EMIT_WRITTEN_NOT_SENT if packet.broadcast == "unsent" else 0
 
 
 if __name__ == "__main__":

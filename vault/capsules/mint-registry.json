@@ -430,17 +430,6 @@
       "type": "release"
     },
     {
-      "capsule_path": "vault/capsules/argo-os-release-board.capsule.md",
-      "capsule_sha256": "0f58184dec85baded98f3d6c4b285923a4fed79701d1754c445d58a2f010fcee",
-      "capsule_version": "0.2",
-      "mint_mode": "human",
-      "mint_output_home": "vault/files",
-      "mint_template": "vault/capsules/templates/release-board.template.md",
-      "mint_template_sha256": "3a7c3373328a9f90db5416d3764991131ea16fff050904eda0bc3ef2a4617339",
-      "mint_template_version": "0.2",
-      "type": "release-board"
-    },
-    {
       "capsule_path": "vault/capsules/tropo-release-plan.capsule.md",
       "capsule_sha256": "0165758fba2e01aec4b91d72d87ab6d5724bcf5482f035f8bd8032d4f8497df1",
       "capsule_version": "1.10",

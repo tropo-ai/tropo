@@ -284,6 +284,52 @@ class TheEngineReaders(unittest.TestCase):
                                               owning_step=FIRE, criterion_index=1, declarations=moved)
         self.assertEqual(verdict["verdict"], "fail")
 
+    def test_a_signoff_with_no_loaded_state_derives_it_through_the_policy_wrapper(self):
+        """The fallback path of `_signoff_data` (f015b65d77e8, Argus A228): both writers pass the loaded state today, so
+        the fallback was never exercised and read the RAW derivation, a reader that never sees not_applicable. It must
+        derive through `_derive_policy_state`, under the activation identity it is given (which it checks against the
+        run's own just below), and never call `derive_state` by itself."""
+        eng = self.eng
+        d = {k: {"exit_criteria": v, "verification_class": True} for k, v in _decls().items()}
+        human_uid = _resolve_principal_uid(HUMAN, eng.VAULT_ROOT)
+        pr = {"frontmatter": {"uid": RUN, "pipeline": eng.RELEASE_PIPELINE_ROOT_UID,
+                              "activation": ACTIVATION, "declaration_digest": _snapshot().digest}}
+        events = [_release_seed()] + _declared_rows() + [{"event": "tropo.release.candidate_built",
+                                      "data": {"release_run_uid": RUN, "candidate_sha256": "a" * 64}}]
+        folder = Path(tempfile.mkdtemp(prefix="signoff-fallback-"))
+        self.addCleanup(shutil.rmtree, folder)
+        _save_snapshot(folder)
+        wrapped = {"run_status": "paused", "step_status": {s: "completed" for s in d}, "only_the_wrapper": True}
+        asked, decided = [], []
+
+        def policy_state(frontmatter, rows, activation):
+            asked.append((frontmatter, rows, activation))
+            return wrapped
+
+        def raw_state(rows):
+            raise AssertionError("_signoff_data derived the state without the policy wrapper")
+
+        def applicability(state):
+            return state.get("only_the_wrapper")
+
+        def eligible_steps(state, decls, **kwargs):
+            decided.append((state, kwargs.get("applicability")))
+            return {FIRE}
+
+        # The eligibility decision must read what the wrapper returned: calling it and then deciding from anything else
+        # (an emptied or trimmed state) is the raw reader again.
+        import unittest.mock as mock
+        with mock.patch.object(eng, "_derive_policy_state", policy_state), \
+                mock.patch.object(eng, "derive_state", raw_state), \
+                mock.patch.object(eng, "_policy_applicability", applicability), \
+                mock.patch.object(eng, "compute_eligible_steps", eligible_steps):
+            data = eng._signoff_data(pr, events, d, FIRE, verdict="accepted", signed_by=HUMAN,
+                                     signer_principal_uid=human_uid, satisfies_criteria=None,
+                                     activation_uid=ACTIVATION, run_folder=folder)
+            self.assertEqual(data["step"], FIRE)
+            self.assertEqual(asked, [(pr["frontmatter"], events, ACTIVATION)])
+            self.assertEqual(decided, [(dict(wrapped, run_status="active"), True)])
+
     def test_the_writers_payload_carries_ids_digests_scope_and_the_bytes(self):
         eng = self.eng
         d = {k: {"exit_criteria": v, "verification_class": True} for k, v in _decls().items()}

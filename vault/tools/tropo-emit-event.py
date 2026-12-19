@@ -779,8 +779,43 @@ def _wake_loop_reminder(source_uid: str, subject: str) -> str:
     )
 
 
+#: The traffic the command delivers itself when an AGENT sends it (f015b9c72cd2, f015389f50fe; Argus A228): messages,
+#: acks and crew broadcasts. A tool source is never delivered: tools send in the middle of their own commits. A tool
+#: that sends as an agent passes --no-push.
+DELIVERED_TYPES = ("tropo.message.sent", "tropo.message.replied", "tropo.message.acked", "tropo.broadcast.crew")
+EXIT_NOT_SENT = 13  # written, not on origin: the code tropo-commit uses for "committed but not pushed"
+
+
+def _deliver(ev: dict, as_name: str, push: bool):
+    """Commit ONLY this agent's stream file and push it. Returns (sent, verdict line), or None where there is nowhere to
+    send (not a git Studio, or no origin): there, written is as far as an event goes."""
+    from lib import delivery
+    if not delivery.has_origin(VAULT_ROOT):
+        return None
+    writer = ev.get("writer_instance_uid")
+    stream = event_identity.stream_path(VAULT_ROOT, writer) if writer else JSONL_PATH
+    relative = Path(stream).resolve().relative_to(VAULT_ROOT.resolve()).as_posix()
+    written = f"The message IS written ({ev['id']}); do not send it again."
+    commit_and_push = f'python3 vault/tools/tropo-commit.py --push -m "send {ev["id"]}" -- {relative}'
+    if not push:
+        return False, f"NOT SENT: --no-push. {written} To send: {commit_and_push}"
+    sent, text, sha = delivery.send_written(VAULT_ROOT, as_name, relative, [ev["id"]],
+                                            message=ev.get("type") in delivery.MESSAGES)
+    if sent:
+        return True, text
+    if not sha:
+        return False, f"NOT SENT: {text}. {written} {delivery.hand_lead(text) or 'Then: '}{commit_and_push}"
+    return False, (f"NOT SENT: {text}. {written} It is committed here ({sha[:10]}). "
+                   f"{delivery.hand_lead(text) or 'Once that is cleared: '}{delivery.send_advice(VAULT_ROOT)}")
+
+
 def main() -> int:
-    p = argparse.ArgumentParser(description="Emit a CloudEvents v1.0 event to vault/events/")
+    p = argparse.ArgumentParser(description="Emit a CloudEvents v1.0 event to vault/events/. An agent's message, ack "
+                                            "or crew broadcast (tropo.message.sent, .replied, .acked, "
+                                            "tropo.broadcast.crew) is also committed (its stream file only) and "
+                                            "pushed; the last line says SENT or NOT SENT.")
+    p.add_argument("--no-push", action="store_true", dest="no_push",
+                   help="write the event but do not commit or push it")
     p.add_argument("--type", required=True, help="Event type (e.g. tropo.message.sent)")
     p.add_argument("--source", required=True, help="URI-shaped source identifier")
     p.add_argument("--source-uid", default=None, dest="source_uid",
@@ -896,10 +931,21 @@ def main() -> int:
                 and isinstance(data, dict) and data.get("reply_required") is True
                 and args.subject):
             print(_wake_loop_reminder(source_uid, args.subject), file=sys.stderr)
-        return 0
     except Exception as e:
         print(f"ERROR: {e}", file=sys.stderr)
         return 1
+    if not (is_agent_source and args.type in DELIVERED_TYPES):
+        return 0
+    try:
+        outcome = _deliver(ev, as_name, not args.no_push)
+    except Exception as e:  # noqa: BLE001 - the event is written; a delivery fault is said, never a lost message
+        outcome = (False, f"NOT SENT: delivery failed ({type(e).__name__}: {e}). The message IS written ({ev['id']}); "
+                          "commit and push its stream file.")
+    if outcome is None:
+        return 0
+    sys.stdout.flush()  # the verdict is the LAST line, also through `2>&1 | tail -1`
+    print(outcome[1], file=sys.stderr)
+    return 0 if outcome[0] else EXIT_NOT_SENT
 
 
 if __name__ == "__main__":

@@ -139,8 +139,8 @@ MUTATIONS = {
         AC5 + "test_two_filed_sources_appear_then_one_closes_and_the_board_names_exactly_the_other",
         AC6 + "test_the_board_says_so_in_its_own_words"),
     "a-word-file-is-marked-unchecked": (                  # someone marks every source unchecked, readable or not
-        [(CHECK, "            fields[STATE_KEY] = UNCHECKED if readable else UNREADABLE\n",
-          "            fields[STATE_KEY] = UNCHECKED\n")],
+        [(CHECK, "    return UNCHECKED if readable_text(root, uid, {\"source_path\": relative}) is not None else UNREADABLE\n",
+          "    return UNCHECKED\n")],
         AC6 + "test_a_word_file_with_no_extracted_text_is_marked_text_unreadable",
         AC6 + "test_control_the_same_text_as_markdown_is_marked_unchecked"),
     "the-record-then-its-companion": (                    # someone patches the record and then its companion

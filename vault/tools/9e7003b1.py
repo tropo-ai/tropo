@@ -534,6 +534,18 @@ def read_vault_entry(uid: str) -> dict | None:
     return read_vault_entry_at(path)
 
 
+def _evidence_ref_resolves(ref: str) -> bool:
+    """True when `--evidence-ref` names a record in vault/files: under whatever name it carries today, or, as before,
+    a bare `<ref>.md` the entry reader cannot parse.
+
+    v1.106 item 7, slice 3 (task f01566e2bc2a). The check was a bare join, so a slug-named evidence record was refused
+    right after `release_legs` had resolved it. Two files claiming the ref raise `ContractError` by name, through
+    `read_vault_entry`; a junk ref is a miss, as it was."""
+    if read_vault_entry(ref) is not None:
+        return True
+    return (VAULT_ROOT / "vault" / "files" / f"{ref}.md").is_file()
+
+
 _UID_BEARING_KEYS = frozenset({
     "uid", "pipeline", "pipeline_uid", "agent_root", "dev_spec_uid", "parent",
     "governed_by", "member_of", "refs", "composes_with", "supersedes", "superseded_by",
@@ -4631,7 +4643,7 @@ def action_verify_step(activation_uid: str, step_uid: str, actor: str,
                 f"consumes evidence for non-machine instruments, it does not produce it. "
                 f"A receipt claiming {execution_mode} execution with nothing to point at "
                 f"is exactly the synthesized receipt the harness gate refuses.")
-        if not (VAULT_ROOT / "vault" / "files" / f"{_ref}.md").is_file():
+        if not _evidence_ref_resolves(_ref):
             raise ContractError(
                 f"--evidence-ref {_ref!r} does not resolve to vault/files/{_ref}.md. "
                 f"The receipt is a claim; the evidence is the proof, and a ref that "
@@ -6639,7 +6651,12 @@ def _signoff_data(pr: dict, events: list[dict], decls: dict, primary_step: str, 
             f"one answer for {len(resolved.criteria)} criteria ({', '.join(resolved.criteria)}) "
             f"is the founder-answer path and requires a registered HUMAN principal; "
             f"{signed_by!r} is not one (ruling f015f679b22e §2)")
-    state = state if state is not None else derive_state(events)
+    if state is None:
+        # A decision reads the policy-overlaid state, never the raw derivation (design r4.1 §3: the one wrapper). Both
+        # callers pass the loaded state today, so this is the fallback for a caller that does not; it is derived through
+        # the wrapper under the activation identity this function is given and checks below against the run's own
+        # (f015b65d77e8, Argus A228).
+        state = _derive_policy_state(pr["frontmatter"], events, activation_uid)
     _refuse_if_policy_drifted(state, "signoff")
     active_state = dict(state, run_status="active")  # pause suspends execution, not the offered decision
     eligible = compute_eligible_steps(

@@ -1004,6 +1004,49 @@ def _read_jsonl(path: Path) -> tuple[list[dict], int]:
     return records, malformed
 
 
+#: The Studio's governed resolver, loaded by file path once per Studio (None when it
+#: cannot be loaded). Not an import statement: AC3 keeps this module stdlib-only, and the
+#: probes run as before when lib/ is broken.
+_GOVERNED_PATH: dict = {}
+
+
+def _record_on_disk(studio: Path, uid: str, given: Path) -> tuple[Path, Optional[str]]:
+    """(path, problem) for an index row's record: `given` when it exists; else the file
+    carrying `uid` in a governed home, whatever it is called today; else `given`.
+
+    v1.106 item 7 (task f01566e2bc2a): an index built before a rename names a file that
+    is gone, and the probe read the record as missing. Two files claiming the uid give
+    `problem`, naming both; the caller reports that and reads neither.
+    """
+    if given.exists():
+        return given, None
+    key = str(studio)
+    if key not in _GOVERNED_PATH:
+        module = None
+        try:
+            import importlib.util
+            spec = importlib.util.spec_from_file_location(
+                "_smoke_governed_path", studio / "vault" / "tools" / "lib" / "governed_path.py")
+            if spec is not None and spec.loader is not None:
+                module = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(module)
+        except Exception:  # noqa: BLE001 - a broken lib/ reads the given path, as before
+            module = None
+        _GOVERNED_PATH[key] = module
+    gp = _GOVERNED_PATH[key]
+    if gp is None:
+        return given, None
+    try:
+        found = gp.resolve_governed_path(uid, studio)
+    except gp.AmbiguousGovernedPath as exc:
+        return given, f"not chosen: {exc}"
+    except Exception:  # noqa: BLE001 - unsafe uid or endless header: the given path
+        return given, None
+    if found is None:
+        return given, None
+    return studio / found.relative_to(studio.resolve()), None
+
+
 def _frontmatter_or_reason(path: Path,
                            limit: int = 32768) -> tuple[Optional[dict], str]:
     """Scalar YAML frontmatter, plus WHY it is absent when it is.
@@ -1402,17 +1445,24 @@ def probe_boot(studio: Path) -> ProbeResult:
 
     def source_of(row: dict) -> Path:
         uid = str(row.get("uid"))
-        return studio / str(row.get("path") or f"vault/files/{uid}.md")
+        # Under any name when the row's own path is gone (task f01566e2bc2a).
+        return _record_on_disk(studio, uid, studio / str(row.get("path") or f"vault/files/{uid}.md"))[0]
 
     # One read per activation entry, reused by every check below. The reason
     # travels with the scalars, because "not there" and "could not read it"
-    # are a FAIL and an UNKNOWN respectively.
+    # are a FAIL and an UNKNOWN respectively. Two files claiming the uid are
+    # neither: that lineage is unchecked, with both files named (AC7a).
     front: dict[str, Optional[dict]] = {}
     reasons: dict[str, str] = {}
     for row in activations:
         uid = str(row.get("uid"))
         if uid not in front:
-            front[uid], reasons[uid] = _frontmatter_or_reason(source_of(row))
+            path, problem = _record_on_disk(
+                studio, uid, studio / str(row.get("path") or f"vault/files/{uid}.md"))
+            if problem:
+                front[uid], reasons[uid] = None, problem
+            else:
+                front[uid], reasons[uid] = _frontmatter_or_reason(path)
         if time.monotonic() > deadline:
             break
 
@@ -2041,8 +2091,9 @@ def _pick_index_target(studio: Path, rows: list[dict]) -> Optional[str]:
         uid = str(row.get("uid") or "")
         if not _HEX8.match(uid):
             continue
-        source = studio / str(row.get("path") or f"vault/files/{uid}.md")
-        if source.is_file():
+        source, problem = _record_on_disk(
+            studio, uid, studio / str(row.get("path") or f"vault/files/{uid}.md"))
+        if source.is_file() and not problem:  # under any name (task f01566e2bc2a)
             return uid
     return None
 

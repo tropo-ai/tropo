@@ -37,10 +37,15 @@ class TestBranchApplicabilityFix(unittest.TestCase):
         self.files = self.tmp / "vault" / "files"
         self.files.mkdir(parents=True)
         self._orig_vault_files = eng.VAULT_FILES
+        self._orig_vault_root = eng.VAULT_ROOT
         eng.VAULT_FILES = self.files
+        # eb8da9df0b (f015001cb087, 12 Sep 2026): read_vault_entry resolves a uid through lib.governed_path against VAULT_ROOT, not
+        # VAULT_FILES, so a fixture that moves only VAULT_FILES writes into the temp dir and reads from the live vault.
+        eng.VAULT_ROOT = self.tmp
 
     def tearDown(self):
         eng.VAULT_FILES = self._orig_vault_files
+        eng.VAULT_ROOT = self._orig_vault_root
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def _write(self, uid: str, fm: dict, body: str = "body\n"):

@@ -524,10 +524,37 @@ def perform_crew_brief_rerender(root: Path) -> tuple[Optional[bool], str]:
     return True, (result.stdout or "").strip()[:200]
 
 
+def unified_entry_rel(root: Path, unified_entry_uid: str) -> tuple[str, Optional[str]]:
+    """(Studio-relative name, problem) of the unified entry, whatever it is called today.
+
+    v1.106 item 7 (task f01566e2bc2a): the entry may be `vault/agents/<slug>-<uid>.md`.
+    The governed resolver answers first, and the bare name when it finds nothing. Two
+    files claiming the uid come back as a problem naming both; the driver only observes,
+    so it reports the step open rather than reading either.
+    """
+    bare = f"vault/agents/{unified_entry_uid}.md"
+    tools = str(Path(__file__).resolve().parent)
+    if tools not in sys.path:
+        sys.path.insert(0, tools)
+    from lib.governed_path import AmbiguousGovernedPath, UnsafeGovernedPath, FrontmatterTooLong, resolve_governed_path
+    try:
+        found = resolve_governed_path(unified_entry_uid, root, home="vault/agents")
+    except AmbiguousGovernedPath as exc:
+        return bare, str(exc)
+    except (UnsafeGovernedPath, FrontmatterTooLong):
+        found = None
+    if found is None:
+        return bare, None
+    return found.relative_to(Path(root).resolve()).as_posix(), None
+
+
 def observe_status_notes(root: Path, agent: str, gen: str, unified_entry_uid: Optional[str]) -> tuple[bool, str]:
     if not unified_entry_uid:
         return False, "no unified entry uid supplied — cannot check §Status-Notes"
-    p = root / "vault" / "agents" / f"{unified_entry_uid}.md"
+    rel, problem = unified_entry_rel(root, unified_entry_uid)
+    if problem:
+        return False, f"the unified entry is not chosen: {problem}"
+    p = root / rel
     if not p.is_file():
         return False, f"{p} does not exist"
     from lib.lifecycle_target import resolve, TargetError
@@ -744,7 +771,14 @@ def observe_one_commit(
         "captain's log": "library/captains-log.md",
     }
     if unified_entry_uid:
-        required["status-notes"] = f"vault/agents/{unified_entry_uid}.md"
+        # The name the commit touched, whatever the entry is called (task f01566e2bc2a). Two
+        # files claiming the uid name no file, so the step reads open, with the reason in
+        # its name, rather than satisfied by a guess.
+        rel, problem = unified_entry_rel(root, unified_entry_uid)
+        if problem:
+            required[f"status-notes (not chosen: {problem})"] = rel + "#not-chosen"
+        else:
+            required["status-notes"] = rel
     reflection_rel = f"agents/{agent}/reflections/{gen.lower()}-reflection.md"
     if (root / reflection_rel).is_file():
         required["reflection"] = reflection_rel

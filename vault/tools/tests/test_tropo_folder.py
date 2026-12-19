@@ -119,12 +119,14 @@ contract failure.
 from __future__ import annotations
 
 import ast
+import contextlib
 import hashlib
 import io
 import json
 import os
 import re
 import shutil
+import signal
 import socket
 import sqlite3
 import subprocess
@@ -132,6 +134,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 import unittest
 from contextlib import redirect_stdout
 from dataclasses import fields as dataclass_fields
@@ -524,8 +527,83 @@ class FolderCase(unittest.TestCase):
     def sidecars_in(self, folder_path: Path) -> list:
         return sorted(folder_path.rglob(f"{SIDECAR_DIR}/*.tropo.md"))
 
+    def spawn_adopt(self, root: Path, mount_uid: str) -> subprocess.Popen:
+        """Start ``adopt`` in a child process the test can kill mid-ingest.
+
+        The child is a bare ``python -c`` that loads the tool by path, so unlike this process it has no ``vault/tools`` on
+        its import path, and the tool's own ``from lib import ...`` failed in it: the child died before writing a sidecar
+        and both SIGKILL cases reported "the child was not killed mid-ingest (0 of N sidecars)" (T132, f0159d83b69e). The
+        plant check caught it, which is its job; the cause was here. The tools directory goes on the child's path, and its
+        error output is kept so a child that dies for any other reason says why (``child_error``).
+        """
+        script = (
+            "import importlib.util, sys\n"
+            f"sys.path.insert(0, {str(TOOLS_DIR)!r})\n"
+            f"spec = importlib.util.spec_from_file_location('f', {str(FOLDER_TOOL_PATH)!r})\n"
+            "m = importlib.util.module_from_spec(spec)\n"
+            "sys.modules['f'] = m\n"
+            "spec.loader.exec_module(m)\n"
+            f"m.adopt({str(root)!r}, {mount_uid!r})\n"
+        )
+        self._child_err_path = self._tmp / "adopt-child.err"
+        with self._child_err_path.open("wb") as err:
+            return subprocess.Popen([sys.executable, "-c", script], stdout=subprocess.DEVNULL, stderr=err)
+
+    def child_error(self) -> str:
+        """What the killable child wrote to stderr, last lines, for a plant message."""
+        try:
+            text = self._child_err_path.read_text(encoding="utf-8", errors="replace").strip()
+        except (AttributeError, OSError):
+            return "(no child error output was kept)"
+        return ("child stderr: " + " | ".join(text.splitlines()[-3:])) if text else "child stderr: (empty)"
+
+    def genesis_uids(self, root: Path) -> set:
+        """The two records a studio's FIRST index build mints: its vault entity and that entity's inbox project.
+
+        This file was written before genesis existed, and a fixture studio is built empty, so the first rebuild a mount
+        triggers adds these two to ``vault/files/``. They describe the studio, not the mount, so they are never a
+        projection of anything the mount did: counting them made 16 cases read the vault entity as the first
+        projection, or fail a list comparison by exactly two uids (T132, f0159d83b69e; Metis G162's priority for this
+        file). Found by their own markers, never by a pattern.
+
+        What is excluded is a pair that AGREES in three places, read from each file's leading frontmatter as YAML (so a
+        marker in a body, or on a line inside a quoted value, is not a marker): exactly one entity carrying
+        ``subtype: vault-entity`` and ``created_by: genesis-bootstrap``; the project it names in ``inbox_project`` exists
+        and is ``type: project`` with ``slug: 01-studio-inbox``; and that project's ``owner`` is the entity. Anything less
+        excludes NOTHING, so a doubt (a second entity claiming genesis, a project that does not match) shows up as loud
+        failures from extra files and never as a record hidden from them. The limit, said plainly: a studio that forges
+        all three consistently could still hide the pair it forged; no fixture does, and a reader found that a sidecar
+        edited to carry the markers is copied into a projection by `reconcile`, which is why exactly-one is required.
+        GenesisExclusionTests prove each refusal.
+        """
+        import yaml                                      # the Studio's own tools need it; if it is missing, fail here, loudly
+
+        entities, projects = {}, {}
+        for path in (root / "vault" / "files").glob("*.md"):
+            block = frontmatter_block(path)
+            if not block:
+                continue                                 # no leading frontmatter: not a record, whatever its body says
+            try:
+                meta = yaml.load(block, Loader=yaml.BaseLoader)   # BaseLoader: every scalar stays a string (digit-only uids)
+            except yaml.YAMLError:
+                continue
+            if not isinstance(meta, dict):
+                continue
+            if meta.get("subtype") == "vault-entity" and meta.get("created_by") == "genesis-bootstrap":
+                entities[path.stem] = meta.get("inbox_project")
+            elif meta.get("type") == "project":
+                projects[path.stem] = meta
+        if len(entities) != 1:
+            return set()
+        (entity_uid, inbox_uid), = entities.items()
+        project = projects.get(inbox_uid or "")
+        if project is None or project.get("slug") != "01-studio-inbox" or project.get("owner") != entity_uid:
+            return set()
+        return {entity_uid, inbox_uid}
+
     def projections_in(self, root: Path) -> list:
-        return sorted((root / "vault" / "files").glob("*.md"))
+        genesis = self.genesis_uids(root)
+        return sorted(p for p in (root / "vault" / "files").glob("*.md") if p.stem not in genesis)
 
     def source_projections_in(self, root: Path, mount_uid: str) -> list:
         """Projections OF a source file — i.e. everything but the mount identity.
@@ -561,6 +639,82 @@ class FolderCase(unittest.TestCase):
 # --------------------------------------------------------------------------- #
 # The frozen names                                                              #
 # --------------------------------------------------------------------------- #
+
+class GenesisExclusionTests(FolderCase):
+    """`projections_in` leaves out the two records a studio's first index build mints, and ONLY those.
+
+    The exclusion is what let 11 cases guard the mount again (T132, f0159d83b69e), so it has to be provably exact: a real
+    projection, or a look-alike carrying only one of the two markers, must never be hidden by it.
+    """
+
+    def built_studio(self) -> Path:
+        root = self.studio()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            rebuild_index.rebuild_index(root, True)
+        return root
+
+    def write_record(self, root: Path, uid: str, front: str) -> Path:
+        path = root / "vault" / "files" / f"{uid}.md"
+        path.write_text(f"---\nuid: {uid}\n{front}---\n\nbody\n", encoding="utf-8")
+        return path
+
+    def test_the_two_genesis_records_are_not_projections(self) -> None:
+        root = self.built_studio()
+        on_disk = sorted((root / "vault" / "files").glob("*.md"))
+        self.assertPlanted(len(on_disk) == 2, f"the first build should mint exactly the genesis pair, saw {on_disk}")
+        self.assertEqual({p.stem for p in on_disk}, self.genesis_uids(root))
+        self.assertEqual([], self.projections_in(root))
+
+    def test_a_real_stray_file_is_still_seen_beside_them(self) -> None:
+        root = self.built_studio()
+        stray = self.write_record(root, "abcdef012345", "type: note\ntitle: stray\n")
+        self.assertEqual([stray], self.projections_in(root))
+
+    def test_a_look_alike_with_only_one_marker_is_not_excluded(self) -> None:
+        root = self.built_studio()
+        wrong_author = self.write_record(
+            root, "abcdef012346", "type: entity\nsubtype: vault-entity\ncreated_by: somebody-else\ninbox_project: abcdef012347\n")
+        wrong_kind = self.write_record(root, "abcdef012348", "type: note\nsubtype: note\ncreated_by: genesis-bootstrap\n")
+        self.assertEqual(sorted([wrong_author, wrong_kind]), self.projections_in(root))
+        self.assertNotIn("abcdef012347", self.genesis_uids(root), "an inbox link from a non-genesis entity was trusted")
+
+    def test_a_second_entity_claiming_genesis_excludes_nothing(self) -> None:
+        """A reader found that a sidecar edited to carry the markers is copied into a projection by `reconcile`. Two
+        entities claiming genesis is a forgery or a bug; either way nothing may be hidden on the strength of it, so the
+        genesis pair is listed too and the cases that count projections fail loudly instead of passing wrongly."""
+        root = self.built_studio()
+        forged = self.write_record(
+            root, "abcdef012350", "type: entity\nsubtype: vault-entity\ncreated_by: genesis-bootstrap\ninbox_project: abcdef012351\n")
+        victim = self.write_record(root, "abcdef012351", "type: project\nslug: 01-studio-inbox\nowner: abcdef012350\n")
+        self.assertEqual(set(), self.genesis_uids(root))
+        self.assertIn(forged, self.projections_in(root))
+        self.assertIn(victim, self.projections_in(root))
+        self.assertEqual(4, len(self.projections_in(root)), "the real genesis pair must be visible when genesis is in doubt")
+
+    def test_markers_in_a_body_or_inside_a_quoted_value_are_not_markers(self) -> None:
+        root = self.built_studio()
+        in_body = root / "vault" / "files" / "abcdef012352.md"
+        in_body.write_text("# notes\n\nsubtype: vault-entity\ncreated_by: genesis-bootstrap\ninbox_project: abcdef012353\n",
+                           encoding="utf-8")
+        in_quote = root / "vault" / "files" / "abcdef012354.md"
+        in_quote.write_text('---\nuid: abcdef012354\ntitle: "first line\nsubtype: vault-entity\n'
+                            'created_by: genesis-bootstrap"\n---\n\nbody\n', encoding="utf-8")
+        self.assertEqual(self.genesis_uids(root), {p.stem for p in (root / "vault" / "files").glob("*.md")} - {"abcdef012352", "abcdef012354"})
+        self.assertEqual(sorted([in_body, in_quote]), self.projections_in(root))
+
+    def test_a_project_that_does_not_agree_with_its_entity_excludes_nothing(self) -> None:
+        root = self.built_studio()
+        entity = next(p for p in (root / "vault" / "files").glob("*.md") if p.stem in self.genesis_uids(root)
+                      and "vault-entity" in p.read_text(encoding="utf-8"))
+        text = entity.read_text(encoding="utf-8")
+        link = re.search(r"^inbox_project: (\S+)\s*$", text, re.M).group(1)
+        project = root / "vault" / "files" / f"{link}.md"
+        self.assertPlanted(project.is_file(), "the genesis project the entity names was not found")
+        project.write_text(project.read_text(encoding="utf-8").replace("owner:", "owner: abcdef012355\nformerly_owner:", 1),
+                           encoding="utf-8")
+        self.assertEqual(set(), self.genesis_uids(root), "a project owned by someone else was still treated as the inbox")
+        self.assertEqual(2, len(self.projections_in(root)))
+
 
 class SurfaceTests(FolderCase):
     """The names both lanes build to. Neither lane invents one."""
@@ -1284,19 +1438,7 @@ class OneMountTwoStatesTests(FolderCase):
         root, cloud, record = self.cloud_with(24)
         source_before = self.source_digest(cloud)
 
-        script = (
-            "import importlib.util, sys\n"
-            f"spec = importlib.util.spec_from_file_location('f', {str(FOLDER_TOOL_PATH)!r})\n"
-            "m = importlib.util.module_from_spec(spec)\n"
-            "sys.modules['f'] = m\n"
-            "spec.loader.exec_module(m)\n"
-            f"m.adopt({str(root)!r}, {record.mount_uid!r})\n"
-        )
-        child = subprocess.Popen(
-            [sys.executable, "-c", script],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
+        child = self.spawn_adopt(root, record.mount_uid)
         try:
             deadline = time.time() + 30
             while time.time() < deadline:
@@ -1309,11 +1451,17 @@ class OneMountTwoStatesTests(FolderCase):
         finally:
             child.wait(timeout=30)
 
+        self.assertPlanted(
+            child.returncode == -signal.SIGKILL,
+            f"the child was not stopped by SIGKILL (exit {child.returncode}): one that ended on its own or by another "
+            f"signal is not the kill this case recovers from. "
+            f"{self.child_error()}",
+        )
         partial = {path.name for path in self.sidecars_in(cloud)}
         self.assertPlanted(
             0 < len(partial) < 24,
             f"the child was not killed mid-ingest ({len(partial)} of 24 "
-            f"sidecars), so there is no half-written state to recover from",
+            f"sidecars), so there is no half-written state to recover from. {self.child_error()}",
         )
         self.assertEqual(
             self.only_mount(root).state,
@@ -1380,19 +1528,7 @@ class OneMountTwoStatesTests(FolderCase):
             "mount must leave a resolvable identity before adopt",
         )
 
-        script = (
-            "import importlib.util, sys\n"
-            f"spec = importlib.util.spec_from_file_location('f', {str(FOLDER_TOOL_PATH)!r})\n"
-            "m = importlib.util.module_from_spec(spec)\n"
-            "sys.modules['f'] = m\n"
-            "spec.loader.exec_module(m)\n"
-            f"m.adopt({str(root)!r}, {record.mount_uid!r})\n"
-        )
-        child = subprocess.Popen(
-            [sys.executable, "-c", script],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
+        child = self.spawn_adopt(root, record.mount_uid)
         try:
             deadline = time.time() + 30
             while time.time() < deadline:
@@ -1405,10 +1541,16 @@ class OneMountTwoStatesTests(FolderCase):
         finally:
             child.wait(timeout=30)
 
+        self.assertPlanted(
+            child.returncode == -signal.SIGKILL,
+            f"the child was not stopped by SIGKILL (exit {child.returncode}): one that ended on its own or by another "
+            f"signal is not the kill this case recovers from. "
+            f"{self.child_error()}",
+        )
         partial = len(self.sidecars_in(cloud))
         self.assertPlanted(
             0 < partial < 16,
-            f"child was not killed mid-ingest ({partial} of 16 sidecars)",
+            f"child was not killed mid-ingest ({partial} of 16 sidecars). {self.child_error()}",
         )
         self.assertEqual(self.only_mount(root).state, folder.STATE_ATTACHED)
         # Half (i): identity still resolves after the kill — the allowed
@@ -3212,7 +3354,10 @@ class MountedAvailabilityTests(FolderCase):
         self.assertIn("locked_by: argus-a62", capsule)
         self.assertIn("evt_4927862819e98650_00000003", capsule)
         self.assertIn("Mike", capsule)
-        self.assertIn("modified_by: argus-a144", capsule)
+        # This used to pin `modified_by: argus-a144`. `modified_by` is who touched the capsule LAST, so it moves with every
+        # later amendment (it is `talos-t122` now) and never was a fact about the lock. The durable record of the lock is
+        # the field that names it, which the three assertions above already read the words of (T132, f0159d83b69e).
+        self.assertIn("v1_3_user_lock_provenance:", capsule)
 
 
 # --------------------------------------------------------------------------- #
@@ -3373,27 +3518,41 @@ class EgressTests(FolderCase):
         """
         return self.source_projections_in(root, mount_uid)
 
-    def test_an_adopted_projection_is_not_eligible_to_reach_a_model(self) -> None:
-        """The headline: adoption imports somebody else's words into the vault.
+    def test_an_adopted_projection_is_labelled_as_an_outside_origin(self) -> None:
+        """The headline: adoption imports somebody else's words into the vault, and every entry it creates is LABELLED.
 
-        Those words are not ours to send. Every governed entry adoption creates
-        must classify as ineligible under the shipped gate — not "should", and
-        not "unless somebody remembers to label it".
+        This used to assert that each adopted projection classified `private` (refused). That was written before the
+        build and is the behaviour Mike ruled away on 2026-08-08: outside-origin documents are no longer dropped or
+        refused, they survive into the candidate set and are LABELLED, and before any provider call `orient --read`
+        presents the count, the names and the cost and asks to proceed (dev-spec 49c93363 AC5; Argus A145 ratifying it,
+        evt_5469b90a5daf30ad_00000015; pinned studio memory 3285c707: "This is not a high security environment, we want
+        to just prevent mistakes"; "if it is on my computer, it can be read by my agents"). `orient.egress_class` has
+        returned `os` for a present file since 52d7a9b711 and the old assertion has been red since then (T132,
+        f0159d83b69e).
+
+        What still protects a person is that the label exists, because the preview names what carries it. So the
+        assertion is the label: the shipped `_imported` says yes, and so does the `outside_origin` field `_named` puts in
+        front of the person. If adoption stops stamping the marks, or `_named` stops reading them, imported words would
+        go to a model unlabelled and unannounced; that is the failure this now catches.
         """
         root = self.studio()
         cloud = self.cloud_folder(files={"quarterly-plan.md": "# Q3\n\nconfidential\n"})
         record = folder.mount(root, cloud, name="Marketing")
         folder.adopt(root, record.mount_uid)
-        classify = self.classifier_over(root)
+        self.classifier_over(root)                      # points orient at the fixture vault
 
         projections = self.imported_projections_in(root, record.mount_uid)
+        self.assertPlanted(projections, "adoption created no imported projection to label")
         for projection in projections:
             with self.subTest(projection=projection.name):
-                self.assertEqual(
-                    classify(projection.stem), "private",
-                    msg=f"{projection.name} is eligible to be sent to a model. "
-                        "It is an imported body; its words came from outside "
-                        "the studio.",
+                self.assertTrue(
+                    orient._imported(projection.stem, {}),
+                    msg=f"{projection.name} is not recognised as an outside origin, so nothing would label it.",
+                )
+                shown = orient._named({"uid": projection.stem}, {})
+                self.assertTrue(
+                    shown.get("outside_origin"),
+                    msg=f"{projection.name} reaches the person without the outside-origin label: {shown}",
                 )
 
     def test_the_projection_carries_at_least_one_of_the_three_marks(self) -> None:
@@ -3453,15 +3612,20 @@ class EgressTests(FolderCase):
             "must be able to read the entry mounted content points at",
         )
 
-    def test_each_of_the_three_marks_alone_is_enough(self) -> None:
+    def test_each_of_the_three_marks_alone_labels_it(self) -> None:
         """Any one is enough — because any one of them can be edited away.
 
         Three independent marks is a redundancy design, not a checklist. If the
-        gate ever starts requiring two, an entry that lost one to a hand-edit
-        walks straight through.
+        label ever starts requiring two, an entry that lost one to a hand-edit
+        walks straight through, unlabelled. (This asserted `private` before the
+        2026-08-08 ruling made the consequence a label and a preview rather than
+        a refusal; see `test_an_adopted_projection_is_labelled_as_an_outside_origin`.)
+
+        The agent-authored entry with none of the marks is the negative control: without it, an `_imported` that
+        returned True for everything would pass all three.
         """
         root = self.studio()
-        classify = self.classifier_over(root)
+        self.classifier_over(root)
         marks = {
             "capsule-type": ("ea0c0de1", "type: external-artifact\n"),
             "publishing-label": ("ea0c0de2", "extraction_scope: external\n"),
@@ -3474,10 +3638,65 @@ class EgressTests(FolderCase):
                     (root / "vault" / "files" / f"{uid}.md").is_file(),
                     f"the {label} fixture entry was not written",
                 )
-                self.assertEqual(
-                    classify(uid), "private",
-                    msg=f"the {label} mark alone did not keep the body home",
+                self.assertTrue(
+                    orient._imported(uid, {}),
+                    msg=f"the {label} mark alone did not label the body as an outside origin",
                 )
+                self.assertTrue(
+                    orient._named({"uid": uid}, {}).get("outside_origin"),
+                    msg=f"the {label} mark alone did not reach the person as the outside-origin label",
+                )
+        authored = self.plant_entry(root, "ea0c0de4", "")
+        self.assertFalse(orient._imported(authored, {}), "an agent-authored entry was labelled an outside origin")
+        self.assertFalse(orient._named({"uid": authored}, {}).get("outside_origin"))
+
+    def test_the_marks_are_read_from_the_index_row_alone(self) -> None:
+        """No file on disk, only the index row: an entry whose file has moved is still a document with an origin.
+
+        The cases above plant a file and pass an empty row, so they never reach the row's own marks. An independent reader
+        showed that dropping `type` and `extraction_scope` from `_imported`'s row check, or returning False whenever a row
+        exists, left every case here green (T132, f0159d83b69e).
+        """
+        self.classifier_over(self.studio())
+        for label, row in {"capsule-type": {"type": "external-artifact"},
+                           "publishing-label": {"extraction_scope": "external"}}.items():
+            with self.subTest(mark=label):
+                self.assertTrue(orient._imported("ea0c0f01", row), f"the row's {label} mark alone did not label it")
+                self.assertTrue(orient._named({"uid": "ea0c0f01"}, {"ea0c0f01": row}).get("outside_origin"),
+                                f"the row's {label} mark alone did not reach the person")
+        unmarked = {"type": "note", "extraction_scope": "private", "title": "ours"}
+        self.assertFalse(orient._imported("ea0c0f02", unmarked), "a row with none of the marks was labelled an outside origin")
+
+    def test_the_marks_are_read_from_the_body_a_reader_hands_over(self) -> None:
+        """The path a source-bound read takes: `_named(..., reader=...)` reads the body's own bytes, not a file under FILES.
+
+        The same independent reader showed that making `_named` report False whenever a reader is passed, or dropping the
+        `source_hash` check in that branch, left the earlier cases green, because none passed a reader.
+        """
+        self.classifier_over(self.studio())
+
+        class Reader:
+            def __init__(self, bodies):
+                self.bodies = bodies
+
+            def source(self, uid):
+                return types.SimpleNamespace(source_bytes=self.bodies[uid])
+
+        bodies = {
+            "ea0c0f11": b"---\ntype: external-artifact\n---\n\nbody\n",
+            "ea0c0f12": b"---\nextraction_scope: external\n---\n\nbody\n",
+            "ea0c0f13": b"---\nsource_hash: " + b"a" * 64 + b"\n---\n\nbody\n",
+            "ea0c0f14": b"---\ntitle: ours\n---\n\nbody\n",
+        }
+        reader = Reader(bodies)
+        for uid, label in (("ea0c0f11", "capsule-type"), ("ea0c0f12", "publishing-label"), ("ea0c0f13", "source-hash")):
+            with self.subTest(mark=label):
+                self.assertTrue(orient._named({"uid": uid}, {}, reader=reader).get("outside_origin"),
+                                f"the {label} mark in a reader's body did not reach the person")
+        self.assertFalse(orient._named({"uid": "ea0c0f14"}, {}, reader=reader).get("outside_origin"),
+                         "a body with none of the marks was labelled an outside origin")
+        self.assertTrue(orient._imported("ea0c0f15", {"source_hash": "a" * 64}, source_bytes=b"---\ntitle: x\n---\n"),
+                        "the row's own source_hash did not label a body whose frontmatter lacks it")
 
     def test_a_publishing_label_that_is_not_external_does_not_restrict_egress(self) -> None:
         """The mistake this Studio has now made three times, pinned as a case.

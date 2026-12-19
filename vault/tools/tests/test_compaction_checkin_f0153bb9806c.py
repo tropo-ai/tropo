@@ -18,6 +18,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -47,6 +48,14 @@ def event(seq: int, *, source: str, source_uid: str, subject: str, sender: str, 
     return {"specversion": "1.0", "type": "tropo.message.sent", "source": f"/agents/{source}", "time": f"2026-08-12T10:0{seq}:00Z",
             "source_uid": source_uid, "lifecycle": "evergreen", "subject": subject, "id": f"{seq:08d}",
             "data": {"from": sender, "to": "someone", "reply_required": reply_required, "headline": headline, "body": "please answer"}}
+
+
+def publish_log(fx) -> None:
+    """f015389f50fe (talos-t135, 2026-12-16): events planted here stand for other agents' traffic, which reaches a
+    clone FROM origin. Left unsent, a check-in may not take them there (Argus A228, evt_b51c083be28ac6fe_00004145)."""
+    for args in (["add", "vault/events/00-events.jsonl"], ["commit", "-q", "-m", "fixture: planted traffic"],
+                 ["push", "-q", "origin", "main"]):
+        subprocess.run(["git", "-C", str(fx.root), *args], check=True, capture_output=True, env=base.fixture_env())
 
 
 class Pure(unittest.TestCase):
@@ -240,6 +249,7 @@ class Tool(unittest.TestCase):
             json.dumps(event(1, source="argus", source_uid="cdf9b3ad", subject="34cf0f1c", sender="argus-a148", headline="argus asked")) + "\n"
             + json.dumps(event(2, source="talos", source_uid="34cf0f1c", subject="7c017d1f", sender="talos-t41", headline="talos asked metis")) + "\n",
             encoding="utf-8")
+        publish_log(self.fx)
         self.held = self.fx.packet()
         self.attested = self.fx.packet("--attest")
 
@@ -336,6 +346,7 @@ class ToolHardening(unittest.TestCase):
         agent_file(fx.root, "aaaa0002", "metis", "7c017d1f")
         if events:
             (fx.root / "vault" / "events" / "00-events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events), encoding="utf-8")
+            publish_log(fx)
         held = fx.packet()
         attested = fx.packet("--attest") if attest else held
         return fx, attested
@@ -464,6 +475,7 @@ class ToolHardening(unittest.TestCase):
         other["data"]["check_in_for"] = "a-different-continuation"
         with (fx.root / "vault" / "events" / "00-events.jsonl").open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(other) + "\n")
+        publish_log(fx)
         out = json.loads(fx.run_tool("--check-in", "--next", "x", "--send").stdout)
         self.assertEqual("sent", out["status"], out)
         self.assertIn(("argus", "sent"), [(r["to"], r["state"]) for r in out["results"]])

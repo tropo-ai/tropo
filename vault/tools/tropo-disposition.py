@@ -81,6 +81,17 @@ ROOT = str(Path(__file__).resolve().parents[2])
 INDEX_PATH = os.path.join(ROOT, 'vault', '00-index.jsonl')
 FILES_DIR = os.path.join(ROOT, 'vault', 'files')
 
+# A record's file is found by its uid, whatever it is called today: `<uid>.md` or `<slug>-<uid>.md`
+# (v1.106 item 7, task f015480144c0). A copy of this tool with no Studio lib/ beside it keeps the bare
+# name, as before.
+_TOOLS_DIR = str(Path(__file__).resolve().parent)
+if _TOOLS_DIR not in sys.path:
+    sys.path.insert(0, _TOOLS_DIR)
+try:
+    from lib import governed_path as _gp
+except ImportError:
+    _gp = None
+
 # ---------------------------------------------------------------------------
 # Constants
 # ---------------------------------------------------------------------------
@@ -130,10 +141,117 @@ def load_index():
     return rows
 
 
-def body_is_empty(uid):
+class TwoFiles(Exception):
+    """The record's file cannot be CHOSEN: more than one file in vault/files claims one uid (a half-done rename), a
+    file named for the uid declares another, or a header cannot be read in full. The message names the files. The
+    tool then plans nothing for the record and writes nothing (task f015480144c0; Argus 4227 and the independent read)."""
+
+
+def _declared_uid(path):
+    """(uid, readable): the uid a file's header declares, as the exact text it is written with, or None when it
+    declares none (a legacy file); `readable` is False when the header cannot be read as YAML at all.
+
+    The header is read as YAML, the way every writer here reads it, so a valid spelling a pattern would miss (a quoted
+    key, `"uid": abcd0677`) is seen (Argus 4228). The SCALAR's text is returned, not the loaded value: an all-digit uid
+    is an integer once loaded and `00123456` is not `123456`. Two `uid` keys that disagree return a marker that equals no
+    uid, so the file is not chosen."""
+    try:
+        with open(path, encoding='utf-8', errors='replace') as handle:
+            head = handle.read(65536)
+    except OSError:
+        return None, False
+    block = re.match(r'---\r?\n(.*?)\r?\n---', head, re.S)
+    if block is None:
+        return None, True
+    text = block.group(1)
+    # Two cheap answers first, so a run over hundreds of records does not parse every header as YAML. A header that
+    # never mentions `uid` declares none. A header with exactly ONE top-level `uid:` line holding a plain token, and no
+    # other spelling of the key anywhere (quoted, nested, a `?` key), reads as that token. Anything else is parsed.
+    if 'uid' not in text:
+        return None, True
+    plain = re.findall(r'^uid:[ \t]*([A-Za-z0-9_-]+)[ \t]*(?:#.*)?$', text, re.M)
+    if (len(plain) == 1 and len(re.findall(r'^uid:', text, re.M)) == 1
+            and not re.search(r'''["']uid["']|^[ \t]+uid\b|^\?''', text, re.M)):
+        return plain[0], True
+    try:
+        import yaml
+    except ImportError:  # no YAML library: the plain pattern, as the tool read before
+        found = re.search(r'^uid:[ \t]*[\'"]?([^\'"\s#]+)', block.group(1), re.M)
+        return (found.group(1) if found else None), True
+    try:
+        node = yaml.compose(block.group(1))
+    except yaml.YAMLError:
+        return None, False
+    if not isinstance(node, yaml.MappingNode):
+        return None, False
+    declared = []
+    for key, value in node.value:
+        if isinstance(key, yaml.ScalarNode) and key.value == 'uid':
+            declared.append(value.value if isinstance(value, yaml.ScalarNode) else '<not a single value>')
+    if not declared:
+        return None, True
+    return (declared[0] if len(set(declared)) == 1 else '<two uid keys that disagree>'), True
+
+
+def record_path(uid, listing=None):
+    """The file in vault/files that carries `uid`, or None when no file does.
+
+    The governed resolver comes first, so `<slug>-<uid>.md` is found as `<uid>.md` is, and a bare file and a
+    slug-named twin are seen as two (TwoFiles, naming both: nothing is chosen, nothing is written). The bare
+    `<uid>.md` stays the answer only when it does not contradict itself: a header that names NO uid (a legacy file) or
+    the same uid reads as the name says, but a file named for the uid whose header declares ANOTHER uid is another
+    record (TwoFiles: it is never written as this one), and a twin whose header cannot be read in full might be this
+    record (TwoFiles: not sure is not chosen). A run over many records passes one `GovernedListing` as `listing`. No
+    file is renamed.
+    """
+    bare = os.path.join(FILES_DIR, f'{uid}.md')
+    if _gp is not None:
+        try:
+            found = _gp.resolve_governed_path(str(uid), Path(ROOT), home='vault/files', listing=listing)
+        except _gp.AmbiguousGovernedPath as exc:
+            raise TwoFiles(str(exc)) from None
+        except _gp.FrontmatterTooLong as exc:
+            raise TwoFiles(f'a file in vault/files has a header too long to read in full and may claim uid {uid} '
+                           f'({exc})') from None
+        except _gp.UnsafeGovernedPath:
+            found = None
+        if found is not None:
+            # The resolver reads a header line by line; every write here reads it as YAML. A file found by one and
+            # declaring another uid by the other (two `uid` keys that disagree) is not chosen.
+            declared, readable = _declared_uid(str(found))
+            if not readable:
+                raise TwoFiles(f'{found} has a header that cannot be read as YAML, so whether it is record {uid} '
+                               f'cannot be told')
+            if declared is not None and declared != str(uid):
+                raise TwoFiles(f'{found} is found for uid {uid} but its header declares uid {declared}')
+            return str(found)
+    if not os.path.exists(bare):
+        return None
+    declared, readable = _declared_uid(bare)
+    if not readable:
+        raise TwoFiles(f'{bare} has a header that cannot be read as YAML, so whether it is record {uid} cannot be told')
+    if declared is not None and declared != str(uid):
+        raise TwoFiles(f'{bare} is named for uid {uid} but its header declares uid {declared}')
+    return bare
+
+
+def say_two_files(uid, exc, step):
+    print(f'  [SKIPPED] {uid}: {exc}. {step} chose neither and wrote neither; settle which file is the record first.',
+          file=sys.stderr)
+
+
+def say_not_found(uid, step):
+    print(f'  [NOT FOUND] {uid}: no file in vault/files carries this uid, so {step} did nothing.',
+          file=sys.stderr)
+
+
+def body_is_empty(uid, listing=None):
     """True if the vault file has no meaningful body content (stub/placeholder)."""
-    p = os.path.join(FILES_DIR, f'{uid}.md')
-    if not os.path.exists(p):
+    try:
+        p = record_path(uid, listing)
+    except TwoFiles:
+        return False  # never chosen: main() names the pair and skips the record before it gets here
+    if p is None:
         return False
     text = open(p).read()
     text = re.sub(r'^---.*?\n---\n', '', text, count=1, flags=re.S)
@@ -141,15 +259,33 @@ def body_is_empty(uid):
     return len(text.strip()) == 0
 
 
-def inbound_refs(uid):
+def inbound_refs(uid, listing=None):
     """Files (other than itself) that reference this uid.
 
     Reads the physical vault/files/*.md corpus — the RELIABLE surface; the index
     may not surface all refs fields. This is the no-recycle-referenced safety guard.
+
+    The record's own file is the one the resolver finds, whatever it is called
+    (task f015480144c0): a `<slug>-<uid>.md` record carries its uid in its own
+    header and would otherwise count itself, and be archived where it should be
+    recycled. A file NAMED for the uid whose header declares another uid is another
+    record, and counts. The bare `<uid>.md` is still skipped by name, as before.
     """
+    try:
+        own = record_path(uid, listing)
+    except TwoFiles:
+        own = None
     hits = []
+    bare_suffix = f'/{uid}.md'
+    own_name = os.path.basename(own) if own is not None else None
     for f in glob.glob(os.path.join(FILES_DIR, '*.md')):
-        if f.endswith(f'/{uid}.md'):
+        # The bare `<uid>.md` is skipped by name only when it IS the record's own file (or no file was found, as it
+        # always was): a bare file that is another record and cites this uid counts (the independent read's F1).
+        if f.endswith(bare_suffix) and (own is None or own_name == f'{uid}.md'):
+            continue
+        # The record's own slug-named file is skipped by identity, and a name comparison comes first so the real path
+        # is taken for one candidate, not for every file in the corpus (the independent read's N2).
+        if own is not None and os.path.basename(f) == own_name and os.path.realpath(f) == own:
             continue
         try:
             if uid in open(f).read():
@@ -203,11 +339,16 @@ def run_archive(uid, reason, actor, dry_run):
         print(f'  [ARCHIVED] {uid}')
 
 
-def run_reconcile_status(uid, actor, dry_run):
+def run_reconcile_status(uid, actor, dry_run, listing=None):
     """For items already state:archived but status not matching — directly patch status: archived."""
     import yaml, datetime
-    fpath = os.path.join(FILES_DIR, f'{uid}.md')
-    if not os.path.exists(fpath):
+    try:
+        fpath = record_path(uid, listing)
+    except TwoFiles as exc:
+        say_two_files(uid, exc, 'reconcile')
+        return
+    if fpath is None:
+        say_not_found(uid, 'reconcile')
         return
     try:
         text = open(fpath).read()
@@ -248,7 +389,7 @@ def run_recycle(uids, reason, dry_run):
             print(f'  [RECYCLED] {uid}')
 
 
-def reparent_out_of_inbox(uid, rows, actor, dry_run):
+def reparent_out_of_inbox(uid, rows, actor, dry_run, listing=None):
     """Remove any 01-inbox entries from this item's member_of list (exit-side, v1.68 S2)."""
     mob = inbox_member_of(uid, rows)
     inbox_parents = [p for p in mob if is_inbox_uid(p, rows)]
@@ -257,9 +398,14 @@ def reparent_out_of_inbox(uid, rows, actor, dry_run):
     if dry_run:
         print(f'  [DRY-RUN] would re-parent {uid} out of inbox: remove {inbox_parents}')
         return
-    # Use archive tool to get the file path, then edit frontmatter directly.
-    fpath = os.path.join(FILES_DIR, f'{uid}.md')
-    if not os.path.exists(fpath):
+    # The file that carries the uid, whatever it is called; then edit frontmatter directly.
+    try:
+        fpath = record_path(uid, listing)
+    except TwoFiles as exc:
+        say_two_files(uid, exc, 're-parent')
+        return
+    if fpath is None:
+        say_not_found(uid, 're-parent')
         return
     try:
         text = open(fpath).read()
@@ -309,6 +455,9 @@ def main():
 
     auto = []   # (uid, type, verdict, detail)
     review = []
+    skipped = []  # (uid, why): two files claim the uid; named on stderr, never planned, never written
+    # One listing of vault/files for the whole run; the resolver brings it current before each use.
+    listing = _gp.GovernedListing(ROOT) if _gp is not None else None
 
     for e in rows:
         o = str(e.get('owner', ''))
@@ -327,6 +476,14 @@ def main():
             continue
 
         title = (e.get('title', '') or '')[:50]
+
+        # Two files claiming the uid (a half-done rename): name both, plan nothing, write neither.
+        try:
+            record_path(uid, listing)
+        except TwoFiles as exc:
+            skipped.append((uid, str(exc)))
+            say_two_files(uid, exc, 'disposition')
+            continue
 
         # Rule 1: state:archived but non-terminal status — ADR-047 disease
         if state == 'archived' and st not in SETTLED:
@@ -349,8 +506,8 @@ def main():
             continue
 
         # Rule 3: empty placeholder document
-        if t == 'document' and body_is_empty(uid):
-            refs = inbound_refs(uid)
+        if t == 'document' and body_is_empty(uid, listing):
+            refs = inbound_refs(uid, listing)
             if refs:
                 auto.append((uid, t, 'archive',
                              f'empty body but referenced by {len(refs)} ({",".join(refs[:3])}) → archive not recycle'))
@@ -360,7 +517,7 @@ def main():
 
         # Rule 4: stuck pipeline-run
         if t == 'pipeline-run' and (st == 'active' or state == 'active'):
-            refs = inbound_refs(uid)
+            refs = inbound_refs(uid, listing)
             if refs:
                 auto.append((uid, t, 'archive',
                              f'stuck run referenced by {len(refs)} ({",".join(refs[:3])}) → archive not recycle'))
@@ -374,6 +531,9 @@ def main():
     mode = 'APPLY' if not dry_run else 'DRY-RUN'
     print(f'=== tropo-disposition (owner={owner}, mode={mode}, stale_threshold={args.days}d) ===')
     print(f'MECHANICAL-CERTAIN (tool handles): {len(auto)}   |   REVIEW (bounded verification): {len(review)}\n')
+    if skipped:
+        print(f'SKIPPED, the file for the record cannot be chosen (two files claim the uid, or a file name and its header disagree; named on stderr, nothing is touched): '
+              f'{len(skipped)} — {", ".join(uid for uid, _ in skipped)}\n')
 
     from collections import Counter
     print('Auto-disposition plan:')
@@ -399,17 +559,17 @@ def main():
     for uid, t, verdict, detail in auto:
         if verdict == 'archive':
             run_archive(uid, f'tropo-disposition: {detail}', actor, dry_run=False)
-            reparent_out_of_inbox(uid, rows, actor, dry_run=False)
+            reparent_out_of_inbox(uid, rows, actor, dry_run=False, listing=listing)
         elif verdict == 'reconcile':
-            run_reconcile_status(uid, actor, dry_run=False)
-            reparent_out_of_inbox(uid, rows, actor, dry_run=False)
+            run_reconcile_status(uid, actor, dry_run=False, listing=listing)
+            reparent_out_of_inbox(uid, rows, actor, dry_run=False, listing=listing)
         elif verdict == 'recycle':
-            refs = inbound_refs(uid)
+            refs = inbound_refs(uid, listing)
             if refs:
                 # Safety net: if refs appeared between planning and apply, archive instead
                 print(f'  [SAFETY] {uid} has inbound refs at apply-time ({refs[:3]}) — archiving instead of recycling')
                 run_archive(uid, f'tropo-disposition safety: found refs at apply-time', actor, dry_run=False)
-                reparent_out_of_inbox(uid, rows, actor, dry_run=False)
+                reparent_out_of_inbox(uid, rows, actor, dry_run=False, listing=listing)
             else:
                 recycle_uids.append(uid)
 

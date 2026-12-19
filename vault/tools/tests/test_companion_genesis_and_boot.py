@@ -1351,6 +1351,40 @@ class BuiltW6Package(unittest.TestCase):
                 receipt_text,
             )
             self.assertIn("moved_from:" + OLD_AGENT_REL, receipt_text)
+        elif (ROOT / ".git").exists():
+            # A source checkout: the origin receipt was purged on 2026-10-14
+            # (81eb1b6e44) and a source tree has no image manifest. Locked
+            # 305bfe33 AC7 wants the receipt asserted POSITIVELY, "so that a
+            # directory absent for some other reason cannot pass", so the
+            # receipt is read from the commit before the purge, and the
+            # directory is asserted gone as well (T133, f01521c101a4; the
+            # independent read's F1).
+            purge = "81eb1b6e44"
+            have = subprocess.run(
+                ["git", "-C", str(ROOT), "cat-file", "-e", f"{purge}^{{commit}}"],
+                capture_output=True,
+            )
+            if have.returncode != 0:
+                self.skipTest(
+                    f"the purge commit {purge} is not in this clone (shallow history), so the "
+                    "origin receipt cannot be read; fetch the full history to run this check"
+                )
+            shown = subprocess.run(
+                ["git", "-C", str(ROOT), "show",
+                 f"{purge}^:recycle/agent-deletions/2026-08-31/recycle.log"],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(shown.returncode, 0, "the origin receipt is not in history before its purge")
+            self.assertIn("uid:example", shown.stdout)
+            self.assertIn(
+                "replace the non-bootable exemplar with locally genesised Cal and Darin",
+                shown.stdout,
+            )
+            self.assertIn("moved_from:" + OLD_AGENT_REL, shown.stdout)
+            self.assertFalse(
+                (ROOT / OLD_AGENT_REL).exists(),
+                "the retired exemplar is present in this source checkout",
+            )
         else:
             self.assertTrue(
                 (ROOT / "tropo-image-manifest.json").is_file(),
