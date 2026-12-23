@@ -223,7 +223,29 @@ def _file_drops(studio: Path, agent: str, run_uid: str, *, synced=False):
         return f"{inbox.relative_to(studio)} deferred until boot sync confirms this checkout is current"
     # The agent's slug is also its visibility principal here: pair_move.visible resolves a slug to the agent_uid its
     # activation pointer carries, exactly as activation intake always has.
-    return file_project(studio, project, agent, agent, run_uid)
+    from lib.project_check import Tally
+    checks = Tally(pass_closes=True)  # the pass closes it as before; kept here to read what it filed (f015a2ba031c)
+    try:
+        receipt = file_project(studio, project, agent, agent, run_uid, checks=checks)
+    except PartlyFiled as exc:  # what did file is read too, and the failure is raised as before
+        exc.receipt = read_after_filing(studio, checks, agent, exc.receipt)
+        raise
+    # `file_project`'s own lock was the outermost here and is released: read the text of what it filed (slice 2).
+    return read_after_filing(studio, checks, agent, receipt)
+
+
+def read_after_filing(studio, checks, agent, receipt):
+    """The receipt with its check lines rebuilt from the states after the read after filing (lib/read_after_filing),
+    and its summary line added. A read that cannot run at all is said; the filing stands."""
+    from lib import read_after_filing as reading
+    try:
+        done = reading.after_filing(studio, checks, agent, agent, receipt=receipt or None)
+    except Exception as exc:  # noqa: BLE001 - the filing stands either way; say it, with the retry
+        return (receipt or "") + (f"\n{reading.SUMMARY_PREFIX} not run ({exc}); every file stays filed. Read them "
+                                  "with: python3 vault/tools/tropo-extract-text.py sync") if checks.unread else receipt
+    text = done.text if receipt else receipt
+    lines = done.lines()
+    return (text or "") + "".join("\n" + line for line in lines) if lines else text
 
 
 def file_project(studio: Path, home: Path, actor_uid: str, actor_slug: str, run_uid, *, only=None, excluded=None,

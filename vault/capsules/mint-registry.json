@@ -271,8 +271,8 @@
     },
     {
       "capsule_path": "vault/capsules/tropo-list.capsule.md",
-      "capsule_sha256": "f5fa4f4dcc765c778e2284e948654500afaa6babcdca00f1b0ef6512ec90f92a",
-      "capsule_version": "1.1",
+      "capsule_sha256": "e4abfbd02ef0c9df9fba9e2ea3cbcd7776f66d76f0082625d29606965826983a",
+      "capsule_version": "1.2",
       "mint_mode": "human",
       "mint_output_home": "vault/files",
       "mint_template": "vault/capsules/templates/list.template.md",
@@ -385,8 +385,8 @@
     },
     {
       "capsule_path": "vault/capsules/tropo-project.capsule.md",
-      "capsule_sha256": "b20abb9e46e1c2b71829090d1c0ddc3143f0fd8a161bc47443a336bb1318a8dc",
-      "capsule_version": "3.1",
+      "capsule_sha256": "89384227f552aa4853d3bc2c288155f7de0032c68d2a4d15b74b0b62d831ea7b",
+      "capsule_version": "3.2",
       "mint_mode": "human",
       "mint_output_home": "vault/files",
       "mint_template": "vault/capsules/templates/project.template.md",

@@ -76,7 +76,11 @@ def companion_of(relative):
 
 
 def docx_bytes(text):
-    """A minimal Word file: a zip whose document holds `text`. Filing runs no extraction, so its text is unreadable."""
+    """A minimal Word file whose `text` no reader here takes: Spotlight's importer cannot open a package with no
+    relationships, and the plain fallback reads only plain `<w:t>` runs, not this CDATA one. Since v1.107 (f015a2ba031c
+    slice 2) filing reads a Word file's text right after filing it; this file stays unreadable through that read (it
+    is read, and found to hold no text), so the cases below still have a filed source whose text cannot be read yet,
+    and they make it readable by writing its cache record, as before."""
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
         archive.writestr("[Content_Types].xml",
@@ -84,8 +88,8 @@ def docx_bytes(text):
                          'content-types"><Default Extension="xml" ContentType="application/xml"/></Types>')
         archive.writestr("word/document.xml",
                          '<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/'
-                         f'wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:body>'
-                         '</w:document>')
+                         f'wordprocessingml/2006/main"><w:body><w:p><w:r><w:t><![CDATA[{text}]]></w:t></w:r></w:p>'
+                         '</w:body></w:document>')
     return buffer.getvalue()
 
 

@@ -147,6 +147,10 @@ from urllib.parse import urlsplit
 _TROPO_SCRIPTS = Path(__file__).resolve().parents[2] / '.tropo' / 'scripts'
 if str(_TROPO_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(_TROPO_SCRIPTS))
+# `lib` is one name over two folders, and the other is beside this file: run as a script it is on the path already;
+# loaded by path from elsewhere it was not, and lib.governed_path was not found (f015f4236c92).
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.append(str(Path(__file__).resolve().parent))
 
 import yaml  # v1.33.0 Stream H §3.1 PyYAML AST walk (R3 sa.skeptic-078 + sa.cold-boot-181 absorption)
 

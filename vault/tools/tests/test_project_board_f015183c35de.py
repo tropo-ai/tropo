@@ -6,6 +6,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -247,6 +248,40 @@ def test_refresh_status_same_membership_and_no_board_ingestion(fx):
     assert str((fx.project / "board.md").relative_to(fx.root)) in created
     assert board(fx).name in ignored
     assert str(board(fx).relative_to(fx.root)) not in created
+
+
+def test_a_generated_release_board_is_not_filed_and_a_persons_own_page_is(fx):
+    """Metis 3238: `continue` filed a project's generated release board as a source. The stamp decides, never the name."""
+    from types import SimpleNamespace
+    walker = _tool("tropo-import-walker")
+    page, below = fx.project / "release-board.html", fx.project / "drafts" / "release-board.html"
+    below.parent.mkdir()
+    stamp = '<meta name="board-inputs" content="{&quot;Status&quot;: 1}">\n<meta name="board-sources" content="">'
+    withheld = "<title>Release board withheld</title>"
+    for said, skipped in ((stamp, True), (withheld, True), ("<title>My own release board</title>", False),
+                          ('<meta name="board-inputs" content="x">', False)):
+        page.write_text(said)
+        below.write_text(said)
+        created, _, ignored, _, _, _ = walker.ingest_files(
+            SimpleNamespace(root=str(fx.project.relative_to(fx.root)), dry_run=True), fx.root)
+        assert (str(page.relative_to(fx.root)) not in created) == skipped, said
+        assert (page.name in ignored) == skipped, said
+        assert str(below.relative_to(fx.root)) in created, "only a project's own top folder holds its board"
+        assert walker.is_project_board(page, fx.root) == skipped
+    page.unlink()
+    assert not walker.is_project_board(page, fx.root), "a page that is not there is nobody's board"
+    # A link to a stamped page, and a special file, are never opened; the ordinary link warning still names the link.
+    below.write_text(stamp)
+    page.symlink_to(below)
+    with mock.patch("builtins.open", side_effect=AssertionError("the link was opened")):
+        assert not walker.is_project_board(page, fx.root)
+    from lib import unfiled_files
+    _, left, _ = unfiled_files.walk_home(fx.root, fx.project, walker, walker.parse_tropoignore(fx.root))
+    assert (page.relative_to(fx.root).as_posix(), unfiled_files.LINK) in left, "the link is no longer named"
+    page.unlink()
+    os.mkfifo(page)
+    assert not walker.is_project_board(page, fx.root), "a pipe was opened"
+    page.unlink()
 
 
 def test_refresh_renamed_record_with_same_uid_and_board_warning(fx):

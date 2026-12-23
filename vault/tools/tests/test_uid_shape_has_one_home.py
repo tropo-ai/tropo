@@ -160,6 +160,12 @@ AUDITED_LOCAL = {
         "-- not a governed mint. 8 is correct and composite would be wrong. "
         "Audited 2026-09-01 by argus-a165 while curing the launcher's missing "
         "run_uid key; both ends read, both shapes confirmed.",
+    'tropo-extract-text.py':
+        "_SPOTLIGHT_ESCAPE matches the four hex digits of the \\Uxxxx text escape that macOS "
+        "`mdimport -t -d3` prints for every character past ASCII: a UTF-16 code unit, not a "
+        "governed uid and not from the mint. 4 is correct and a uid shape would be wrong. "
+        "Audited 2026-12-21 by talos-t137 while decoding Spotlight output (f015a2ba031c); "
+        "the pattern and its one use were read.",
 }
 
 def _modules():

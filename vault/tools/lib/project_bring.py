@@ -1527,12 +1527,37 @@ def run_bring(root, project, actor, *, named_paths=(), inferred=(), token=None, 
             named(run, list(named_paths), list(inferred), receipt)
     receipt["relay"] = relay(receipt["lines"])
     receipt["rule"] = NAMED_MEANS
-    checks = run.checks.close()
+    # Every pass of this call has released the index lock (close_unresolved_attempt and note_request file nothing;
+    # execute and finish file, each under its own lock; a preview takes none and files nothing). Read the text of what
+    # the run filed, once, then close the tally over the states as they are now (f015a2ba031c slice 2).
+    read_lines = read_after_filing(run)
+    checks = run.checks.close() + read_lines
+    if getattr(run, "read_after_filing", None):
+        receipt["read_after_filing"] = run.read_after_filing  # new key: each source read after filing, and how
     if checks:
         # New key, present only when a file was filed: each line as the filing step printed it, after the lines that
         # carry the uids. No existing line or key changes.
         receipt["checks"] = checks
     return receipt
+
+
+def read_after_filing(run):
+    """The read after filing (lib/read_after_filing) over the run's tally, with no index lock held: it rebuilds the
+    tally's check lines in place and returns the lines to add after them (its summary, any line it could not rebuild).
+    Each source's outcome is kept on `run.read_after_filing` for the JSON receipt."""
+    import sys
+    from lib import read_after_filing as reading
+    try:
+        with contextlib.redirect_stdout(sys.stderr):
+            done = reading.after_filing(run.root, run.checks, run.actor_uid, run.slug)
+    except Exception as exc:  # noqa: BLE001 - the filing stands either way; say it, with the retry
+        run.read_after_filing = []
+        return [f"{reading.SUMMARY_PREFIX} not run ({exc}); every file stays filed. Read them with: "
+                "python3 vault/tools/tropo-extract-text.py sync"]
+    run.read_after_filing = [result.as_dict() for result in done.results]
+    if done.results:
+        board(run)  # the batch rendered it under its lock, before the read: render it again over the states now
+    return done.lines()
 
 
 def close_unresolved_attempt(run, attempt_id):

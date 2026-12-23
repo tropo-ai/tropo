@@ -16,6 +16,7 @@ by assertion with the regression a real hand would make.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -34,6 +35,24 @@ from lib import suite_capture as sc  # noqa: E402
 import test_suite_evidence_folder as sef  # noqa: E402  (its observed-archive helper and unittest_fail)
 
 CLI = TOOLS / "tropo-accepted-failures.py"
+
+#: What the module found in the environment, put back after it (f015f43f4fcc).
+_INHERITED_MARKER: list = []
+
+
+def setUpModule():
+    """f015f43f4fcc: a release capture runs every suite with its own TROPO_SUITE_CAPTURE_ACTIVE
+    set. Inherited here, it made every in-process capture() write SKIPPED instead of reaching the
+    runner AF11 watches, so both AF11 checks errored with KeyError: 'options' in every capture
+    since AF11 landed. The production guard is right; this suite never meant to inherit it. The
+    same cure test_suite_evidence_folder.py has had since v1.101 (f0153feaae2c)."""
+    _INHERITED_MARKER.append(os.environ.pop(sc.NESTED_ENV, None))
+
+
+def tearDownModule():
+    inherited = _INHERITED_MARKER.pop() if _INHERITED_MARKER else None
+    if inherited is not None:
+        os.environ[sc.NESTED_ENV] = inherited
 
 
 # ---------------------------------------------------------------------------
@@ -751,6 +770,10 @@ class AF11CaptureTimeout(_Tmp):
     def _options_of(self, **kw):
         """The runner options a capture passes, without running the suites."""
         from unittest import mock
+        self.assertIsNone(os.environ.get(sc.NESTED_ENV),
+                          "premise: no capture marker inherited from outside this suite "
+                          "(f015f43f4fcc); with one, capture() returns SKIPPED before the "
+                          "runner these checks watch")
         root = sef.make_root(self.tmp, {"test_ok.py": sef.PASSING})
         seen = {}
 
@@ -775,6 +798,57 @@ class AF11CaptureTimeout(_Tmp):
 
     def test_the_timeout_flag_still_overrides_it(self):
         self.assertEqual(self._timeout(self._options_of(timeout=77)), "77")
+
+    def test_the_two_checks_above_pass_when_a_release_capture_runs_this_suite(self):
+        """f015f43f4fcc: a release capture runs every suite with its own
+        TROPO_SUITE_CAPTURE_ACTIVE set. Inherited, it made capture() write SKIPPED before it
+        reached the runner these checks watch, so both errored with KeyError: 'options' in
+        every capture since AF11 landed. Run exactly the way the capture runs it: this file
+        as a script, that variable set, one of the two checks named."""
+        env = {**os.environ, sc.NESTED_ENV: "0123456789abcdef"}
+        ran = subprocess.run(
+            [sys.executable, "-B", str(Path(__file__).resolve()),
+             "AF11CaptureTimeout.test_with_no_timeout_the_capture_passes_the_declared_constant"],
+            env=env, capture_output=True, text=True, timeout=120)
+        self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
+        self.assertIn("Ran 1 test", ran.stderr, "the named check did not run: " + ran.stderr[-300:])
+
+    def test_a_failed_scrub_check_does_not_print_the_environment(self):
+        """Argus A230 (4283): assertNotIn(name, os.environ) formats the WHOLE mapping when it
+        fails, and a capture archives that text, so unrelated credentials would be archived.
+        The hooks check below is failed on purpose (the scrub replaced by nothing) in a child
+        process whose environment carries a sentinel; the sentinel must not come back out."""
+        sentinel = "synthetic-only-sentinel-4283"
+        code = (
+            "import sys, unittest\n"
+            f"sys.path[:0] = [{str(TESTS)!r}, {str(TOOLS)!r}]\n"
+            "import test_accepted_failures as m\n"
+            "m.setUpModule = lambda: None\n"
+            "name = 'AF11CaptureTimeout.test_the_scrub_puts_an_inherited_marker_back_for_whatever_runs_next'\n"
+            "result = unittest.TextTestRunner(stream=sys.stderr).run(\n"
+            "    unittest.defaultTestLoader.loadTestsFromName(name, m))\n"
+            "sys.exit(0 if result.wasSuccessful() else 1)\n")
+        ran = subprocess.run([sys.executable, "-B", "-c", code],
+                             env={**os.environ, "AF11_SENTINEL_4283": sentinel},
+                             capture_output=True, text=True, timeout=120)
+        out = ran.stdout + ran.stderr
+        self.assertEqual(ran.returncode, 1, "premise: with the scrub gone, the hooks check must fail")
+        self.assertIn("the scrub left the marker in place", out, "premise: it must fail for that reason")
+        self.assertFalse(sentinel in out, "a failed scrub check printed the environment")
+
+    def test_the_scrub_puts_an_inherited_marker_back_for_whatever_runs_next(self):
+        """The module hides the marker from its own checks and returns it afterwards, so a runner
+        that shares one process between suites (pytest) hands the next suite the environment it
+        found. The module's own hooks are called here around a marker this test sets."""
+        from unittest import mock
+        with mock.patch.dict(os.environ, {sc.NESTED_ENV: "0123456789abcdef"}):
+            setUpModule()
+            # assertFalse, never assertNotIn(name, os.environ): a failing assertNotIn prints the
+            # whole mapping, and a capture archives that text (Argus A230, 4283).
+            self.assertFalse(sc.NESTED_ENV in os.environ, "the scrub left the marker in place")
+            tearDownModule()
+            self.assertEqual(os.environ.get(sc.NESTED_ENV), "0123456789abcdef",
+                             "the marker was not put back")
 
     def test_the_timeout_does_not_depend_on_a_baseline_document_any_more(self):
         for gone in ("timeout_for", "resolve_baseline", "bootstrap_from_capture", "BOOTSTRAP_REL"):

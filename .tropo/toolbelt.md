@@ -3,7 +3,7 @@ uid: toolbelt
 name: toolbelt
 type: catalog
 kind: belt
-generated_at: 2026-12-18
+generated_at: 2026-12-23
 generated_by: generate-capability-catalogs.py
 extraction_scope: ship
 ---
@@ -91,4 +91,4 @@ extraction_scope: ship
 
 *Anything not here? → `python3 vault/tools/tropo-vault-search.py <query>`*
 
-*Tropo Toolbelt | 2026-12-18 | v2 (f01592f200c8)*
+*Tropo Toolbelt | 2026-12-23 | v2 (f01592f200c8)*

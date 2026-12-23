@@ -147,7 +147,14 @@ def kind_fields(kind) -> dict:
     if kind == list_rows.DECISIONS_KIND:
         return {"list_kind": kind, "list_statuses": list(list_rows.DECISION_STATUSES),
                 "list_order": "added"}
+    if kind == list_rows.FACTS_KIND:  # Argus f015e647b443: no statuses to rewrite; its fields declared
+        return {"list_kind": kind, "list_order": "added", "list_custom_fields": list(list_rows.FACTS_ROW_FIELDS)}
     return {"list_kind": kind}
+
+
+#: What every generic gesture on a facts list is told (Argus f015e647b443): it names no row, source or reader.
+FACTS_REFUSAL = ("REFUSED: this is a project's facts list; it is read and written only with "
+                 "`python3 vault/tools/tropo-project.py facts <project>`. Nothing was written.")
 
 
 def _working_purpose(agent: str) -> str:
@@ -862,6 +869,8 @@ def _load_list(uid: str):
             header.update({k: v for k, v in parsed.items() if k.startswith("list_")})
     except Exception:  # noqa: BLE001 — a scalar-only header is still usable
         pass
+    if header.get("list_kind") == list_rows.FACTS_KIND:
+        raise SystemExit(FACTS_REFUSAL)  # before any row is read: set, add, drop, done, rank, show and render alike
     data_path = STUDIO / header.get("data_path", f"vault/lists/{uid}.jsonl")
     return wrapper, header, data_path, list_rows.read_rows(data_path)
 

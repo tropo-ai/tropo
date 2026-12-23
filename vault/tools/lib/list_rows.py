@@ -117,6 +117,28 @@ DECISIONS_KIND = "decisions"
 DECISION_STATUSES: tuple[str, ...] = ("proposed", "accepted", "superseded", "declined")
 DECISION_FINISHED_STATUSES: frozenset[str] = frozenset({"superseded", "declined"})
 
+#: `list_kind: facts` (Argus f015e647b443): a project's facts list. Its rows hold text quoted from sources whose
+#: readers may be narrower than the list's, so only lib/project_facts reads or writes them: `read_rows` refuses a
+#: facts data file unless asked with `facts=True`, the rows index skips the kind, and tropo-list.py refuses it.
+#: A facts row is known by its `row_type`, a field no other kind declares.
+FACTS_KIND = "facts"
+FACTS_MARKER = "row_type"
+FACTS_OBSERVATION_FIELDS: tuple[str, ...] = (
+    "obs_id", "row_type", "source_uid", "source_kind", "source_hash", "extraction_hash", "first_line", "last_line",
+    "slice_sha256", "span_text", "claim", "source_date", "source_date_basis", "observed_at", "reader", "request_id",
+    "metric_id")
+#: Part B1: a metric (a question on one basis), a fact revision, and an independent check of one revision.
+FACTS_METRIC_FIELDS: tuple[str, ...] = ("metric_id", "row_type", "question_id", "question", "basis", "unit",
+                                        "due_date", "due_event", "author", "recorded_at", "request_id")
+FACTS_FACT_FIELDS: tuple[str, ...] = (
+    "fact_id", "row_type", "metric_id", "period", "value", "as_of", "origin", "change", "observations", "holds_on",
+    "holds_on_list", "holds_on_change", "replaces", "note", "support_fingerprint", "author", "recorded_at", "request_id")
+FACTS_CHECK_FIELDS: tuple[str, ...] = ("check_id", "row_type", "fact_id", "checker", "outcome", "reason",
+                                       "support_fingerprint", "checked_at", "request_id")
+#: Every field a facts list declares (each row is validated against its own type's tuple).
+FACTS_ROW_FIELDS: tuple[str, ...] = tuple(dict.fromkeys(
+    FACTS_OBSERVATION_FIELDS + FACTS_METRIC_FIELDS + FACTS_FACT_FIELDS + FACTS_CHECK_FIELDS))
+
 
 def finished_statuses(header: Mapping | None) -> frozenset[str]:
     """The statuses that are finished on THIS list, from its kind: the shared set for every kind,
@@ -163,9 +185,12 @@ def data_path_for(vault_root: Path, list_uid: str) -> Path:
     return Path(vault_root) / LISTS_DIR_REL / f"{list_uid}.jsonl"
 
 
-def read_rows(path: Path) -> list[dict]:
+def read_rows(path: Path, *, facts: bool = False) -> list[dict]:
     """Rows in FILE order. An absent file is an empty list, not an error — a list
     is created empty and stays that way until its first `add`.
+
+    A facts list's data file is refused (ListRowError, naming no row) unless `facts`
+    is True: only lib/project_facts, which checks every source's readers, reads it.
 
     A malformed line RAISES. That is deliberate and differs from the studio-ops
     reader, which counts bad lines: there the file is an append-only log where a
@@ -189,6 +214,8 @@ def read_rows(path: Path) -> list[dict]:
         if not str(value.get("item_id") or "").strip():
             raise ListRowError(f"{p}: line {number} has no item_id, which every row requires")
         rows.append(value)
+    if not facts and any(FACTS_MARKER in row for row in rows):
+        raise ListRowError(f"{p} belongs to a facts list, which only `tropo-project.py facts` reads")
     return rows
 
 
@@ -576,7 +603,8 @@ LIST_ROWS_INDEXES = (
 
 
 def iter_list_wrappers(vault_root: Path):
-    """(list_uid, list_owner, data_path) for every list wrapper in the vault."""
+    """(list_uid, list_owner, data_path) for every list wrapper in the vault, except a facts
+    list: the rows index never takes its rows (Argus f015e647b443)."""
     files = Path(vault_root) / "vault" / "files"
     if not files.is_dir():
         return
@@ -588,7 +616,7 @@ def iter_list_wrappers(vault_root: Path):
         if "type: list" not in text:
             continue
         fields = _front_scalars(text)
-        if fields.get("type") != "list":
+        if fields.get("type") != "list" or fields.get("list_kind") == FACTS_KIND:
             continue
         uid = str(fields.get("uid") or path.stem)
         yield uid, str(fields.get("owner") or ""), Path(vault_root) / fields.get(

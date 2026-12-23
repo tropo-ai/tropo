@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.107.0] - 2026-12-23
+
+### Added
+- Projects can record facts against dated source lines, retain earlier values and show who checked the current value. A changed value needs a fresh check.
+- Ask for a recorded answer by its question or identifier. The answer includes the supporting evidence available to the reader.
+- A guide to keeping and checking project facts ships with Tropo. New Studios point agents to it from `AGENTS.md` and `CLAUDE.md`. On upgrade, the owner can review and approve the proposed changes to those files.
+- Excel readings include cell addresses and values. A reading that contains only labels is marked incomplete.
+
+### Changed
+- Filing reads supported documents immediately and reports incomplete readings. Before rereading older spreadsheets, the agent explains the scope of the operation.
+- Project filing skips a generated release board at the project root and keeps a person's own page of the same name eligible for filing.
+
+### Fixed
+- Facts and decisions now recognize a project by name even when it contains an imported folder of the same name. If several visible projects still match, the command asks for a project ID.
+- The validator can find its own library when another tool loads it from a different folder.
+- The index repair command displays help and rejects unknown options without starting a repair.
+
+### Known with this release
+- Recording a claim does not settle disagreements between sources or replace a project decision. Check which version the evidence supports.
+- The development Studio’s release board generator and page do not ship.
+
 ## [1.106.0] - 2026-12-18
 
 ### Studio upgrades
@@ -1037,7 +1058,8 @@ live dashboard: boards/v1.91-release-dashboard.html).
 
 Versions prior to 1.69.0 shipped before Tropo's public release; their detailed history is preserved in the project's internal records.
 
-[Unreleased]: https://github.com/tropo-ai/tropo/compare/v1.106.0...HEAD
+[Unreleased]: https://github.com/tropo-ai/tropo/compare/v1.107.0...HEAD
+[1.107.0]: https://github.com/tropo-ai/tropo/compare/v1.106.0...v1.107.0
 [1.106.0]: https://github.com/tropo-ai/tropo/compare/v1.105.0...v1.106.0
 [1.105.0]: https://github.com/tropo-ai/tropo/compare/v1.104.0...v1.105.0
 [1.104.0]: https://github.com/tropo-ai/tropo/compare/v1.103.0...v1.104.0

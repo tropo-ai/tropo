@@ -329,8 +329,8 @@ class NegativeControlNamedRefusal(unittest.TestCase):
 
     def test_uncommissioned_placeholder_gets_no_alarm(self):
         """A red marker that fires on a healthy declared state is how a founder
-        learns to stop reading red markers. `nestor` and `tiphys` ship this way
-        on the founder's own install."""
+        learns to stop reading red markers. Nestor is an example on the
+        founder's own install."""
         folder = self.root / "agents" / "sleeper"
         folder.mkdir(parents=True)
         (folder / "sleeper-activate.md").write_text(
@@ -740,10 +740,15 @@ class ResolverIsCorrectOnRealSubstrate(unittest.TestCase):
         self.assertIn("Knowledgebase Curator", res.text)
 
     def test_uncommissioned_crew_are_not_alarmed(self):
-        for slug in ("nestor", "tiphys"):
-            with self.subTest(agent=slug):
-                res = bi.resolve_soul(ROOT, slug)
-                self.assertEqual(bi.STATUS_NOT_COMMISSIONED, res.status)
+        res = bi.resolve_soul(ROOT, "nestor")
+        self.assertEqual(bi.STATUS_NOT_COMMISSIONED, res.status)
+
+    def test_tiphys_resolves_to_her_own_soul_section(self):
+        res = bi.resolve_soul(ROOT, "tiphys")
+        self.assertEqual(bi.STATUS_RESOLVED, res.status, res.tried)
+        self.assertEqual("A", res.shape)
+        self.assertEqual("## §Soul", (res.section or "").strip())
+        self.assertIn("You represent the person who has something else to do.", res.text)
 
     def test_talos_resolves_to_his_own_soul_section(self):
         """Talos's `§Soul` was three lines saying the soul lived inline in

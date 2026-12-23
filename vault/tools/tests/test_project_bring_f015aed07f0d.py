@@ -496,10 +496,15 @@ def assert_only_allowed_writes(root, before, after, moved):
         marker = root / folder / ".tropo-studio/.tropo-folder.md"
         if marker.is_file():
             uids.add(str(front(marker)["uid"]))
+    sources_filed = set()
     for relative in destinations:
         companion = root / companion_of(relative)
         if companion.is_file():
             uids.add(str(front(companion)["uid"]))
+            sources_filed.add(str(front(companion)["uid"]))
+    # Since v1.107 (f015a2ba031c slice 2, Argus A230 4297) filing reads a brought document's text once its lock is
+    # released and caches it under that source's uid: that one record per filed source, and its folder, are allowed.
+    extract_cache = {".tropo-studio/extract-cache", *(f".tropo-studio/extract-cache/{uid}.json" for uid in sources_filed)}
     record_paths = set()
     for uid in uids:
         path = governed_path.resolve_governed_path(uid, root)
@@ -513,7 +518,7 @@ def assert_only_allowed_writes(root, before, after, moved):
             return True
         if relative == LOCKS or relative.startswith(LOCKS + "/") or relative.startswith(".tropo-studio/shards/"):
             return True
-        if relative == JOURNAL:
+        if relative == JOURNAL or relative in extract_cache:
             return True
         head, _, name = relative.rpartition("/")
         if head.endswith("/.tropo-studio") and head[:-len("/.tropo-studio")] in folders:

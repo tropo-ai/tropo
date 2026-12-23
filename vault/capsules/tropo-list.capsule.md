@@ -5,9 +5,11 @@ uid: f0153dc39b04
 name: list
 type: capsule-definition
 extends: core
-version: '1.1'
+version: '1.2'
 compatible_capsule_versions:
   - '1.0'
+  - '1.1'
+v1_2_amendment_note: "1.1 -> 1.2, additive: list_kind facts and its four row types (observation, metric, fact, check), under Argus's design f015e647b443 (the golden source, v1.107; Parts A, B1 and B2 built for Talos T137), asked for at Argus 4380 as a B2 deliverable."
 v1_1_amendment_note: "1.0 -> 1.1, additive: list_kind decisions with its four statuses, and the tool-written item_accepted_at and item_superseded_at, under dev-spec f0152774be54 (locked at Mike's word, 7 December 2026), which names this capsule as committed substrate; asked for at Argus A226's gate on 0149939d38."
 mint_mode: human
 mint_template: vault/capsules/templates/list.template.md
@@ -18,8 +20,8 @@ tier: os
 author: tropo
 created: 2026-09-20
 created_by: talos-t87
-modified: '2026-12-08'
-modified_by: talos-t128
+modified: '2026-12-22'
+modified_by: talos-t137
 status: active
 enforced_enums:
   state:
@@ -147,7 +149,7 @@ A list is a governed record, so `uid`, `title`, `owner`, `state`, `member_of` an
 | `list_purpose` | one sentence: what this list is for, so a cold agent knows whether to use it |
 | `list_fields` | the row fields this list uses, in display order; drives the rendered columns |
 | `list_order` | how rows are shown: by `item_rank`, by `item_due_date`, or as added |
-| `list_kind` | `working` for an agent's own working to-do; `decisions` for a project's decision list (`f0152774be54`), named by the project record's `decision_list` field; absent for an ordinary list |
+| `list_kind` | `working` for an agent's own working to-do; `decisions` for a project's decision list (`f0152774be54`), named by the project record's `decision_list` field; `facts` for a project's facts list (`f015e647b443`), named by the project record's `facts_list` field, its rows typed as below; absent for an ordinary list |
 | `list_statuses` | the ordered statuses this list uses, with the finished ones marked. A `decisions` list has exactly `proposed`, `accepted`, `superseded`, `declined`, and for that kind only `superseded` and `declined` are finished (they leave `show --open`); the shared finished set, `done` and `dropped`, is unchanged for every kind |
 | `list_required_fields` | row fields this list requires, checked at `add` and `set` |
 | `list_custom_fields` | names beyond the shared vocabulary, declared once with meaning and allowed values, under a reserved prefix so they can never collide |
@@ -156,6 +158,22 @@ A list is a governed record, so `uid`, `title`, `owner`, `state`, `member_of` an
 | `list_source` | for a derived list: the query it refreshes against |
 | `list_groomed_date` | **written by the tool** when a refresh is groomed |
 | `data_path` | the row file this wrapper owns, under `vault/lists/` |
+
+### Facts list rows (`list_kind: facts`)
+
+A facts list's rows quote filed sources whose readers may be narrower than the list's, so they are
+read and written **only** with `tropo-project.py facts <project>`: `tropo-list.py` refuses the
+kind, the rows index skips it, and the generic row reader opens its file only when asked for facts.
+Each row carries `item_id` and `row_type`, one of four, and only the fields of its type, checked
+by type on every write (a list born since Part B1 declares them all in `list_custom_fields`). Every row is appended under the list's own lock and never edited:
+replaced, checked and changed are derived on read, never stored, and nothing is summed.
+
+| `row_type` | What one row is | Its own fields |
+|---|---|---|
+| `observation` | one statement or figure from a filed source, in its own words, read by the evidence reader | `obs_id`, `source_uid`, `source_kind`, `source_hash`, `extraction_hash`, `first_line`, `last_line`, `slice_sha256`, `span_text`, `claim`, `source_date`, `source_date_basis`, `observed_at`, `reader`, `request_id`, `metric_id` |
+| `metric` | one question on one basis, its unit and when its next value is due (a date, an event, or neither: unknown) | `metric_id`, `question_id`, `question`, `basis`, `unit`, `due_date`, `due_event`, `author`, `recorded_at`, `request_id` |
+| `fact` | one revision of a value: its supporting observations, one change sentence, the accepted decision it holds on and the one revision it replaces | `fact_id`, `metric_id`, `period`, `value`, `as_of`, `origin`, `change`, `observations`, `holds_on`, `holds_on_list`, `holds_on_change`, `replaces`, `note`, `support_fingerprint`, `author`, `recorded_at`, `request_id` |
+| `check` | another actor's judgment (`yes` or `failed` with a reason) of one exact fact revision and its support | `check_id`, `fact_id`, `checker`, `outcome`, `reason`, `support_fingerprint`, `checked_at`, `request_id` |
 
 ## Rules
 
@@ -188,4 +206,5 @@ A list is a governed record, so `uid`, `title`, `owner`, `state`, `member_of` an
 
 | Version | Date | Change | Author |
 |---|---|---|---|
+| 1.2 | 2026-12-22 | Additive: `list_kind: facts` and its row types `observation`, `metric`, `fact` and `check` (design `f015e647b443`). Records stamped 1.0 or 1.1 stay valid. | talos-t137 |
 | 1.1 | 2026-12-08 | Additive: `list_kind: decisions`, its statuses, and the tool-written `item_accepted_at` and `item_superseded_at` (dev-spec `f0152774be54`). Records stamped 1.0 stay valid. | talos-t128 |

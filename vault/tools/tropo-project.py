@@ -70,6 +70,23 @@ def project_candidates(token, index):
     return matches
 
 
+def outer_projects(seen, index):
+    """`seen`, projects this caller may see, without the folder copies filed inside one of them. Filing a folder leaves a
+    project record for it in the project's folder, often with the project's very name, and nobody naming the project means
+    that copy. Left out is only a record that mirrors a folder (`mirror_of`) inside the home of a project that answers to the
+    same name too, a home being `projects/<one folder>`; a copy inside another copy is not, and the caller is asked."""
+    where = {uid: Path(index[uid].get("original_path") or "") for uid in seen}
+    homes = {path for path in where.values() if len(path.parts) == 2 and path.parts[0] == "projects"}
+    return [uid for uid in seen if not index[uid].get("mirror_of") or homes.isdisjoint(where[uid].parents)]
+
+
+def several_projects(token, seen, index):
+    """What to say when the caller may see more than one: only ever asked of projects already found visible to them."""
+    return (f"project {token} names {len(seen)} projects: "
+            + ", ".join(f"{uid} ({index[uid].get('original_path') or index[uid].get('title')})" for uid in seen)
+            + ". Say which by its uid. Nothing was written.")
+
+
 def resolve_project(root, token, renderer, index):
     matches = project_candidates(token, index)
     if len(matches) != 1:
@@ -387,8 +404,9 @@ def run_decisions(root, args, renderer):
         if not seen:
             raise project_decisions.DecisionListError(
                 f"project {args.project} {project_decisions.UNAVAILABLE}. Nothing was written.")
+        seen = outer_projects(seen, index)
         if len(seen) > 1:
-            raise ValueError("project must name one governed project UID, folder or title")
+            raise ValueError(several_projects(args.project, seen, index))
         project = seen[0]
         if args.decisions_verb == "show":
             result = project_decisions.show(root, project, viewer=viewer, actor=args.actor or slug)
@@ -405,6 +423,44 @@ def run_decisions(root, args, renderer):
             print(receipt["said"])
         print(json.dumps(receipt, ensure_ascii=False))
         return 1 if receipt.get("event_error") else 0
+    except Exception as exc:
+        print(f"REFUSED: {exc}", file=sys.stderr)
+        return 1
+
+
+def run_facts(root, args, renderer):
+    """`facts <project> observe | metric | record | check` (Argus f015e647b443): printed as ids and lines only."""
+    import inspect
+    from lib import project_decisions, project_facts
+    try:
+        index = renderer.source_index(root)
+        viewer, slug = actor_identity(root, args.actor, index)
+        seen = project_decisions.visible_among(root, viewer, project_candidates(args.project, index))
+        if not seen:  # a hidden project and an unknown name get the same words
+            raise project_facts.FactsError(f"project {args.project} {project_facts.UNAVAILABLE}. Nothing was written.")
+        seen = outer_projects(seen, index)
+        if len(seen) > 1:
+            raise project_facts.FactsError(several_projects(args.project, seen, index))
+        verb = args.facts_verb
+        gesture = getattr(project_facts, verb)   # each flag's dest is the name of the library's parameter
+        wanted = set(inspect.signature(gesture).parameters) - {"root", "project_uid", "actor", "viewer"}
+        result = gesture(root, seen[0], actor=viewer, viewer=viewer,
+                         **{key: value for key, value in vars(args).items() if key in wanted})
+        if verb == "show":   # a reading for the caller alone: nothing is written
+            print(json.dumps(result, ensure_ascii=False) if args.json else project_facts.render_show(result))
+            return 0
+        if result["created_list"]:  # the project gained a member: its board names it (observe and metric only)
+            result["board"] = refresh_board(root, seen[0], renderer, slug, lambda: (
+                f"the {'observation' if verb == 'observe' else verb} IS recorded",
+                "Do not observe it again." if verb == "observe" else "Do not add it again."))
+        said = {"observe": "{outcome} {observation}: {source} lines {first_line}-{last_line}",
+                "metric": "{outcome} metric {metric} (question {question_id})",
+                "record": "{outcome} fact {fact} for metric {metric}" + (", replacing {replaces}"
+                                                                          if result.get("replaces") else ""),
+                "check": "{outcome} check {check} of fact {fact}: {result}"}[verb]
+        print(json.dumps(result, ensure_ascii=False) if args.json else
+              (said + ", in facts list {facts_list} of project {project} (request {request_id})").format(**result))
+        return 0
     except Exception as exc:
         print(f"REFUSED: {exc}", file=sys.stderr)
         return 1
@@ -617,7 +673,54 @@ def main(argv=None):
         leaf.add_argument("--as", dest="actor", default=argparse.SUPPRESS,
                           help="the name of the person who answered: the decision's owner or the Studio principal"
                                if answers else "the acting agent or principal")
+    # Argus f015e647b443: the project's facts list. Part A built `observe`; Part B1 `metric`, `record` and `check`.
+    facts = sub.add_parser("facts", help="the project's facts list: metrics, observations, fact revisions, checks")
+    facts.add_argument("project")
+    leaves = facts.add_subparsers(dest="facts_verb", required=True)
+    observe = leaves.add_parser(
+        "observe", help="one statement or figure from a filed source, in its own words, read by the evidence reader")
+    observe.add_argument("--source", required=True, help="the filed source's uid")
+    observe.add_argument("--first", required=True, help="the first cited line, as the reader numbers it")
+    observe.add_argument("--last", required=True, help="the last cited line, inclusive (at most 65 lines)")
+    observe.add_argument("--claim", required=True, help="the statement or figure, copied exactly from those lines")
+    observe.add_argument("--source-date", default=None, help="the source's own date, when known")
+    observe.add_argument("--source-date-basis", default=None, choices=["stated", "inferred", "unknown"])
+    observe.add_argument("--request-id", default=None, help="names this request, so a retry writes nothing twice")
+    observe.add_argument("--json", action="store_true")
+    observe.add_argument("--as", dest="actor", default=argparse.SUPPRESS, help="the acting agent or principal")
+    observe.add_argument("--metric", default=None, help="the metric it bears on, if any: one the list already has")
+    for name, text, flags in (   # `:` names a dest; a flag ending ? is optional, * repeatable, any other required
+            ("metric", "one question on one basis, its unit and when its next value is due; never edited", (
+                ("--id:metric_id", "the metric's stable id"), ("--question", "the question, in a person's words"),
+                ("--basis", "what it counts and what it leaves out"), ("--unit", "the unit of its values"),
+                ("--question-id?", "shared by every basis of one question (default: --id)"),
+                ("--due-date?", "YYYY-MM-DD the next value is due"), ("--due-event?", "the event it follows"))),
+            ("record", "a fact revision: a value, its support, and one sentence on what changed", (
+                ("--metric", "the metric it answers"), ("--period", "the period it covers"), ("--value", "as given"),
+                ("--as-of", "YYYY-MM-DD it is true for"), ("--origin", "decision, document, told or estimate"),
+                ("--change", "one plain sentence: what changed and why"),
+                ("--observation:observations*", "a supporting observation (repeat for more)"),
+                ("--holds-on?", "the accepted decision row it depends on"), ("--replaces?", "the revision it revises"),
+                ("--note?", "its inputs, or what it leaves out"))),
+            ("check", "an independent check of one exact fact revision against its support", (
+                ("--fact", "the revision"), ("--outcome", "yes or failed"), ("--reason?", "why; needed if failed"))),
+            ("show", "every current fact of one question, each with its basis, lines, check and freshness", ())):
+        leaf = leaves.add_parser(name, help=text)
+        if name == "show":   # `show core` is `show --question core`: one of the two, never both
+            one = leaf.add_mutually_exclusive_group(required=True)
+            one.add_argument("--question", default=None, help="words of the question, or its question or metric id")
+            one.add_argument("asked", nargs="?", metavar="id", default=None, help="the question id, metric id or quoted words, given bare")
+        for flag, what in flags:
+            option, _, dest = flag.rstrip("?*").partition(":")
+            leaf.add_argument(option, dest=dest or None, required=flag[-1] not in "?*", help=what,
+                              **({"action": "append", "default": []} if flag.endswith("*") else {"default": None}))
+        if name != "show":   # show writes nothing, so it names no request
+            leaf.add_argument("--request-id", default=None, help="names this request, so a retry writes nothing twice")
+        leaf.add_argument("--json", action="store_true")
+        leaf.add_argument("--as", dest="actor", default=argparse.SUPPRESS, help="the acting agent or principal")
     args, extras = parser.parse_known_args(argv)
+    if getattr(args, "asked", None) is not None:
+        args.question = args.asked
     if extras and args.verb != "bring":
         parser.error("unrecognized arguments: " + " ".join(extras))
     root = args.studio.resolve()
@@ -646,6 +749,8 @@ def main(argv=None):
         # index lock only when the project names no list (looking again under it before creating one), the list's
         # own lock for the write, and refreshes the rows index after both.
         return run_decisions(root, args, renderer)
+    if args.verb == "facts":  # outside the index lock, as decisions: observe takes it only to create the list
+        return run_facts(root, args, renderer)
     try:
         with index_surfaces.index_write_lock(root):
             index = renderer.source_index(root)
@@ -749,9 +854,10 @@ def main(argv=None):
 
 if __name__ == "__main__":
     try:
-        from lib import tool_run  # v1.106 item 13: this tool writes records and has no run wrapper
-    except ImportError:  # no Studio lib/ beside this copy
+        from lib import tool_run  # invocation telemetry, f015cb578f43 (exit unchanged); it runs the crew guard first
+    except ImportError:  # no Studio lib/ beside this copy: run as before the wrap
         tool_run = None
     if tool_run:
-        tool_run.guard(__file__)
-    raise SystemExit(main())
+        tool_run.run(main, __file__)
+    else:
+        raise SystemExit(main())

@@ -49,7 +49,9 @@ import contextlib
 import datetime
 import io
 import itertools
+import os
 import re
+import shutil
 import sys
 from pathlib import Path
 
@@ -137,14 +139,19 @@ def read_list(root, list_uid):
     return header, list_rows.read_rows(data)
 
 
-#: The originals `tropo-extract-text.py sync` reads (its EXTRACTABLE set).
-EXTRACTABLE_SUFFIXES = (".docx", ".pptx", ".xlsx", ".pdf")
+#: The originals `tropo-extract-text.py sync` reads (its EXTRACTABLE set). A test pins the two together.
+EXTRACTABLE_SUFFIXES = (".docx", ".pptx", ".xlsx", ".pdf", ".rtf")
+#: The ones only macOS Spotlight can read: with no `mdimport` here, "once sync extracts its text" never comes true.
+SPOTLIGHT_ONLY_SUFFIXES = (".pdf", ".rtf")
 
 
 def remedy(record):
     """What a person can do about a source whose text cannot be read yet, by its type (independent review F4)."""
     name = str(record.get("source_path") or record.get("original_path") or record.get("title") or "")
     if Path(name).suffix.lower() in EXTRACTABLE_SUFFIXES:
+        if Path(name).suffix.lower() in SPOTLIGHT_ONLY_SUFFIXES and not shutil.which("mdimport"):
+            return ("this machine has no reader for this kind of file, so it was not read; a Mac reads it, and once "
+                    f"`{EXTRACT_TOOL}` has extracted its text it can be checked")
         return f"once `{EXTRACT_TOOL}` (run from the Studio) extracts its text it can be checked"
     if Path(name).suffix.lower() in TEXT_SUFFIXES:
         # A Markdown or text file the reader refuses is one whose bytes are not UTF-8 (second independent read F6).
@@ -152,6 +159,168 @@ def remedy(record):
                 "be checked")
     return ("the Studio cannot read this kind of file as text; a person can add a Markdown or text copy of it to "
             "the project, which is filed and checked as its own source")
+
+
+#: In memory only, never written: the reason a board or listing record's text is known to be only part of its file.
+INCOMPLETE_FIELD = "_incomplete"
+#: In memory only, never written: True on a board record whose source was READ and held no text.
+NO_TEXT_FIELD = "_no_text"
+#: What is true of a source that was read and held no text (a scan with no text layer, an empty file): `sync` will not
+#: find any, so no sentence promises that it will (v1.107 follow-up, line 4 of f015a2ba031c).
+NO_TEXT = ("no text was found in it (a scan, or an empty file), and reading it again will not change that; a text copy "
+           "of it added to the project is filed and checked as its own source")
+
+
+def found_no_text(root, record):
+    """True when the source was READ and the reading came back empty (the cache says `empty`). False when it was never
+    read, or no reader is here to say: the old advice stands for those. Read-only."""
+    from lib.orient_stage_c import _extractor_module
+    extractor = _extractor_module()
+    if extractor is None:
+        return False
+    cached = extractor.cache_read(Path(root), str(record.get("uid")))
+    return isinstance(cached, dict) and cached.get("status") == "empty"
+
+
+def source_name(record):
+    name = str(record.get("source_path") or record.get("original_path") or record.get("title") or record.get("uid"))
+    return Path(name).name
+
+
+def incomplete_text(record, reason):
+    """The one sentence for a source read only in part (Argus A230, 4290), wherever it is reported."""
+    return f"{source_name(record)} is incomplete: {reason}; it is not ready to check"
+
+
+#: What the check reader says of an older (unstamped) workbook reading (`orient_stage_c.older_reading_reason`).
+OLDER_READING = "predates the cell reader"
+
+
+#: The words of the offer that every surface shares: the closing note of `continue` finds the offer on the board by
+#: them, so the two cannot drift apart (v1.107 follow-up).
+OFFER_MARKER = "read before Tropo could read spreadsheet numbers"
+
+
+def _folder_shown(path):
+    """A mount's folder as a person names it: the last two parts of its path ('Finance/2026'), or None."""
+    parts = [part for part in str(path or "").replace("\\", "/").split("/") if part]
+    return "/".join(parts[-2:]) if parts else None
+
+
+def _listed(items, joiner=", and "):
+    """'a', 'a, and b', 'a, b, and c' (the items a sentence names)."""
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + joiner + items[-1]
+
+
+def older_readings_offer(entries):
+    """The one question, for the person, about the workbook sources a surface ALREADY lists as incomplete because their
+    reading is an older, unstamped one: it names the files, says what is and is not changed, and asks before anything is
+    read again (the architect 4338, the release owner 3157/3158, Argus 4358, Tiphys's wording). `entries`: (record,
+    reason) pairs; nothing is read here. None when there are none.
+
+    It is true about the only command there is (`sync --force --replace`): given a mount it reads that mount's files, and
+    so the sentence names the folder; given none it reads every file it can in the Studio, so where ANY source has no
+    mount the sentence says so and asks once, up front, about the whole Studio. A code is shown only where a mount has
+    no folder name. The command itself stays in the agent-facing reason."""
+    found = {}
+    for record, reason in entries:
+        uid = str(record.get("uid"))
+        if not reason or OLDER_READING not in str(reason) or uid in found:
+            continue
+        mount = record.get("mount_uid")
+        folder = (_folder_shown(record.get("mount_path")) or f"mount {mount}") \
+            if isinstance(mount, str) and mount.strip() else None
+        found[uid] = (source_name(record), folder)
+    if not found:
+        return None
+    loose = sorted(name for name, folder in found.values() if folder is None)
+    placed = sorted((folder, name) for name, folder in found.values() if folder is not None)
+    many = len(found) > 1
+    items = loose + [f"{name} in {folder}" for folder, name in placed]
+    head = (f"{len(found)} spreadsheets ({_listed(items)}) were {OFFER_MARKER}, so their figures cannot be checked yet."
+            if many else f"{(loose or [name for _folder, name in placed])[0]} was {OFFER_MARKER}, so its figures "
+                         "cannot be checked yet.")  # one file: its name alone; the folder is in the question
+    kept = "Your files are not changed; only Tropo's saved copy of their text is updated."
+    # Only a file whose bytes have not changed keeps its earlier reading: a file edited since it was read is read afresh
+    # and its old reading is not kept (`extract_and_cache` carries `legacy` and `prior` only for a current record).
+    earlier = "For files that have not changed, Tropo keeps the earlier reading too."
+    after = "Anything that quotes text that changes will need checking again."
+    if loose:
+        which = ("they" if many else "it") if not placed else _listed(loose, " and ")
+        return (f"{head} Tropo cannot tell which folder {which} came from, so reading {'them' if many else 'it'} again "
+                f"means reading every file it can across the whole Studio, in other projects too. {kept} {earlier} "
+                f"{after} May I read the whole Studio again? Yes or no?")
+    folders = sorted({folder for folder, _name in placed})
+    one = len(folders) == 1
+    question = (f"May I read {folders[0]} again?" if folders[0].startswith("mount ") else
+                f"May I read the {folders[0]} folder again?") if one else "May I read those folders again?"
+    return (f"{head} {question} {kept} Any other file {'there' if one else 'in those folders'} whose text comes out "
+            f"different is updated too. {earlier} {after} Yes or no?")
+
+
+def incomplete_reason(root, uid, record):
+    """Why the source's text is known to be only part of its file (the check reader's EXTRACT_CACHE_INCOMPLETE: a
+    workbook whose cell values were not read, a text cut at 4 MiB), else None. Read-only."""
+    return _reading(root, uid, record)[1]
+
+
+def _reading(root, uid, record):
+    """(whole, why incomplete): whether the check reader takes the source's current reading as the whole file (a
+    workbook the cell reader read completely, f015a2ba031c slice 3), and its EXTRACT_CACHE_INCOMPLETE reason, if any.
+    Read-only."""
+    from lib.orient_stage_c import BodySourceError, StudioBodyReader
+    root = Path(root)
+    try:
+        StudioBodyReader(root, root / "vault/files", {uid: _source_row(record)}, historical=False).source(uid)
+    except BodySourceError as exc:
+        return False, (exc.message if exc.code == "EXTRACT_CACHE_INCOMPLETE" else None)
+    except (OSError, ValueError):
+        return False, None
+    return True, None
+
+
+def partial_reason(root, uid, record):
+    """`incomplete_reason`, asked only of a source whose type the extractor reads (a Markdown or text file is read by
+    the check reader itself, whole): the one question a listing, a worksheet and a close ask of a source that says
+    `unchecked`, because a v1.106 filing marked a labels-only workbook `unchecked` (independent read 2, F1)."""
+    name = str(record.get("source_path") or record.get("original_path") or record.get("title") or "")
+    suffix = Path(name).suffix.lower()
+    if suffix not in EXTRACTABLE_SUFFIXES:
+        return None
+    whole, reason = _reading(root, uid, record)
+    if reason or suffix != ".xlsx":
+        return reason
+    if whole:
+        return None  # a current reading the check reader takes as the whole file (slice 3: the cell reader's)
+    # No current reading to go by (the cache is not in git: a fresh clone has none): a workbook is judged from its own
+    # bytes, as the reader does (independent read 3, D2).
+    from lib.orient_stage_c import _extractor_module
+    where = record.get("source_path") or record.get("original_path")
+    path = Path(str(where)) if where else None
+    if path is None:
+        return None
+    full = path if path.is_absolute() else Path(root) / path
+    if not os.path.lexists(full):
+        return None  # not on this machine: said as that, by the callers that look first
+    extractor = _extractor_module()
+    if extractor is None:  # no reader to judge it with: doubt reads as incomplete, never complete
+        return "workbook cells could not be read to see whether they hold values"
+    try:
+        if full.stat().st_size > extractor.MAX_WORKBOOK_BYTES:
+            return (f"workbook file is larger than {extractor.MAX_WORKBOOK_BYTES >> 20} MiB, so whether its cells hold "
+                    "values was not checked")
+    except OSError:
+        pass
+    # Its bytes cannot be taken (a cloud placeholder, a pipe): doubt reads as incomplete, never complete.
+    raw = extractor._read_regular(full, extractor.MAX_WORKBOOK_BYTES)
+    if raw is None or not hasattr(extractor, "read_cells"):
+        return extractor.incompleteness(".xlsx", raw, None)
+    # The cell reader's own verdict on the bytes (independent read 1, D7): a workbook it would read whole is not
+    # partial (it has no reading YET, which its state says); one it would read in part says why.
+    reading = extractor.read_cells(raw)
+    if reading is None:
+        return "the file cannot be opened as a workbook, so its cells were not read"
+    return reading.reason
 
 
 def _file_present(root, record):
@@ -181,7 +350,7 @@ def readable_text(root, uid, record):
     from lib.orient_stage_c import BodySourceError, StudioBodyReader
     root = Path(root)
     try:
-        body = StudioBodyReader(root, root / "vault/files", {uid: _source_row(record)}).source(uid)
+        body = StudioBodyReader(root, root / "vault/files", {uid: _source_row(record)}, historical=False).source(uid)
     except (BodySourceError, OSError, ValueError):
         return None
     if body.source_kind == "imported-text" or (body.source_kind == "extracted-cache" and body.body.strip()):
@@ -839,14 +1008,38 @@ def exemption_lost(root, uid, source, record):
     return fields
 
 
+class Unread:
+    """One source a filing run filed whose type the extractor reads and whose text is not read yet: its uid, its file,
+    the pass (`Filing`) that filed it, and the check line that pass printed for it (None when the bound of ten hid
+    it, or when it has none). `due`: True when it was born `text-unreadable` (its project names a decision list);
+    False when its project names none, so it carries no state and only its text is read and cached."""
+
+    __slots__ = ("uid", "path", "filing", "text", "due")
+
+    def __init__(self, uid, path, filing, text, *, due=True):
+        self.uid, self.path, self.filing, self.text, self.due = uid, Path(path), filing, text, due
+
+    def __repr__(self):
+        return f"Unread({self.uid!r}, {str(self.path)!r}, shown={self.text is not None})"
+
+
 class Tally:
     """The check lines of one filing RUN, however many passes it makes: one `bring` can finish an open named batch and
     file a fresh one, two filing passes (second independent read F6). The bound of ten and the one closing line (the
     listing command, or why nothing was marked) hold across all of them. A pass given a caller's tally adds its lines
     here and leaves the closing to the caller, who calls `close()` once after its last pass."""
 
-    def __init__(self):
+    def __init__(self, *, pass_closes=False):
         self.lines, self.hidden, self.sources, self.filing, self.closed = [], 0, 0, None, False
+        #: The sources this run filed that were born `text-unreadable` and that the extractor reads (f015a2ba031c
+        #: slice 2): one `Unread` each, in filing order, so the caller can read their text once the index lock is
+        #: released (`lib.read_after_filing`). Every pass of a run adds to the same list.
+        self.unread = []
+        #: A caller that keeps the tally only to read `unread` (continue, activation): the pass still closes it and
+        #: puts the closing line in its own receipt, as a pass with no caller's tally does.
+        self.pass_closes = pass_closes
+        #: The closing line `close` added, if any, so a read after filing can recompute it in place.
+        self.closing_line = None
 
     def close(self):
         """Add the run's closing line, once, and return every check line of the run in order."""
@@ -855,6 +1048,7 @@ class Tally:
             text = self.filing.closing_text()
             if text:
                 self.lines.append(text)
+                self.closing_line = text
         return list(self.lines)
 
 
@@ -873,7 +1067,7 @@ class Filing:
         #: Any named list, with or without an accepted row: a source may change a decision or record a new one.
         self.due = bool(self.list_uid)
         #: The run's tally: this pass's own, or the caller's shared across its passes (then the caller closes it).
-        self.owned = tally is None
+        self.owned = tally is None or tally.pass_closes
         self.tally = Tally() if tally is None else tally
         self.tally.filing = self
         self.printed = self.tally.lines
@@ -895,9 +1089,41 @@ class Filing:
         return _front(entry).get(STATE_KEY) if entry.is_file() else None
 
     def line(self, uid):
-        """The receipt text for one source filed (or reopened) this pass: '' or a newline and its check line."""
+        """The receipt text for one source filed (or reopened) this pass: '' or a newline and its check line. A source
+        born `text-unreadable` whose type the extractor reads is kept on the tally's `unread`, shown or hidden."""
         self.tally.sources += 1
         state = self.state_of(uid)
+        text = self.text_for(uid, state)
+        shown = bool(text) and len(self.printed) < MAX_PRINTED
+        if state == UNREADABLE:
+            self._collect(uid, text if shown else None, due=True)
+        elif state is None and not self.due:
+            # No decision list, so no state is set (none is invented), but the file is still read, so its text is
+            # cached for search and for a check once a list exists (Argus A230, 4297).
+            self._collect(uid, None, due=False)
+        if not text:
+            return ""
+        if not shown:
+            self.tally.hidden += 1
+            return ""
+        self.printed.append(text)
+        return "\n" + text
+
+    def _collect(self, uid, text, *, due):
+        from lib import import_pair
+        if any(item.uid == uid for item in self.tally.unread):
+            return
+        entry = import_pair.entry_path(self.root, uid)
+        front = _front(entry) if entry.is_file() else {}
+        name = front.get("source_path") or front.get("original_path")
+        if not name or Path(str(name)).suffix.lower() not in EXTRACTABLE_SUFFIXES:
+            return
+        path = Path(str(name))
+        self.tally.unread.append(Unread(uid, path if path.is_absolute() else self.root / path, self, text, due=due))
+
+    def text_for(self, uid, state):
+        """The check line a source in `state` gets in this pass's receipt, or None for a state that gets none. The one
+        builder: filing uses it at birth, and the read after filing for a source whose text it has just read."""
         if state == UNCHECKED:
             if self.accepted is None:
                 text = (f"{LINE_PREFIX} {uid} is unchecked against the decisions of list {self.list_uid}, which "
@@ -914,12 +1140,12 @@ class Filing:
             text = (f"{LINE_PREFIX} {uid} is text-unreadable: its text cannot be read yet, so it cannot be checked "
                     "against the decisions; the project board lists it until its text can be read")
         else:
-            return ""
-        if len(self.printed) >= MAX_PRINTED:
-            self.tally.hidden += 1
-            return ""
-        self.printed.append(text)
-        return "\n" + text
+            return None
+        return text
+
+    def unreadable_text(self, uid, why):
+        """The check line of a source left `text-unreadable` once its text was tried after filing, saying why."""
+        return f"{LINE_PREFIX} {uid} is text-unreadable: {why}"
 
     def closing_text(self):
         """The run's last check line: the listing command past ten, or why nothing was marked; None for neither."""
@@ -1248,6 +1474,11 @@ def mark_checked(root, source_uid, fingerprint, *, event_id=None, receipt=None):
                              "closed; make it readable and run the worksheet")
         if state not in (UNCHECKED, CHECKED):
             return "not marked"
+        if state == UNCHECKED:
+            partial = partial_reason(root, source_uid, record)
+            if partial:  # a v1.106 `unchecked` workbook of labels: its figures were never read, so nothing is closed
+                raise ValueError(f"{incomplete_text(record, partial)}, so its check cannot be closed; run the "
+                                 "worksheet for what can be done")
         now = content_fingerprint(root, record)
         if now is None:
             raise ValueError(f"{source_uid}'s file is not on this machine, so no version of it can be closed")
@@ -1500,9 +1731,12 @@ def board_section(project_uid, list_uid, records, *, link=None, list_problem=Non
                           f"decision check. The first decisions record creates the list and names it: "
                           f"`{record_command(project_uid, '<you>')}`", ""]
     sources = [r for r in records if r.get("type") == "external-artifact"]
-    waiting = sorted((r for r in sources if r.get(STATE_KEY) == UNCHECKED),
+    waiting = sorted((r for r in sources if r.get(STATE_KEY) == UNCHECKED and not r.get(INCOMPLETE_FIELD)),
                      key=lambda r: (str(r.get("created", "")), str(r.get("uid"))))
-    unreadable = sorted((r for r in sources if r.get(STATE_KEY) == UNREADABLE),
+    # A source marked `unchecked` whose text is known to be only part of its file (a v1.106 workbook of labels) is
+    # listed with the ones that cannot be checked, with its reason, and offered no command that would be refused.
+    unreadable = sorted((r for r in sources if r.get(STATE_KEY) == UNREADABLE
+                         or (r.get(STATE_KEY) == UNCHECKED and r.get(INCOMPLETE_FIELD))),
                         key=lambda r: (str(r.get("created", "")), str(r.get("uid"))))
     notes = []
     if list_problem:
@@ -1528,8 +1762,15 @@ def board_section(project_uid, list_uid, records, *, link=None, list_problem=Non
         out += ["Filed, but their text cannot be read yet, so they cannot be checked:", ""]
         for record in unreadable:
             uid = str(record.get("uid"))
+            head = "text-unreadable: " if record.get(STATE_KEY) == UNREADABLE else ""
+            said = (f"{head}{_label(incomplete_text(record, record[INCOMPLETE_FIELD]))}"
+                    if record.get(INCOMPLETE_FIELD) else
+                    f"{head}{NO_TEXT}" if record.get(NO_TEXT_FIELD) else f"text cannot be read yet; {remedy(record)}")
             out.append(f"- {title(record)} — `{uid}` — filed {_label(record.get('created'))} — {_dated(record)} — "
-                       f"text cannot be read yet; {remedy(record)}")
+                       f"{said}")
+        offer = older_readings_offer((record, record.get(INCOMPLETE_FIELD)) for record in unreadable)
+        if offer:
+            out += ["", offer]
         out.append("")
     return out
 
@@ -1570,7 +1811,11 @@ def board_lines(root, project_uid, members, *, visible, link=None, apply=True, p
     for uid in shown:
         record = _front(_record_path(root, uid))
         # A checked source whose file changed before any refresh reads unchecked: the one answer (effective_state).
-        records.append(dict(record, **{STATE_KEY: effective_state(root, record)}))
+        state = effective_state(root, record)
+        extra = ({INCOMPLETE_FIELD: incomplete_reason(root, uid, record), NO_TEXT_FIELD: found_no_text(root, record)}
+                 if state == UNREADABLE
+                 else {INCOMPLETE_FIELD: partial_reason(root, uid, record)} if state == UNCHECKED else {})
+        records.append(dict(record, **{STATE_KEY: state}, **extra))
     list_uid = named_list(root, project_uid)
     problem = None
     if list_uid:
@@ -1704,17 +1949,32 @@ def _listing(root, project_uid, actor, out):
                for uid, record in readable_sources().items()}
     waiting = [(uid, r) for uid, r in sorted(sources.items()) if r.get(STATE_KEY) == UNCHECKED]
     unreadable = [(uid, r) for uid, r in sorted(sources.items()) if r.get(STATE_KEY) == UNREADABLE]
-    out(f"decisions check --unchecked: project {project_uid}: {len(waiting)} unchecked, "
-        f"{len(unreadable)} whose text cannot be read yet")
+    # A v1.106 filing left a labels-only workbook `unchecked`: it is listed as it is, said incomplete, with no command
+    # that would only be refused (independent read 2, F1).
+    partial = {uid: reason for uid, r in waiting if _file_present(root, r)
+               for reason in [partial_reason(root, uid, r)] if reason}
+    out(f"decisions check --unchecked: project {project_uid}: {len(waiting) - len(partial)} unchecked, "
+        f"{len(unreadable) + len(partial)} whose text cannot be read yet")
+    # The reasons are found once, before the header's offer, and used again for each line below (no second read).
+    unreadable_reasons = {uid: incomplete_reason(root, uid, record) for uid, record in unreadable}
+    offer = older_readings_offer([(sources[uid], reason) for uid, reason in partial.items()]
+                                 + [(sources[uid], reason) for uid, reason in unreadable_reasons.items()])
+    if offer:
+        out(f"  {offer}")
     for uid, record in waiting:
         if not _file_present(root, record):
             out(f"  {uid}  unchecked  {_one_line(record.get('title'))}  its file is not on this machine (removed or "
                 "moved away); the next activation records where it went")
             continue
+        if uid in partial:
+            out(f"  {uid}  unchecked  {_one_line(record.get('title'))}  {incomplete_text(record, partial[uid])}")
+            continue
         out(f"  {uid}  unchecked  {_one_line(record.get('title'))}  {_dated(record)}  check it with: "
             f"{check_command(project_uid, uid, actor)}")
     for uid, record in unreadable:
-        out(f"  {uid}  text-unreadable  {_one_line(record.get('title'))}  its text cannot be read yet")
+        reason = unreadable_reasons[uid]
+        said = incomplete_text(record, reason) if reason else "its text cannot be read yet"
+        out(f"  {uid}  text-unreadable  {_one_line(record.get('title'))}  {said}")
     return 0
 
 
@@ -1764,9 +2024,20 @@ def worksheet(root, project_uid, source_uids, actor, out=print):
                                          "laid out for it; the next activation records where it went"))
             continue
         lines = readable_text(root, uid, record) if record.get(STATE_KEY) != UNREADABLE else None
+        reason = partial_reason(root, uid, record) if lines is None else None
+        if reason:
+            # The state is said as it is: a v1.106 workbook of labels reads `unchecked` and is just as incomplete.
+            head = "state text-unreadable: " if record.get(STATE_KEY) == UNREADABLE else ""
+            refused.append((uid, record, f"{head}{incomplete_text(record, reason)}, so it is not laid out for a "
+                                         "check; the text read from it is only part of the file"))
+            continue
+        if lines is None and found_no_text(root, record):
+            refused.append((uid, record, f"state {record.get(STATE_KEY)}: {NO_TEXT}, so it is not laid out for a check"))
+            continue
         if lines is None:
-            refused.append((uid, record, "state text-unreadable: its text cannot be read yet, so it is not laid out "
-                                         f"for a check; {remedy(record)}, and then this worksheet lays it out"))
+            refused.append((uid, record, f"state {record.get(STATE_KEY)}: its text cannot be read yet, so it is not "
+                                         f"laid out for a check; {remedy(record)}, and then this worksheet lays it "
+                                         "out"))
             continue
         laid.append((uid, record, lines))
     if laid:

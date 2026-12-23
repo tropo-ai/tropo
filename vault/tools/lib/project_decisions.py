@@ -1503,7 +1503,7 @@ def _check_one(root: Path, audience: _Audience, project: str, list_uid, rows, so
                         "check stays open. Run the worksheet again and check what it lays out now"}
     # Every other refusal of the close runs here too, before anything is written (independent read F3), and a version
     # already closed is answered without writing a second receipt (F5).
-    closed = _close_refusal(source, record, companion, now)
+    closed = _close_refusal(source, record, companion, now, root)
     if closed is not None and closed.get("outcome") == "already checked":
         # A proposal filed after the close is named, from rows as the one gate lets this caller read them. Only one
         # citing the version being checked: a proposal from another version is not this check's (Argus A227).
@@ -1570,7 +1570,7 @@ def _check_one(root: Path, audience: _Audience, project: str, list_uid, rows, so
     return {**result, "outcome": state}
 
 
-def _close_refusal(source: str, record: dict, companion: dict, now: str):
+def _close_refusal(source: str, record: dict, companion: dict, now: str, root=None):
     """None when the close may go on; else the outcome that answers it without writing anything: every refusal
     `project_check.mark_checked` would make after a receipt is written, asked before one is (independent read F3), and
     a version already closed (F5: a retry writes nothing, even if the list has changed since)."""
@@ -1584,6 +1584,12 @@ def _close_refusal(source: str, record: dict, companion: dict, now: str):
         return {"outcome": "refused",
                 "said": f"{source} is text-unreadable: its text cannot be read yet, so no receipt was written and its "
                         "check stays open; once its text can be read, run the worksheet and check it"}
+    if state == project_check.UNCHECKED and root is not None:
+        partial = project_check.partial_reason(root, source, record)
+        if partial:  # a v1.106 `unchecked` workbook of labels: its figures were never read (independent read 2, F1)
+            return {"outcome": "refused",
+                    "said": f"{source}: {project_check.incomplete_text(record, partial)}, so no receipt was written "
+                            "and its check stays open"}
     if project_check._recorded_fingerprint(record) != now:
         return {"outcome": "refused",
                 "said": f"{source}'s file changed since it was filed and is not refreshed yet, so no receipt was "

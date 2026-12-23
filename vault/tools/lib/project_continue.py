@@ -20,6 +20,7 @@ from __future__ import annotations
 import contextlib
 import re
 import sys
+from pathlib import Path
 
 from lib import index_surfaces, project_bring, project_inbox, unfiled_files
 from lib.project_inbox import _tool
@@ -92,6 +93,19 @@ def agent_retry(root, actor, kind):
     except Exception:  # noqa: BLE001 - no concierge record: the retry names the placeholder
         return "<an agent>"
     return slug if found == "agent" else "<an agent>"
+
+
+def read_after_filing(root, checks, actor_uid, slug, receipt):
+    """(the receipt rebuilt, the lines to say after it): the read after filing (lib/read_after_filing), with no index
+    lock held. A read that cannot run at all is said, and the filing stands."""
+    from lib import read_after_filing as reading
+    try:
+        with contextlib.redirect_stdout(sys.stderr):
+            done = reading.after_filing(root, checks, actor_uid, slug, receipt=receipt or None)
+    except Exception as exc:  # noqa: BLE001 - the filing above stands either way; say it, with the retry
+        return receipt, [f"{reading.SUMMARY_PREFIX} not run ({exc}); every file stays filed. Read them with: "
+                         "python3 vault/tools/tropo-extract-text.py sync"]
+    return (done.text if receipt else receipt), done.lines()
 
 
 def run_continue(root, project, actor, *, resolve_project, renderer, emit=print):
@@ -181,12 +195,14 @@ def run_continue(root, project, actor, *, resolve_project, renderer, emit=print)
             reason = project_bring.sync_reason(run)  # before the index lock, as bring syncs (AC11)
     if reason:  # a person cannot sync: the retry that can work runs as an agent
         return refused_waiting(reason, "  retry: " + retry_command(agent_retry(root, actor, kind), uid))
+    from lib.project_check import Tally
+    checks = Tally(pass_closes=True)  # the pass closes it as before; kept here to read what it filed (f015a2ba031c)
     with contextlib.redirect_stdout(sys.stderr), index_surfaces.index_write_lock(root):
         reason = run.project_reason(moving=True)  # after the sync and under the lock, as bring checks again
         pending, receipt = [], ""
         if reason is None:
             try:
-                receipt = project_inbox.file_project(root, run.home, actor_uid, slug, None)
+                receipt = project_inbox.file_project(root, run.home, actor_uid, slug, None, checks=checks)
             except (Exception, SystemExit) as exc:  # noqa: BLE001 - said, with the retry, never swallowed
                 failures = [failure_line(*one) for one in getattr(exc, "failed", ())]
                 pending.extend(failures or [str(exc) or type(exc).__name__])
@@ -194,6 +210,8 @@ def run_continue(root, project, actor, *, resolve_project, renderer, emit=print)
             left = skipped(run)
     if reason:
         return refused_waiting(reason, again)
+    # The lock is released: read the text of what this pass filed, then say each source as it is now (slice 2).
+    receipt, read_lines = read_after_filing(root, checks, actor_uid, slug, receipt)
     checked = check_folder()
     # `no new drops: nothing is waiting` is said only when the folder agrees; otherwise the full receipt is shown.
     lines = said(receipt, run.home_rel, more=bool(left or pending or checked[0] or checked[1] or checked[2])) \
@@ -204,6 +222,8 @@ def run_continue(root, project, actor, *, resolve_project, renderer, emit=print)
     held = [line.strip()[len("Held "):] for line in lines if line.strip().startswith("Held ")]
     lines = [line for line in lines if not line.strip().startswith("Held ")]
     for line in lines:
+        emit(line)
+    for line in read_lines:
         emit(line)
     for path, why in left:
         emit(f"not filed: {path}: {why}")
@@ -219,6 +239,25 @@ def run_continue(root, project, actor, *, resolve_project, renderer, emit=print)
         with contextlib.redirect_stdout(sys.stderr):
             board = _tool("81e168d6").render_local_board(root, uid)
         emit(f"board: {board['target']}")
+        offer = _older_readings_offer(root, board.get("target"))
+        if offer:
+            emit(offer)
     except Exception as exc:  # noqa: BLE001 - the board is derived; the filing above stands either way
         emit(f"board: not rendered ({exc})")
     return code
+
+
+def _older_readings_offer(root, target):
+    """The board's one sentence counting older workbook readings and asking before reading again (the architect 4338),
+    repeated in the closing note: taken from the board just rendered, so nothing is read again to say it."""
+    if not target:
+        return None
+    path = Path(str(target))
+    path = path if path.is_absolute() else Path(root) / path
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return None
+    from lib import project_check
+    said = [line for line in text.splitlines() if project_check.OFFER_MARKER in line]
+    return said[0].strip() if said else None

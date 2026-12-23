@@ -2,18 +2,18 @@
 uid: f6a967fd
 type: release
 agent: tropo
-title: Tropo Release Notes — v1.106.0
-description: "v1.106.0 gives agents a shared project charter, a to-do list and evidence for task reviews."
-release_version: v1.106.0
-release_date: '2026-12-18'
+title: Tropo Release Notes — v1.107.0
+description: "v1.107.0 lets you trace a project fact to its source and see who checked it."
+release_version: v1.107.0
+release_date: '2026-12-23'
 last_delivered_version: null
 audience: Studio user (whoever opened this Studio)
 read_first_at: Group 2 boot (release-state awareness check)
 delivered_at: Pattern 1 returning user OR Pattern 3 scheduled summary; suppressed if last_delivered_version matches
 created: '2026-05-10'
 created_by: argus-a55
-modified: '2026-12-18'
-modified_by: argus-a229
+modified: '2026-12-23'
+modified_by: argus-a230
 schema_version: 2
 extraction_scope: ship
 governance_class: kernel-managed
@@ -22,7 +22,7 @@ member_of:
   - 03ccd072
 tags:
   - tropo-release-notes
-  - v1.106.0
+  - v1.107.0
   - kernel-managed
   - release-liaison-content
   - refreshed-each-release
@@ -30,21 +30,26 @@ subsystem_hub:
   - 99ed55fd
 ---
 
-# Tropo-OS v1.106.0 — A project another agent can pick up
+# Tropo-OS v1.107.0 — Ask a project where a number came from
 
-A project should be easy to pick up after a week away. Ask your agent to start a project and describe the outcome you want. The project guide walks the agent through writing a charter, recording how you’ll know the work is done and starting a to-do list.
+Imagine that a supplier quotes $480 in March and $520 in April. Ask your agent, “Which price are we using, where did it come from, and who checked it?” A project can now keep the answer alongside the supporting lines and show whether someone checked that version.
 
-Try handing the project to a different agent. Ask what you decided, what’s still open and what comes next. The charter and list give that agent a place to start. When someone closes a task, you can see which criteria a separate reviewer checked and which still lack evidence.
+### Try it with a project
+
+Ask your agent to file the two quotes and record the price with the date and the line that supports it. Have a second agent check the figure. Then ask for the current price and the earlier quote. When a figure changes, the project keeps its history and the new value needs its own check.
+
+If the two quotes cover different quantities, ask what each one covers. A later date alone cannot tell you which price applies. Ask the agent to say what the records leave open.
 
 ### When you upgrade
 
-- Existing Studios keep their filename setting. If you see a warning about the old setting, ask your agent to enable readable filenames or keep the shorter names. Either choice leaves existing files in place.
-- New Studios give titled records names such as `budget-review-<id>.md`. The identifier stays part of the filename.
-- If you installed the night job, run its installer again so it records your Studio’s main folder in `TROPO_STUDIO_PRIMARY`.
-- If you use a private Git remote, include `vault/events/00-events.jsonl` in your first commit. Otherwise the first agent birth reports `NOT SENT` and names the event.
+Tropo now includes a guide to keeping and checking project facts. In a new Studio, `AGENTS.md` and `CLAUDE.md` point agents to the guide when they file a document or answer a question. In an existing Studio, your agent shows you the proposed changes to those files. You decide whether to apply them.
 
-### What a task review tells you
+If you file a folder named `spring-fair` inside a project called Spring Fair, you can still ask about its facts and decisions by the project’s folder name. If two separate projects match, your agent will need the project ID to tell them apart.
 
-A review records the checker’s name and evidence. Tropo does not authenticate that name. A helper started by the only agent in a Studio cannot establish an independent pass. Older tasks using `## Acceptance Criteria` need their criteria under `## Verification` for the close check to read them.
+Tropo reads supported documents as you file them. For an Excel workbook, ask for the sheet and cell behind a figure. An older reading may contain only labels. Before you agree to read it again, check which folder the agent names. The operation can reread other files in that folder, or the whole Studio when that is the scope shown.
+
+### What stays in the development Studio
+
+The release board generator and its page are tools for the development Studio. Neither ships with this release.
 
 *Kernel-managed release-liaison content. For the installed version, read `.tropo/version.md`.*

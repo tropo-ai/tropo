@@ -165,6 +165,13 @@
    "reason": "the read now points at the view; the files are named as the fallback when its section is degraded"
   },
   {
+   "path": "vault/agents/f0153b00da9e.md",
+   "line_sha256": "adb8bb9779497924",
+   "line": "Follow the Studio activation playbook and its current operating principles. Use `tiphys` for tools, Tip in conversation, prefix X for first birth and the actual",
+   "disposition": "kept",
+   "reason": "Tiphys’s boot extension identifies where she keeps Tropo Memory. The Studio activation playbook governs startup and the boot view supplies her memory."
+  },
+  {
    "path": "vault/agents/f94e5b32.md",
    "line_sha256": "0340625b8c06ffb1",
    "line": "Cosmo runs on Claude Code native memory per Mike's standing direction (C7+); the v3 vault-memory migration is in flight at C9. **Do NOT dispatch sa.memory-curat",

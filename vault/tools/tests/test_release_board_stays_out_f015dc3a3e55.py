@@ -13,7 +13,8 @@ Studio (the Map's --box mode) leaves the same three out.
 
 WHAT TURNS EACH CLASS RED:
   BoxViewOfTheSourceStudio  -> --box stops filtering, or its staleness check stops passing box mode on.
-  ManifestRulesTheSetOut    -> drop a DENY row from the manifest (the control shows each path then ships).
+  ManifestRulesTheSetOut    -> drop a DENY row from the manifest (the control shows each path then ships, once the board
+                               command's own scope is off the record too: that scope is a second guard, tested alone).
   ExclusionListHoldsTheSet  -> drop a path from WITHDRAWN_REASONS.
   UpgradeKeepsLegacyCopies  -> drop a path from WITHDRAWN_REASONS (the control does it with a patch and sees the delete).
 
@@ -51,6 +52,12 @@ KEPT = (
     "vault/files/release-board-the-shipped-definition-f015aeba18cf.md",
     "vault/tools/lib/release_board_refresh.py",
     "vault/skills/tropo-regenerate-board.md",
+)
+#: The command that draws the page, its library and its test (f0154c62203d): Studio only, and never in any box.
+STUDIO_ONLY = (
+    "vault/tools/tropo-release-board.py",
+    "vault/tools/lib/release_board.py",
+    "vault/tools/tests/test_release_board_f0154c62203d.py",
 )
 #: The refresh skill was already kept out, by its record's own scope. It stays that way.
 ALREADY_OUT = "vault/skills/tropo-refresh-release-board.md"
@@ -90,8 +97,18 @@ class ManifestRulesTheSetOut(unittest.TestCase):
                 decision = self.resolver.resolve(rel)
                 self.assertEqual((sv.DENY, "file"), (decision.verdict, decision.grain), repr(decision))
 
-    def test_control_without_its_row_each_of_the_three_ships(self):
-        """Folder rules admit all three, so the rows are the only thing keeping them out."""
+    def test_the_command_that_draws_the_page_is_denied_by_its_own_file_rows(self):
+        self.assertEqual([], [rel for rel in STUDIO_ONLY if not (ROOT / rel).is_file()], "premise: they are in the source")
+        for rel in STUDIO_ONLY:
+            with self.subTest(path=rel):
+                decision = self.resolver.resolve(rel)
+                self.assertEqual((sv.DENY, "file"), (decision.verdict, decision.grain), repr(decision))
+                self.assertFalse(psx.is_studio_state(rel), "no box carried it, so there is no copy to protect")
+        self.assertIn("\nextraction_scope: argo-reference\n", (ROOT / STUDIO_ONLY[0]).read_text(encoding="utf-8"))
+
+    def _without_the_rows(self, *tool_scope):
+        """The resolver with every row under test removed. The board command's own index record is replaced by
+        `tool_scope`, so the answer never depends on whether this checkout's index has seen the command."""
         artifacts, scoped = [], []
         for name in ("00-index.jsonl", "00-archive-index.jsonl"):
             index = ROOT / "vault" / name
@@ -100,12 +117,24 @@ class ManifestRulesTheSetOut(unittest.TestCase):
                 artifacts += more_artifacts
                 scoped += more_scoped
         rows = sv.load_root_manifest(ROOT)
-        without = [row for row in rows if row[0] not in WITHDRAWN]
-        self.assertEqual(len(WITHDRAWN), len(rows) - len(without), "the manifest must hold each row exactly once")
-        resolver = sv.ShipVerdictResolver.from_sources(artifacts, without, scoped)
-        for rel in WITHDRAWN:
+        denied = WITHDRAWN + STUDIO_ONLY
+        without = [row for row in rows if row[0] not in denied]
+        self.assertEqual(len(denied), len(rows) - len(without), "the manifest must hold each row exactly once")
+        scoped = [row for row in scoped if row.get("path") != STUDIO_ONLY[0]]
+        scoped += [{"path": STUDIO_ONLY[0], "extraction_scope": scope} for scope in tool_scope]
+        return sv.ShipVerdictResolver.from_sources(artifacts, without, scoped)
+
+    def test_control_without_its_row_each_of_the_three_ships(self):
+        """Folder rules admit each path, so with no scope on record the rows are what keeps it out."""
+        resolver = self._without_the_rows()
+        for rel in WITHDRAWN + STUDIO_ONLY:
             with self.subTest(path=rel):
                 self.assertEqual(sv.SHIP_AS_IS, resolver.resolve(rel).verdict)
+
+    def test_the_command_is_also_denied_by_its_own_scope(self):
+        """The second guard: once the index holds the command's record, its scope denies it without the row."""
+        decision = self._without_the_rows("argo-reference").resolve(STUDIO_ONLY[0])
+        self.assertEqual((sv.DENY, "folder"), (decision.verdict, decision.grain), repr(decision))
 
     def test_the_rest_of_the_release_board_material_still_ships(self):
         for rel in KEPT:

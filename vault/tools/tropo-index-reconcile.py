@@ -8,7 +8,7 @@ reconciles hand-authored files; this tool is the presence backstop. Run it
 after any rebuild, or on schedule (fleet-ops). Exit 0 = union complete
 (or reconciled); exit 1 = files remain invisible after the attempt.
 """
-import glob, json, re, subprocess, sys
+import argparse, glob, json, re, subprocess, sys
 
 GOVERNED_TYPES = {
     'task', 'design-brief', 'design-spec', 'dev-spec', 'arch-spec', 'test-spec',
@@ -31,6 +31,8 @@ def union_uids():
     return uids
 
 def main():
+    # It takes no options; --help explains it and an unknown one is refused, where both once ran the repair.
+    argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter).parse_args()
     union = union_uids()
     missing = []
     for f in glob.glob('vault/files/*.md'):
@@ -58,5 +60,12 @@ def main():
             failed.append(u)
     return 1 if failed else 0
 
-if __name__ == '__main__':
-    sys.exit(main())
+if __name__ == "__main__":
+    try:
+        from lib import tool_run  # invocation telemetry, f015cb578f43 (exit unchanged)
+    except ImportError:  # no Studio lib/ beside this copy: run as before the wrap
+        tool_run = None
+    if tool_run:
+        tool_run.run(main, __file__)
+    else:
+        sys.exit(main())

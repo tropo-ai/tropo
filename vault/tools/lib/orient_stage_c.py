@@ -392,10 +392,15 @@ class StageCBodySource:
     source_kind: str
     source_bytes: Optional[bytes] = None
     revision_sha256: Optional[str] = None
+    #: True when the cached text was written before extraction version 2 (v1.106 and earlier): still read as it
+    #: is, so old citations keep their lines, and labelled so a reader can say so (f015a2ba031c).
+    legacy: bool = False
 
 
 _EXTRACTOR = None
 _EXTRACTOR_UNAVAILABLE = False
+#: The mounted documents the shipped text extractor reads (its EXTRACTABLE set; a test pins the two together).
+EXTRACTABLE_SUFFIXES = frozenset({".docx", ".pptx", ".xlsx", ".pdf", ".rtf"})
 
 
 def _extractor_module():
@@ -418,7 +423,9 @@ def _extractor_module():
             "SF_DATALESS",
             "cache_read",
             "is_current",
+            "is_legacy",
             "sha256_of",
+            "incompleteness",
         ):
             if not hasattr(module, name):
                 raise ImportError(f"{path} has no {name}")
@@ -427,6 +434,30 @@ def _extractor_module():
         return None
     _EXTRACTOR = module
     return module
+
+
+EXTRACT_SYNC = "python3 vault/tools/tropo-extract-text.py sync --force --replace"
+
+
+def older_reading_reason(cached, text, mount_uid=None) -> str:
+    """Why an unstamped workbook reading is not the whole workbook, said as it is (the architect's ruling on D8, 4333,
+    and 4337): it predates the cell reader and cannot show whole-workbook coverage; its old text is kept and readable,
+    with its digest; and the one command that gives a stamped reading re-reads EVERY document of the mount (there is
+    no per-file refresh), so it needs the owner's consent for all of them."""
+    digest = cached.get("text_sha256") if isinstance(cached.get("text_sha256"), str) else hashlib.sha256(
+        str(text or "").encode("utf-8", "replace")).hexdigest()
+    # `sync` takes indexed files of an extractable type and skips unavailable ones: "may re-read any supported file"
+    # (the architect 4340), never "every" file, document or workbook.
+    if isinstance(mount_uid, str) and mount_uid.strip():
+        scope = (f"`{EXTRACT_SYNC} --mount {mount_uid}` gives a stamped reading, but it may re-read any supported file "
+                 f"of mount {mount_uid}")
+    else:
+        scope = (f"`{EXTRACT_SYNC}` gives a stamped reading, but no mount names this source, so it may re-read any "
+                 "supported file this Studio's extractor reads")
+    return (f"its reading predates the cell reader, so it cannot show the whole workbook was read (hidden sheets, "
+            f"comments, charts); the old text is kept and stays readable (sha256 {digest}); {scope}, not only this "
+            "workbook, and replaces any reading that changes (each old reading kept under `legacy` or `prior`), so it "
+            "needs the owner's consent for all of them")
 
 
 class StudioBodyReader:
@@ -443,12 +474,17 @@ class StudioBodyReader:
         studio_root: "Path | str",
         files_root: "Path | str",
         records: Mapping[str, Mapping[str, Any]],
-        *, original_access=None,
+        *, original_access=None, historical=True,
     ) -> None:
         self.studio_root = Path(studio_root)
         self.files_root = Path(files_root)
         self.records = records
         self.original_access = original_access
+        #: True (the default) for every reader of cached text as context or evidence (orient, the evidence tool,
+        #: extract-parties): an older (unstamped) workbook reading stays readable, as slice 2 read it. Only a READINESS
+        #: caller (`project_check`: is this source whole enough to be checked?) passes False, and then no workbook is
+        #: whole without the cell reader's stamp (the architect's ruling on D8, 4333). Found by `test_orient_cockpit_route`.
+        self.historical = historical
         self.source_disclosure = None
         if original_access is not None:
             from lib.source_disclosure import SourceDisclosure
@@ -515,7 +551,7 @@ class StudioBodyReader:
             return StageCBodySource(uid=uid, body=raw, citation_path=str(source), source_kind="imported-text",
                 source_bytes=raw, revision_sha256=hashlib.sha256(raw).hexdigest())
         if extractor is None:
-            if suffix in {".docx", ".pptx", ".xlsx", ".pdf"}:
+            if suffix in EXTRACTABLE_SUFFIXES:
                 raise BodySourceError(
                     "EXTRACTOR_UNAVAILABLE",
                     uid,
@@ -558,6 +594,10 @@ class StudioBodyReader:
             )
         status = cached.get("status")
         text = cached.get("text")
+        if status == "incomplete":
+            # Read, and known to be only part of the file (Argus A230, 4290): never the body a check is made against.
+            raise BodySourceError("EXTRACT_CACHE_INCOMPLETE", uid,
+                                  str(cached.get("incomplete_reason") or "its text is only part of the file"))
         if status == "empty" and text in ("", None):
             text = ""
         elif status != "ok" or not isinstance(text, str) or not text:
@@ -566,6 +606,24 @@ class StudioBodyReader:
                 uid,
                 f"cached extraction for {source} has status {status!r}",
             )
+        # The reader judges the bytes it holds too, so a record written `ok` before this rule existed (v1.106: a
+        # workbook of labels whose figures were never read) is refused as well, whatever its status says.
+        # A record this version wrote already carries the truth in its status (`ok` means it was not cut); only a
+        # legacy one, whose cut was never recorded, is judged by its length.
+        # A workbook text the cell reader wrote (its `reader` stamp, f015a2ba031c slice 3) is judged by reading these
+        # bytes with the cell reader again: whole only when that reading is complete and is this very text. One with no
+        # stamp (Spotlight's labels, a v1.106 record) is judged as before: incomplete when any cell holds a value.
+        reader = cached.get("reader")
+        reason = extractor.incompleteness(suffix, source_bytes, text, None if extractor.is_legacy(cached) else False,
+                                          reader=reader if isinstance(reader, str) else None)
+        if not reason and suffix == ".xlsx" and not isinstance(reader, str) and not self.historical:
+            # The architect's ruling on D8 (4333): only the cell reader's stamp, with a complete matching re-read, makes
+            # ANY workbook whole. An unstamped reading cannot show it covered hidden sheets, comments or charts.
+            reason = older_reading_reason(cached, text, record.get("mount_uid"))
+        elif reason and suffix == ".xlsx" and not isinstance(reader, str) and not self.historical:
+            reason = f"{reason}; {older_reading_reason(cached, text, record.get('mount_uid'))}"
+        if reason:
+            raise BodySourceError("EXTRACT_CACHE_INCOMPLETE", uid, reason)
         return StageCBodySource(
             uid=uid,
             body=text.encode("utf-8"),
@@ -573,6 +631,7 @@ class StudioBodyReader:
             source_kind="extracted-cache",
             source_bytes=source_bytes,
             revision_sha256=content_hash,
+            legacy=bool(extractor.is_legacy(cached)),
         )
 
     def source_declined(self, uid: str) -> bool:
@@ -1067,7 +1126,7 @@ def _named_source_sections(text: str, query: str, source_title: Optional[str] = 
     wanted = tokens(query)
     source_title = source_title if isinstance(source_title, str) else None
     title_tokens = set(tokens(source_title or ''))
-    if source_title and Path(source_title).suffix.lower() in {'.docx','.pptx','.xlsx','.pdf','.md','.txt'}:
+    if source_title and Path(source_title).suffix.lower() in EXTRACTABLE_SUFFIXES | {'.md', '.txt'}:
         title_tokens.update(tokens(Path(source_title).stem))
     headings = []
     fence = None

@@ -2998,14 +2998,29 @@ def cmd_extract(args, studio_root):
 # CLI
 # ==========================================================================
 
+_GENERATED_RELEASE_BOARD = re.compile(rb'<meta name="board-inputs" content="[^"]*">\s*<meta name="board-sources" content="'
+                                      rb'|<title>Release board withheld</title>')
+
+
 def is_project_board(path, studio_root):
     """Reserved generated files only at a project's root; board.md is user work."""
     try:
         relative = Path(path).relative_to(studio_root)
     except ValueError:
         return False
-    return (len(relative.parts) == 3 and relative.parts[0] == 'projects'
-            and relative.name in {relative.parts[1] + '-board.md', relative.parts[1] + '-board.html'})
+    if len(relative.parts) != 3 or relative.parts[0] != 'projects':
+        return False
+    if relative.name in {relative.parts[1] + '-board.md', relative.parts[1] + '-board.html'}:
+        return True
+    # A release board, by the stamp its command leaves near its top; a person's own page of that name is theirs to file.
+    # A link or anything but an ordinary file is never opened here: the callers' own rules say what becomes of it.
+    if relative.name != 'release-board.html' or Path(path).is_symlink() or not Path(path).is_file():
+        return False
+    try:
+        with open(path, 'rb') as handle:
+            return bool(_GENERATED_RELEASE_BOARD.search(handle.read(65536)))
+    except OSError:
+        return False
 
 
 #: What `ingest_files` left alone because an open operation holds the path, as (path, reason), and the warning of each

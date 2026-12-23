@@ -141,6 +141,9 @@ refs:
 | **Bring named files and confirm inferred files** — exact names move through scoped intake; inferred sets are previewed. Receipts distinguish proven movement, current filing and an explicitly unresolved close. | Work / Library | v1.104.0 | `[1.104.0]` Added and Fixed; `f0153d07e8cd` |
 | **Review returned revision candidates** — explicit project decisions retain working-file identity and provenance. | Work / Library | v1.104.0 | `[1.104.0]` Added; `f015d52162cf` |
 | **Look up and cite local evidence through the viewer's scope** — search, title/path lookup, numbered reads, visible neighbours and citations checked against the current source. | Library | v1.104.0 | `[1.104.0]` Added; `f0150e5461af` |
+| **Ask for a checked project fact** — Record a value against source lines and see the evidence, history and checks for each version. | Work | v1.107.0 | `[1.107.0]` Added |
+| **Keep project facts up to date** — The root files in a new Studio point agents to the included guide for recording and checking facts. Existing Studio owners can review and approve the same instructions on upgrade. | Work | v1.107.0 | `[1.107.0]` Added |
+| **Read numbers from a workbook** — Cite sheet and cell addresses and distinguish a partial reading from one that includes cell values. | Library | v1.107.0 | `[1.107.0]` Added |
 | **Hand off a project** — The project guide starts a charter, success criteria and a to-do list for the next agent. | Work | v1.106.0 | `[1.106.0]` Added |
 | **Check a task at close** — Review evidence is tied to each criterion and round. Unchecked work stays visible. | Work | v1.106.0 | `[1.106.0]` Added |
 | **Choose readable filenames** — Titled records in new Studios use a short name and identifier. Existing files keep their names. | Library | v1.106.0 | `[1.106.0]` Added |
